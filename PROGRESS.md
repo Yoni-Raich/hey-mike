@@ -18,6 +18,212 @@ Checks (temporary worktree `pr158-merge-20261123`, Windows `Pc`):
 Remaining gaps:
 - No physical-phone install or live runtime test of the merged PR #169 + PR #158 `dev` state (live cards, notifications, `show_ui` panels, voice, Stop/approval races, or full release gate).
 
+## Banked rate-limit resets per account (Codex, Antigravity) — 2026-11-27
+
+- Codex `account/rateLimits/read` returns `rateLimitResetCredits`
+  (`availableCount`, and per credit `id`, `resetType`, `status`, `grantedAt`,
+  `expiresAt`, `title`). Seen live on 2026-11-27 from the Windows Codex desktop
+  app-server for a Plus account (3 credits, expiring 2, 13 and 26 Dec). The
+  bundled 0.171.0 app-server binary has the same field names. Claude Code
+  2.1.332 has no such credits.
+- `CodexEngine.parseResetCredits` keeps credits with status `available`, soonest
+  to expire first; null when the result has no bank, so the last count stays.
+  `AccountUsageBook` stores them per saved account (optional `bank` field; old
+  files still read). Shown in the top-bar usage panel and Settings (count plus
+  one line per credit with its expiry), under each account in the switcher,
+  and as "N resets" on the home screen widget.
+- Windows: `:core:test :engine-codex:test :app:testDevDebugUnitTest
+  :app:assembleDevDebug :app:lintDevDebug --no-daemon` passed (core 1035,
+  engine-codex 142, app 214 tests; lint clean).
+- A non-live account's count updates when it is live, or when "Start usage
+  windows" runs a side start for it: `CodexWindowStarter` now returns the same
+  read's resets with the windows. With usage windows off, a non-live account
+  shows its count from the last time it was live.
+- Antigravity: the `agy` binary has `QuotaSummaryBankedReset` (`banked_resets`
+  omitempty, `reset_id`, `display_label`, `expire_time`, `claimable`,
+  `ineligible_reason`, `remaining_count`). `AntigravityUsage.parseBankedResets`
+  reads it from the same zero-turn `/usage` reply (snake or camel case; one
+  credit per remaining reset; unclaimable ones kept and marked). A successful
+  reply without the key means none. Shown in the usage panel for an
+  Antigravity chat and on that computer's widget row. The shape comes from the
+  binary's field tags only: this account's reply had no `banked_resets`, so it
+  was never parsed from a live reply.
+- Dev Debug 1238 combined the reset bank and user memory on the chat phone.
+  The stored active Codex account reported four resets. The Antigravity
+  account had an empty bank. See PR #175 for the build and phone evidence.
+- Gaps: the usage UI and a live Antigravity reply with a populated reset bank
+  were not verified. Mike displays reset credits and their expiry.
+
+### Phone-owned cross-engine user memory — 2026-11-25 (rebased on `dev` 2026-11-27)
+
+- Added a phone-owned personal memory profile under `$HOME/memory/`
+  (`profile.md`, `state.json`, and up to 5 rolling backups under `backups/`)
+  implemented by `UserMemoryStore` in `:core` (8,000-char cap, atomic writes,
+  secret redaction preserving `?` punctuation, section-aware `appendFact` with
+  case-insensitive deduplication, `removeMatching`, and reversible
+  `restoreBackup`).
+- Exposed one lightweight phone tool `user_memory` (`UserMemoryToolGateway`,
+  `operation = read | remember | forget | replace`, `needsControl = false`,
+  `requiresDeviceLease = false`, `deviceBackendLive = false`) in `runTools()`
+  so instant "remember/forget" works from phone Codex, phone Claude, remote
+  computers (over the MCP phone bridge), and Voice. Added `user_memory`
+  guidance to `AGENTS.md`, `CodexEngine`, `ClaudeInstructions`,
+  `RemoteInstructions`, and `VoiceConversation`, and included the tool schema
+  in `ToolSchemaAuditTest`.
+- Wired dynamic session-open injection of `UserMemoryStore.promptBlock()`
+  (framed as untrusted quoted user background data, omitted when off or empty)
+  across all engines: phone Codex (`EngineProfile.dynamicInstructions`), phone
+  Claude (`ClaudeInstructions.systemPrompt`), remote computer Codex
+  (`RemoteHub.profileFor`), remote Claude (`ComputerClaudeHost.instructions`),
+  remote Antigravity (`RemoteHub.antigravity`), and Voice
+  (`VoiceConversation.beforeAudio`).
+- Added nightly and on-demand Kotlin-filtered background consolidation:
+  `UserMemoryConsolidator` (`:core`) incrementally excerpts new messages from
+  `SessionStore` (skipping automation chats, child subagents, tool/system roles
+  and assistant-only chats, collapsing large code blocks, redacting secrets),
+  and `UserMemoryConsolidationKeeper` + `MemoryConsolidationService` / alarm /
+  boot receivers (`:app`) run one ephemeral, tool-less model turn via
+  `CodexOneShotRunner` or `ClaudeCodeEngine.runOneShot` without creating a
+  visible chat in the drawer.
+- Added `Settings > Memory` (`MemorySettings.kt` + `SettingsRoute.MEMORY` in
+  `AgentSettings.kt`): master toggle, Markdown editor with char counter and
+  Save/Revert/Clear, nightly auto-learn toggle + hour picker + last-run status
+  + "Update from recent chats now", and automatic backup restore list.
+- Checks (worktree `feat/user-memory-20261125` rebased onto `origin/dev` `f198385d`, Windows `Pc`, 2026-11-27):
+  - `.\gradlew.bat :core:test :engine-codex:testDebugUnitTest :engine-claude:testDebugUnitTest :remote:testDebugUnitTest :app:testDevDebugUnitTest :app:lintDevDebug :app:assembleDevDebug '-PversionCodeOverride=1237' '-PversionNameOverride=0.17.0-dev.user-memory-1237' --no-daemon`:
+    **PASSED** (`2m 44s`). Debug test XML totals: `:core` 1,044 (0 fail, 0 skip),
+    `:engine-codex` 73 (0 fail, 0 skip), `:engine-claude` 128 (0 fail, 0 skip),
+    `:remote` 193 (0 fail, 6 skip), `:app` 215 (0 fail, 0 skip) — **1,647 passed,
+    6 skipped, 0 failed**. New test suites: `UserMemoryStoreTest` (7),
+    `UserMemoryToolGatewayTest` (4), `UserMemoryConsolidatorTest` (3),
+    `CodexUserMemoryTest` (3), `ClaudeUserMemoryTest` (2),
+    `RemoteUserMemoryTest` (2), `MemorySettingsTest` (1), plus
+    `ToolSchemaAuditTest`.
+  - `:app:lintDevDebug`: **0 errors**, 23 pre-existing warnings/info (unchanged;
+    zero issues in new/edited files).
+  - `:app:assembleDevDebug`: built `app-dev-debug.apk` (`dev.androidagent.app.dev`,
+    `0.17.0-dev.user-memory-1237`, `versionCode=1237`, 366,095,655 bytes,
+    SHA-256 `3444cad10dc2602f5db0475f377ce7ddec6305c7640c50f30e6b0678e6b265cf`,
+    debug keystore).
+  - Phone (chat Android device): installed `0.17.0-dev.user-memory-1237` (1237)
+    via `copy_file` + `install_apk`. Verified live on device: runtime context
+    reported `Mike 0.17.0-dev.user-memory-1237 (1237)`, `User memory: 1535 chars`
+    (consolidated from recent chats on-device), `user_memory` advertised with
+    `read|remember|forget|replace`, and the `[User memory ...]` block injected
+    into a remote computer Antigravity session.
+  - `git diff --check`: passed.
+- Remaining gaps:
+  - Unattended nightly `AlarmManager` / `MemoryConsolidationService` wake-up
+    under Doze, live `user_memory` calls from phone Codex / phone Claude /
+    remote Codex / remote Claude / Voice, and backup restore UI flow were not
+    separately exercised on hardware.
+  - Full release gate (`assembleDevRelease`, `assembleDevDebugAndroidTest`,
+    `:voice:lintDebug`, `python -m unittest tools.test_prepare_runtime`) not run.
+
+## Computer SSH recovery — 2026-11-27
+
+- On current `dev` (PR #172 already merged), Windows
+  `:app:assembleDevDebug :remote:testDebugUnitTest :engine-claude:testDebugUnitTest
+  --rerun-tasks --no-daemon` passed: remote 191 tests, 6 skipped; Claude 126
+  tests, none skipped. No device or network-outage test was run in this check.
+- Based on `origin/feat/antigravity-usage-20261124` at `78e2b9f1`.
+  The original build record and PR #172 phone-check comment identify that commit
+  and the 1234 APK SHA-256 `e98d3bd954b1a305037494043141301894e3b239a08c05948bf5261c15a297a9`;
+  the installed APK and retained host copy both have that same hash.
+- Serialized authentication per computer, with jittered backoff for transient
+  failures. Retained relay recovery retries wrapped resets and endpoint failures;
+  Claude discards broken writers and resumes only on a later explicit message.
+  Possibly delivered tasks are not automatically resent.
+- Windows: `:app:assembleDevDebug` passed and `:engine-claude:testDebugUnitTest`
+  passed (126 tests). `:remote:testDebugUnitTest` ran 191 tests with three
+  failures and six skips. The three failing tests all passed when rerun alone;
+  the cause of their initial failures is unconfirmed. `git diff --check` passed.
+- Repeat on 2026-11-27: `:remote:testDebugUnitTest` ran 191 tests, with one
+  `RoutingAgentEngineTest.antigravityChatRoutesToolCallsApprovalsAndRefusesVoice`
+  timeout and six skips. That test passed on its own together with
+  `SshConnectGateTest` and `CodexRelayProcessTest` (15 tests total). A forced
+  rerun of `:engine-claude:testDebugUnitTest` passed all 126 tests. The timeout
+  cause remains unconfirmed.
+- No installation or real phone network-outage test. The five-minute host relay
+  lease limits recovery; Linux/non-retained processes are not covered by it.
+
+### Antigravity quota usage per computer — 2026-11-24
+
+- Added Antigravity quota reading over SSH via `agy -p /usage --output-format json --print-timeout 15s`
+  (non-interactive print mode: zero turns, zero tokens, no conversation created).
+  `RemoteHub.antigravityUsage` shares Windows/Linux `agy` CLI lookup and error
+  handling with `antigravityModels`; `AntigravityUsage.parse` maps each model
+  group's rolling windows (`5h`, `weekly`, generic durations, and TSV fallback)
+  to `UsageLimit` (`usedPercent = (1 - remaining_fraction) * 100`, dropping
+  epoch-0 reset timestamps for unstarted windows).
+- Cached readings per computer in `antigravity-usage.json` (`AccountUsageBook`
+  with new `remove` support when a computer is deleted). `AgentViewModel` loads
+  saved readings at startup, refreshes automatically on Antigravity chat
+  open/resume (60 s throttle), on Antigravity `TurnFinished`, and on manual
+  `Refresh usage` (also wired Settings > Usage's refresh button to
+  `onRefreshUsage` instead of Codex-only `onRefreshAccount`).
+- Surfaced Antigravity usage in the top-bar orb ring (narrowed to the selected
+  Antigravity model's quota group via `activeUsagePrimary` when unambiguous,
+  falling back to the fullest window), status sheet (with computer name and
+  reading age), Settings > Usage, `/status`, and the home screen `UsageWidget`
+  (via `AntigravityAccountUsage` in `AccountUsageOverview.rows`).
+- Verified the exact Windows PowerShell 5.1 command live against installed
+  `agy 1.5.14` on `Pc` (exit 0, valid JSON with Gemini and Claude & GPT groups).
+- Checks (worktree `feat/antigravity-usage-20261124`, Windows `Pc`,
+  `MIKE_TEST_AGY=C:\Users\SHIRA\AppData\Local\agy\bin\agy.EXE`):
+  - `.\gradlew.bat :core:test :remote:testDebugUnitTest :app:testDevDebugUnitTest :app:lintDevDebug :app:assembleDevDebug --no-daemon`:
+    **PASSED** (`1m 17s`). XML totals: `:core` 1,030 tests (0 fail, 0 skip),
+    `:remote` 184 tests (0 fail, 4 skip; `AntigravityUsageTest` 6/6 including live
+    `installedCliReportsStructuredUsageWhenSignedIn`), `:app` 214 tests (0 fail,
+    0 skip) — **1,424 passed, 4 skipped, 0 failed**. `:app:lintDevDebug`:
+    0 errors, 23 warnings (unchanged). `app-dev-debug.apk` built
+    (367,009,641 bytes, SHA-256
+    `0a6c1713e9826781e561b3c12cd0b9338258d24beaf1c6a0f9ebb0bae56e9256`); not installed.
+  - `git diff --check`: passed.
+- Remaining gaps:
+  - Not yet installed or verified visually on a physical phone (top-bar orb ring,
+    status sheet, Settings > Usage, and home screen widget rendering).
+  - Linux (`Server`) SSH `agy -p /usage` path and full release gate remain untested.
+
+### Browser uploads and reading other chats — 2026-11-24
+
+- Browser: new operation `upload` (`files`: 1..10 paths in the chat folder,
+  `target`: the upload control). `UploadFiles` resolves real paths and refuses
+  anything outside the chat folder, missing, a folder or over 100 MB.
+  `BrowserSession.upload` asks approval, arms the files for one chooser,
+  presses the control (script `click()` with a user gesture for hidden inputs,
+  else a tap), and waits 5 s for the chooser. `AndroidBrowserHost` answers
+  every chooser exactly once: armed files as FileProvider URIs, the system
+  picker when the user holds the page, otherwise none.
+- Chats: `session_agents` modes `chats` (list/search) and `read` (paged) let
+  any chat read any local Mike chat by ID or title. The chat long-press menu
+  gains "Copy chat ID". Codex and remote instructions mention it. No earlier
+  cross-chat read was found in the current code; the closest was the task
+  board's `readChats`, removed with the board revert on 2026-11-12.
+- Tests: `BrowserUploadTest` (5, Robolectric) for the path guard, links, one
+  chooser per upload, single/multiple modes and unarmed choosers;
+  `SessionAgentsTest.anyChatCanFindAndReadAnotherChatByIdTitleOrWords`.
+  `:web:testDebugUnitTest` 39 tests passed; `:core:test` passed.
+- Gate: `gradlew.bat :core:test :engine-codex:test :remote:test :web:test
+  :app:testDevDebugUnitTest :app:assembleDevDebug :app:lintDevDebug
+  --no-daemon --continue` exited 0. Test results: core 1,028, engine-codex
+  140, remote 356 (10 skipped), web 78 (debug and release variants), app 212;
+  no failures or errors. Lint: no errors, 23 warnings (unchanged count).
+  Dev Debug APK built (365,776,287 bytes); not installed.
+- Phone: Dev Debug `0.17.0-dev.upload-1233` (1233) installed on the chat
+  phone with `copy_file` + `install_apk`; the phone reported 1233 afterwards.
+  From a Claude chat running on the computer: `session_agents chats` listed
+  this phone's chats newest first; `read` with the pasted line
+  `Mike chat ID: <uuid>` returned that chat's first messages and `nextOffset`.
+- Phone, upload: on the-internet.herokuapp.com/upload, `browser upload` found
+  the file input but ended `approval_denied` after 120 s; the user saw no
+  approval prompt. So in a computer (remote Claude) chat the upload approval
+  does not reach the user, and no file was sent. Open: route that approval to
+  the phone, then repeat this check.
+- Untested: upload from a phone-run (Codex) chat; a real site accepting the
+  FileProvider URI while the WebView keeps `allowContentAccess = false`; the
+  user's system picker path; the "Copy chat ID" menu item on screen.
+
 ### Codex 0.171.0 runtime pins — 2026-11-23
 
 - Updated Android ARM64/x86_64, Windows fallback packages, Linux fallback

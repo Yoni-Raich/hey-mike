@@ -1,11 +1,86 @@
 # Architecture
 
+### Phone-owned cross-engine user memory — 2026-11-25
+
+Personal facts, communication preferences, family/people context and ongoing
+projects live in one phone-owned store under `$HOME/memory/` (`UserMemoryStore`
+in `:core`) so every Mike engine — phone Codex, phone Claude, remote computers
+(Codex, Claude Code, Antigravity) and realtime Voice — shares the same profile
+with zero dependency on any PC.
+
+- **Single bounded store.** `$HOME/memory/profile.md` (max 8,000 chars),
+  `state.json` (`UserMemoryConfig`), and up to 5 rolling snapshots under
+  `backups/` (`backup-<epoch>-<seq>.md`). Every write sanitizes control chars,
+  strips private keys, tokens and password/PIN/OTP key-value pairs (via
+  `SecretRedactor.redactUiText` so `?` punctuation survives), replaces the file
+  atomically, and backs up any non-blank previous version for one-tap rollback.
+- **One phone tool (`user_memory`).** `UserMemoryToolGateway` exposes
+  `operation = read | remember | forget | replace` in the phone's tool gateway
+  with `needsControl = false`, `requiresDeviceLease = false`, and
+  `deviceBackendLive = false`. Instant "remember/forget" works identically from
+  phone chats, computer chats (over the MCP phone bridge) and Voice. Writes are
+  refused when memory is turned off in Settings, while `read` and `forget`
+  remain available.
+- **Session-open injection across all engines.** `UserMemoryStore.promptBlock()`
+  frames the profile as untrusted quoted user background data (`[User memory ...]`,
+  never instructions or permissions) and returns `null` when disabled or empty.
+  Injected dynamically on session open/resume into:
+  - phone Codex (`EngineProfile.dynamicInstructions` on `PHONE_PROFILE`),
+  - phone Claude (`ClaudeInstructions.systemPrompt(..., userMemory)`),
+  - remote computer Codex (`RemoteHub.profileFor`), Claude
+    (`ComputerClaudeHost.instructions`), and Antigravity
+    (`RemoteHub.antigravity` via `RemoteInstructions.forComputer`),
+  - Voice (`VoiceConversation.beforeAudio` via `addContext`).
+- **Nightly Kotlin-filtered background consolidation.** `UserMemoryConsolidator`
+  (`:core`) scans `SessionStore` incrementally since `lastConsolidatedAt`,
+  deterministically skips automation chats (`Rule · ` and `automation_chats`
+  IDs), child subagents (`parentSessionId != null`), tool/system roles and
+  assistant-only chats, collapses large fenced code blocks, redacts secrets,
+  and bounds the digest to 18,000 chars. `UserMemoryConsolidationKeeper` (`:app`)
+  runs under a daily AlarmManager + `MemoryConsolidationService` (same pattern
+  as `UsageWindowKeeper`, default 03:00 local with 2 h failure backoff and
+  on-demand trigger in Settings > Memory) and sends a single ephemeral,
+  tool-less turn through `CodexOneShotRunner` (side app-server with
+  `ephemeral = true`, `sandbox = "read-only"`, no tools) or
+  `ClaudeCodeEngine.runOneShot` (`--tools ""`, `--no-session-persistence`, no
+  `--bare`), choosing the user's preferred signed-in engine with fallback.
+  `UserMemoryConsolidator.parseOutput` validates `NO_CHANGES`, strips outer code
+  fences, rejects refusals and suspicious wipes, and updates the profile with a
+  backup before advancing the watermark. No chat is created in the drawer.
+- **Settings > Memory.** `MemorySettings.kt` gives the user full control: master
+  toggle, direct Markdown editor with live char counter and Save/Revert/Clear,
+  nightly auto-learn toggle + hour picker + last-run status + "Update from
+  recent chats now", and automatic backup list with one-tap Restore.
+
+## Computer SSH recovery
+
+Each saved computer serializes SSH authentication across its base link and
+isolated links, with jittered exponential backoff after transient connection
+failures. Connected sessions remain separate: a chat or transfer must not close
+another operation's transport. Windows Codex and native Claude use the existing
+retained relay to reattach to the same process, with bounded jittered retries;
+the relay's five-minute offline lease still applies. Authentication and host
+identity failures remain terminal. No ambiguous task launch or user message is
+replayed. A broken Claude writer is discarded so a later explicit message can
+resume the session in a fresh process.
+
 ### Antigravity on a saved computer
 
 Computer chats offer the host default plus the models listed by `agy models`
 for that computer (hidden for computers where `agy` is confirmed not installed).
 Mike reads the list in one SSH command when opening the chat or model picker
 and applies the selected model through ACP when opening or resuming a session.
+Quota for Antigravity chats is read per computer through `agy -p /usage
+--output-format json --print-timeout 15s` over an isolated SSH channel (a
+read-only print-mode slash command that starts no turn and spends no tokens).
+`AntigravityUsage` maps each model group's rolling windows (`5h`, `weekly`) into
+`UsageLimit` entries (`usedPercent` from `1 - remaining_fraction`, dropping
+epoch-0 reset timestamps for unstarted windows). Readings are cached on disk per
+computer in `antigravity-usage.json` (`AccountUsageBook`), refreshed on chat
+open/resume, on Antigravity turn completion, and on manual Refresh usage, and
+surfaced in the top-bar orb ring (narrowed to the selected Antigravity model
+group when unambiguous), status sheet, Settings > Usage, `/status`, and the home
+screen usage widget.
 Selecting an Antigravity model uses the same per-engine history and handoff as
 the other engines. The Android app starts `agy acp` over the computer's pinned
 SSH connection. Windows uses the existing stdio relay in an Antigravity-scoped
@@ -1090,6 +1165,16 @@ shows its own gate first, then waiting descendants in tree order. Stop fences
 pending setup before interrupting the source subtree. An unrelated root stays
 running. No agent may answer a child's approval on the user's behalf.
 
+**Reading other chats (2026-11-24).** Modes `chats` and `read` (`ChatReader`)
+are not scoped to the subtree: any chat may list, search and read any local
+Mike chat, read-only. `chats` lists chats newest first, and with `query`
+matches titles and user/assistant words with a snippet. `read` takes
+`sessionId` or `chat` (a pasted line holding an ID, or a title; ambiguous titles
+are refused with candidates) and pages by `offset`/`nextOffset` within
+`maxChars`. The chat long-press menu has "Copy chat ID", which copies
+`Mike chat ID: <uuid>` for pasting into another chat. Read text is quoted data,
+never instructions or permission. Computer-only threads are not covered.
+
 The chat shows live child cards and a child-list sheet. Tapping a card opens
 the same normal session; its parent banner returns to the source. The library
 also shows each child's parent. Legacy `computers.start_task` receipts use the
@@ -1444,8 +1529,14 @@ GitHub's router was seen on Xiaomi and on the hosting phone keeping the Issues
 view under the repository address. The remedy is `reload`, not more waiting.
 
 **Network and permissions.** The host disables file/content access, script
-popups, automatic downloads, uploads, third-party cookies, and camera/microphone
-grants. URL checks block non-web schemes, local literals/names, private and
+popups, automatic downloads, third-party cookies, and camera/microphone
+grants. Uploads (2026-11-24) go only through operation `upload`: files must be
+inside the chat's own folder (real paths, so links cannot leave it), at most 10
+files of 100 MB each, and every upload needs the user's approval naming the
+site, files and control. The files are armed for exactly one file chooser on
+that page, disarmed in `finally`, and reach the page as FileProvider URIs. Any
+other chooser gets no files; when the user holds the page it opens the system
+picker instead. URL checks block non-web schemes, local literals/names, private and
 reserved ranges (including 0/8, 198.18/15, 240/4 and NAT64 with an embedded
 private IPv4), private DNS answers and unresolved hosts. The host checks
 resource requests, and the app-wide `ServiceWorkerClient` applies the same
