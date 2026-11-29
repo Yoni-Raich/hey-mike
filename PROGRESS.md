@@ -1,5 +1,47 @@
 # Progress
 
+## 0.18.0 release candidate — 2026-11-30
+
+Built from `fd7a3281` (merge `62901ab2` of `origin/dev` `21ef985b` plus Codex
+`0.172.0` runtime pins `912f4b91` onto `main` `67368b19`, plus the `0.18.0` /
+`1300` version and changelog commit). The Prod package is
+`dev.androidagent.app`, 0.18.0 / 1300, bundling official Codex `0.172.0`.
+
+The full local Gradle release gate plus Prod Release build and lint passed
+(`.\gradlew.bat test assembleDevRelease assembleDevDebugAndroidTest
+:voice:lintDebug :overlay:lintDebug :app:lintDevDebug :app:assembleProdRelease
+:app:lintProdRelease --no-daemon --no-configuration-cache --console=plain`:
+`BUILD SUCCESSFUL`, 1,614 actionable tasks; an earlier pass had one transient
+network timeout in `:workspace:prepareFileDelta` and one timeout under parallel
+load in `RoutingAgentEngineTest.antigravityChatRoutesToolCallsApprovalsAndRefusesVoice`,
+both cleared cleanly on rerun). Local XML reports across 399 files contain
+3,570 test executions, zero failures or errors, and 40 skips. Dev Debug, Prod
+Release, Voice, and Overlay lint passed with zero errors. Python tests passed:
+66 tests (1 skipped) across runtime, updater, Mike Connect packager, Claude
+session/transcript, and host transfer suites, plus 8 CI maintenance tests.
+`git diff --check` passed.
+
+The aligned non-debuggable Prod APK (`artifacts/hey-mike-0.18.0.apk`,
+327,720,245 bytes) passed 16 KiB zip alignment (`zipalign -c -P 16 4`) and APK
+Signature Scheme v3 verification using the same Android test certificate as
+0.16.0 and 0.17.0 (signer SHA-256
+`f65c3469483d5b059543c7a67d369578bf3627a02795d77fc76a244444dda1ee`; not
+production-key signing). APK SHA-256:
+`511c666700e0b1d92e5214ef544857f7bb9eaed25d39e4e2d855ead754c54882`. `aapt2`
+confirms `dev.androidagent.app`, versionCode 1300, versionName 0.18.0, label
+"Hey Mike", `arm64-v8a` and `x86_64`, not debuggable. Every native entry under
+`lib/` is named `lib*.so` (including `libcodex_app_server.so`,
+`libcodex_codemode.so`, `libcodex_rg.so`, `libcodex_bwrap.so`, and ARM64
+`libld_musl.so`); `libmike_delta.so` is excluded from Prod, and
+`assets/runtime/runtime-manifest.json` reports version `0.172.0`.
+
+Remaining gaps: physical phone installation and live on-device tool/runtime
+verification of this exact `0.18.0` Prod APK were skipped at the user's explicit
+request. Production-key signing, in-app updater delivery, live Codex 0.172.0
+startup on ARM64, Antigravity computer sessions, `show_ui` panels/widgets,
+deep device control, user memory, banked resets, voice, browser uploads, and
+Mike Connect cross-app flows remain unverified on this release artifact.
+
 ### Codex 0.172.0 runtime pins — 2026-11-30
 
 - Updated Android ARM64/x86_64, Windows fallback packages, Linux fallback
