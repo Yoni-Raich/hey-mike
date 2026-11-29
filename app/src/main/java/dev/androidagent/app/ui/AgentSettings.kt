@@ -67,6 +67,7 @@ import androidx.compose.material.icons.outlined.MicNone
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.PictureInPictureAlt
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Settings
@@ -114,6 +115,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.androidagent.app.update.UpdateStatus
+import dev.androidagent.core.AccountUsageOverview
 import dev.androidagent.core.ConnectionPhase
 import dev.androidagent.core.EngineKind
 import dev.androidagent.core.RunPhase
@@ -124,6 +126,7 @@ import dev.androidagent.core.SetupItem
 import dev.androidagent.core.SetupRow
 import dev.androidagent.core.SetupState
 import dev.androidagent.core.UsageSummary
+import kotlin.math.roundToInt
 
 // Settings are two levels: a hub that answers "what still needs doing", and one
 // page per thing. The old single scroll mixed one-time setup with everyday
@@ -133,7 +136,7 @@ private enum class SettingsRoute {
     RUNTIME, ACCOUNT, SCREEN_CONTROL, FLOATING_CONTROL, WIRELESS_ADB,
     NOTIFICATIONS, INSTALL_UPDATES, MICROPHONE,
     MODEL, WORKSPACE, USAGE, UPDATES, SEND_APPROVALS, ASSISTANT, AUTOMATIONS,
-    PRIVACY, CONNECTED_APPS,
+    MEMORY, PRIVACY, CONNECTED_APPS, ACCOUNT_CONNECTIONS,
 }
 
 private fun SetupItem.route(): SettingsRoute = when (this) {
@@ -163,8 +166,10 @@ private fun SettingsRoute.title(): String = when (this) {
     SettingsRoute.SEND_APPROVALS -> "Ask before sending"
     SettingsRoute.ASSISTANT -> "Power button assistant"
     SettingsRoute.AUTOMATIONS -> "Standing rules"
+    SettingsRoute.MEMORY -> "Memory"
     SettingsRoute.PRIVACY -> "Privacy and consent"
     SettingsRoute.CONNECTED_APPS -> "Connected apps"
+    SettingsRoute.ACCOUNT_CONNECTIONS -> "Account connections"
 }
 
 private fun SettingsRoute.icon(): ImageVector = when (this) {
@@ -183,8 +188,10 @@ private fun SettingsRoute.icon(): ImageVector = when (this) {
     SettingsRoute.SEND_APPROVALS -> Icons.Outlined.Key
     SettingsRoute.ASSISTANT -> Icons.Outlined.Assistant
     SettingsRoute.AUTOMATIONS -> Icons.Outlined.Schedule
+    SettingsRoute.MEMORY -> Icons.Outlined.Psychology
     SettingsRoute.PRIVACY -> Icons.Outlined.Shield
     SettingsRoute.CONNECTED_APPS -> Icons.Outlined.Key
+    SettingsRoute.ACCOUNT_CONNECTIONS -> Icons.Outlined.Key
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -250,7 +257,7 @@ internal fun AgentSettingsSheet(state: AgentUiState, actions: AgentUiActions) {
                     if (target == null) {
                         SettingsHub(state) { routeName = it.name }
                     } else {
-                        SettingsDetail(target, state, actions)
+                        SettingsDetail(target, state, actions, onOpenAccounts = { routeName = SettingsRoute.ACCOUNT.name })
                     }
                 }
             }
@@ -325,6 +332,17 @@ private fun SettingsHub(state: AgentUiState, onOpen: (SettingsRoute) -> Unit) {
     // green would teach the eye to skip the markers that do mean something.
     HubGroup("How Mike works") {
         SettingsHubRow(
+            icon = SettingsRoute.MEMORY.icon(),
+            title = SettingsRoute.MEMORY.title(),
+            summary = memoryHubSummary(),
+            onClick = { onOpen(SettingsRoute.MEMORY) },
+        )
+        SettingsHubRow(
+            icon = SettingsRoute.ACCOUNT_CONNECTIONS.icon(), title = "Account connections",
+            summary = accountConnectionsHubSummary(),
+            onClick = { onOpen(SettingsRoute.ACCOUNT_CONNECTIONS) },
+        )
+        SettingsHubRow(
             icon = SettingsRoute.CONNECTED_APPS.icon(), title = "Connected apps",
             summary = connectedAppsHubSummary(),
             onClick = { onOpen(SettingsRoute.CONNECTED_APPS) },
@@ -340,6 +358,13 @@ private fun SettingsHub(state: AgentUiState, onOpen: (SettingsRoute) -> Unit) {
             title = SettingsRoute.SEND_APPROVALS.title(),
             summary = if (state.sendGrants.isEmpty()) "Every message asks first" else "${state.sendGrants.size} always allowed",
             onClick = { onOpen(SettingsRoute.SEND_APPROVALS) },
+        )
+        val context = androidx.compose.ui.platform.LocalContext.current
+        SettingsHubRow(
+            icon = Icons.Outlined.PictureInPictureAlt,
+            title = "Saved panels",
+            summary = "Floating cards, notifications and widgets Mike made",
+            onClick = { context.startActivity(dev.androidagent.app.panels.SavedPanelsActivity.intent(context, null)) },
         )
         SettingsHubRow(
             icon = SettingsRoute.MODEL.icon(),
@@ -367,8 +392,10 @@ private fun SettingsHub(state: AgentUiState, onOpen: (SettingsRoute) -> Unit) {
         SettingsHubRow(
             icon = SettingsRoute.USAGE.icon(),
             title = SettingsRoute.USAGE.title(),
-            summary = state.usageLimits.firstOrNull()?.usedPercent
-                ?.let { "${(100 - it).toInt()}% of the quota left" }
+            summary = activeUsagePrimary(
+                state,
+                UsageSummary.windows(state.usageLimits, System.currentTimeMillis() / 1000L),
+            )?.fraction?.let { "${((1f - it) * 100).roundToInt()}% of the quota left" }
                 ?: "Token usage and account quota",
             onClick = { onOpen(SettingsRoute.USAGE) },
         )
@@ -501,7 +528,7 @@ private fun ColumnScope.PrivacySettings(state: AgentUiState, actions: AgentUiAct
 }
 
 @Composable
-private fun SettingsDetail(route: SettingsRoute, state: AgentUiState, actions: AgentUiActions) {
+private fun SettingsDetail(route: SettingsRoute, state: AgentUiState, actions: AgentUiActions, onOpenAccounts: () -> Unit) {
     SettingsSection(title = route.title(), icon = route.icon()) {
         when (route) {
             SettingsRoute.RUNTIME -> RuntimeSettings(state, actions)
@@ -519,9 +546,52 @@ private fun SettingsDetail(route: SettingsRoute, state: AgentUiState, actions: A
             SettingsRoute.SEND_APPROVALS -> SendApprovalSettings(state, actions)
             SettingsRoute.ASSISTANT -> AssistantSettings(state, actions)
             SettingsRoute.AUTOMATIONS -> AutomationSettings(state, actions)
+            SettingsRoute.MEMORY -> MemorySettings(actions.onOpenExactAlarmSettings)
             SettingsRoute.PRIVACY -> PrivacySettings(state, actions)
             SettingsRoute.CONNECTED_APPS -> ConnectedAppsSettings()
+            SettingsRoute.ACCOUNT_CONNECTIONS -> AccountConnectionsSettings(onOpenAccounts)
         }
+    }
+}
+
+/**
+ * A settings page's own controls, for a `show_ui` panel: the same live
+ * switches and buttons as Settings, bound to the same state. Null when the
+ * control is not a settings page (the panel draws those itself).
+ */
+internal fun panelSettingsTitle(control: dev.androidagent.core.PanelControl): Pair<String, ImageVector>? =
+    panelRoute(control)?.let { it.title() to it.icon() }
+
+private fun panelRoute(control: dev.androidagent.core.PanelControl): SettingsRoute? = when (control) {
+    dev.androidagent.core.PanelControl.WIRELESS_ADB -> SettingsRoute.WIRELESS_ADB
+    dev.androidagent.core.PanelControl.SCREEN_CONTROL -> SettingsRoute.SCREEN_CONTROL
+    dev.androidagent.core.PanelControl.FLOATING_STOP -> SettingsRoute.FLOATING_CONTROL
+    dev.androidagent.core.PanelControl.NOTIFICATIONS -> SettingsRoute.NOTIFICATIONS
+    dev.androidagent.core.PanelControl.INSTALL_UPDATES -> SettingsRoute.INSTALL_UPDATES
+    dev.androidagent.core.PanelControl.MICROPHONE -> SettingsRoute.MICROPHONE
+    dev.androidagent.core.PanelControl.MODEL -> SettingsRoute.MODEL
+    dev.androidagent.core.PanelControl.SEND_APPROVALS -> SettingsRoute.SEND_APPROVALS
+    dev.androidagent.core.PanelControl.ASSISTANT -> SettingsRoute.ASSISTANT
+    dev.androidagent.core.PanelControl.AUTOMATIONS -> SettingsRoute.AUTOMATIONS
+    dev.androidagent.core.PanelControl.ACCOUNT -> SettingsRoute.ACCOUNT
+    dev.androidagent.core.PanelControl.ADD_COMPUTER -> null
+}
+
+@Composable
+internal fun ColumnScope.PanelSettingsControl(control: dev.androidagent.core.PanelControl, state: AgentUiState, actions: AgentUiActions) {
+    when (panelRoute(control)) {
+        SettingsRoute.WIRELESS_ADB -> WirelessAdbSettings(state, actions)
+        SettingsRoute.SCREEN_CONTROL -> ScreenControlSettings(state, actions)
+        SettingsRoute.FLOATING_CONTROL -> FloatingControlSettings(state, actions)
+        SettingsRoute.NOTIFICATIONS -> NotificationSettings(state, actions)
+        SettingsRoute.INSTALL_UPDATES -> InstallUpdatesSettings(state, actions)
+        SettingsRoute.MICROPHONE -> MicrophoneSettings(state, actions)
+        SettingsRoute.MODEL -> ModelSettings(state, actions)
+        SettingsRoute.SEND_APPROVALS -> SendApprovalSettings(state, actions)
+        SettingsRoute.ASSISTANT -> AssistantSettings(state, actions)
+        SettingsRoute.AUTOMATIONS -> AutomationSettings(state, actions)
+        SettingsRoute.ACCOUNT -> AccountSettings(state, actions)
+        else -> Unit
     }
 }
 
@@ -1232,8 +1302,25 @@ private fun ColumnScope.UsageSettings(state: AgentUiState, actions: AgentUiActio
     val windows = remember(state.usageLimits) {
         UsageSummary.windows(state.usageLimits, System.currentTimeMillis() / 1000L)
     }
-    if (windows.isEmpty()) Explanation("Account quota is not available for this account yet.")
+    if (windows.isEmpty()) {
+        Explanation(
+            when (state.activeEngine) {
+                EngineKind.CLAUDE -> "Claude shares its 5-hour and weekly limits after your first message."
+                EngineKind.ANTIGRAVITY -> "Antigravity quota is not available for this computer yet. Tap Refresh usage to check."
+                EngineKind.CODEX -> "Account quota is not available for this account yet."
+            },
+        )
+    }
     windows.forEach { window -> UsageWindowRow(window) }
+    when (state.activeEngine) {
+        EngineKind.CODEX -> ResetCreditsRows(state.savedAccounts.activeId?.let(state.resetCredits::get))
+        EngineKind.ANTIGRAVITY -> ResetCreditsRows(state.antigravityResetCredits)
+        else -> Unit
+    }
+    val readAt = state.usageReadAtMillis ?: state.claude.usageReadAtMillis.takeIf { state.activeEngine == EngineKind.CLAUDE }
+    if (state.activeEngine in setOf(EngineKind.CLAUDE, EngineKind.ANTIGRAVITY) && windows.isNotEmpty() && readAt != null) {
+        Explanation(AccountUsageOverview.readText(readAt, System.currentTimeMillis()))
+    }
     Text(
         if (usage == null) "Token usage is not available yet." else
             "${usage.total} tokens · ${usage.input} input · ${usage.output} output · ${usage.cachedInput} cached" +
@@ -1242,7 +1329,7 @@ private fun ColumnScope.UsageSettings(state: AgentUiState, actions: AgentUiActio
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     OutlinedButton(
-        onClick = actions.onRefreshAccount,
+        onClick = actions.onRefreshUsage,
         enabled = !state.isRefreshingAccount,
         modifier = Modifier.fillMaxWidth(),
     ) {

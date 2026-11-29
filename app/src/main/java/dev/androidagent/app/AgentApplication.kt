@@ -76,7 +76,12 @@ class AgentApplication : Application(), AutomationHostOwner {
     override val automationHost: AutomationHost?
         get() = if (::graph.isInitialized) graph.automationHost else null
 
-    override fun onCreate() { super.onCreate(); graph = AgentGraph(this) }
+    override fun onCreate() {
+        super.onCreate()
+        // Before the graph, so a channel from an earlier build goes even if building it fails.
+        RetiredChannels.retire(this)
+        graph = AgentGraph(this)
+    }
 }
 
 class AgentGraph(private val app: Application) {
@@ -94,8 +99,16 @@ class AgentGraph(private val app: Application) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val sessions = LocalSessionStore(app)
     val runtime = AndroidRuntimeHost(app)
+    /** Phone-owned personal memory profile injected across Codex, Claude, computers and Voice. */
+    val userMemory = dev.androidagent.core.UserMemoryStore(
+        dev.androidagent.core.UserMemoryStore.directoryIn(runtime.homeDirectory),
+    )
     /** The phone's own Codex. */
-    val phoneEngine = CodexEngine(runtime)
+    val phoneEngine = CodexEngine(
+        runtime,
+        profile = CodexEngine.PHONE_PROFILE.copy(dynamicInstructions = userMemory::promptBlock),
+        accountReadBridge = true,
+    )
     /** Computers the user added, sealed with a Keystore key the agent's shell cannot use. */
     val computers = dev.androidagent.remote.RemoteStore(
         java.io.File(app.filesDir, "remote/computers.bin"),
@@ -121,6 +134,7 @@ class AgentGraph(private val app: Application) {
         deltaTransfers = transferCache?.let { cache ->
             dev.androidagent.core.DeltaTransfers(cache, dev.androidagent.workspace.NativeDeltaApplier())
         },
+        userMemory = userMemory::promptBlock,
     )
     /**
      * Anthropic's Claude Code on this phone. Never bundled: it is downloaded
@@ -142,7 +156,18 @@ class AgentGraph(private val app: Application) {
                 override fun stop() = server.stop()
             }
         },
+        userMemory = userMemory::promptBlock,
     )
+    private val accountConnectionPreferences = app.getSharedPreferences("account_connections", 0)
+    /** User-chosen account abilities for normal chats, independent of the archived Manager. */
+    val accountConnections = dev.androidagent.core.connections.AccountConnections(
+        sources = listOf(phoneEngine, claudeEngine),
+        initialEnabled = accountConnectionPreferences.getStringSet("enabled", emptySet()).orEmpty().toSet(),
+        saveEnabled = { accountConnectionPreferences.edit().putStringSet("enabled", it).apply() },
+    )
+    init {
+        if (accountConnections.state.value.enabled.isNotEmpty()) scope.launch(Dispatchers.IO) { accountConnections.refresh() }
+    }
     /** What chats talk to: the phone's Codex, a computer's for a chat opened on one, or Claude for a Claude chat. */
     val engine = dev.androidagent.remote.RoutingAgentEngine(phoneEngine, remote, claudeEngine, sessions)
     private val windowPreferences = app.getSharedPreferences("ui", 0)
@@ -161,6 +186,8 @@ class AgentGraph(private val app: Application) {
     val usageBook = AccountUsageBook(java.io.File(runtime.runtimeRoot, "accounts/usage.json"))
     // Claude's last 5-hour and weekly limits, so the usage sheet has them after a restart.
     val claudeUsage = LastUsageStore(java.io.File(runtime.runtimeRoot, "claude-usage.json"))
+    // Each computer's last Antigravity quota, so the usage sheet and widget have it after a restart.
+    val antigravityUsage = AccountUsageBook(java.io.File(runtime.runtimeRoot, "antigravity-usage.json"))
     /** Held by an account switch and by a usage-window start, so a sign-in is never swapped while it is lent. */
     val accountFiles = kotlinx.coroutines.sync.Mutex()
     /** Starts each account's 5-hour window when the last one ends, when the user turned that on. */
@@ -183,6 +210,23 @@ class AgentGraph(private val app: Application) {
             if (engine == dev.androidagent.core.EngineKind.CODEX && live &&
                 runtime.status.value.phase == dev.androidagent.core.RuntimePhase.RUNNING
             ) runCatching { phoneEngine.refreshUsage() }
+        },
+    )
+    /** Nightly (and on-demand) consolidation of durable user facts from recent chats into [userMemory]. */
+    val memoryConsolidation = UserMemoryConsolidationKeeper(
+        app = app,
+        store = userMemory,
+        sessions = sessions,
+        vault = accounts,
+        claudeHost = claudeHost,
+        claude = claudeEngine,
+        liveTokens = { refresh, previous ->
+            dev.androidagent.remote.PhoneAccountTokens(phoneEngine, java.io.File(runtime.codexHomeDirectory, "auth.json"))
+                .current(refresh, previous)
+        },
+        accountFiles = accountFiles,
+        preferredEngine = {
+            ChatEngines.parse(windowPreferences.getString("defaultEngine", null))
         },
     )
     val adb = AndroidAdbTransport(app)
@@ -242,10 +286,20 @@ class AgentGraph(private val app: Application) {
     private fun leaveApprovalScreen() {
         foregroundActivity?.get()?.let { activity -> activity.runOnUiThread { activity.moveTaskToBack(true) } }
     }
+    /** Stop one chat's run, as its Stop button does. */
+    fun stopChat(id: String) {
+        runCoordinator.stop(id)
+        if (id == voiceConversation.sessionId.value) {
+            runCoordinator.endVoice()
+            scope.launch { runCatching { voice.stop() } }
+        }
+    }
     /** The resumed activity, if any, so an approval can step out of the way. */
     @Volatile var foregroundActivity: java.lang.ref.WeakReference<android.app.Activity>? = null
     /** "Always allow" answers to send approvals, signed so the agent cannot add its own. */
     val sendGrants = KeystoreSendGrantStore(app)
+    /** Each chat's permission level, signed so the agent cannot give itself full access. */
+    val permissions = KeystorePermissionStore(app)
     val connectionGrants = KeystoreConnectionGrantStore(app)
     val connectTransport = dev.androidagent.connect.AndroidConnectTransport(app)
     val connectedApps = ConnectedAppsController(app, connectTransport, connectionGrants, scope)
@@ -254,9 +308,58 @@ class AgentGraph(private val app: Application) {
     val knowledge = KnowledgeStore(KnowledgeStore.directoryIn(runtime.homeDirectory))
     val knowledgeTools = KnowledgeToolGateway(knowledge)
     val runtimePermissions = RuntimePermissionBroker(app)
-    val capabilityTools = AndroidCapabilityTools(app) { requested ->
-        runtimePermissions.request(requested)
+    /** Live notifications and media sessions, read through the automations listener. */
+    private val notificationAccess = dev.androidagent.automations.AndroidNotificationAccess(app)
+    val capabilityTools = AndroidCapabilityTools(
+        app,
+        requestRuntimePermissions = { requested -> runtimePermissions.request(requested) },
+        notifications = notificationAccess,
+        media = notificationAccess,
+        // SMS, calls and notification replies leave the phone: same approval as a chat-app send.
+        authorizeSend = { request, dispatch -> runCoordinator.authorizeSend(request, dispatch) },
+        // Settings writes, event deletes and notification action buttons.
+        authorizeChange = { request, dispatch -> runCoordinator.authorizeLocalIntent(request, dispatch) },
+    )
+    /**
+     * The one gateway saved panels reach: its own instance, armed once and
+     * never part of a run, so Stop and a run's revoke neither break a widget
+     * nor let a panel borrow a run's grants. It asks for nothing: sends,
+     * settings writes and runtime permissions are all denied here.
+     */
+    private val panelTools = AndroidCapabilityTools(app, media = notificationAccess).also {
+        it.beginRun("saved-panels", File(app.filesDir, "saved-panels"))
     }
+    /** Panels that outlive their turn: floating cards, widgets and notifications. */
+    val panels = dev.androidagent.core.PanelHost(
+        CoroutineScope(scope.coroutineContext + Dispatchers.Default),
+        dev.androidagent.app.panels.KeystoreSavedPanelVault(app),
+        sessions,
+        invoke = { name, arguments -> withContext(Dispatchers.IO) { panelTools.invoke(name, arguments) } },
+        checkCall = { tool, arguments ->
+            when {
+                panelTools.definitions.none { it.name == tool } -> "$tool is not a tool a saved panel can reach."
+                // The same guard a run uses: anything that may take the screen needs Mike and the overlay.
+                panelTools.needsControl(tool, arguments) -> "$tool can take the screen, so it cannot run without Mike."
+                else -> null
+            }
+        },
+        runActive = { ::runCoordinator.isInitialized && runCoordinator.anyActive || voice.state.value.active },
+        screenOn = { app.getSystemService(android.os.PowerManager::class.java)?.isInteractive != false },
+        stateVault = dev.androidagent.app.panels.KeystoreSavedPanelVault.forState(app),
+        zone = { java.time.ZoneId.systemDefault() },
+        startTurn = { origin, prompt, displayPrompt ->
+            // One active run per phone: an ask_mike tap never steers or queues behind a running chat.
+            if (::runCoordinator.isInitialized && runCoordinator.anyActive || voice.state.value.active) {
+                "Mike is busy. Try again when he has finished."
+            } else {
+                runCatching {
+                    val id = origin?.takeIf { sessions.getSession(it) != null }
+                        ?: sessions.createSession().id.also(permissions::startChat)
+                    queue.submit(dev.androidagent.core.QueuedTurn(sessionId = id, prompt = prompt, displayPrompt = displayPrompt))
+                }.fold(onSuccess = { null }, onFailure = { it.message ?: "Could not ask Mike." })
+            }
+        },
+    )
     private val workflowCalls = WorkflowCallRegistry(
         listOf(
             WorkflowCallMetadata(
@@ -265,17 +368,24 @@ class AgentGraph(private val app: Application) {
             ),
             WorkflowCallMetadata(
                 name = "calendar",
-                readOnlyOperations = setOf("permission_status", "list", "get"),
+                readOnlyOperations = setOf("permission_status", "list", "get", "calendars"),
+            ),
+            WorkflowCallMetadata(
+                name = dev.androidagent.devicetools.SystemPolicy.TOOL,
+                readOnlyOperations = dev.androidagent.devicetools.SystemPolicy.READ_ONLY,
             ),
             WorkflowCallMetadata(
                 name = "files_media",
                 readOnlyOperations = setOf(
                     "permission_status", "list", "search", "info", "ws_list", "ws_read_text",
+                    "folders", "folder_list",
                 ),
             ),
             WorkflowCallMetadata(
                 name = "communications",
-                readOnlyOperations = setOf("notification_access_status"),
+                readOnlyOperations = setOf(
+                    "notification_access_status", "list_notifications", "read_sms", "read_call_log",
+                ),
             ),
             WorkflowCallMetadata(
                 name = "apps_settings",
@@ -311,6 +421,8 @@ class AgentGraph(private val app: Application) {
     val automations = AutomationLibrary(AutomationLibrary.directoryIn(runtime.homeDirectory))
     /** Read by the panel to say when each rule last ran; written only by the host. */
     val automationJournal = AutomationJournal(AutomationJournal.fileIn(runtime.homeDirectory))
+    /** Named places for place triggers. */
+    val automationPlaces = dev.androidagent.core.AutomationPlaces(dev.androidagent.core.AutomationPlaces.fileIn(runtime.homeDirectory))
     private val automationActions = AndroidAutomationActions(
         context = app,
         coordinator = { runCoordinator },
@@ -341,6 +453,9 @@ class AgentGraph(private val app: Application) {
         deviceState = { if (::automationHost.isInitialized) automationHost.readDeviceState() else emptyMap() },
         supportedDeviceStates = { if (::automationHost.isInitialized) automationHost.supportedDeviceStates() else emptySet() },
         liveDeviceSnapshot = { if (::automationHost.isInitialized) automationHost.deviceSnapshot() else dev.androidagent.core.AutomationDeviceSnapshot() },
+        places = automationPlaces,
+        currentLocation = { if (::automationHost.isInitialized) automationHost.currentLocation() else null },
+        insidePlaces = { if (::automationHost.isInitialized) automationHost.insidePlaces() else emptySet() },
     )
     /** What the computers tool asks the screen to show; the view model clears it. */
     val computerRequests = kotlinx.coroutines.flow.MutableStateFlow<dev.androidagent.remote.ComputerUiRequest?>(null)
@@ -388,6 +503,9 @@ class AgentGraph(private val app: Application) {
                 )
             }
         }
+    }, shareFile = { file ->
+        // Upload: the page reads a chat file through the app's own provider, never a raw path.
+        androidx.core.content.FileProvider.getUriForFile(app, "${app.packageName}.files", file)
     })
     private fun connectedTools(): dev.androidagent.core.ConnectedAppsGateway {
         lateinit var gateway: dev.androidagent.core.ConnectedAppsGateway
@@ -409,8 +527,14 @@ class AgentGraph(private val app: Application) {
         return gateway
     }
     private fun runTools(): CompositeDeviceToolGateway = CompositeDeviceToolGateway(
-        listOf(dev.androidagent.web.WebToolGateway(browserHost) { android.util.Log.i("MikeBrowserTiming", it) }, workflowTools, knowledgeTools, automationTools,
-            computerTools, copyFiles, dev.androidagent.core.ChatToolGateway(), connectedTools(), capabilityTools, a11yTools, adbTools),
+        listOf(dev.androidagent.web.WebToolGateway(browserHost) { android.util.Log.i("MikeBrowserTiming", it) }, workflowTools, knowledgeTools,
+            dev.androidagent.core.UserMemoryToolGateway(userMemory), automationTools,
+            computerTools, copyFiles, dev.androidagent.core.ChatToolGateway(), connectedTools(),
+            dev.androidagent.core.connections.AccountReadGateway(phoneEngine) {
+                val active = accountConnections.state.value.active
+                "Account connections (read only): ${active.count { it.engine == dev.androidagent.core.EngineKind.CODEX }} ChatGPT, " +
+                    "${active.count { it.engine == dev.androidagent.core.EngineKind.CLAUDE }} Claude (Claude chats on this phone)"
+            }, capabilityTools, a11yTools, adbTools),
         runtimeVersions = {
             val claude = claudeHost.updates.activePin.version.takeIf {
                 claudeHost.installState.value.phase == dev.androidagent.runtime.ClaudeInstallPhase.INSTALLED
@@ -447,10 +571,15 @@ class AgentGraph(private val app: Application) {
     val openChat = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     /** A question a chat asked while its card is not on screen goes to the notification shade. */
     val questions: QuestionNotifier
+    /** Running chats, approvals and finished chats in the notification shade. */
+    val sessionNotices: SessionNotifier
     /** Every chat's run: several at once, with the phone to one of them at a time. */
     val coordinator: AgentRuns
         get() = runCoordinator
     val queue: SessionRunQueue
+    /** Where saved panels are drawn: the floating card, notifications and the widget. */
+    lateinit var panelSurfaces: dev.androidagent.app.panels.SavedPanelSurfaces
+        private set
     /** Chats that stopped at a usage limit, and what each does about it. */
     lateinit var limitRecovery: dev.androidagent.core.UsageLimitRecovery
         private set
@@ -459,13 +588,14 @@ class AgentGraph(private val app: Application) {
     /** A switch made outside Settings finished, with the new live account's id; the screen reads it again. */
     val accountSwitched = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 4)
     /** The live voice conversation, shared by the chat screen and the assistant panel. */
-    val voiceConversation = VoiceConversation(scope, sessions, engine, voice, tools) { runCoordinator }
+    val voiceConversation = VoiceConversation(scope, sessions, engine, voice, tools, { runCoordinator }, userMemory = userMemory::voiceMemoryText)
     init {
         scope.launch {
             A11yServiceHandle.service.collect { overlay.refreshWindowHost() }
         }
-        // Any process start (boot, update, an alarm) re-arms the next window start.
+        // Any process start (boot, update, an alarm) re-arms scheduled background work.
         scope.launch(Dispatchers.IO) { runCatching { usageWindows.rearm() } }
+        scope.launch(Dispatchers.IO) { runCatching { memoryConsolidation.rearm() } }
         runCoordinator = AgentRuns(scope, engine, onStopSession = { id ->
             if (::limitRecovery.isInitialized) {
                 if (id == null) limitRecovery.stop()
@@ -488,8 +618,16 @@ class AgentGraph(private val app: Application) {
                 chatMedia = { address, workspace -> copyFiles.chatMedia(address, workspace) },
                 chatTitles = chatTitles,
                 sessionAgents = { sessionAgents },
+                // A delegated chat works for the chat that started it, with that chat's level.
+                fullAccess = { chat -> permissions.isFull(chat) || runCoordinator.ancestorsOf(chat).any(permissions::isFull) },
+                panelHost = panels,
             )
         })
+        panelSurfaces = dev.androidagent.app.panels.SavedPanelSurfaces(
+            app, scope, panels, runStates = runCoordinator.sessionStates, appInFront = appInFront,
+        )
+        panels.start()
+        panelSurfaces.start()
         val childSetup = SessionAgentSetup(sessions, remote, phoneEngine, claudeEngine)
         sessionAgents = dev.androidagent.core.SessionAgents(sessions, scope,
             runner = { dev.androidagent.core.RunsSessionAgentRunner(runCoordinator) },
@@ -504,7 +642,7 @@ class AgentGraph(private val app: Application) {
                 val state = runCoordinator.stateOf(source)
                 when {
                     chat == null || !allowed() -> true
-                    state?.approval != null || state?.question != null || state?.phase == dev.androidagent.core.RunPhase.STOPPING -> false
+                    state?.waitingForUser == true || state?.phase == dev.androidagent.core.RunPhase.STOPPING -> false
                     voiceConversation.sessionId.value == source -> voiceConversation.deliverChildUpdates(source, updates, allowed)
                     else -> runCoordinator.deliverAgentContext(chat, dev.androidagent.core.SessionAgentUpdate.prompt(updates), allowed)
                 }
@@ -520,6 +658,9 @@ class AgentGraph(private val app: Application) {
                 val source = runCoordinator.ancestorsOf(child).lastOrNull()
                 if (source == null) -1 else runCoordinator.family(source).indexOf(child).takeIf { it >= 0 } ?: Int.MAX_VALUE
             },
+        )
+        sessionNotices = SessionNotifier(app, scope, runCoordinator, sessions, appInFront, openChat,
+            owner = { child -> runCoordinator.ancestorsOf(child).lastOrNull() ?: child },
         )
         queue = SessionRunQueue(
             scope,
@@ -555,6 +696,7 @@ class AgentGraph(private val app: Application) {
             actions = automationActions,
             scope = scope,
             agentAvailable = { runCoordinator.available.value },
+            places = automationPlaces,
         )
         // Alarms do not survive a restart, and the rules were only read just
         // now, so the first arming happens here rather than at the first event.

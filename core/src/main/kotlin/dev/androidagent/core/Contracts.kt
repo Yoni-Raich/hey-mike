@@ -153,13 +153,61 @@ interface RecoverableConnection {
 
 /** Which agent engine runs a turn. A chat can change it between turns. */
 @Serializable
-enum class EngineKind { CODEX, CLAUDE }
+enum class EngineKind { CODEX, CLAUDE, ANTIGRAVITY }
 
-/** The engine's short name in the app's own words: "Codex" or "Claude". */
+/** The engine's short name in the app's own words: "Codex", "Claude", or "Antigravity". */
 val EngineKind.label: String
     get() = when (this) {
         EngineKind.CODEX -> "Codex"
         EngineKind.CLAUDE -> "Claude"
+        EngineKind.ANTIGRAVITY -> "Antigravity"
+    }
+
+/** Intrinsic capabilities of an [EngineKind] shared across core, remote and UI. */
+data class EngineCapabilities(
+    val supportsPlanMode: Boolean,
+    val supportsCompact: Boolean,
+    val supportsSteer: Boolean,
+    val requiresComputer: Boolean,
+    val supportsDefaultEngine: Boolean,
+    val supportsPersistedChoice: Boolean,
+    val usesDisplayNames: Boolean,
+    val defaultModelId: String? = null,
+    val defaultModelLabel: String? = null,
+)
+
+/** Capability descriptor for each engine, replacing scattered engine-kind branches. */
+val EngineKind.capabilities: EngineCapabilities
+    get() = when (this) {
+        EngineKind.CODEX -> EngineCapabilities(
+            supportsPlanMode = true,
+            supportsCompact = true,
+            supportsSteer = true,
+            requiresComputer = false,
+            supportsDefaultEngine = true,
+            supportsPersistedChoice = true,
+            usesDisplayNames = false,
+        )
+        EngineKind.CLAUDE -> EngineCapabilities(
+            supportsPlanMode = true,
+            supportsCompact = true,
+            supportsSteer = true,
+            requiresComputer = false,
+            supportsDefaultEngine = true,
+            supportsPersistedChoice = true,
+            usesDisplayNames = true,
+        )
+        EngineKind.ANTIGRAVITY -> EngineCapabilities(
+            supportsPlanMode = false,
+            supportsCompact = false,
+            supportsSteer = false,
+            requiresComputer = true,
+            supportsDefaultEngine = false,
+            supportsPersistedChoice = false,
+            usesDisplayNames = true,
+            defaultModelId = "antigravity",
+            defaultModelLabel = "Computer default",
+        )
     }
 
 /**
@@ -167,14 +215,15 @@ val EngineKind.label: String
  *
  * The binary is downloaded at first run and never bundled or patched. The
  * host owns the loader, the private config dir, the network proxy and the
- * environment; engines only pass `claude` arguments.
+ * environment. Engines pass `claude` arguments, and the host adds a chat's
+ * earlier turns to a transcript when asked ([extendTranscript]).
  */
 interface ClaudeProcessHost {
     /** Changes when new chat processes will use a different runtime. Existing turns keep their process. */
     val runtimeIdentity: String get() = ""
     /** Install state of the active binary; READY once it is present and verified. */
     val status: StateFlow<RuntimeStatus>
-    /** Private `HOME` for `claude`. `CLAUDE_CONFIG_DIR` lives below it; the app never reads its files. */
+    /** Private `HOME` for `claude`. `CLAUDE_CONFIG_DIR` lives below it; the app never reads its sign-in files. */
     val homeDirectory: File
     /** Explicit first installation, or use an already verified active build. */
     suspend fun prepare()
@@ -182,6 +231,12 @@ interface ClaudeProcessHost {
     suspend fun start(args: List<String>, workingDirectory: File, extraEnv: Map<String, String> = emptyMap()): Process
     /** Stop every process this host started. */
     suspend fun stopAll()
+    /**
+     * Append [records] to Claude Code's transcript of [sessionId], where
+     * `claude` runs; see [ClaudeTranscript.extend]. False when this host
+     * cannot, and the chat gets its earlier turns as text instead.
+     */
+    suspend fun extendTranscript(workingDirectory: String, sessionId: String, records: List<String>): Boolean = false
 }
 
 data class ToolDefinition(val name: String, val description: String, val inputSchema: JsonObject)
@@ -252,6 +307,25 @@ data class TokenUsage(
 )
 data class UsageLimit(val name: String, val usedPercent: Double?, val resetsAt: Long? = null, val windowMinutes: Long? = null)
 /**
+ * One banked rate-limit reset: a credit the plan granted that clears the
+ * account's windows when redeemed. [grantedAt] and [expiresAt] are epoch
+ * seconds; an unused credit is lost at [expiresAt].
+ */
+data class ResetCredit(val id: String, val title: String? = null, val grantedAt: Long? = null, val expiresAt: Long? = null)
+
+/** The resets an account has banked and not used yet, soonest to expire first. */
+data class ResetCredits(val available: Int, val credits: List<ResetCredit> = emptyList()) {
+    /** Only the credits that have not expired by [nowSeconds]. */
+    fun current(nowSeconds: Long): ResetCredits {
+        val kept = credits.filter { it.expiresAt == null || it.expiresAt > nowSeconds }
+        val lost = credits.size - kept.size
+        return ResetCredits((available - lost).coerceAtLeast(kept.size), kept)
+    }
+
+    /** The credit that expires first, or null when none says when. */
+    val nextToExpire: ResetCredit? get() = credits.filter { it.expiresAt != null }.minByOrNull { it.expiresAt!! }
+}
+/**
  * Where one run's wall clock went.
  *
  * [toolMs] is device time only and [approvalMs] is a person deciding, so the
@@ -273,14 +347,29 @@ data class RunMetrics(
 }
 
 sealed interface EngineEvent {
-    data class TurnStarted(val threadId: String, val turnId: String) : EngineEvent
+    data class TurnStarted(val threadId: String, val turnId: String,
+        /**
+         * Set when the engine started this turn by itself, with no message from
+         * the app: what woke it, such as a background task that finished. The
+         * app gives such a turn a run of its own, so it is shown and can be stopped.
+         */
+        val wake: String? = null) : EngineEvent
     data class TextDelta(val text: String, val threadId: String? = null, val turnId: String? = null, val itemId: String? = null) : EngineEvent
     data class MessageCompleted(val text: String, val threadId: String, val turnId: String, val itemId: String, val phase: String? = null) : EngineEvent
-    data class UsageChanged(val threadId: String?, val usage: TokenUsage? = null, val limits: List<UsageLimit>? = null) : EngineEvent
+    data class UsageChanged(
+        val threadId: String?,
+        val usage: TokenUsage? = null,
+        val limits: List<UsageLimit>? = null,
+        /** Banked resets, when the engine said; null leaves the last known count alone. */
+        val resetCredits: ResetCredits? = null,
+    ) : EngineEvent
     data class GeneratedImage(val threadId: String, val turnId: String, val itemId: String, val base64: String, val savedPath: String?) : EngineEvent
     data class ToolCall(val requestId: String, val name: String, val arguments: JsonObject, val threadId: String? = null, val turnId: String? = null) : EngineEvent
     data class Approval(val requestId: String, val method: String, val details: JsonObject, val threadId: String? = null, val turnId: String? = null) : EngineEvent
-    /** The server cancelled or otherwise settled this exact pending request. */
+    /**
+     * The server cancelled or otherwise settled this exact pending request:
+     * an approval, or a tool call the app has not answered yet.
+     */
     data class ApprovalResolved(val requestId: String, val threadId: String?, val turnId: String?) : EngineEvent
     data class Activity(val text: String, val threadId: String? = null, val turnId: String? = null,
         /** Transport progress may span turns, but must be scoped to its own threads. */
@@ -292,7 +381,9 @@ sealed interface EngineEvent {
     ) : EngineEvent
     data class TurnFinished(val status: String, val error: String? = null, val threadId: String? = null, val turnId: String? = null,
         /** The turn stopped because the account is out of usage, as the engine itself said. */
-        val limitReached: LimitReached? = null) : EngineEvent
+        val limitReached: LimitReached? = null,
+        /** Work the turn left running in the background, one description each; it may wake the chat again. */
+        val backgroundTasks: List<String> = emptyList()) : EngineEvent
     data class AccountChanged(val status: AccountStatus) : EngineEvent
     data object SkillsChanged : EngineEvent
     data class Failure(val message: String, val threadId: String? = null, val turnId: String? = null,
@@ -410,6 +501,13 @@ interface AgentEngine {
      * summary is in place, with the sizes the engine reported, if it did.
      */
     suspend fun compact(threadId: String): CompactResult? = throw UnsupportedOperationException("This engine cannot compact a chat.")
+    /**
+     * Add what [threadId] missed in this chat to its history as its own turns,
+     * before its next turn: the way a model switch within one engine keeps the
+     * conversation. False when this engine or thread cannot; the caller then
+     * puts the [ChatHandoff] text before the prompt instead.
+     */
+    suspend fun seedHistory(threadId: String, turns: List<HandoffTurn>): Boolean = false
     suspend fun steer(threadId: String, turnId: String, prompt: String)
     suspend fun interrupt(threadId: String, turnId: String)
     suspend fun answerTool(requestId: String, result: ToolResult)
@@ -487,10 +585,21 @@ interface RealtimeVoiceEngine {
 }
 
 enum class RunPhase { IDLE, STARTING, THINKING, TOOL, CONTROLLING, STOPPING, ERROR }
+/** A live user gate, independent of the engine/tool phase. Stop and terminal phases close it. */
+enum class RunInteraction { NONE, APPROVAL, QUESTION, PANEL }
+/**
+ * How a run ended. Code reads this; [RunState.status] is text for the user and
+ * may be reworded. [UNKNOWN] means the work may have happened: inspect, never replay.
+ */
+enum class RunOutcome { COMPLETED, FAILED, STOPPED, UNKNOWN }
 data class RunState(
     val phase: RunPhase = RunPhase.IDLE, val sessionId: String? = null, val status: String = "Ready", val controlling: Boolean = false, val approval: EngineEvent.Approval? = null, val toolName: String? = null,
     /** What the agent asked with `ask_user` and is waiting on. */
     val question: UserQuestion? = null,
+    /** The panel Mike showed with `show_ui` and is waiting on. */
+    val panel: AgentPanel? = null,
+    /** Live state of [panel]'s action tiles, by action id. */
+    val panelActions: Map<String, PanelActionState> = emptyMap(),
     /** This source screen shows a child run; its own composer can start a new turn. */
     val delegated: Boolean = false,
     /** False when local Stop could not confirm remote interruption or connection shutdown. */
@@ -501,8 +610,33 @@ data class RunState(
     val runId: String? = null,
     /** The run ended at a usage limit of [engine][LimitReached], not on an ordinary error. */
     val limit: LimitReached? = null,
+    /** The user's Stop or an engine interruption ended this run, not its own last step. */
+    val stopped: Boolean = false,
 ) {
     val active: Boolean get() = phase !in setOf(RunPhase.IDLE, RunPhase.ERROR)
+
+    /** Null while the run is live, and for a chat that has not run. An unconfirmed result outranks the rest. */
+    val outcome: RunOutcome? get() = when {
+        active -> null
+        outcomeUnknown || stopConfirmed == false -> RunOutcome.UNKNOWN
+        phase == RunPhase.ERROR -> RunOutcome.FAILED
+        stopped -> RunOutcome.STOPPED
+        runId == null -> null
+        else -> RunOutcome.COMPLETED
+    }
+
+    /** Shared precedence for UI and agent status; retained payloads are not live requests. */
+    val interaction: RunInteraction get() = when {
+        !active || phase == RunPhase.STOPPING -> RunInteraction.NONE
+        approval != null -> RunInteraction.APPROVAL
+        question != null -> RunInteraction.QUESTION
+        panel != null -> RunInteraction.PANEL
+        else -> RunInteraction.NONE
+    }
+    val waitingForUser: Boolean get() = interaction != RunInteraction.NONE
+    val pendingApproval: EngineEvent.Approval? get() = approval.takeIf { interaction == RunInteraction.APPROVAL }
+    val pendingQuestion: UserQuestion? get() = question.takeIf { interaction == RunInteraction.QUESTION }
+    val pendingPanel: AgentPanel? get() = panel.takeIf { interaction == RunInteraction.PANEL }
 
     /**
      * The tool the run is executing right now, or null when it is doing

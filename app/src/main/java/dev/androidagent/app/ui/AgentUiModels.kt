@@ -114,6 +114,8 @@ data class AgentUiState(
     val queuePaused: Boolean = false,
     val tokenUsage: dev.androidagent.core.TokenUsage? = null,
     val usageLimits: List<dev.androidagent.core.UsageLimit> = emptyList(),
+    /** When the shown quota was last read, for engines whose quota comes from a cached reading (Claude, Antigravity). */
+    val usageReadAtMillis: Long? = null,
     val adbStatus: AdbStatus = AdbStatus(),
     val a11yStatus: A11yStatus = A11yStatus(declaredEnabled = false, connected = false),
     val permissions: DevicePermissions = DevicePermissions(),
@@ -131,12 +133,17 @@ data class AgentUiState(
     val accountStatus: AccountStatus? = null,
     /** Every Codex sign-in saved on this phone and which one is live. */
     val savedAccounts: dev.androidagent.core.AccountVaultState = dev.androidagent.core.AccountVaultState(),
+    /** Banked Codex resets by saved account id, as each account last reported them. */
+    val resetCredits: Map<String, dev.androidagent.core.ResetCredits> = emptyMap(),
+    /** Resets banked on the open chat's Antigravity sign-in, from its last `/usage` reading. */
+    val antigravityResetCredits: dev.androidagent.core.ResetCredits? = null,
     /** An account switch is stopping and restarting Codex. */
     val isSwitchingAccount: Boolean = false,
     /** Starting each account's 5-hour window by itself when the last one ends. */
     val usageWindows: UsageWindowsUi = UsageWindowsUi(),
     val availableModels: List<String> = emptyList(),
     val modelCatalog: List<AgentModel> = emptyList(),
+    val antigravityCatalogStatus: String? = null,
     val availableSkills: List<AgentSkill> = emptyList(),
     /** What the open chat's engine itself answers behind `/`; empty for Codex. */
     val availableCommands: List<AgentCommand> = emptyList(),
@@ -146,6 +153,8 @@ data class AgentUiState(
     val longContext: Boolean = true,
     /** Turns sent from the composer run in Codex plan mode. */
     val planMode: Boolean = false,
+    /** The open chat has full access: what Mike would ask about in it is allowed without asking. */
+    val fullAccess: Boolean = false,
     val voiceState: VoiceState = VoiceState(),
     val voiceSessionId: String? = null,
     /** Browse and type in child chats while the source voice conversation keeps talking. */
@@ -249,6 +258,14 @@ data class AgentUiState(
      * can pick, and picking one of another engine moves the chat to it.
      */
     val activeEngine: EngineKind = EngineKind.CODEX,
+    /**
+     * A model of the other engine picked while the chat ran: [selectedModel]
+     * is that engine's, the chat still runs on [activeEngine], and it moves
+     * when it is free. Null otherwise.
+     */
+    val nextEngine: EngineKind? = null,
+    /** The open chat's model or level was changed while it ran; the change is for its next message. */
+    val nextModelPicked: Boolean = false,
     /** The engine a new chat starts on, chosen in onboarding or Settings. */
     val defaultEngine: EngineKind = EngineKind.CODEX,
     /** Claude subscription setup. [accountStatus] stays the Codex sign-in. */
@@ -257,7 +274,10 @@ data class AgentUiState(
     val limits: ChatLimits = ChatLimits(),
     /** The sheet that sets what the open chat does at a usage limit. */
     val isLimitPlanOpen: Boolean = false,
-)
+) {
+    /** The engine of [selectedModel], which the next message runs on. */
+    val selectedEngine: EngineKind get() = nextEngine ?: activeEngine
+}
 
 /** An account or provider a chat can run as, offered when it hits a usage limit. */
 data class LimitOption(
@@ -347,6 +367,8 @@ data class AgentUiActions(
     val onRemoveAttachment: (String) -> Unit = {},
     val onSend: (String, List<PendingAttachment>) -> Unit = { _, _ -> },
     val onSteer: (String) -> Unit = {},
+    /** A message for after the running turn, as a turn of its own, with its attachments. */
+    val onQueue: (String, List<PendingAttachment>) -> Unit = { _, _ -> },
     val onStop: () -> Unit = {},
     val onStopSession: (String) -> Unit = {},
     val onBrowseVoiceChats: () -> Unit = {},
@@ -405,6 +427,7 @@ data class AgentUiActions(
     val onRefreshModels: () -> Unit = {},
     val onReasoningEffortSelected: (String?) -> Unit = {},
     val onLongContextChanged: (Boolean) -> Unit = {},
+    val onFullAccessChanged: (Boolean) -> Unit = {},
     val onRenameSession: (sessionId: String, title: String) -> Unit = { _, _ -> },
     val onCompact: () -> Unit = {},
     /** Open or close the sheet that sets what this chat does at a usage limit. */
@@ -444,6 +467,12 @@ data class AgentUiActions(
     val onApproval: (requestId: String, allow: Boolean) -> Unit = { _, _ -> },
     /** The user's answer to an `ask_user` question; null when they skip it. */
     val onAnswerQuestion: (questionId: String, answer: String?) -> Unit = { _, _ -> },
+    /** A `show_ui` panel's answer: the button tapped (null when closed) and what was filled in. */
+    val onAnswerPanel: (panelId: String, button: String?, values: Map<String, String>) -> Unit = { _, _, _ -> },
+    /** A tap on a panel's action tile: the app runs its tool call at once. */
+    val onPanelAction: (panelId: String, actionId: String, turnOn: Boolean) -> Unit = { _, _, _ -> },
+    /** The user let go of a live slider: the app runs its tool call with this value. */
+    val onPanelSlider: (panelId: String, sliderId: String, value: Double) -> Unit = { _, _, _ -> },
     /** Allow a send and remember it for this contact or this whole app. */
     val onApproveAlways: (requestId: String, scope: dev.androidagent.core.ApprovalScope) -> Unit = { _, _ -> },
     val onRemoveSendGrant: (dev.androidagent.core.SendGrant) -> Unit = {},

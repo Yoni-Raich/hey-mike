@@ -23,6 +23,7 @@ package dev.androidagent.engineclaude
 import dev.androidagent.core.AdbStatus
 import dev.androidagent.core.DeviceCapabilities
 import dev.androidagent.core.EngineEvent
+import dev.androidagent.core.HandoffTurn
 import dev.androidagent.core.RuntimePhase
 import dev.androidagent.core.RuntimeStatus
 import dev.androidagent.core.ToolDefinition
@@ -405,6 +406,24 @@ class ClaudeCodeEngineTest {
         assertFalse(first.isAlive)
     }
 
+    @Test fun earlierTurnsGoToTheTranscriptAndANewSessionResumesIt() = runBlocking {
+        val engine = engine()
+        val id = engine.openSession(workspace, null, "sonnet", emptyList())
+        assertTrue(engine.seedHistory(id, listOf(HandoffTurn(HandoffTurn.USER, "My dog is Pilpel"), HandoffTurn(HandoffTurn.ASSISTANT, "Got it"))))
+        assertEquals(2, host.transcripts!!.getValue(id).size)
+        engine.startTurn(id, "What is my dog called?", emptyList(), null, null, DeviceCapabilities(), null)
+        assertEquals(id, host.chats().single().after("--resume"))
+    }
+
+    @Test fun aHostThatCannotWriteTheTranscriptLeavesTheTextHandoff() = runBlocking {
+        host.transcripts = null
+        val engine = engine()
+        val id = engine.openSession(workspace, null, "sonnet", emptyList())
+        assertFalse(engine.seedHistory(id, listOf(HandoffTurn(HandoffTurn.USER, "hi"))))
+        engine.startTurn(id, "hello", emptyList(), null, null, DeviceCapabilities(), null)
+        assertEquals(id, host.chats().single().after("--session-id"))
+    }
+
     @Test fun anEffortChangeRestartsTheChatWithResume() = runBlocking {
         val engine = engine()
         val (id, _) = engine.begin(effort = "high")
@@ -664,6 +683,34 @@ class ClaudeCodeEngineTest {
         assertEquals(2, host.chats().size)
         assertEquals(id, fresh.after("--resume"))
         fresh.nextFrame { it.type() == "user" }
+        fresh.send(result())
+    }
+
+    @Test fun brokenInputIsNotReplayedAndTheFollowingMessageResumesTheChat() = runBlocking {
+        val engine = engine()
+        val (id, turn) = engine.begin()
+        val old = host.chats().single()
+        old.nextFrame { it.type() == "user" }
+        old.send(result())
+        awaitEvent<EngineEvent.TurnFinished> { it.turnId == turn }
+        old.breakInput()
+        assertTrue(old.isAlive)
+
+        try {
+            engine.startTurn(id, "delivery uncertain", emptyList())
+            fail("The broken write should fail")
+        } catch (expected: IllegalStateException) {
+            assertTrue(expected.message.orEmpty().contains("not running"))
+        }
+        assertEquals("A failed write must not be replayed", 1, host.chats().size)
+
+        engine.startTurn(id, "new message", emptyList())
+        val fresh = host.chats().last()
+        assertEquals(2, host.chats().size)
+        assertEquals(id, fresh.after("--resume"))
+        val sent = fresh.nextFrame { it.type() == "user" }.toString()
+        assertTrue(sent.contains("new message"))
+        assertFalse(sent.contains("delivery uncertain"))
         fresh.send(result())
     }
 

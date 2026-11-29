@@ -13,6 +13,24 @@ import java.io.File
 /** Several chats at once: each runs on its own, and the phone goes to one of them at a time. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class AgentRunsTest {
+    @Test fun sourceStopClosesTheDelegatedQuestionAndReplyRoute() = runTest {
+        val rig = Rig(this); runCurrent()
+        rig.runs.send("one", "Parent work")
+        rig.runs.sendChild("two", "one", "Child work"); runCurrent()
+        rig.engine.emit(EngineEvent.ToolCall("q", ChatTools.ASK,
+            buildJsonObject { put("question", "Which file?") }, "thread-two", "turn-thread-two"))
+        runCurrent()
+        val question = rig.runs.sourceState("one").pendingQuestion!!
+        assertEquals("Which file?", question.question)
+        rig.runs.stop("one")
+        val stopped = rig.runs.sourceState("one")
+        assertEquals(RunPhase.STOPPING, stopped.phase)
+        assertNull(stopped.question); assertNull(stopped.approval)
+        assertFalse(rig.runs.answerQuestionByReply("A", "one"))
+        assertFalse(rig.runs.answerQuestion(question.id, "A"))
+        runCurrent(); rig.close()
+    }
+
     @Test fun childMessageBeforeStartReplyIsRefusedWithoutReservingItsRetryKey() = runTest {
         val rig = Rig(this); runCurrent()
         rig.engine.startGates["thread-child1"] = CompletableDeferred()
@@ -111,6 +129,50 @@ class AgentRunsTest {
         assertFalse("thread-one" in rig.engine.started)
         rig.close()
     }
+    @Test fun aTurnTheEngineStartsByItselfRunsVisiblyInItsChat() = runTest {
+        val rig = Rig(this); runCurrent()
+        rig.store.sessions.value = rig.store.sessions.value.map { if (it.id == "one") it.copy(engineThreadId = "claude-one") else it }
+        rig.engine.emit(EngineEvent.TurnStarted("claude-one", "wake-1", wake = "Background command \"Wait for CI\" completed")); runCurrent()
+        assertTrue(rig.runs.stateOf("one")!!.active)
+        assertEquals("Background command \"Wait for CI\" completed", rig.store.messages.single { it.sessionId == "one" && it.role == "note" }.text)
+        rig.engine.emit(EngineEvent.ToolCall("read", "read_ui", buildJsonObject {}, "claude-one", "wake-1")); runCurrent()
+        assertEquals(listOf("read"), rig.engine.answered)
+        assertNotEquals(false, rig.engine.results["read"]?.success)
+        rig.engine.emit(EngineEvent.TextDelta("CI passed", "claude-one", "wake-1", "a")); runCurrent()
+        rig.engine.emit(EngineEvent.TurnFinished("completed", threadId = "claude-one", turnId = "wake-1")); runCurrent()
+        advanceUntilIdle()
+        assertNull(rig.runs.stateOf("one"))
+        assertEquals(listOf("CI passed"), rig.store.assistant("one"))
+        rig.close()
+    }
+
+    @Test fun stoppingATurnTheEngineStartedInterruptsIt() = runTest {
+        val rig = Rig(this); runCurrent()
+        rig.store.sessions.value = rig.store.sessions.value.map { if (it.id == "two") it.copy(engineThreadId = "claude-two") else it }
+        rig.engine.emit(EngineEvent.TurnStarted("claude-two", "wake-2", wake = "A background task finished")); runCurrent()
+        rig.runs.stop("two"); runCurrent()
+        assertEquals(listOf("claude-two"), rig.engine.interrupted)
+        rig.close()
+    }
+
+    @Test fun aTurnTheEngineStartsForNoChatIsStopped() = runTest {
+        val rig = Rig(this); runCurrent()
+        rig.engine.emit(EngineEvent.TurnStarted("gone", "wake-3", wake = "A background task finished")); runCurrent()
+        assertEquals(listOf("gone"), rig.engine.interrupted)
+        assertTrue(rig.runs.sessionStates.value.values.none { it.active })
+        rig.close()
+    }
+
+    @Test fun aChatsBackgroundWorkIsNamedWhenItsTurnEnds() = runTest {
+        val rig = Rig(this); runCurrent()
+        rig.runs.send("three", "Watch CI"); runCurrent()
+        rig.engine.emit(EngineEvent.TurnFinished("completed", threadId = "thread-three", turnId = "turn-thread-three",
+            backgroundTasks = listOf("Wait for CI"))); runCurrent()
+        advanceUntilIdle()
+        assertTrue(rig.store.messages.any { it.sessionId == "three" && it.role == "system" && it.text.contains("Wait for CI") })
+        rig.close()
+    }
+
     @Test fun voiceReturnsTheScreenAtTheEndOfItsDelegatedTurn() = runTest {
         val rig = Rig(this)
         rig.runs.beginVoice("one", "voice-thread", rig.store.workspace("one"))
@@ -275,6 +337,7 @@ class AgentRunsTest {
         assertTrue(rig.runs.stateOf("three")!!.active)
         assertFalse(rig.engine.closed)
         assertEquals("Stopped", rig.runs.outcomes.value["two"]!!.status)
+        assertEquals(RunOutcome.STOPPED, rig.runs.outcomes.value["two"]!!.outcome)
         rig.close()
     }
 
@@ -758,6 +821,116 @@ class AgentRunsTest {
         runCurrent()
         assertEquals(listOf("thread-one"), rig.engine.started)
         assertEquals(listOf("B"), queue.turns.value.map { it.prompt })
+        rig.close()
+    }
+
+    private suspend fun Rig.finish(chat: String) {
+        engine.emit(EngineEvent.TurnFinished("completed", threadId = "thread-$chat", turnId = "turn-thread-$chat"))
+    }
+
+    @Test fun queuedTurnsWaitAsTheirOwnTurnsWhileSteeringReachesTheRunningOne() = runTest {
+        val rig = Rig(this)
+        rig.queue.submit(QueuedTurn(sessionId = "one", prompt = "A", model = "model-a"))
+        runCurrent()
+        rig.queue.enqueue(QueuedTurn(sessionId = "one", prompt = "B", model = "model-b", effort = "low"))
+        rig.queue.enqueue(QueuedTurn(sessionId = "one", prompt = "C", model = "model-c", effort = "high"))
+        rig.queue.submit(QueuedTurn(sessionId = "one", prompt = "D"))
+        runCurrent()
+        // Only D joins A; B and C wait, in order.
+        assertEquals(listOf("D"), rig.engine.steered)
+        assertEquals(listOf("A"), rig.engine.prompts)
+        assertEquals(listOf("B", "C"), rig.queue.turns.value.map { it.prompt })
+
+        rig.finish("one"); runCurrent()
+        assertEquals(listOf("A", "B"), rig.engine.prompts)
+        assertEquals(listOf("C"), rig.queue.turns.value.map { it.prompt })
+        rig.finish("one"); runCurrent()
+        assertEquals(listOf("A", "B", "C"), rig.engine.prompts)
+        // Each turn ran on the model it was queued with.
+        assertEquals(listOf("model-a", "model-b", "model-c"), rig.engine.openedModels)
+        assertEquals(listOf(null, "low", "high"), rig.engine.efforts)
+        assertEquals(listOf("D"), rig.engine.steered)
+        assertTrue(rig.queue.turns.value.isEmpty())
+        rig.close()
+    }
+
+    @Test fun aQueuedTurnForAnIdleChatStartsAtOnce() = runTest {
+        val rig = Rig(this)
+        rig.queue.enqueue(QueuedTurn(sessionId = "two", prompt = "Now"))
+        runCurrent()
+        assertEquals(listOf("Now"), rig.engine.prompts)
+        assertTrue(rig.queue.turns.value.isEmpty())
+        rig.close()
+    }
+
+    @Test fun stopHoldsWhatWasQueuedUntilResume() = runTest {
+        val rig = Rig(this)
+        rig.queue.submit(QueuedTurn(sessionId = "one", prompt = "A"))
+        runCurrent()
+        rig.queue.enqueue(QueuedTurn(sessionId = "one", prompt = "B"))
+        // What the Stop button does: hold the queue, then stop the run.
+        rig.queue.pause()
+        rig.runs.stop("one")
+        runCurrent()
+        assertNull(rig.runs.stateOf("one"))
+        assertEquals(listOf("A"), rig.engine.prompts)
+        assertEquals(listOf("B"), rig.queue.turns.value.map { it.prompt })
+        assertTrue(rig.queue.paused.value)
+
+        rig.queue.resume(); runCurrent()
+        assertEquals(listOf("A", "B"), rig.engine.prompts)
+        rig.close()
+    }
+
+    @Test fun aStopPressedWhileATurnIsPreparedHoldsThatTurnToo() = runTest {
+        val rig = Rig(this)
+        rig.queue.submit(QueuedTurn(sessionId = "one", prompt = "A"))
+        runCurrent()
+        val tapped = rig.queue.pauses
+        rig.queue.pause()
+        rig.runs.stop("one")
+        rig.queue.enqueue(QueuedTurn(sessionId = "one", prompt = "B"), seenPauses = tapped)
+        runCurrent()
+        assertEquals(listOf("A"), rig.engine.prompts)
+        assertEquals(listOf("B"), rig.queue.turns.value.map { it.prompt })
+        rig.close()
+    }
+
+    @Test fun anEarlierPauseDoesNotHoldATurnQueuedAfterIt() = runTest {
+        val rig = Rig(this)
+        // Stop pressed in some chat earlier; the queue stays paused until Resume.
+        rig.queue.pause()
+        rig.queue.submit(QueuedTurn(sessionId = "one", prompt = "A"))
+        runCurrent()
+        rig.queue.enqueue(QueuedTurn(sessionId = "one", prompt = "B"))
+        rig.finish("one"); runCurrent()
+        assertEquals(listOf("A", "B"), rig.engine.prompts)
+        rig.close()
+    }
+
+    @Test fun aQueuedTurnWithAPictureIsKeptForItsOwnTurn() = runTest {
+        val rig = Rig(this)
+        rig.queue.submit(QueuedTurn(sessionId = "one", prompt = "A"))
+        runCurrent()
+        rig.queue.enqueue(QueuedTurn(sessionId = "one", prompt = "Look", imagePaths = listOf("shot.png")))
+        runCurrent()
+        assertTrue(rig.engine.steered.isEmpty())
+        rig.finish("one"); runCurrent()
+        assertEquals(listOf("A", "Look"), rig.engine.prompts)
+        rig.close()
+    }
+
+    @Test fun startNeverSteersARunningChat() = runTest {
+        val rig = Rig(this)
+        rig.runs.send("one", "A")
+        runCurrent()
+        assertFalse(rig.runs.start(QueuedTurn(sessionId = "one", prompt = "B")))
+        runCurrent()
+        assertTrue(rig.engine.steered.isEmpty())
+        assertEquals(listOf("A"), rig.engine.prompts)
+        assertTrue(rig.runs.start(QueuedTurn(sessionId = "two", prompt = "C")))
+        runCurrent()
+        assertEquals(listOf("A", "C"), rig.engine.prompts)
         rig.close()
     }
 

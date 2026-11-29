@@ -84,6 +84,14 @@ class AgentCoordinator(
     private val chatMedia: (suspend (address: String, workspace: File) -> String)? = null,
     private val chatTitles: ChatTitleManager = ChatTitleManager(sessions, engine),
     private val sessionAgents: (() -> SessionAgents)? = null,
+    /**
+     * Whether the user gave this chat full access: every approval it would
+     * have asked for is answered Allow without a card. The host decides, and
+     * must keep the answer where the agent cannot write it.
+     */
+    private val fullAccess: (String) -> Boolean = { false },
+    /** Runs panels that outlive their turn; without it, show_ui refuses them. */
+    private val panelHost: PanelHost? = null,
     private val adbStatus: () -> AdbStatus = { AdbStatus() },
 ) : TurnRunner {
     // The card on the screen belongs to whichever run holds the phone. A chat
@@ -153,8 +161,13 @@ class AgentCoordinator(
     /** The agent's words already mirrored onto the overlay, so the same line is not resent. */
     private var overlaySpeech: String? = null
     private var pendingLocalApproval: PendingLocalApproval? = null
+    /** One accepted engine answer, claimed before asynchronous transport work starts. */
+    private var answeringApproval: ApprovalRequest? = null
     /** The `ask_user` call waiting for the user. Changed only under [lifecycleLock]. */
     private var pendingQuestion: PendingQuestion? = null
+    private var pendingPanel: PendingPanel? = null
+    /** Tool calls the engine waits on, by request id. Each is answered at most once. */
+    private val inFlightCalls = java.util.concurrent.ConcurrentHashMap<String, InFlightCall>()
     /** Where this run's tool calls work; the gateway is armed with it when the phone is taken. */
     private var runWorkspace: File? = null
     /** This run holds [PhoneShare.lease] and armed the gateway. Changed only under [lifecycleLock]. */
@@ -199,22 +212,34 @@ class AgentCoordinator(
         skill: AgentSkill?,
         planMode: Boolean,
         engineKind: EngineKind?,
-    ) = sendRequest(sessionId, prompt, images, model, reasoningEffort, skill, planMode, engineKind, null)
+    ) { sendRequest(sessionId, prompt, images, model, reasoningEffort, skill, planMode, engineKind, null) }
 
-    override fun send(turn: QueuedTurn) = sendRequest(turn.sessionId, turn.prompt, turn.imagePaths.map(::File),
-        turn.model, turn.effort, turn.skill, turn.planMode, turn.engine, turn.displayPrompt, turn.agentContext)
+    override fun send(turn: QueuedTurn) { sendTurn(turn, steerIfRunning = true) }
 
+    override fun start(turn: QueuedTurn): Boolean = sendTurn(turn, steerIfRunning = false)
+
+    private fun sendTurn(turn: QueuedTurn, steerIfRunning: Boolean) = sendRequest(turn.sessionId, turn.prompt,
+        turn.imagePaths.map(::File), turn.model, turn.effort, turn.skill, turn.planMode, turn.engine, turn.displayPrompt,
+        turn.agentContext, steerIfRunning)
+
+    /**
+     * Start a run, or, with [steerIfRunning], steer this chat's run. True when
+     * the turn was taken; false when it was not, so a queued turn can stay queued
+     * rather than become steering input for a run it was never meant for.
+     */
     private fun sendRequest(
         sessionId: String, prompt: String, images: List<File>, model: String?, reasoningEffort: String?,
         skill: AgentSkill?, planMode: Boolean, engineKind: EngineKind?, displayPrompt: String?, agentContext: Boolean = false,
-    ) {
-        if (prompt.isBlank() && images.isEmpty()) return
+        steerIfRunning: Boolean = true,
+    ): Boolean {
+        if (prompt.isBlank() && images.isEmpty()) return true
         synchronized(lifecycleLock) {
             if (state.value.active) {
+                if (!steerIfRunning) return false
                 if (state.value.sessionId == sessionId && state.value.phase != RunPhase.STOPPING) steer(prompt)
-                return
+                return true
             }
-            if (!availableState.value) return
+            if (!availableState.value) return false
             availableState.value = false
             mutableOutcomes.value = mutableOutcomes.value - sessionId
             val token = epoch.incrementAndGet()
@@ -244,6 +269,7 @@ class AgentCoordinator(
             runWorkspace = null
             screenSticky = false
             runJob = scope.launch { run(token, runCompletion, sessionId, prompt, images, model, reasoningEffort, skill, planMode, engineKind, displayPrompt, agentContext) }
+            return true
         }
     }
 
@@ -275,6 +301,65 @@ class AgentCoordinator(
             runJob = null
             mutableState.value = RunState(RunPhase.THINKING, sessionId, "Voice ready", runId = UUID.randomUUID().toString())
         }
+    }
+
+    /**
+     * Give a turn the engine started by itself ([EngineEvent.TurnStarted.wake])
+     * a run of its own in the chat whose thread it is, as if it had been sent:
+     * its reply and tool calls are shown, and Stop ends it. Without this, such
+     * a turn worked on unseen and its tools were refused.
+     *
+     * @param running whether a chat already has a run elsewhere.
+     */
+    internal suspend fun adoptTurn(threadId: String, turnId: String, wake: String, running: (String) -> Boolean): Adoption {
+        val session = sessions.sessions.value.firstOrNull { it.engineThreadId == threadId } ?: return Adoption.NO_CHAT
+        if (running(session.id)) return Adoption.CHAT_RUNNING
+        val (token, runCompletion) = synchronized(lifecycleLock) {
+            if (!availableState.value || state.value.active) return Adoption.BUSY
+            availableState.value = false
+            mutableOutcomes.value = mutableOutcomes.value - session.id
+            val token = epoch.incrementAndGet()
+            val runCompletion = CompletableDeferred<Unit>()
+            runEngine = session.engine
+            completion = runCompletion
+            thread = threadId
+            turn = turnId
+            assistantId = null
+            assistantItemId = null
+            lastMessageWasFinal = false
+            runStartedNanos = nowNanos()
+            firstResponseMs = null
+            toolCalls = 0
+            toolMs = 0L
+            approvalNanos.set(0)
+            assistantText.clear()
+            assistantOutcome = "complete"
+            awaitingTurn = false
+            startupEvents.clear()
+            remoteItems.clear()
+            textRevision = 0L
+            overlaySpeech = null
+            runWorkspace = sessions.workspace(session.id)
+            screenSticky = false
+            mutableState.value = RunState(RunPhase.THINKING, session.id, "Working", runId = UUID.randomUUID().toString())
+            token to runCompletion
+        }
+        // Before the turn's first words, so the chat shows why it woke.
+        runCatching {
+            sessions.append(message(session.id, "note", wake))
+            trace(session.id, "engine_wake", buildJsonObject { put("text", wake); put("threadId", threadId); put("turnId", turnId) })
+        }
+        synchronized(lifecycleLock) {
+            runJob = scope.launch {
+                try {
+                    overlay.updateState(OverlayState(OverlayPhase.THINKING))
+                    runCompletion.await()
+                } finally {
+                    finalizeRun(token, session.id)
+                }
+            }
+        }
+        return Adoption.ADOPTED
     }
 
     /**
@@ -487,7 +572,15 @@ class AgentCoordinator(
             val lostThread = session.engineThreadId != null && session.engineThreadId != openedThread
             val missedSince = if (lostThread) 0L else session.catchUpFrom
             val handoff = missedSince?.let { since ->
-                ChatHandoff.build(sessions.messages(sessionId).first().filter { it.createdAt > since && it.id != sent.id })
+                val missed = sessions.messages(sessionId).first().filter { it.createdAt > since && it.id != sent.id }
+                // Into the engine's own history where it can take it, as a
+                // model switch within one engine; text before the prompt where not.
+                if (!engine.seedHistory(openedThread, ChatHandoff.turns(missed))) ChatHandoff.build(missed)
+                else {
+                    // Given once: a turn that then fails to start must not add it again.
+                    if (session.catchUpFrom != null) sessions.markCaughtUp(sessionId)
+                    null
+                }
             }
             ensureCurrent(token)
             synchronized(lifecycleLock) {
@@ -550,10 +643,11 @@ class AgentCoordinator(
     fun answerApprovalByReply(reply: String, record: Boolean = true): Boolean {
         val allow = ApprovalReply.parse(reply) ?: return false
         val (approval, sessionId) = synchronized(lifecycleLock) {
-            val approval = state.value.approval?.takeIf { state.value.phase != RunPhase.STOPPING }
+            val approval = state.value.pendingApproval
             approval to state.value.sessionId
         }
         if (approval == null) return false
+        if (!answerApproval(approval.requestId, allow, ApprovalScope.ONCE)) return false
         if (record && sessionId != null) {
             scope.launch {
                 runCatching {
@@ -562,7 +656,6 @@ class AgentCoordinator(
                 }
             }
         }
-        approve(approval.requestId, allow)
         return true
     }
 
@@ -577,16 +670,176 @@ class AgentCoordinator(
     fun answerQuestion(questionId: String, reply: String?): Boolean {
         synchronized(lifecycleLock) {
             val pending = pendingQuestion ?: return false
-            if (pending.question.id != questionId || state.value.phase == RunPhase.STOPPING) return false
+            if (pending.question.id != questionId || state.value.pendingQuestion?.id != questionId) return false
             val answer = if (reply == null) null else pending.question.resolve(reply) ?: return false
             return pending.reply.complete(QuestionReply(answer))
         }
     }
 
-    /** Take [reply] as the answer to the waiting question, if one waits. */
+    /** Take [reply] as the answer to the waiting question, if one waits; or as words that set an open panel aside. */
     fun answerQuestionByReply(reply: String): Boolean {
-        val id = synchronized(lifecycleLock) { pendingQuestion?.question?.id } ?: return false
+        val id = synchronized(lifecycleLock) { pendingQuestion?.question?.id }
+            ?: return dismissPanelByReply(reply)
         return answerQuestion(id, reply)
+    }
+
+    /**
+     * What the user did with the `show_ui` panel waiting in this chat.
+     *
+     * @param button the pressed button's id, or null when the user closed it.
+     * @return false when [panelId] is not the panel waiting, or the values do
+     *   not fit it (a required field empty, an unknown option).
+     */
+    fun answerPanel(panelId: String, button: String?, values: Map<String, String>): Boolean {
+        synchronized(lifecycleLock) {
+            val pending = pendingPanel ?: return false
+            if (pending.panel.id != panelId || state.value.pendingPanel?.id != panelId) return false
+            val reply = pending.panel.accept(button, values) ?: return false
+            return pending.reply.complete(reply)
+        }
+    }
+
+    /**
+     * The user tapped an action tile on the waiting panel: run its tool call
+     * now, as Mike would, and keep the panel open.
+     *
+     * The call does not take [toolLock]: the `show_ui` call that waits for
+     * this panel holds it, and no other call of this run can start meanwhile.
+     * One action runs at a time; a tap while one runs is refused.
+     *
+     * @param turnOn a switch's new position; ignored for a button.
+     * @return false when the panel or action is not the one waiting, the run
+     *   is stopping, or another action still runs.
+     */
+    fun runPanelAction(panelId: String, actionId: String, turnOn: Boolean): Boolean =
+        startPanelCall(panelId) { panel ->
+            val action = panel.actions.firstOrNull { it.id == actionId } ?: return@startPanelCall null
+            val on = !action.switch || turnOn
+            PanelRun(action.id, action.label, action.callFor(on) ?: return@startPanelCall null, on = if (action.switch) on else null, value = null)
+        }
+
+    /**
+     * The user let go of a live slider on the waiting panel: run its call with
+     * [value], snapped to the slider's steps, like an action tile.
+     *
+     * @return false for the same reasons as [runPanelAction], or when [value]
+     *   is not a number.
+     */
+    fun runPanelSlider(panelId: String, sliderId: String, value: Double): Boolean {
+        if (!value.isFinite()) return false
+        return startPanelCall(panelId) { panel ->
+            val slider = panel.liveSliders.firstOrNull { it.id == sliderId } ?: return@startPanelCall null
+            val snapped = slider.snap(value)
+            PanelRun(slider.id, slider.label, slider.callAt(snapped) ?: return@startPanelCall null, on = null, value = slider.format(snapped))
+        }
+    }
+
+    /** One call a panel makes for the user: a tile's tap or a slider's release. */
+    private class PanelRun(val id: String, val label: String, val call: PanelCall, val on: Boolean?, val value: String?)
+
+    private fun startPanelCall(panelId: String, resolve: (AgentPanel) -> PanelRun?): Boolean {
+        val pending: PendingPanel
+        val run: PanelRun
+        synchronized(lifecycleLock) {
+            pending = pendingPanel ?: return false
+            if (pending.panel.id != panelId || pending.reply.isCompleted || state.value.pendingPanel?.id != panelId) return false
+            if (!isCurrentTurnLocked(pending.token, pending.threadId, pending.turnId)) return false
+            run = resolve(pending.panel) ?: return false
+            if (!pending.actionLock.tryLock()) return false
+            pending.touched.incrementAndGet()
+            setPanelAction(pending, run.id) { it.copy(running = true, message = "") }
+        }
+        scope.launch {
+            try {
+                runPanelCall(pending, run)
+            } finally {
+                pending.touched.incrementAndGet()
+                pending.actionLock.unlock()
+            }
+        }
+        return true
+    }
+
+    /** Call under [lifecycleLock]. Changes only the live panel's tile. */
+    private fun setPanelAction(pending: PendingPanel, actionId: String, change: (PanelActionState) -> PanelActionState) {
+        if (pendingPanel !== pending || state.value.panel?.id != pending.panel.id) return
+        val now = state.value.panelActions
+        mutableState.value = state.value.copy(panelActions = now + (actionId to change(now[actionId] ?: PanelActionState())))
+    }
+
+    private suspend fun runPanelCall(pending: PendingPanel, run: PanelRun) {
+        val call = run.call
+        val requestId = "panel-${UUID.randomUUID()}"
+        val threadId = pending.threadId
+        val turnId = pending.turnId
+        val sessionId = pending.sessionId
+        val epochToken = pending.token
+        var held = false
+        val started = nowNanos()
+        withContext(NonCancellable) { trace(sessionId, "tool_call", buildJsonObject {
+            put("threadId", threadId); put("turnId", turnId); put("requestId", requestId)
+            put("name", call.tool); put("arguments", call.arguments)
+            put("source", "panel_action"); put("panelId", pending.panel.id); put("actionId", run.id)
+        }) }
+        val result = try {
+            ensureCurrentTurn(epochToken, threadId, turnId)
+            if (tools.requiresDeviceLease(call.tool)) {
+                if (!claimDevice(epochToken, threadId, turnId)) throw CancellationException("Run stopped")
+                held = true
+            } else synchronized(lifecycleLock) {
+                val work = runWorkspace
+                if (!isCurrentTurnLocked(epochToken, threadId, turnId) || work == null) throw CancellationException("Run stopped")
+                tools.beginIndependentTool(call.tool, epochToken.toString(), work)
+            }
+            toolCalls++
+            tools.invoke(call.tool, call.arguments)
+        } catch (cancelled: CancellationException) {
+            ToolResult("Run stopped. The action did not run.", success = false)
+        } catch (error: Exception) {
+            ToolResult(error.message ?: "${call.tool} failed", success = false)
+        } finally {
+            if (held) handBackUnlessOnScreen()
+        }
+        val ok = result.success && !refused(result.text)
+        withContext(NonCancellable) {
+            trace(sessionId, "tool_result", buildJsonObject {
+                put("threadId", threadId); put("turnId", turnId); put("requestId", requestId)
+                put("name", call.tool); put("success", ok); put("text", result.text)
+                put("elapsedMs", (nowNanos() - started).coerceAtLeast(0) / 1_000_000)
+                put("source", "panel_action")
+            })
+            sessions.append(message(sessionId, "tool", "${call.tool}: ${result.text.take(4_000)}"))
+        }
+        val shown = if (ok) "" else panelMessage(result.text)
+        synchronized(lifecycleLock) {
+            pending.log += PanelActionLog(run.id, run.label, call.tool, run.on, ok, result.text, run.value)
+            setPanelAction(pending, run.id) {
+                it.copy(
+                    running = false, ok = ok, message = shown, runs = it.runs + 1,
+                    on = if (run.on != null && ok) run.on else it.on,
+                    value = if (run.value != null && ok) run.value else it.value,
+                )
+            }
+        }
+    }
+
+    /** A gateway can answer with success but an `{"ok":false}` body. */
+    private fun refused(text: String): Boolean = runCatching {
+        (Json.parseToJsonElement(text).jsonObject["ok"] as? JsonPrimitive)?.contentOrNull == "false"
+    }.getOrDefault(false)
+
+    /** The short reason a tile shows when its call failed. */
+    private fun panelMessage(text: String): String = runCatching {
+        Json.parseToJsonElement(text).jsonObject["message"]?.jsonPrimitive?.contentOrNull
+    }.getOrNull()?.takeIf(String::isNotBlank)?.take(160) ?: text.take(160)
+
+    private fun dismissPanelByReply(reply: String): Boolean {
+        val text = reply.trim().takeIf(String::isNotEmpty) ?: return false
+        synchronized(lifecycleLock) {
+            val pending = pendingPanel ?: return false
+            if (state.value.pendingPanel?.id != pending.panel.id) return false
+            return pending.reply.complete(PanelReply(null, pending.panel.accept(null, emptyMap())?.values.orEmpty(), typed = text))
+        }
     }
 
     fun steer(prompt: String) = steer(prompt, userReply = true)
@@ -638,7 +891,7 @@ class AgentCoordinator(
         val request = synchronized(lifecycleLock) {
             val current = state.value
             if (!allowed() || voiceMode || !current.active || current.phase in setOf(RunPhase.STARTING, RunPhase.STOPPING) ||
-                current.approval != null || current.question != null || thread == null || turn == null) null
+                current.waitingForUser || thread == null || turn == null) null
             else SteerRequest(epoch.get(), current.sessionId, thread!!, turn!!, prompt)
         } ?: return false
         val delivered = CompletableDeferred<Boolean>()
@@ -753,6 +1006,7 @@ class AgentCoordinator(
                             status = if (stopConfirmed) "Stopped" else "Stopped locally; computer interruption could not be confirmed",
                             stopConfirmed = stopConfirmed,
                             runId = context.snapshot.runId,
+                            stopped = true,
                         )
                         context.snapshot.sessionId?.let { id -> mutableOutcomes.value = mutableOutcomes.value + (id to mutableState.value) }
                     }
@@ -770,11 +1024,15 @@ class AgentCoordinator(
      *   never grants a standing permission.
      */
     fun approve(requestId: String, allow: Boolean, scope: ApprovalScope = ApprovalScope.ONCE) {
+        answerApproval(requestId, allow, scope)
+    }
+
+    private fun answerApproval(requestId: String, allow: Boolean, scope: ApprovalScope): Boolean {
         val handledLocally = synchronized(lifecycleLock) {
             val pending = pendingLocalApproval
             if (
                 pending != null && pending.id == requestId &&
-                state.value.approval?.requestId == requestId &&
+                state.value.pendingApproval?.requestId == requestId && !pending.decision.isCompleted &&
                 isCurrentTurnLocked(pending.token, pending.threadId, pending.turnId)
             ) {
                 val send = pending.send
@@ -794,18 +1052,19 @@ class AgentCoordinator(
                 false
             }
         }
-        if (handledLocally) return
+        if (handledLocally) return true
         val request = synchronized(lifecycleLock) {
-            val approval = state.value.approval
+            val approval = state.value.pendingApproval
             if (
                 approval == null || approval.requestId != requestId || pendingLocalApproval != null ||
                 state.value.phase == RunPhase.STOPPING || !approvalMatchesLocked(approval)
             ) {
                 null
             } else {
-                ApprovalRequest(epoch.get(), approval)
+                ApprovalRequest(epoch.get(), approval).takeUnless { it == answeringApproval }
+                    ?.also { answeringApproval = it }
             }
-        } ?: return
+        } ?: return false
         launchControl {
             try {
                 if (!isCurrentApproval(request)) return@launchControl
@@ -817,8 +1076,13 @@ class AgentCoordinator(
                 if (error !is CancellationException && isCurrent(request.token)) {
                     state.value.sessionId?.let { sessions.append(message(it, "system", error.message ?: "Approval failed")) }
                 }
+            } finally {
+                synchronized(lifecycleLock) {
+                    if (answeringApproval == request) answeringApproval = null
+                }
             }
         }
+        return true
     }
 
     /**
@@ -829,6 +1093,7 @@ class AgentCoordinator(
         request: LocalIntentRequest,
         dispatch: () -> ToolResult,
     ): ToolResult {
+        if (autoApproved("open_intent", request.action)) return dispatch()
         val pending = openLocalApproval(
             prefix = "local-intent",
             method = "open_intent",
@@ -841,14 +1106,14 @@ class AgentCoordinator(
             send = null,
         )
         return when (awaitLocalApproval(pending)) {
-            LocalOutcome.STOPPED -> localIntentRejected("intent_not_approved", "Run stopped before the intent was approved.")
-            LocalOutcome.TIMED_OUT -> localIntentRejected(
+            LocalOutcome.STOPPED -> toolRefusal("intent_not_approved", "Run stopped before the intent was approved.")
+            LocalOutcome.TIMED_OUT -> toolRefusal(
                 "approval_timeout",
                 "Nobody answered the approval within ${LOCAL_APPROVAL_TIMEOUT_MS / 1_000} seconds. " +
                     "It was shown in the Hey Mike app above the message box. Ask the user again: " +
                     "they can tap Allow or just say \"yes\". Call open_intent again once they agree.",
             )
-            LocalOutcome.DENIED -> localIntentRejected(
+            LocalOutcome.DENIED -> toolRefusal(
                 "intent_denied",
                 "The user denied this intent. Do not retry it; ask what they want instead.",
             )
@@ -869,6 +1134,7 @@ class AgentCoordinator(
         dispatch: suspend () -> ToolResult,
     ): ToolResult {
         if (runCatching { sendGrants.covers(request) }.getOrDefault(false)) return dispatch()
+        if (autoApproved("send_message", request.appLabel)) return dispatch()
         val pending = openLocalApproval(
             prefix = "send",
             method = "send_message",
@@ -882,13 +1148,13 @@ class AgentCoordinator(
             send = request,
         )
         return when (awaitLocalApproval(pending)) {
-            LocalOutcome.STOPPED -> localIntentRejected("send_not_approved", "Run stopped before the send was approved. Nothing was sent.")
-            LocalOutcome.TIMED_OUT -> localIntentRejected(
+            LocalOutcome.STOPPED -> toolRefusal("send_not_approved", "Run stopped before the send was approved. Nothing was sent.")
+            LocalOutcome.TIMED_OUT -> toolRefusal(
                 "approval_timeout",
                 "Nobody answered the send approval within ${LOCAL_APPROVAL_TIMEOUT_MS / 1_000} seconds, so " +
                     "nothing was sent. Ask the user again: they can tap Allow or just say \"yes\".",
             )
-            LocalOutcome.DENIED -> localIntentRejected(
+            LocalOutcome.DENIED -> toolRefusal(
                 "send_denied",
                 "The user did not approve sending this. Nothing was sent. Do not retry; ask what they want instead.",
             )
@@ -909,6 +1175,7 @@ class AgentCoordinator(
      * the run in front of the user, never for every later run of that workflow.
      */
     suspend fun authorizeWorkflowStep(request: WorkflowConfirmation): WorkflowConfirmationOutcome {
+        if (autoApproved("workflow_step", request.summary)) return WorkflowConfirmationOutcome.ALLOWED
         val pending = try {
             openLocalApproval(
                 prefix = "workflow",
@@ -940,6 +1207,32 @@ class AgentCoordinator(
     }
 
     private enum class LocalOutcome { ALLOWED, DENIED, TIMED_OUT, STOPPED }
+
+    /** The chat this coordinator runs has full access, and it may use it. */
+    private fun hasFullAccess(): Boolean {
+        val sessionId = state.value.sessionId ?: return false
+        return runCatching { fullAccess(sessionId) }.getOrDefault(false)
+    }
+
+    /**
+     * True when full access answers this approval, so no card is shown. The
+     * answer is written to the chat's trace: nobody saw it, so it has to be
+     * findable afterwards.
+     */
+    private suspend fun autoApproved(method: String, what: String): Boolean {
+        if (!hasFullAccess()) return false
+        val token = synchronized(lifecycleLock) {
+            if (!state.value.active || state.value.phase == RunPhase.STOPPING) throw CancellationException("Run stopped")
+            epoch.get()
+        }
+        state.value.sessionId?.let { sessionId ->
+            trace(sessionId, "approval_auto_allowed", buildJsonObject {
+                put("method", method); put("what", what.take(200))
+            })
+        }
+        ensureCurrent(token)
+        return true
+    }
 
     private fun openLocalApproval(
         prefix: String,
@@ -1132,15 +1425,6 @@ class AgentCoordinator(
         }
     }
 
-    private fun localIntentRejected(errorType: String, message: String): ToolResult = ToolResult(
-        buildJsonObject {
-            put("ok", false)
-            put("errorType", errorType)
-            put("message", message)
-        }.toString(),
-        success = false,
-    )
-
     private suspend fun handleEvent(event: EngineEvent) {
         if (bufferStartupEvent(event)) return
         when (event) {
@@ -1204,15 +1488,20 @@ class AgentCoordinator(
                 }
                 val receivedAt = nowNanos()
                 val token = synchronized(lifecycleLock) { epoch.get() }
-                val sessionId = synchronized(lifecycleLock) { state.value.sessionId } ?: return
+                val sessionId = synchronized(lifecycleLock) { state.value.sessionId } ?: run {
+                    runCatching { engine.answerTool(event.requestId, ToolResult("No chat owns this call. No device action was performed.", success = false)) }
+                    return
+                }
                 flushAssistantSegment()
                 lastMessageWasFinal = false
-                launchTool {
-                    toolLock.withLock {
+                val call = InFlightCall(event.threadId.orEmpty(), event.turnId.orEmpty())
+                inFlightCalls[event.requestId] = call
+                call.job = launchTool {
+                    try { toolLock.withLock {
                         if (!isCurrentTurn(token, event.threadId.orEmpty(), event.turnId.orEmpty())) return@withLock
                         // The chat's own tools leave the phone alone, so they do not wait for it.
                         if (event.name in ChatTools.NAMES) {
-                            serveChatTool(token, sessionId, event, receivedAt)
+                            serveChatTool(token, sessionId, event, receivedAt, call)
                             return@withLock
                         }
                         val independent = !tools.requiresDeviceLease(event.name)
@@ -1324,9 +1613,13 @@ class AgentCoordinator(
                         }
                         if (isCurrentTurn(token, event.threadId.orEmpty(), event.turnId.orEmpty())) {
                             sessions.append(message(sessionId, "tool", "${event.name}: ${result.text.take(4_000)}", attachments = result.attachmentPaths))
-                            engine.answerTool(event.requestId, result)
-                            traceToolTiming(sessionId, event, receivedAt, dispatchStarted, dispatchFinished, resultStarted, waitedNanos)
+                            if (answerCall(event.requestId, call, result)) {
+                                traceToolTiming(sessionId, event, receivedAt, dispatchStarted, dispatchFinished, resultStarted, waitedNanos)
+                            }
                         }
+                    } } finally {
+                        inFlightCalls.remove(event.requestId, call)
+                        withContext(NonCancellable) { settleCall(token, sessionId, event, call) }
                     }
                 }
             }
@@ -1360,8 +1653,19 @@ class AgentCoordinator(
                     mutableState.value = state.value.copy(approval = null, status = "Working")
                     overlay.updateState(OverlayState(OverlayPhase.RUNNING, "Working"))
                 }
+                // A tool call the engine gave up on: nobody reads its answer now, and
+                // a panel or question left waiting would hold every later call.
+                inFlightCalls[event.requestId]?.takeIf { it.threadId == event.threadId.orEmpty() && it.turnId == event.turnId.orEmpty() }
+                    ?.close(CALL_CANCELLED_BY_ENGINE)
             }
             is EngineEvent.Approval -> {
+                if (synchronized(lifecycleLock) { approvalMatchesLocked(event) } && autoApproved(event.method, event.requestId)) {
+                    // Trace writing can suspend while Stop revokes the run.
+                    if (synchronized(lifecycleLock) { approvalMatchesLocked(event) }) {
+                        engine.answerApproval(event.requestId, true)
+                    }
+                    return
+                }
                 val accepted = synchronized(lifecycleLock) {
                     if (approvalMatchesLocked(event) && state.value.approval == null && pendingLocalApproval == null) {
                         mutableState.value = state.value.copy(approval = event, status = "Waiting for your approval")
@@ -1414,6 +1718,12 @@ class AgentCoordinator(
                         assistantOutcome = "interrupted"
                         mutableState.value = state.value.copy(status = "Interrupted")
                     }
+                    "completed" -> if (event.backgroundTasks.isNotEmpty()) state.value.sessionId?.let { sessionId ->
+                        // Said in the chat, so later output is not a surprise.
+                        sessions.append(message(sessionId, "system",
+                            "${runEngine.label} is still running in the background: ${event.backgroundTasks.joinToString("; ")}. " +
+                                "When it finishes, the follow-up shows here as a new run you can stop."))
+                    }
                 }
                 if (!isVoiceMode()) completion?.complete(Unit)
             }
@@ -1450,7 +1760,7 @@ class AgentCoordinator(
      * Answer the chat's own tools. None takes the phone: a question
      * can wait minutes, and another chat's tools must not wait with it.
      */
-    private suspend fun serveChatTool(token: Long, sessionId: String, event: EngineEvent.ToolCall, receivedAt: Long) {
+    private suspend fun serveChatTool(token: Long, sessionId: String, event: EngineEvent.ToolCall, receivedAt: Long, call: InFlightCall) {
         val threadId = event.threadId.orEmpty()
         val turnId = event.turnId.orEmpty()
         withContext(NonCancellable) { trace(sessionId, "tool_call", buildJsonObject {
@@ -1463,10 +1773,16 @@ class AgentCoordinator(
         toolCalls++
         val started = nowNanos()
         val waitedBefore = approvalNanos.get()
+        // A panel's secret values go to the engine but never into the trace.
+        var traceText: String? = null
         val result = try {
             ensureCurrentTurn(token, threadId, turnId)
             when (event.name) {
-                ChatTools.ASK -> askUser(token, sessionId, threadId, turnId, event.arguments)
+                ChatTools.ASK -> askUser(token, sessionId, threadId, turnId, event.arguments) { call.shown = true }
+                AgentPanels.NAME -> showPanel(token, sessionId, threadId, turnId, event.arguments, { call.expiredInChat = true }) { call.shown = true }.let { (real, masked) ->
+                    traceText = masked
+                    real
+                }
                 ChatTools.TITLE -> {
                     ensureCurrentTurn(token, threadId, turnId)
                     val title = event.arguments["title"]?.let { it as? kotlinx.serialization.json.JsonPrimitive }
@@ -1475,14 +1791,14 @@ class AgentCoordinator(
                 }
                 SessionAgentTools.NAME -> sessionAgents?.invoke()?.invoke(sessionId, event.arguments) {
                     isCurrentTurn(token, threadId, turnId)
-                } ?: ChatTools.refused("not_available", "Session agents are not configured.")
+                } ?: toolRefusal("not_available", "Session agents are not configured.")
                 else -> showMedia(token, sessionId, threadId, turnId, event.arguments)
             }
         } catch (cancelled: CancellationException) {
             traceToolCancelled(sessionId, event, started, cancelled)
             throw cancelled
         } catch (error: Exception) {
-            ChatTools.refused("failed", error.message ?: "${event.name} failed")
+            toolRefusal("failed", error.message ?: "${event.name} failed")
         } finally {
             // Waiting for a person is not tool time.
             toolMs += ((nowNanos() - started) - (approvalNanos.get() - waitedBefore)).coerceAtLeast(0) / 1_000_000
@@ -1501,12 +1817,53 @@ class AgentCoordinator(
             put("requestId", event.requestId)
             put("name", event.name)
             put("success", result.success)
-            put("text", result.text)
+            put("text", traceText ?: result.text)
             put("elapsedMs", (nowNanos() - started).coerceAtLeast(0) / 1_000_000)
         }) }
         if (!isCurrentTurn(token, threadId, turnId)) return
-        engine.answerTool(event.requestId, result)
-        traceToolTiming(sessionId, event, receivedAt, started, dispatchFinished, dispatchFinished, waitedNanos)
+        if (answerCall(event.requestId, call, result)) {
+            traceToolTiming(sessionId, event, receivedAt, started, dispatchFinished, dispatchFinished, waitedNanos)
+        }
+    }
+
+    /** Answer the engine once. False when the call was already answered or given up. */
+    private suspend fun answerCall(requestId: String, call: InFlightCall, result: ToolResult): Boolean {
+        if (!call.settled.compareAndSet(false, true)) return false
+        engine.answerTool(requestId, result)
+        return true
+    }
+
+    /**
+     * After a tool job ends. A call left unanswered while its turn still runs
+     * gets a failure, so the model never waits on it or guesses its outcome.
+     * A panel or question that closed without the user's answer says so in the chat.
+     */
+    private suspend fun settleCall(token: Long, sessionId: String, event: EngineEvent.ToolCall, call: InFlightCall) {
+        val closedBy = call.closedBy
+        if (closedBy != null && call.shown) {
+            val what = if (event.name == ChatTools.ASK) "The question" else "The panel"
+            val why = if (closedBy == CALL_CANCELLED_BY_ENGINE) "Mike stopped waiting for it" else "Mike's turn ended"
+            runCatching {
+                // A chat panel already says so on its own receipt.
+                if (!call.expiredInChat) {
+                    sessions.append(message(sessionId, "system", "$what closed: $why, so an answer there would not reach him. Taps already made stay done."))
+                }
+                trace(sessionId, "tool_closed", buildJsonObject {
+                    put("requestId", event.requestId)
+                    put("name", event.name)
+                    put("reason", closedBy)
+                })
+            }
+        }
+        if (!isCurrentTurn(token, call.threadId, call.turnId)) return
+        if (!call.settled.compareAndSet(false, true)) return
+        runCatching {
+            engine.answerTool(event.requestId, ToolResult(
+                "Hey Mike ended this ${event.name} call without a result. Nothing it would have created exists. " +
+                    "If it was a device action, it may or may not have run: check before you repeat it.",
+                success = false,
+            ))
+        }
     }
 
     /** App-side boundaries only. No model-time or network-time attribution. */
@@ -1546,12 +1903,17 @@ class AgentCoordinator(
         return runCatching { Json.parseToJsonElement(reply.text).jsonObject["answer"]?.jsonPrimitive?.contentOrNull }.getOrNull()
     }
 
-    private suspend fun askUser(token: Long, sessionId: String, threadId: String, turnId: String, arguments: JsonObject): ToolResult {
+    private suspend fun askUser(
+        token: Long, sessionId: String, threadId: String, turnId: String, arguments: JsonObject, onShown: () -> Unit = {},
+    ): ToolResult {
         val question = ChatTools.question("ask-${UUID.randomUUID()}", arguments).getOrElse {
-            return ChatTools.refused("bad_question", it.message ?: "The question could not be read.")
+            return toolRefusal("bad_question", it.message ?: "The question could not be read.")
         }
         val pending = synchronized(lifecycleLock) {
             if (!isCurrentTurnLocked(token, threadId, turnId)) throw CancellationException("Run stopped")
+            if (pendingPanel != null) {
+                return toolRefusal("busy", "A panel already waits for the user. One question or panel at a time.")
+            }
             PendingQuestion(question, CompletableDeferred()).also {
                 pendingQuestion = it
                 mutableState.value = state.value.copy(
@@ -1561,6 +1923,7 @@ class AgentCoordinator(
                 overlay.updateState(OverlayState(OverlayPhase.RUNNING, "Waiting for your answer"))
             }
         }
+        onShown()
         val askedAt = nowNanos()
         val reply = try {
             // In the chat as Mike's own words, so the history reads as asked and answered.
@@ -1576,12 +1939,12 @@ class AgentCoordinator(
         ensureCurrentTurn(token, threadId, turnId)
         val answer = reply?.answer
         return when {
-            reply == null -> ChatTools.refused(
+            reply == null -> toolRefusal(
                 "no_answer",
                 "Nobody answered within ${ChatTools.ASK_TIMEOUT_MS / 60_000} minutes. The question is in the chat. Do not ask " +
                     "it again now: say what you are waiting for and end your turn. The user will answer in the chat.",
             )
-            answer == null -> ChatTools.refused(
+            answer == null -> toolRefusal(
                 "skipped",
                 "The user chose not to answer. Go on without it if you can; otherwise say what you need and end your turn.",
             )
@@ -1593,12 +1956,120 @@ class AgentCoordinator(
         }
     }
 
+    /**
+     * Show a `show_ui` panel and wait, as [askUser] waits. Returns the
+     * engine's result and the same result with secrets masked, for the trace.
+     */
+    private suspend fun showPanel(
+        token: Long, sessionId: String, threadId: String, turnId: String, arguments: JsonObject,
+        onExpired: () -> Unit = {}, onShown: () -> Unit = {},
+    ): Pair<ToolResult, String> {
+        val known = tools.definitions.map { it.name }.toSet()
+        val check: (String, JsonObject) -> String? = { tool, args ->
+            when {
+                tool in ChatTools.NAMES || tool == SessionAgentTools.NAME -> "$tool is a chat tool, not a device action."
+                tool !in known -> "$tool is not one of your device tools."
+                // The panel sits in Mike's own window: a tap or a screen read would land on it.
+                usesScreen(tool, args) -> "$tool uses the screen, and the panel is on it. Bind only tools that leave the screen alone."
+                else -> null
+            }
+        }
+        if (arguments.containsKey("panel_id")) {
+            // A saved panel, read or changed from any chat. A new definition passes this turn's checks first.
+            val definition = JsonObject(arguments.filterKeys { it != "panel_id" && it != "ops" && it != "state" })
+            if (definition.isNotEmpty()) {
+                AgentPanels.parse("panel-${UUID.randomUUID()}", definition, created = true, checkCall = check).exceptionOrNull()?.let {
+                    val refusal = toolRefusal("bad_panel", "The panel did not change: ${it.message ?: "it could not be read."}")
+                    return refusal to refusal.text
+                }
+            }
+            val result = panelHost?.manage(sessionId, arguments)
+                ?: toolRefusal("unsupported", "This build keeps no saved panels.")
+            return result to result.text
+        }
+        val panel = AgentPanels.parse("panel-${UUID.randomUUID()}", arguments, created = true, checkCall = check).getOrElse {
+            val refusal = toolRefusal("bad_panel", it.message ?: "The panel could not be read.")
+            return refusal to refusal.text
+        }
+        if (panel.placement.detached) {
+            // It outlives the turn: the host keeps it, and the user approves it there, not here.
+            val result = panelHost?.propose(sessionId, arguments)
+                ?: toolRefusal("unsupported", "This build cannot keep panels outside the chat. Use the chat, lifetime turn.")
+            return result to result.text
+        }
+        val pending = synchronized(lifecycleLock) {
+            if (!isCurrentTurnLocked(token, threadId, turnId)) throw CancellationException("Run stopped")
+            if (pendingPanel != null || pendingQuestion != null) {
+                val busy = toolRefusal("busy", "Something already waits for the user. One question or panel at a time.")
+                return busy to busy.text
+            }
+            PendingPanel(panel, CompletableDeferred(), token, threadId, turnId, sessionId).also {
+                pendingPanel = it
+                mutableState.value = state.value.copy(
+                    phase = RunPhase.TOOL, controlling = false, status = "Waiting for you",
+                    toolName = AgentPanels.NAME, panel = panel,
+                    panelActions = panel.actions.associate { action -> action.id to PanelActionState(on = if (action.switch) action.on else null) } +
+                        panel.liveSliders.associate { slider -> slider.id to PanelActionState(value = slider.initial) },
+                )
+                overlay.updateState(OverlayState(OverlayPhase.RUNNING, "Waiting for you"))
+            }
+        }
+        onShown()
+        val askedAt = nowNanos()
+        var titleId: String? = null
+        var answer: PanelReply? = null
+        val reply = try {
+            titleId = message(sessionId, "assistant", panel.title).also { sessions.append(it) }.id
+            // A tap on an action counts as use: the wait starts over while the user works the panel.
+            while (answer == null) {
+                val seen = pending.touched.get()
+                answer = withTimeoutOrNull(ChatTools.ASK_TIMEOUT_MS) { pending.reply.await() }
+                if (answer == null && pending.touched.get() == seen && !pending.actionLock.isLocked) break
+            }
+            answer
+        } finally {
+            synchronized(lifecycleLock) {
+                if (pendingPanel === pending) pendingPanel = null
+            }
+            // An action still running finishes before Mike hears back, so his next call cannot race it.
+            withContext(NonCancellable) { withTimeoutOrNull(PANEL_ACTION_DRAIN_MS) { pending.actionLock.withLock { } } }
+            approvalNanos.addAndGet(nowNanos() - askedAt)
+            synchronized(lifecycleLock) {
+                if (state.value.panel?.id == panel.id) mutableState.value = state.value.copy(panel = null, panelActions = emptyMap())
+            }
+            // Closed with no answer (timeout, turn end, Stop): the chat keeps a receipt, not a form.
+            val shownAs = titleId
+            if (answer == null && shownAs != null) {
+                val tapped = synchronized(lifecycleLock) { pending.log.isNotEmpty() }
+                withContext(NonCancellable) {
+                    runCatching {
+                        sessions.updateMessage(shownAs, panel.title, if (tapped) AgentPanels.EXPIRED_AFTER_TAPS else AgentPanels.EXPIRED)
+                        onExpired()
+                    }
+                }
+            }
+        }
+        ensureCurrentTurn(token, threadId, turnId)
+        val log = synchronized(lifecycleLock) { pending.log.toList() }
+        if (reply == null) {
+            val none = ToolResult(AgentPanels.timedOut(log, ChatTools.ASK_TIMEOUT_MS / 60_000), success = false)
+            return none to none.text
+        }
+        val said = reply.typed ?: AgentPanels.summary(panel, reply)
+        if (said.isNotBlank()) {
+            sessions.append(message(sessionId, "user", said))
+            trace(sessionId, "user", buildJsonObject { put("text", said); put("source", "panel_reply") })
+        }
+        val real = AgentPanels.result(panel, reply, mask = false, log = log)
+        return ToolResult(real, success = reply.typed == null && reply.button != null) to AgentPanels.result(panel, reply, mask = true, log = log)
+    }
+
     /** Bring each file into the chat's folder and show them as one message from Mike. */
     private suspend fun showMedia(token: Long, sessionId: String, threadId: String, turnId: String, arguments: JsonObject): ToolResult {
         val show = ChatTools.show(arguments).getOrElse {
-            return ChatTools.refused("bad_request", it.message ?: "The files could not be read.")
+            return toolRefusal("bad_request", it.message ?: "The files could not be read.")
         }
-        val fetch = chatMedia ?: return ChatTools.refused("unsupported", "This build cannot show media in the chat.")
+        val fetch = chatMedia ?: return toolRefusal("unsupported", "This build cannot show media in the chat.")
         val work = synchronized(lifecycleLock) {
             if (!isCurrentTurnLocked(token, threadId, turnId)) throw CancellationException("Run stopped")
             mutableState.value = state.value.copy(phase = RunPhase.TOOL, controlling = false, status = "Getting media", toolName = ChatTools.SHOW)
@@ -1623,7 +2094,7 @@ class AgentCoordinator(
             }
         }
         ensureCurrentTurn(token, threadId, turnId)
-        if (shown.isEmpty()) return ChatTools.refused("nothing_shown", "Nothing was shown. " + failed.joinToString("; "))
+        if (shown.isEmpty()) return toolRefusal("nothing_shown", "Nothing was shown. " + failed.joinToString("; "))
         val paths = shown
         sessions.append(message(sessionId, "assistant", show.caption, paths))
         trace(sessionId, "assistant", buildJsonObject {
@@ -1656,7 +2127,7 @@ class AgentCoordinator(
             put("outcomeUnknown", true)
             (cancelled as? WorkflowCancelledException)?.let {
                 val report = it.report
-                put("progress", runCatching { Json.parseToJsonElement(report) }.getOrElse { JsonPrimitive(report) })
+                put("progress", jsonOrText(report))
             }
         })
     }
@@ -1797,6 +2268,9 @@ class AgentCoordinator(
             if (epoch.get() != token) null
             else {
                 cancelLocalApprovalLocked()
+                // A call still open when the turn ends would hold the tool lock
+                // (and a chat panel) into the next turn, so later calls never run.
+                inFlightCalls.values.forEach { it.close(CALL_TURN_ENDED) }
                 val flush = textFlushJob.also { it?.cancel() }
                 textFlushJob = null
                 awaitingTurn = false
@@ -1846,6 +2320,7 @@ class AgentCoordinator(
                         sessionId = sessionId,
                         status = if (final.outcome == "interrupted") "Interrupted" else "Ready",
                         runId = state.value.runId,
+                        stopped = final.outcome == "interrupted",
                     )
                 }
                 mutableOutcomes.value = mutableOutcomes.value + (sessionId to mutableState.value)
@@ -2011,6 +2486,39 @@ class AgentCoordinator(
     /** [answer] is null when the user chose not to answer. */
     private class QuestionReply(val answer: String?)
     private class PendingQuestion(val question: UserQuestion, val reply: CompletableDeferred<QuestionReply>)
+
+    /** One engine tool call. [settled] once answered or given up, so it is answered at most once. */
+    private class InFlightCall(val threadId: String, val turnId: String) {
+        val settled = AtomicBoolean(false)
+        @Volatile var job: Job? = null
+        /** The user could see it: a chat panel or question. */
+        @Volatile var shown = false
+        /** Why it ended with no answer, when the app gave up on it. */
+        @Volatile var closedBy: String? = null
+        /** A chat panel that closed unanswered and left an "Expired, not sent" receipt. */
+        @Volatile var expiredInChat = false
+
+        fun close(reason: String) {
+            if (!settled.compareAndSet(false, true)) return
+            closedBy = reason
+            job?.cancel()
+        }
+    }
+    private class PendingPanel(
+        val panel: AgentPanel,
+        val reply: CompletableDeferred<PanelReply>,
+        val token: Long,
+        val threadId: String,
+        val turnId: String,
+        val sessionId: String,
+    ) {
+        /** Held while one of the panel's actions runs. */
+        val actionLock = Mutex()
+        /** Counts taps, so the wait starts over while the user works the panel. */
+        val touched = AtomicLong()
+        /** What the taps did, for Mike. Guarded by the coordinator's lifecycle lock. */
+        val log = mutableListOf<PanelActionLog>()
+    }
     private data class AssistantTextSnapshot(val revision: Long, val text: String)
     private data class AssistantFinal(val id: String?, val text: String, val outcome: String, val flush: Job?, val device: Boolean)
     private data class StopContext(
@@ -2045,6 +2553,11 @@ class AgentCoordinator(
         /** Reads of the screen that do not count as control, but whose handles the next tap uses. */
         private val SCREEN_READS = setOf("read_ui", "screenshot")
 
+        /** How long a closed panel waits for its running action before Mike hears back. */
+        private const val PANEL_ACTION_DRAIN_MS = 10_000L
+        private const val CALL_CANCELLED_BY_ENGINE = "engine_cancelled"
+        private const val CALL_TURN_ENDED = "turn_ended"
+
         /**
          * How long a firing rule waits for the phone before giving up.
          *
@@ -2054,4 +2567,15 @@ class AgentCoordinator(
          */
         const val DEFAULT_AUTOMATION_WAIT_MS = 90_000L
     }
+}
+
+/** What became of a turn the engine started by itself; see [AgentCoordinator.adoptTurn]. */
+internal enum class Adoption {
+    ADOPTED,
+    /** No chat has the thread: nobody would see the turn. */
+    NO_CHAT,
+    /** The chat is running already; its own run is about to take the engine. */
+    CHAT_RUNNING,
+    /** This coordinator started another run first. */
+    BUSY,
 }

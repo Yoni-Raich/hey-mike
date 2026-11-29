@@ -130,6 +130,9 @@ internal class FakeClaude(val args: List<String>, val cwd: File, val env: Map<St
         stderr.output.write("$line\n".toByteArray())
     }
 
+    /** Simulate a broken transport whose process still reports itself alive. */
+    fun breakInput() { stdin.broken = true }
+
     fun finish(code: Int) {
         synchronized(this) {
             if (exitCode != null) return
@@ -231,6 +234,14 @@ internal class FakeHost(override val homeDirectory: File) : ClaudeProcessHost {
     }
 
     override suspend fun stopAll() { stopAllCalls++ }
+
+    /** Transcript additions, by session; null refuses them. */
+    @Volatile var transcripts: MutableMap<String, List<String>>? = mutableMapOf()
+    override suspend fun extendTranscript(workingDirectory: String, sessionId: String, records: List<String>): Boolean {
+        val store = transcripts ?: return false
+        store[sessionId] = store[sessionId].orEmpty() + records
+        return true
+    }
 
     fun chats(): List<FakeClaude> = started.filter { "--system-prompt-file" in it.args }
 }

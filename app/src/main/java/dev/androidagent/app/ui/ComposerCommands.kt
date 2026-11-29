@@ -25,6 +25,7 @@ import dev.androidagent.core.AgentSkill
 import dev.androidagent.core.ConnectionPhase
 import dev.androidagent.core.EngineKind
 import dev.androidagent.core.UsageSummary
+import dev.androidagent.core.capabilities
 import kotlin.math.roundToInt
 
 // What `/` offers besides skills. Codex has no call that lists its own slash
@@ -108,12 +109,24 @@ internal fun brandArgb(hex: String?): Long? {
  */
 internal fun claudeModelName(state: AgentUiState, id: String): String? {
     val model = state.modelCatalog.firstOrNull { it.id == id && it.engine == EngineKind.CLAUDE }
-        ?: return id.takeIf { state.activeEngine == EngineKind.CLAUDE && state.modelCatalog.none { it.id == id } }
+        ?: return id.takeIf { state.selectedEngine == EngineKind.CLAUDE && state.modelCatalog.none { it.id == id } }
     return model.displayName.takeIf { it.isNotBlank() } ?: id
 }
 
+/**
+ * Shown name for engines that use display names rather than raw IDs (such as
+ * Claude and Antigravity), or null for Codex models which keep showing their IDs.
+ */
+internal fun displayModelName(state: AgentUiState, id: String): String? {
+    val listed = state.modelCatalog.firstOrNull { it.id == id && it.engine.capabilities.usesDisplayNames }
+    if (listed != null) return listed.displayName.takeIf { it.isNotBlank() } ?: id.removePrefix("agy/")
+    EngineKind.entries.firstOrNull { it.capabilities.defaultModelId == id }?.capabilities?.defaultModelLabel?.let { return it }
+    if (id.startsWith("agy/")) return id.removePrefix("agy/")
+    return id.takeIf { state.selectedEngine.capabilities.usesDisplayNames && state.modelCatalog.none { it.id == id } }
+}
+
 /** How the chip, the picker and /status name a model. */
-internal fun modelLabel(state: AgentUiState, id: String): String = claudeModelName(state, id) ?: id.removePrefix("gpt-")
+internal fun modelLabel(state: AgentUiState, id: String): String = displayModelName(state, id) ?: id.removePrefix("gpt-")
 
 /** The short line under a Claude model in the picker, such as Fable's extra-usage hint. Empty for Codex. */
 internal fun modelNote(state: AgentUiState, id: String): String =
@@ -128,7 +141,7 @@ internal fun statusSummary(state: AgentUiState, nowSeconds: Long = System.curren
     val model = state.selectedModel?.let { modelLabel(state, it) } ?: "Default model"
     parts += model + state.selectedReasoningEffort?.let { " · $it" }.orEmpty()
     if (state.planMode) parts += "Plan mode"
-    UsageSummary.primary(UsageSummary.windows(state.usageLimits, nowSeconds))?.let { window ->
+    activeUsagePrimary(state, UsageSummary.windows(state.usageLimits, nowSeconds))?.let { window ->
         window.fraction?.let { used -> parts += "${window.label} ${100 - (used * 100).roundToInt()}% left" }
     }
     val a11y = state.a11yStatus.connected

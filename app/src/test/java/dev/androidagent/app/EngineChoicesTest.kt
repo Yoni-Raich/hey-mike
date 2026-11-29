@@ -106,28 +106,33 @@ class EngineChoicesTest {
             .update(EngineKind.CLAUDE) { it.withCatalog(listOf(sonnet.copy(engine = EngineKind.CLAUDE))) }
             .update(EngineKind.CODEX) { it.withCatalog(listOf(AgentModel("gpt-5"))) }
 
-        assertEquals(listOf("gpt-5", "sonnet"), engines.offered(EngineKind.entries).map { it.id })
-        assertEquals(listOf(EngineKind.CODEX, EngineKind.CLAUDE), engines.offered(EngineKind.entries).map { it.engine })
+        assertEquals(listOf("gpt-5", "sonnet", "antigravity"), engines.offered(EngineKind.entries).map { it.id })
+        assertEquals(EngineKind.entries, engines.offered(EngineKind.entries).map { it.engine })
         // A chat that cannot run Claude is not offered its models.
         assertEquals(listOf("gpt-5"), engines.offered(setOf(EngineKind.CODEX)).map { it.id })
     }
 
-    @Test fun aComputerChatIsOfferedTheModelsOfThatComputersClaude() {
+    @Test fun aComputerChatIsOfferedTheModelsOfThatComputersEngines() {
         val engines = EngineChoices()
             .update(EngineKind.CODEX) { it.withCatalog(listOf(AgentModel("gpt-5"))) }
             .update(EngineKind.CLAUDE) { it.withCatalog(listOf(sonnet)) }
-        val onComputer = listOf(AgentModel("opus", "Opus 5.5", engine = EngineKind.CLAUDE))
+        val onComputerClaude = listOf(AgentModel("opus", "Opus 5.5", engine = EngineKind.CLAUDE))
+        val onComputerAgy = listOf(AgentModel("agy/gemini-4-neon-high", "Gemini 4 Neon (High)", engine = EngineKind.ANTIGRAVITY))
 
-        // Codex's models stay the phone's; Claude's are the computer's own.
-        assertEquals(listOf("gpt-5", "opus"), engines.offered(EngineKind.entries, claudeModels = onComputer).map { it.id })
-        // A computer without Claude: its list is not asked for at all.
-        assertEquals(listOf("gpt-5"), engines.offered(setOf(EngineKind.CODEX), claudeModels = onComputer).map { it.id })
+        // Codex's models stay the phone's; Claude and Antigravity use the computer's catalogs.
+        val offered = engines.offered(
+            EngineKind.entries,
+            computerModels = mapOf(EngineKind.CLAUDE to onComputerClaude, EngineKind.ANTIGRAVITY to onComputerAgy),
+        )
+        assertEquals(listOf("gpt-5", "opus", "antigravity", "agy/gemini-4-neon-high"), offered.map { it.id })
+        // A computer without Claude or Antigravity: those catalogs are omitted.
+        assertEquals(listOf("gpt-5"), engines.offered(setOf(EngineKind.CODEX), computerModels = mapOf(EngineKind.CLAUDE to onComputerClaude)).map { it.id })
     }
 
     @Test fun aModelIsTaggedWithTheEngineWhoseListItIsIn() {
         // The fake and older engines do not tag their models.
         val engines = EngineChoices().update(EngineKind.CLAUDE) { it.withCatalog(listOf(sonnet)) }
-        assertEquals(listOf(EngineKind.CLAUDE), engines.offered(EngineKind.entries).map { it.engine })
+        assertEquals(listOf(EngineKind.CLAUDE, EngineKind.ANTIGRAVITY), engines.offered(EngineKind.entries).map { it.engine })
     }
 
     @Test fun pickingAModelPicksItsEngine() {

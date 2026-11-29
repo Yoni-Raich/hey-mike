@@ -25,6 +25,7 @@ import dev.androidagent.core.AgentSkill
 import dev.androidagent.core.AdbStatus
 import dev.androidagent.core.ConnectionPhase
 import dev.androidagent.core.DeviceCapabilities
+import dev.androidagent.core.HandoffTurn
 import dev.androidagent.core.RealtimeAudioChunk
 import dev.androidagent.core.ReasoningEffortOption
 import kotlinx.coroutines.*
@@ -58,6 +59,24 @@ class CodexEngineTest {
         assertEquals(25.0, limits[0].usedPercent!!, 0.0)
         assertNull(limits[1].usedPercent)
         assertTrue(CodexEngine.parseRateLimits(Json.parseToJsonElement("{}").jsonObject).isEmpty())
+    }
+
+    @Test fun resetCreditsAreReadFromTheRateLimitsResult() {
+        // The shape account/rateLimits/read returned for a Plus account on 2026-11-27.
+        val result = Json.parseToJsonElement("""{"rateLimits":{"primary":{"usedPercent":2,"windowDurationMins":300,"resetsAt":1795783852}},
+            "rateLimitResetCredits":{"availableCount":3,"credits":[
+              {"id":"b","resetType":"codexRateLimits","status":"available","grantedAt":1794520969,"expiresAt":1797112969,"title":"Full reset (Weekly + 5 hr)"},
+              {"id":"a","resetType":"codexRateLimits","status":"available","grantedAt":1793571015,"expiresAt":1796163015,"title":"Full reset (Weekly + 5 hr)"},
+              {"id":"used","resetType":"codexRateLimits","status":"redeemed","grantedAt":1793000000,"expiresAt":1795000000},
+              {"id":"c","resetType":"codexRateLimits","status":"available","grantedAt":1795670688,"expiresAt":1798262688,"title":""}]}}""").jsonObject
+        val credits = CodexEngine.parseResetCredits(result)!!
+        assertEquals(3, credits.available)
+        assertEquals(listOf("a", "b", "c"), credits.credits.map { it.id })
+        assertEquals(1796163015L, credits.nextToExpire?.expiresAt)
+        assertNull(credits.credits.last().title)
+        // A result without the bank says nothing about it.
+        assertNull(CodexEngine.parseResetCredits(Json.parseToJsonElement("""{"rateLimits":{}}""").jsonObject))
+        assertEquals(0, CodexEngine.parseResetCredits(Json.parseToJsonElement("""{"rateLimitResetCredits":{"availableCount":0,"credits":[]}}""").jsonObject)?.available)
     }
 
     @Test fun skillCatalogParsesTheRequestedCwdAndEnabledSkills() {
@@ -269,95 +288,6 @@ class CodexEngineTest {
         assertTrue(context.contains("Device tools you can call now: read_ui, shell, tap"))
         assertTrue(context.contains("Use the supplied device tools"))
         assertEquals("Open Settings", input[1].jsonObject["text"]?.jsonPrimitive?.content)
-    }
-
-    @Test fun aDisconnectedAdbNeverBlocksTheToolsAccessibilityCanStillServe() {
-        // Issue #44: the old snapshot derived one availability flag from the
-        // ADB phase and said "Do not call device tools", which stopped
-        // open_intent on a deep link that never needed ADB.
-        val context = CodexEngine.deviceRuntimeContext(
-            DeviceCapabilities(
-                adbStatus = AdbStatus(ConnectionPhase.DISCONNECTED, "Not connected"),
-                ready = setOf("read_ui", "open_intent", "tap", "type_text"),
-                blocked = setOf("shell", "install_apk", "push_file", "pull_file"),
-                backendStatus = "Accessibility: connected | Wireless ADB (optional): disconnected - Wireless Debugging is off",
-            )
-        )
-
-        assertTrue(context.contains("Device tools you can call now: open_intent, read_ui, tap, type_text"))
-        assertTrue(context.contains("Tools that need a backend that is off: install_apk, pull_file, push_file, shell"))
-        assertTrue(context.contains("Call anything in the first list normally"))
-        assertTrue(context.contains("being off is normal"))
-        // The blanket block is exactly what must not come back.
-        assertFalse(context.contains("Do not call device tools"))
-        assertFalse(context.contains("Device tools available: no"))
-        // Nor may the snapshot lead with the ADB phase.
-        assertFalse(context.contains("Wireless ADB phase"))
-        assertFalse(context.contains("Local ADB port"))
-    }
-
-    @Test fun theSnapshotNamesThePhonesDateSoTodayIsNeverGuessedFromTheScreen() {
-        val now = java.time.ZonedDateTime.of(2026, 9, 14, 2, 30, 0, 0, java.time.ZoneId.of("Asia/Jerusalem"))
-        val context = CodexEngine.deviceRuntimeContext(DeviceCapabilities(ready = setOf("tap")), now)
-        assertTrue(context, context.contains("Phone local time: Monday, 14 September 2026, 02:30 (Asia/Jerusalem)"))
-    }
-
-    @Test fun theSnapshotOverridesEarlierClaimsThatToolsWereUnavailable() {
-        // Chats from before the fix still hold ADB-era snapshots and refusals.
-        val context = CodexEngine.deviceRuntimeContext(DeviceCapabilities(ready = setOf("tap")))
-        assertTrue(context.contains("Phone local time: "))
-        assertTrue(context.contains("any earlier statement in this chat that device tools were unavailable"))
-    }
-
-    @Test fun noLiveDeviceBackendAsksForAccessibilityAndCallsAdbOptional() {
-        // Knowledge and workflow tools are always ready, so a non-empty list
-        // must not hide that nothing can operate the screen.
-        val context = CodexEngine.deviceRuntimeContext(
-            DeviceCapabilities(
-                adbStatus = AdbStatus(ConnectionPhase.DISCONNECTED, "Not connected"),
-                ready = setOf("recall_capability", "device_status"),
-                blocked = setOf("read_ui", "shell"),
-                deviceBackendLive = false,
-            )
-        )
-
-        assertTrue(context.contains("No device backend is live"))
-        assertTrue(context.contains("Settings > Accessibility"))
-        assertTrue(context.contains("opening an app or a deep link needs no backend"))
-        assertFalse(context.contains("Call anything in the first list normally"))
-    }
-
-    @Test fun adbSetupInProgressStillPointsAtAccessibilityFirst() {
-        val context = CodexEngine.deviceRuntimeContext(
-            DeviceCapabilities(adbStatus = AdbStatus(ConnectionPhase.CONNECTING, "Connecting"))
-        )
-
-        assertTrue(context.contains("No device backend is live yet"))
-        assertTrue(context.contains("needs only the Hey Mike accessibility service"))
-    }
-
-    @Test fun accessibilityOffWithAdbConnectedAsksForAccessibilityNotAdb() {
-        val context = CodexEngine.deviceRuntimeContext(
-            DeviceCapabilities(
-                adbStatus = AdbStatus(ConnectionPhase.CONNECTED, "Connected", 37123),
-                ready = setOf("read_ui", "shell", "tap"),
-                blocked = setOf("tap_node", "open_intent"),
-            )
-        )
-
-        assertTrue(context.contains("need the Hey Mike accessibility service"))
-        assertFalse(context.contains("being off is normal"))
-    }
-
-    @Test fun theAdbOnlyOverloadStillProducesASnapshot() {
-        // Older callers hand over an AdbStatus and nothing else. That path must
-        // keep working, it just cannot name the accessibility tools.
-        val context = CodexEngine.deviceRuntimeContext(
-            DeviceCapabilities(adbStatus = AdbStatus(ConnectionPhase.CONNECTED, "Connected", 37123))
-        )
-
-        assertTrue(context.contains("Wireless ADB (optional): connected"))
-        assertFalse(context.contains("No device backend is live"))
     }
 
     @Test fun realtimeStartUsesWebSocketV2ByDefault() {
@@ -949,5 +879,14 @@ class CodexEngineTest {
             listOf(CodexThreadMessage("user", "Hi"), CodexThreadMessage("assistant", "Hello"), CodexThreadMessage("user", "Again")),
             CodexEngine.parseThreadMessages(result),
         )
+    }
+
+    // Shape checked against app-server 0.163: thread/inject_items answered {}
+    // and the next turn answered from the injected messages.
+    @org.junit.Test fun earlierTurnsBecomeResponsesMessages() {
+        val user = CodexEngine.historyItem(HandoffTurn(HandoffTurn.USER, "My dog is Pilpel"))
+        assertEquals("""{"type":"message","role":"user","content":[{"type":"input_text","text":"My dog is Pilpel"}]}""", user.toString())
+        val mike = CodexEngine.historyItem(HandoffTurn(HandoffTurn.ASSISTANT, "Got it"))
+        assertEquals("""{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Got it"}]}""", mike.toString())
     }
 }

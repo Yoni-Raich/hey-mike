@@ -45,6 +45,9 @@ import kotlinx.serialization.json.intOrNull
 /** An engine event and the computer it came from. [engine] is the engine that sent it there. */
 data class RemoteEvent(val computerId: String, val event: EngineEvent, val engine: EngineKind = EngineKind.CODEX)
 
+/** Raised when `agy` is not installed on the target computer. */
+class AntigravityNotInstalledException(message: String) : IllegalStateException(message)
+
 /** Where setting a computer up has got to, for the sheet to show. */
 sealed interface RemoteSetup {
     data class Working(val step: String) : RemoteSetup
@@ -82,6 +85,8 @@ class RemoteHub(
         ClaudeCodeEngine(host, McpToolServerFactory { _, _, _ -> error("A computer chat has no tool server") }, maxLiveChats = 4, computer = computer)
     },
     private val deltaTransfers: dev.androidagent.core.DeltaTransfers? = null,
+    /** Phone-owned user memory block injected into every computer engine on session start/resume. */
+    private val userMemory: () -> String? = { null },
     private val createEngine: (RuntimeHost, EngineProfile) -> CodexEngine = ::CodexEngine,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -90,6 +95,139 @@ class RemoteHub(
     private val links = ConcurrentHashMap<String, Connection>()
     private val engines = ConcurrentHashMap<String, Pair<CodexEngine, Job>>()
     private val claudeEngines = ConcurrentHashMap<String, Triple<ClaudeCodeEngine, ComputerClaudeHost, Job>>()
+    private val antigravityEngines = ConcurrentHashMap<String, Pair<AntigravityEngine, Job>>()
+    internal var createAntigravity: ((String) -> AntigravityEngine)? = null
+
+    internal suspend fun antigravity(id: String): AntigravityEngine = lock.withLock {
+        antigravityEngines[id]?.first ?: (createAntigravity?.invoke(id) ?: AntigravityEngine(
+            phoneBridge = { tools, call ->
+                val host = connection(id)
+                AntigravityPhoneBridge.open(host.os, host.link.isolated(), tools, call)
+            },
+            instructions = {
+                val memory = userMemory()
+                store.computer(id)?.let { RemoteInstructions.forComputer(it, EngineKind.ANTIGRAVITY, memory) }
+                    ?: listOfNotNull(AntigravityEngine.DEFAULT_INSTRUCTIONS, memory?.trim()?.takeIf { it.isNotEmpty() }).joinToString("\n\n")
+            },
+            launch = { cwd -> launchAntigravity(id, cwd) },
+        )).also { engine ->
+            val collector = scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                engine.events.collect { stream.emit(RemoteEvent(id, it, EngineKind.ANTIGRAVITY)) }
+            }
+            antigravityEngines[id] = engine to collector
+        }
+    }
+
+    /** The models come from this computer's actual CLI and sign-in. */
+    suspend fun antigravityModels(id: String): List<dev.androidagent.core.AgentModel> = withContext(Dispatchers.IO) {
+        val listing = runAntigravityCli(id, listOf("models"))
+        checkAntigravityCli(id, listing, fallback = "Could not list Antigravity models")
+        AntigravityModels.parse(listing.stdout).ifEmpty { error("Antigravity returned no models.") }
+    }
+
+    /** Current Antigravity quota windows and banked resets from this computer's CLI (`agy -p /usage`, zero token spend). */
+    suspend fun antigravityUsage(id: String): AntigravityUsageReading = withContext(Dispatchers.IO) {
+        val result = runAntigravityCli(id, listOf("-p", "/usage", "--output-format", "json", "--print-timeout", "15s"))
+        checkAntigravityCli(id, result, fallback = "Could not read Antigravity usage")
+        val limits = AntigravityUsage.parse(result.stdout).ifEmpty { error("Antigravity returned no usage data.") }
+        AntigravityUsageReading(limits, AntigravityUsage.parseBankedResets(result.stdout) ?: dev.androidagent.core.ResetCredits(0))
+    }
+
+    private suspend fun runAntigravityCli(id: String, args: List<String>, timeoutMs: Long = 20_000): ExecResult {
+        val host = connection(id)
+        val command = if (host.os == HostOs.WINDOWS) {
+            val psArgs = args.joinToString(" ") { "'" + it.replace("'", "''") + "'" }
+            WindowsHost.powershell(
+                "[Console]::OutputEncoding = [Text.UTF8Encoding]::new(\$false)\n" +
+                    "\$cmd = Get-Command agy.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1\n" +
+                    "if (\$cmd) { \$exe = \$cmd.Source } else { \$exe = Join-Path \$env:LOCALAPPDATA 'agy/bin/agy.exe' }\n" +
+                    "if (!(Test-Path -LiteralPath \$exe)) { exit 127 }\n" +
+                    "& \$exe $psArgs; exit \$LASTEXITCODE"
+            )
+        } else {
+            val shArgs = args.joinToString(" ") { "'" + it.replace("'", "'\"'\"'") + "'" }
+            "PATH=\"\$HOME/.local/bin:\$PATH\"; export PATH; command -v agy >/dev/null 2>&1 || exit 127; exec agy $shArgs"
+        }
+        return runInterruptible { host.link.isolated().use { it.run(command, timeoutMs = timeoutMs) } }
+    }
+
+    private fun checkAntigravityCli(id: String, result: ExecResult, fallback: String) {
+        if (result.exitCode == 0) return
+        val output = result.stderr + "\n" + result.stdout
+        val label = store.computer(id)?.label ?: "the computer"
+        when {
+            result.exitCode == 127 -> throw AntigravityNotInstalledException("Install agy on $label and sign in.")
+            output.contains("sign in", ignoreCase = true) || output.contains("authenticat", ignoreCase = true) ->
+                error("Sign in on $label with agy acp --login.")
+            else -> error("$fallback on $label.")
+        }
+    }
+
+    private suspend fun windowsAntigravity(host: Connection, id: String): String {
+        val lookup = WindowsHost.powershell(
+            "\$cmd = Get-Command agy.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1\n" +
+                "if (\$cmd) { \$exe = \$cmd.Source } else { \$exe = Join-Path \$env:LOCALAPPDATA 'agy/bin/agy.exe' }\n" +
+                "if (!(Test-Path -LiteralPath \$exe)) { \$exe = \$null }; 'HEYMIKE ' + (@{exe=\$exe} | ConvertTo-Json -Compress)"
+        )
+        return (WindowsHost.payload(runInterruptible { host.link.run(lookup) })["exe"] as? kotlinx.serialization.json.JsonPrimitive)
+            ?.takeUnless { it == kotlinx.serialization.json.JsonNull }?.content
+            ?: throw AntigravityNotInstalledException("Install agy on ${store.computer(id)?.label ?: "the computer"} and sign in.")
+    }
+
+    private fun antigravityRelayNamespace(computerId: String): String =
+        java.util.UUID.nameUUIDFromBytes("antigravity-relay:$computerId".toByteArray(Charsets.UTF_8)).toString()
+
+    private fun pruneEndedAntigravityRelays(host: Connection, namespace: String, keepToken: String) {
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val root = host.probe(refresh = false).home.replace('\\', '/') + "/.hey-mike/codex-relay/$namespace"
+                val quotedRoot = "'" + root.replace("'", "''") + "'"
+                val quotedKeep = "'" + keepToken.replace("'", "''") + "'"
+                val script = WindowsHost.powershell(
+                    "\$root = $quotedRoot; if (!(Test-Path -LiteralPath \$root)) { exit 0 }\n" +
+                        "Get-ChildItem -LiteralPath \$root -Directory -ErrorAction SilentlyContinue | ForEach-Object {\n" +
+                        "  if (\$_.Name -eq $quotedKeep) { return }\n" +
+                        "  \$meta = Join-Path \$_.FullName 'connection.json'\n" +
+                        "  \$ended = \$false\n" +
+                        "  if (Test-Path -LiteralPath \$meta) {\n" +
+                        "    try { \$ended = [bool](Get-Content -LiteralPath \$meta -Raw | ConvertFrom-Json).ended } catch {}\n" +
+                        "  } elseif (([DateTime]::UtcNow - \$_.LastWriteTimeUtc).TotalMinutes -gt 10) { \$ended = \$true }\n" +
+                        "  if (\$ended) { Remove-Item -LiteralPath \$_.FullName -Recurse -Force -ErrorAction SilentlyContinue }\n" +
+                        "}"
+                )
+                host.link.isolated().use { it.run(script, timeoutMs = 15_000) }
+            }
+        }
+    }
+
+    private suspend fun launchAntigravity(id: String, cwd: String): Process = withContext(Dispatchers.IO) {
+        val host = connection(id)
+        val computer = checkNotNull(store.computer(id))
+        val args = listOf("acp") + if (computer.access == RemoteAccess.ASK) listOf("--sandbox") else emptyList()
+        if (host.os == HostOs.LINUX) {
+            val command = "PATH=\"\$HOME/.local/bin:\$PATH\"; export PATH; exec agy " + args.joinToString(" ")
+            if (runInterruptible { host.link.run("PATH=\"\$HOME/.local/bin:\$PATH\"; command -v agy") }.exitCode != 0) {
+                throw AntigravityNotInstalledException("Install agy on ${computer.label} and sign in there.")
+            }
+            return@withContext host.link.start(command)
+        }
+        val exe = windowsAntigravity(host, id)
+        val namespace = antigravityRelayNamespace(id)
+        val instance = CodexRelayScripts.install(host.link, host.probe(refresh = false), File(claudeScratch.parentFile, "codex-relay"), clientId = namespace)
+        val config = File.createTempFile("agy-launch-", ".json", claudeScratch.apply { mkdirs() })
+        try {
+            config.writeText(CodexRelayScripts.launchConfig(exe, args, cwd, emptyMap()))
+            host.link.upload(config, "${instance.folder}/launch.json", replace = false)
+        } finally { config.delete() }
+        val result = startRelay(host.link, instance)
+        check(result == null || result.exitCode == 0 && WindowsHost.payload(result)["ready"]?.toString() == "true") { "Could not start Antigravity on ${computer.label}." }
+        pruneEndedAntigravityRelays(host, namespace, instance.token)
+        CodexRelayProcess(
+            attach = { after -> runBlocking { attachRelay(id, instance, after) } },
+            status = { text -> connectionStatus(id, text, EngineKind.ANTIGRAVITY) },
+        )
+    }
+
     @Volatile private var longContext = true
     /** The address that last answered per computer, tried first next time. */
     private val lastHost = ConcurrentHashMap<String, String>()
@@ -381,7 +519,7 @@ class RemoteHub(
     suspend fun engine(computerId: String): CodexEngine = lock.withLock {
         val engine = engines[computerId]?.first ?: run {
             val computer = store.computer(computerId) ?: error("That computer was removed.")
-            val created = createEngine(ComputerRuntime(computerId), profileFor(computer))
+            val created = createEngine(ComputerRuntime(computerId), profileFor(computer, userMemory))
             val job = scope.launch { created.events.collect { stream.emit(RemoteEvent(computerId, it)) } }
             engines[computerId] = created to job
             created
@@ -534,6 +672,12 @@ class RemoteHub(
                 EngineEvent.Failure("Computer disconnected; remote outcome is unknown.", uncertain = true), EngineKind.CLAUDE))
             runCatching { claude.close() }; job.cancel()
         }
+        lock.withLock { antigravityEngines.remove(computerId) }?.let { (engine, job) ->
+            if (reportInterruptedRuns) stream.emit(RemoteEvent(computerId,
+                EngineEvent.Failure("Computer disconnected. Check the outcome before retrying.", uncertain = true), EngineKind.ANTIGRAVITY))
+            engine.close()
+            job.cancel()
+        }
         mutableClaude.update { it - computerId }
         links.remove(computerId)?.let { withContext(Dispatchers.IO) { runCatching { it.link.close() } } }
         mutableSetup.value = mutableSetup.value - computerId
@@ -545,7 +689,7 @@ class RemoteHub(
 
     suspend fun closeAll() {
         store.state.value.computers.forEach { disconnect(it.id, reportInterruptedRuns = false) }
-        (engines.keys + claudeEngines.keys + links.keys).toSet().forEach { disconnect(it, reportInterruptedRuns = false) }
+        (engines.keys + claudeEngines.keys + antigravityEngines.keys + links.keys).toSet().forEach { disconnect(it, reportInterruptedRuns = false) }
     }
 
     private fun report(computerId: String, step: RemoteSetup) {
@@ -594,7 +738,7 @@ class RemoteHub(
             onAttempt(route)
             // With another address still to try, give up on this one sooner.
             val timeout = if (index < hosts.lastIndex) FALLBACK_TIMEOUT_MS else SshLink.CONNECT_TIMEOUT_MS
-            val link = SshLink(SshTarget(host, computer.port, computer.user, password, computer.hostKey, timeout))
+            val link = SshLink(SshTarget(host, computer.port, computer.user, password, computer.hostKey, timeout, connectionKey = computerId))
             val seen = try {
                 link.connect()
             } catch (error: SshUnreachable) {
@@ -789,7 +933,7 @@ class RemoteHub(
 
         private fun computer(): RemoteComputer = store.computer(computerId) ?: error("That computer was removed.")
 
-        override val instructions: String get() = RemoteInstructions.forComputer(computer(), EngineKind.CLAUDE)
+        override val instructions: String get() = RemoteInstructions.forComputer(computer(), EngineKind.CLAUDE, userMemory())
         override val permissionMode: String get() = if (computer().access == RemoteAccess.FULL) "bypassPermissions" else "acceptEdits"
         override val askUser: Boolean get() = computer().access != RemoteAccess.FULL
         override val notReady: String
@@ -890,6 +1034,23 @@ class RemoteHub(
             return remotePath
         }
 
+        /** The computer's writer script adds the records to the computer's own transcript; see [ClaudeSessionFiles.writer]. */
+        override suspend fun extendTranscript(workingDirectory: String, sessionId: String, records: List<String>): Boolean {
+            ClaudeSessionFiles.requireId(sessionId)
+            return readerLocks.getOrPut(computerId) { Mutex() }.withLock {
+                withContext(Dispatchers.IO) {
+                    val connection = connection(computerId)
+                    val folder = ClaudeLaunch.folder(connection.probe(refresh = false).home, connection.os)
+                    val script = put(connection, ClaudeLaunch.file(folder, ClaudeSessionFiles.writerName(connection.os), connection.os),
+                        ClaudeSessionFiles.writer(connection.os))
+                    val payload = put(connection, ClaudeLaunch.file(folder, "transcript-${java.util.UUID.randomUUID()}.json", connection.os),
+                        ClaudeSessionFiles.writerPayload(workingDirectory, sessionId, records))
+                    val row = ClaudeSessionFiles.payload(connection.link.run(ClaudeSessionFiles.writerCommand(connection.os, script, payload), 45_000))
+                    (row["ok"] as? kotlinx.serialization.json.JsonPrimitive)?.booleanOrNull == true
+                }
+            }
+        }
+
         override suspend fun stopAll() {
             withContext(Dispatchers.IO) { started.forEach { runCatching { it.destroy() } } }
             started.clear()
@@ -906,11 +1067,15 @@ class RemoteHub(
         internal fun safeRemoteName(name: String): String =
             name.replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001f]"), "_").trim().trimEnd('.', ' ').take(120).ifBlank { "attachment" }
 
-        fun profileFor(computer: RemoteComputer): EngineProfile = EngineProfile(
+        fun profileFor(
+            computer: RemoteComputer,
+            userMemory: () -> String? = { null },
+        ): EngineProfile = EngineProfile(
             developerInstructions = RemoteInstructions.forComputer(computer),
             sandbox = computer.access.sandbox,
             approvalPolicy = computer.access.approvalPolicy,
             inlineImages = true,
+            dynamicInstructions = userMemory,
         )
     }
 }

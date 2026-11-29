@@ -59,10 +59,41 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.androidagent.core.AccountUsageOverview
+import dev.androidagent.core.EngineKind
+import dev.androidagent.core.ResetCredits
 import dev.androidagent.core.TokenUsage
 import dev.androidagent.core.UsageSummary
 import dev.androidagent.core.UsageWindow
 import kotlin.math.roundToInt
+
+/**
+ * The quota window that constrains the open chat's next message.
+ *
+ * Antigravity splits quota across model groups (Gemini vs. Claude & GPT), so
+ * when a specific Antigravity model is picked, the single-ring summary narrows
+ * to that group's windows and falls back to all windows otherwise.
+ */
+internal fun activeUsagePrimary(state: AgentUiState, windows: List<UsageWindow>): UsageWindow? {
+    if (state.activeEngine == EngineKind.ANTIGRAVITY) {
+        val group = antigravityQuotaGroup(state.selectedModel)
+        if (group != null) {
+            val matching = windows.filter { it.limit.name.startsWith(group, ignoreCase = true) }
+            if (matching.isNotEmpty()) return UsageSummary.primary(matching)
+        }
+    }
+    return UsageSummary.primary(windows)
+}
+
+private fun antigravityQuotaGroup(modelId: String?): String? {
+    val slug = modelId?.trim()?.lowercase()?.removePrefix("agy/")?.takeIf { it.isNotEmpty() && it != "antigravity" }
+        ?: return null
+    return when {
+        slug.startsWith("claude") || slug.startsWith("gpt") -> "Claude"
+        slug.startsWith("gemini") || "orchestrator" in slug -> "Gemini"
+        else -> null
+    }
+}
 
 // Quota lived only as text inside settings, so the number that decides whether
 // the next run will work at all was three taps away. This puts it in the top
@@ -181,6 +212,36 @@ fun UsageWindowRow(window: UsageWindow) {
         QuotaBar(fraction)
         window.resetText?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/**
+ * The resets this account has banked: how many, and when each one is lost.
+ * Nothing is drawn when none are banked, so plans without them see no change.
+ */
+@Composable
+fun ResetCreditsRows(credits: ResetCredits?) {
+    val nowSeconds = System.currentTimeMillis() / 1000L
+    val current = remember(credits) { credits?.current(nowSeconds) }
+    if (current == null || current.available <= 0) return
+    val zone = remember { java.time.ZoneId.systemDefault() }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Banked resets", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            Text(
+                current.available.toString(),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        current.credits.forEach { credit ->
+            Text(
+                AccountUsageOverview.resetCreditLine(credit, nowSeconds, zone),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
