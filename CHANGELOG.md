@@ -2,6 +2,44 @@
 
 ## Unreleased
 
+## 0.18.0 — 2026-11-30
+
+- **Antigravity on computers:** run Antigravity in computer project chats over
+  SSH with warm ACP sessions, Mike phone tools via MCP, model selection from
+  the computer, and per-computer Antigravity quota tracking.
+- **Interactive panels (`show_ui`):** Mike can render native panels in chat
+  with live tool actions and sliders, and save mini-app panels as a floating
+  card, notification, or home screen widget with allowlisted controls.
+- **Deep device control:** manage notifications, SMS, calls, and system
+  controls directly on-device, plus Share-to-Mike, Quick Settings tile,
+  shortcuts, SAF folder access, and place triggers.
+- **Cross-engine user memory:** one phone-owned personal memory profile shared
+  across phone Codex, phone Claude, remote computers, and Voice, with instant
+  `user_memory` updates, rolling backups, Settings editor, and optional nightly
+  consolidation.
+- **Usage and banked reset credits:** see banked Codex and Antigravity
+  rate-limit reset credits with expiry dates in the usage panel, account
+  switcher, Settings, and home screen widget.
+- **Chat, browser, and sessions:** upload files in the built-in browser, read
+  other Mike chats by title or ID, steer or queue messages while a chat is
+  running, pick the model for your next message, configure per-chat approval
+  policies and notifications, and manage read-only account connections in
+  regular Mike.
+- **Reliability and engines:** safer SSH computer recovery, visible and
+  stoppable Claude background cycles, native history handoff when switching
+  between Codex and Claude, explicit run-state gates, and bundled Codex updated
+  to **0.172.0**.
+
+## 0.17.0 — 2026-11-06
+
+- Added Mike Connect host support and preview developer kit for supported
+  Android apps.
+- Added conversation context meter with details and Compact, long-context
+  setting for Claude chats, separate Pinned Projects and Pinned Chats tabs,
+  and improved chat copy/full-screen text selection.
+- Added account usage-limit recovery, desktop browser view, improved SSH
+  recovery/approvals, and personal-profile notification filtering.
+
 ## 0.16.0 — 2026-10-18
 
 - Mike can browse websites in its own browser, read page controls, fill forms,
