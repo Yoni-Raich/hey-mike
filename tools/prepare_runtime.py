@@ -2,7 +2,7 @@
 """Stage the official Codex app-server package for the Android APK.
 
 Pipeline (stdlib only, reproducible):
-  1. Verify SHA-256 of the official rust-v0.171.0 ARM64 and x86_64 musl packages.
+  1. Verify SHA-256 of the official rust-v0.172.0 ARM64 and x86_64 musl packages.
   2. Safely extract them to .codex-work/runtime/package-* (no absolute paths,
      no "..", no symlinks/hardlinks, no devices).
   3. Copy native ELFs to app/build/generated/runtime/jniLibs/<abi>/ as .so
@@ -34,8 +34,8 @@ import urllib.request
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-EXPECTED_SHA256 = "73a7153f002d025db50fca0e11d43856bb726a732296818030ecb2e4a0cf0318"
-PACKAGE_VERSION = "0.171.0"
+EXPECTED_SHA256 = "b012a69a2329e9cae4f7a6a9f3cf6c371e3866dc05608e3207249d4707e350ab"
+PACKAGE_VERSION = "0.172.0"
 PACKAGE_TARGET = "aarch64-unknown-linux-musl"
 X86_PACKAGE_TARGET = "x86_64-unknown-linux-musl"
 
@@ -314,7 +314,7 @@ def is_extractable_lib_name(name: str) -> bool:
 def patch_code_mode_host_lookup(path: str) -> None:
     """Point the staged app-server at the Android-packaged helper name.
 
-    Codex 0.171.0 resolves the helper as a sibling named
+    Codex 0.172.0 resolves the helper as a sibling named
     ``codex-code-mode-host``. Android only extracts native-library entries
     from the APK when their name starts with ``lib`` and ends with ``.so``
     (debuggable apps are exempt), so the exact sibling cannot exist in the
@@ -438,7 +438,7 @@ def stage_assets(
             "launch": "<nativeLibraryDir>/libcodex_app_server.so --listen stdio://",
         },
         "notes": (
-            "The official rust-v0.171.0 app-server is staged with an in-place "
+            "The official rust-v0.172.0 app-server is staged with an in-place "
             "helper-name patch: its final code-mode host lookup uses "
             "libcodex_codemode.so, the lib*.so entry Android extracts into "
             "nativeLibraryDir. The original package archive is unchanged; "
@@ -464,18 +464,18 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--out-assets", default=DEFAULT_ASSETS)
     parser.add_argument(
         "--url",
-        default="https://github.com/openai/codex/releases/download/rust-v0.171.0/codex-app-server-package-aarch64-unknown-linux-musl.tar.gz",
+        default="https://github.com/openai/codex/releases/download/rust-v0.172.0/codex-app-server-package-aarch64-unknown-linux-musl.tar.gz",
         help="Download the package from this URL when --package is missing.",
     )
     parser.add_argument("--x86-package", default=DEFAULT_X86_PACKAGE)
     parser.add_argument("--x86-package-dir", default=DEFAULT_X86_PACKAGE_DIR)
     parser.add_argument(
         "--x86-expected-sha256",
-        default="fbb41f283b22a161905a3849354ce7b7dd70c553ae422451aef908220fcabc8e",
+        default="5dca8bb097be5dc3844d167d6d5276f92be11b2b894a87cfce4332a7514c2731",
     )
     parser.add_argument(
         "--x86-url",
-        default="https://github.com/openai/codex/releases/download/rust-v0.171.0/codex-app-server-package-x86_64-unknown-linux-musl.tar.gz",
+        default="https://github.com/openai/codex/releases/download/rust-v0.172.0/codex-app-server-package-x86_64-unknown-linux-musl.tar.gz",
         help="Download the x86_64 package from this URL when --x86-package is missing.",
     )
     parser.add_argument("--ca-bundle", default=DEFAULT_CA_BUNDLE)

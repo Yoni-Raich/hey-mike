@@ -1,5 +1,19 @@
 # Progress
 
+### Codex 0.172.0 runtime pins — 2026-11-30
+
+- Updated Android ARM64/x86_64, Windows fallback packages, Linux fallback
+  hashes and the computer updater baseline together from 0.171.0 to 0.172.0.
+  Pins match official stable `rust-v0.172.0` GitHub release asset digests.
+- `python -m unittest tools.test_prepare_runtime tools.test_codex_runtime`:
+  24 tests passed.
+- `.\gradlew.bat :app:prepareCodexRuntime --no-daemon --no-configuration-cache`:
+  PASSED (49s) — verified ARM64 + x86_64 SHA-256 digests, ELF machine checks,
+  `codex-code-mode-host -> libcodex_codemode.so` patch on both ABIs, musl
+  loader staging, and `runtime-manifest.json` (`0.172.0`).
+- Physical phone installation and live runtime checks are not yet covered by
+  these staging checks.
+
 ### Run gates and child outcomes integrated onto dev (PR #158) — 2026-11-24
 
 Integrated PR #158 (`refactor/state-machines-20261110`) onto `origin/dev`
