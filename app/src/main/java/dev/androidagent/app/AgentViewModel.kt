@@ -2212,12 +2212,17 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun pairAndConnect(code: String, port: Int) {
-        mutable.update { it.copy(isPairing = true, errorMessage = null) }
+        mutable.update { it.copy(isPairing = true, pairingError = null, errorMessage = null) }
         try {
             val connected = graph.adb.pairAndConnect(port, code) { progress ->
                 mutable.update { it.copy(infoMessage = progress) }
             }
             mutable.update { it.copy(infoMessage = "Connected on port $connected.") }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            mutable.update { it.copy(pairingError = failure.message ?: "Pairing failed") }
+            throw failure
         } finally {
             mutable.update { it.copy(isPairing = false) }
             discover()

@@ -1277,6 +1277,13 @@ reported as Wireless Debugging off/on-waiting when Android exposes that state;
 the loop stays idle until the app has a stored pairing identity, and pairing
 codes are never requested by reconnect.
 
+`AdbIdentity` creates the pairing key with a two-letter certificate country.
+Kadb 1.3.0 defaults it to "Kadb", which BouncyCastle 1.86 (in the APK through
+`:runtime`) rejects. The `:adb` tests run on the shipped `bcprov` and `bcutil`
+versions; keep them equal to what the app resolves. `PairingScan` accepts an
+IPv4 address or, on Android 17, an mDNS name. It reads each window separately,
+so the connect port on the page behind is never joined with the pairing code.
+
 `AdbStatus` carries the switch (`adb_wifi_enabled`), whether Mike holds a
 pairing, and whether adbd refused it, next to the connection phase. The UI
 names what is missing ("Wireless debugging is on · connecting…", "is off",

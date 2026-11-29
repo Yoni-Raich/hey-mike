@@ -1049,6 +1049,10 @@ private fun ColumnScope.WirelessAdbSettings(state: AgentUiState, actions: AgentU
         },
         color = readinessColor(setupState(state, SetupItem.WIRELESS_ADB)),
     )
+    // The status line goes back to "Pair this phone once" within seconds.
+    state.pairingError?.takeIf { state.adbStatus.phase != ConnectionPhase.CONNECTED }?.let {
+        StatusLine(title = "Last pairing failed", detail = it, color = MaterialTheme.colorScheme.error)
+    }
     Explanation(
         "A second way to control this phone, and the one that can type any character and install files. " +
             "Turn on Wireless debugging, tap \"Pair device with pairing code\", and enter the six digits it shows.",
