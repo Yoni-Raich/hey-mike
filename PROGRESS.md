@@ -17,8 +17,11 @@
   (core 1062, adb 15, a11y 50, app 217).
 - On that Pixel: `assembleProdRelease` (1239, debug key, v3) updated 0.17.0 in
   place, with the same data inode and first install time. `assembleDevDebug`
-  (1239) was installed beside it. A pairing then succeeded about two seconds
-  after the dialog opened, and the `hey-mike` key was stored.
+  (1239) was installed beside it. Hey Mike Dev then paired about two seconds
+  after the dialog opened (likely read automatically; not confirmed by the
+  user). Its uid held a live connection to adbd over 127.0.0.1 and had granted
+  itself `WRITE_SECURE_SETTINGS`. Pairing in the regular app was not tried.
+- The regular app on that Pixel now needs updates above versionCode 1239.
 - Gaps: the full release gate was not run, the new error line was not seen on
   a phone, and no agent task using a device tool was run on the Pixel.
 
