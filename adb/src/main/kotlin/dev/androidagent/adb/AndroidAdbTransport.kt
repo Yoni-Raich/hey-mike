@@ -240,6 +240,8 @@ class AndroidAdbTransport(context: Context) : AdbTransport, AdbFileTransport {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                // Class and message only: neither holds a key or a code.
+                Log.w(TAG, "pairing on port $port failed: ${e.javaClass.name}: ${e.message}")
                 setErrorIfCurrent(token, safeMessage(e, "Pairing failed"))
                 throw IOException(safeMessage(e, "Pairing failed"), e)
             } finally {
@@ -718,7 +720,7 @@ class AndroidAdbTransport(context: Context) : AdbTransport, AdbFileTransport {
                     keyFile.delete()
                 }
             }
-            val generated = KadbCert.get()
+            val generated = AdbIdentity.generate()
             atomicWrite(certFile, generated.first)
             atomicWrite(keyFile, generated.second)
             identityReady = true

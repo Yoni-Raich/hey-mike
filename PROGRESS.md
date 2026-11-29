@@ -1,5 +1,27 @@
 # Progress
 
+### First wireless ADB pairing, and the Android 17 dialog — 2026-11-30
+
+- Pixel 8, Android 17, Mike 0.17.0: pairing failed before any connection.
+  Running the installed APK's own classes with `app_process` gave
+  `country code attribute 2.5.4.6 must be exactly 2 characters ... got 4:
+  'Kadb'`. With `c = "US"` the identity was created and loaded.
+  `bcpg-jdk18on:1.86` entered `:runtime` in b49824ea; phones with a stored
+  identity do not create one, so they kept working. Not tried on 0.16.0.
+- Android 17 shows `Android_XXXXXXXX.local:port` where Android 16 showed an IP
+  address, so `PairingScan` never matched. It now accepts both, per window.
+- A failed pairing now stays visible on the wireless ADB page and is logged.
+- `AdbIdentityTest` failed with the same message before the fix (the old test
+  classpath had `bcprov` 1.82). Then `:core:test :adb:testDebugUnitTest
+  :a11y:testDebugUnitTest :app:testDevDebugUnitTest :app:lintDevDebug` passed
+  (core 1062, adb 15, a11y 50, app 217).
+- On that Pixel: `assembleProdRelease` (1239, debug key, v3) updated 0.17.0 in
+  place, with the same data inode and first install time. `assembleDevDebug`
+  (1239) was installed beside it. A pairing then succeeded about two seconds
+  after the dialog opened, and the `hey-mike` key was stored.
+- Gaps: the full release gate was not run, the new error line was not seen on
+  a phone, and no agent task using a device tool was run on the Pixel.
+
 ### Codex 0.172.0 runtime pins — 2026-11-30
 
 - Updated Android ARM64/x86_64, Windows fallback packages, Linux fallback

@@ -187,6 +187,8 @@ data class AgentUiState(
     val isPreparingRuntime: Boolean = false,
     val isDiscoveringAdb: Boolean = false,
     val isPairing: Boolean = false,
+    /** Why the last pairing failed, for the page it was started from; the chat's banner is hidden behind it. */
+    val pairingError: String? = null,
     val isConnecting: Boolean = false,
     val isRefreshingAccount: Boolean = false,
     val isLoadingModels: Boolean = false,
