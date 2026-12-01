@@ -18,17 +18,22 @@ footer{padding:6px 12px max(12px,env(safe-area-inset-bottom))}.status{display:fl
   min-height:48px; padding:0 9px; background:transparent; border:0;
   color:#a4e0d4; font-size:14px; font-weight:500;
 }
-.delivery button { position:relative; isolation:isolate; }
-.delivery button::before {
-  content:""; position:absolute; inset:8px 0; z-index:-1;
-  border:1px solid #414745; border-radius:7px; background:#141716;
+.delivery button {
+  display:inline-flex; align-items:center; gap:7px;
+  color:#bdbfbe; font-weight:400; border-radius:6px;
 }
-.delivery button:first-child { color:#f3f3f3; }
-.delivery button:focus-visible::before { border-color:#83d9ca; }
+.delivery button:first-child { color:#e2e7e5; }
+.delivery svg {
+  width:17px; height:17px; fill:none; stroke:currentColor;
+  stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round;
+}
+.delivery #steer svg { color:#83d9ca; }
+.delivery #queue svg { color:#9aa7a4; }
 @media (hover:hover) {
-  .delivery button:enabled:hover::before { border-color:#61706a; }
+  .delivery button:enabled:hover { color:#f1f7f5; }
 }
-.delivery button:enabled:active::before { background:#293732; border-color:#83a69a; }
+.delivery button:enabled:active { color:#83d9ca; }
+.delivery button:enabled:active svg { transform:translateY(1px); }
 .delivery button:disabled { opacity:.5; cursor:default; }
 .queue-action:hover { text-decoration:underline; }
 #hold { display:flex; flex-wrap:wrap; align-items:center; column-gap:6px; margin:0 6px; }
@@ -51,8 +56,14 @@ footer{padding:6px 12px max(12px,env(safe-area-inset-bottom))}.status{display:fl
 </div>
 <form class="field"><span aria-hidden="true">＋</span><input aria-label="Message Mike" value="Help me plan a focus session." autocomplete="off"><button id="act" aria-label="Send">↑</button></form>
 <div class="delivery" hidden>
-  <button type="button" id="steer">Apply now</button>
-  <button type="button" id="queue">Send next</button>
+  <button type="button" id="steer">
+    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 15.5h2a4 4 0 0 0 4-4v-2a3 3 0 0 1 3-3h4m-3.5-3.5 3.5 3.5-3.5 3.5"/></svg>
+    Apply now
+  </button>
+  <button type="button" id="queue">
+    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5.5h12m-12 4h8m-8 4h4m6.5-2.5v6m-3-3h6"/></svg>
+    Send next
+  </button>
 </div>
 <div class="chips"><span>Skills</span><span>6.1 Sol Low ⌄</span><span>Ask ⌄</span></div></footer></main><script>
 const $=s=>document.querySelector(s), input=$('input'), act=$('#act'), reply=$('#reply'),phase=$('#phase');
