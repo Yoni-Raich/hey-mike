@@ -9,14 +9,13 @@
 :root{font:15px/1.48 Roboto,"Segoe UI",Arial,sans-serif;color:#eaecea;background:#050606;--muted:#a3aba7;--mint:#95dacc;--rule:#282d2b}
 body{margin:0}button,input{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none;padding:0}button:focus-visible,input:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
 button:hover{color:#fff}button:disabled{opacity:.38;cursor:default}svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round;flex:none}
-#workspace{height:100vh;height:100dvh;display:grid;grid-template-columns:302px minmax(0,1fr);overflow:hidden}
+#workspace{height:100vh;height:100dvh;display:grid;grid-template-columns:364px minmax(0,1fr);overflow:hidden}
 aside{display:flex;flex-direction:column;background:#101211;border-right:1px solid var(--rule);min-height:0;padding:22px 16px 12px}header,.brand,.line,.tabs,.sendbox,.toolrow,.row{display:flex;align-items:center}
 .brand{gap:9px;font-size:19px;font-weight:600;letter-spacing:-.6px}.orb{width:33px;height:33px;vertical-align:middle}.icon{width:44px;height:44px;display:inline-grid;place-items:center;border-radius:10px;color:#c5ccc8}.icon:hover,.chatlink:hover{background:#1b201d}
 .spread{justify-content:space-between}.shelf-title{margin:30px 9px 10px;font-size:26px;font-weight:500;letter-spacing:-1px}.new{color:var(--mint);display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 8px;font-size:14px}
 .library-tools,.search-mode{display:flex;align-items:center;min-height:49px;border-bottom:1px solid var(--rule)}
 .library-tools{justify-content:space-between}
-.tabs{gap:18px;padding-inline:8px}.tabs button{height:48px;color:var(--muted);position:relative}
-.tabs [aria-pressed=true]{color:var(--mint)}.tabs [aria-pressed=true]:after{content:"";position:absolute;bottom:0;inset-inline:0;height:2px;background:var(--mint)}
+#scope-count{padding-left:8px;font-size:13px}
 .search-mode{gap:9px;padding-inline-start:8px;color:var(--mint);border-bottom-color:#506960}
 .search-mode input{appearance:none;min-width:0;flex:1;height:48px;border:0;outline:0;background:transparent;caret-color:var(--mint);font-size:16px}
 .search-mode input::placeholder{color:var(--muted)}
@@ -36,6 +35,22 @@ dialog{color:inherit;background:#151917;border:1px solid #333b36;border-radius:1
 .picker input:checked+span{color:var(--mint)}
 @media(forced-colors:active){.picker input{appearance:auto}}
 @media(max-width:720px){.host-link{display:none}}
+aside{padding:0;flex-direction:row;min-width:0}
+.shelf{flex:1;min-width:0;display:flex;flex-direction:column;padding:18px 12px 10px}
+.rail{width:72px;flex:none;background:#0f0f0e;display:flex;flex-direction:column;align-items:center;padding:20px 0 10px;overflow-y:auto}
+.places,.rail-tools{display:flex;flex-direction:column;align-items:center;gap:12px}
+.rail-tools{margin-top:auto;padding-top:18px;gap:0}
+.rail button{display:grid;justify-items:center;color:#eae9e5}
+.rail .disc{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;background:#22211f;position:relative;font:600 19px Georgia,serif}
+.rail .disc svg{width:21px;height:21px;stroke-width:1.9}
+.rail [aria-pressed=true] .disc{background:#eeede8;color:#171715;border-radius:16px}
+.rail .device-name{max-width:68px;overflow:hidden;text-overflow:ellipsis;font-size:12px;color:#aaa9a4;margin-top:4px}
+.rail .disc i{position:absolute;bottom:-1px;right:-1px;width:12px;height:12px;border:2px solid #0f0f0e;border-radius:50%;background:#83d9ca}
+.rail .disc i.busy{background:#e6c495}
+.rail hr{width:28px;border:0;border-top:1px solid #34332f;margin:0}
+.rail .manage .disc{background:transparent;border:1px solid #393833;color:#a7a69f}
+.rail-tools .disc{width:44px;height:44px;background:transparent;color:#a7a69f}
+@media(max-width:720px){.shelf{padding:14px 10px 10px}}
 [hidden]{display:none!important}
 </style>
 <svg style="display:none" xmlns="http://www.w3.org/2000/svg"><defs>
@@ -47,9 +62,12 @@ dialog{color:inherit;background:#151917;border:1px solid #333b36;border-radius:1
 <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
 </defs></svg>
 <div id="workspace"><aside aria-label="Chat library">
-<div class="brand"><canvas class="orb" width="80" height="80"></canvas>Mike</div>
+<nav class="rail" aria-label="Library navigation">
+ <div class="places"></div><div class="rail-tools"></div>
+</nav>
+<div class="shelf"><div class="brand"><canvas class="orb" width="80" height="80"></canvas>Mike</div>
 <div class="line spread"><h1 class="shelf-title">Library</h1><button class="new" id="new"><svg><use href="#plus"/></svg>New chat</button></div>
-<div class="library-tools"><div class="tabs" aria-label="Filter by device"></div>
+<div class="library-tools"><span id="scope-count" class="muted"></span>
   <button class="icon" id="find" aria-label="Search chats" aria-controls="search-mode" aria-expanded="false"><svg aria-hidden="true"><use href="#search"/></svg></button>
 </div>
 <div class="search-mode" id="search-mode" role="search" hidden>
@@ -58,7 +76,7 @@ dialog{color:inherit;background:#151917;border:1px solid #333b36;border-radius:1
   <button class="icon" id="end-search" aria-label="Close search"><svg aria-hidden="true"><use href="#close"/></svg></button>
 </div>
 <nav id="list" aria-label="Chats"></nav>
-<button id="host" class="host-link">Desktop host <span aria-hidden="true">↗</span></button></aside>
+<button id="host" class="host-link">Desktop host <span aria-hidden="true">↗</span></button></div></aside>
 <main><header><button id="library" class="icon mobile" aria-label="Open library"><svg><use href="#menu"/></svg></button><div><strong id="title"></strong><span id="route"></span></div><button id="status" class="icon push" aria-label="Run and connection status"><canvas class="orb" width="80" height="80"></canvas></button></header>
 <section id="thread" aria-label="Conversation"></section>
 <footer><form class="sendbox"><input id="draft" autocomplete="off" aria-label="Message Mike" placeholder="Message Mike…"><button class="send" id="send" aria-label="Send"><svg><use href="#arrow"/></svg></button></form>
@@ -70,6 +88,7 @@ const examples = [
  ['Focus session','Phone',true,'Help me plan a focus session.','Start with one outcome. Give it 25 minutes, then take a short break.'],
  ['Chat redesign','PC',true,'Review the chat layout.','The question now sits in the conversation. The short answers sit beneath it.'],
  ['Quiet evening','Phone',false,'Suggest a simple evening routine.','Put tomorrow’s essentials by the door, then leave the last half hour free.'],
+ ['Server logs','Server',false,'Check the last run.','The last scheduled run finished.'],
  ['Build notes','PC',false,'What should I check after the build?','Open a saved chat, send a message, then stop the run.'],
  ['Weekly review','Phone',false,'What is worth keeping for next week?','Pick one habit that helped and one thing to simplify.']
 ];
@@ -77,20 +96,22 @@ const chats=examples.map(([title,place,pin,prompt,reply],i)=>({id:i,title,place,
 let current=chats[0], filter='All';
 function node(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;}
 function showList(){
- const result=chats.filter(c=>(filter==='All'||c.place===filter)&&c.title.toLowerCase().includes($('#query').value.trim().toLowerCase()));
+ const result=chats.filter(c=>(filter==='All'||(filter==='Pinned'?c.pin:c.place===filter))&&c.title.toLowerCase().includes($('#query').value.trim().toLowerCase()));
  const list=$('#list');list.replaceChildren();
  for(const pinned of [true,false]){
   const items=result.filter(c=>c.pin===pinned);if(!items.length)continue;
   list.append(node('h2','group',pinned?'Pinned':'Recent'));
   for(const c of items){
    const b=node('button','chatlink');b.setAttribute('aria-current',String(c===current));
-   const label=node('span','',c.title);label.append(node('small','',c.place==='PC'?'PC · Project workspace':'On this phone'));b.append(label);
+   const label=node('span','',c.title);label.append(node('small','',c.place==='Phone'?'On this phone':c.place+' · Project workspace'));b.append(label);
    if(c.running){const dot=node('i','dot');dot.setAttribute('aria-label','Working');b.append(dot);}
    b.onclick=()=>openChat(c);list.append(b);
   }
  }
  if(!result.length)list.append(node('p','emptylist','No matching chats.'));
- for(const b of $('.tabs').children)b.setAttribute('aria-pressed',String(b.textContent===filter));
+ for(const b of document.querySelectorAll('[data-place]'))b.setAttribute('aria-pressed',String(b.dataset.place===filter));
+ $('.shelf-title').textContent=filter==='All'?'Everything':filter==='Phone'?'This phone':filter;
+ $('#scope-count').textContent=result.length+' '+(result.length===1?'chat':'chats');
 }
 function openChat(chat){
  current=chat;document.body.dataset.view='chat';$('#draft').value=chat.draft;
@@ -104,8 +125,32 @@ function renderChat(){
  if(!current.messages.length){const empty=node('div','empty');empty.append(node('h2','','What’s on your mind?'));thread.append(empty);}
  for(const [role,text] of current.messages)thread.append(node('p','message '+role,text));
 }
-for(const name of ['All','Phone','PC']){
- const b=node('button','',name);b.onclick=()=>{filter=name;showList()};$('.tabs').append(b);
+const glyphs={
+ All:'M3 9l9-6 9 6-9 6z M3 14l9 6 9-6',Pinned:'M8 3h8m-1 0v7l3 3v1H6v-1l3-3V3m3 11v7',
+ Phone:'M7 3h10v18H7z M10 18h4',Add:'M12 5v14M5 12h14',
+ Automations:'M12 3a9 9 0 1 0 .01 0M12 6v6l4 2',Files:'M3 6h7l2 2h9v11H3z',
+ Settings:'M3 7h6m4 0h8M3 17h11m4 0h3 M9 4v6m5 4v6'
+};
+function railButton(container,name,label,click){
+ const b=node('button'),disc=node('span','disc');b.type='button';b.title=label;b.setAttribute('aria-label',label);
+ if(glyphs[name])disc.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+glyphs[name]+'"/></svg>';
+ else {disc.textContent=name[0];disc.append(node('i',name==='PC'?'busy':''));}
+ b.append(disc);if(!glyphs[name])b.append(node('span','device-name',name==='PC'?'Pc':name));
+ b.onclick=click;container.append(b);return b;
+}
+for(const place of ['All','Pinned','Phone','PC','Server']){
+ if(place==='Phone')$('.places').append(node('hr'));
+ const label={All:'All devices',Pinned:'Pinned',Phone:'This phone',PC:'Pc, connecting',Server:'Server, connected'}[place];
+ railButton($('.places'),place,label,()=>{
+  if(!$('#search-mode').hidden)searchMode(false);
+  filter=place;showList();
+ }).dataset.place=place;
+}
+railButton($('.places'),'Add','Manage computers',()=>{
+ sheet('Manage computers');row('Pc',node('span','','Connecting'));row('Server',node('span','value','Connected'));$('#body').append(node('p','footnote','Demo connections.'));
+}).className='manage';
+for(const [name,detail] of [['Automations','No rules in this demo.'],['Files','No files in this demo.'],['Settings','Model settings are available from each chat.']]){
+ railButton($('.rail-tools'),name,name,()=>{sheet(name);$('#body').append(node('p','footnote',detail));});
 }
 $('#library').onclick=()=>{document.body.dataset.view='library';showList();};
 $('#query').oninput=showList;
@@ -125,7 +170,8 @@ $('#end-search').onclick=()=>searchMode(false);
 $('#search-mode').onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();searchMode(false);}};
 $('#new').onclick=()=>{
  if(!$('#search-mode').hidden)searchMode(false);
- const chat={id:chats.length,title:'New chat',place:filter==='PC'?'PC':'Phone',pin:false,messages:[],draft:'',running:false,model:'GPT-6.1 Sol',effort:'Low'};
+ const chat={id:chats.length,title:'New chat',place:['PC','Server'].includes(filter)?filter:'Phone',pin:false,messages:[],draft:'',running:false,model:'GPT-6.1 Sol',effort:'Low'};
+ if(filter==='Pinned')filter='All';
  chats.unshift(chat);$('#query').value='';openChat(chat);$('#draft').focus();
 };
 $('#draft').oninput=e=>{current.draft=e.target.value;$('#send').disabled=!current.draft.trim()||current.running;};
@@ -152,8 +198,8 @@ function selectRow(label,options,key){
 $('#model').onclick=()=>{sheet('Model settings');selectRow('Model',['GPT-6.1 Sol','GPT-6.2 Astra'],'model');selectRow('Intelligence',['Low','Medium','High','Extra High','Max','Ultra'],'effort');$('#body').append(node('p','footnote','Applies to the next message in this chat.'));};
 function statusContent(){
  sheet('Run status');row('Current task',node('span','value',current.running?'Working':'Idle'));
- row('Runs on',node('span','',current.place==='PC'?'PC · Project workspace':'This phone'));
- if(current.place==='PC')row('Phone link',node('span','value','Connected'));
+ row('Runs on',node('span','',current.place==='Phone'?'This phone':current.place+' · Project workspace'));
+ if(current.place!=='Phone')row('Phone link',node('span','value','Connected'));
  else {row('Accessibility',node('span','value','Connected'));row('Wireless ADB',node('span','value','Connected'));}
  if(current.running){const stop=node('button','action','Stop task');stop.onclick=()=>{clearTimeout(current.timer);current.running=false;current.messages.push(['assistant','You stopped this task.']);updateAfterRun(current);};$('#body').append(stop);}
  $('#body').append(node('p','footnote','Demo connection and run data.'));
