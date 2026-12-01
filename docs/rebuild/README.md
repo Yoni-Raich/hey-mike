@@ -6,6 +6,8 @@ The working branch is `rebuild/next`, created from `origin/dev` at `83a708d8`. T
 
 ## Reading order
 
+The [mid-run input demo](prototypes/active-chat.html#during-run) opens with a draft while Mike is working. Try applying it to the current task or sending it next. The button labels are under review.
+
 For the first chat design review, open the [Figma prototype](https://www.figma.com/proto/ooc4bWEszc8xNvvuR4MTyh/Hey-Mike-Active-chat?node-id=1-295&starting-point-node-id=1%3A295) or open the [offline HTML demo](prototypes/active-chat.html) in a browser. It covers sending, streaming, answering and stopping. This is a design draft for feedback.
 
 | Read | What it gives you |

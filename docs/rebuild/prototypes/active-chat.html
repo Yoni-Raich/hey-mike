@@ -12,7 +12,18 @@
 }
 .answers button:is(:hover, :focus-visible) span { background: #263832; }
 .answers button:active span { background: #30463e; }
-footer{padding:6px 12px max(12px,env(safe-area-inset-bottom))}.status{display:flex;align-items:center;gap:8px;min-height:32px;color:#bec7c4;font-size:13px}.field{display:flex;align-items:center;gap:8px;min-height:55px;padding:4px 5px 4px 14px;background:#202020;border:1px solid #454545;border-radius:26px}.field input{width:0;flex:1;color:#f2f2f2;background:transparent;border:none;padding:6px;font-size:16px}.field input::placeholder{color:#b2b2b2}.field button{border:none;border-radius:50%;background:#f3f3f3;color:#171717;width:44px;height:44px;font-size:21px}.chips{display:flex;gap:7px;padding:8px 4px 0}.chips span{padding:6px 11px;border:1px solid #444;border-radius:20px;font-size:12px}.replay{color:#98ddd0;background:none;border:0;padding:12px 5px}[hidden]{display:none!important}</style>
+footer{padding:6px 12px max(12px,env(safe-area-inset-bottom))}.status{display:flex;align-items:center;gap:8px;min-height:32px;color:#bec7c4;font-size:13px}.field{display:flex;align-items:center;gap:8px;min-height:55px;padding:4px 5px 4px 14px;background:#202020;border:1px solid #454545;border-radius:26px}.field input{width:0;flex:1;color:#f2f2f2;background:transparent;border:none;padding:6px;font-size:16px}.field input::placeholder{color:#b2b2b2}.field button{border:none;border-radius:50%;background:#f3f3f3;color:#171717;width:44px;height:44px;font-size:21px}.chips{display:flex;gap:7px;padding:8px 4px 0}.chips span{padding:6px 11px;border:1px solid #444;border-radius:20px;font-size:12px}.replay{color:#98ddd0;background:none;border:0;padding:12px 5px}[hidden]{display:none!important}
+.delivery { display:flex; flex-wrap:wrap; gap:4px; margin:2px 0 3px 5px; }
+.delivery button, .queue-action {
+  min-height:48px; padding:0 9px; background:transparent; border:0;
+  color:#a4e0d4; font-size:14px; font-weight:500;
+}
+.delivery button:first-child { color:#f3f3f3; }
+.delivery button:hover, .queue-action:hover { text-decoration:underline; }
+#hold { display:flex; flex-wrap:wrap; align-items:center; column-gap:6px; margin:0 6px; }
+#hold-text { flex:1 1 120px; min-width:0; overflow-wrap:anywhere; font-size:14px; color:#c3cbc8; }
+.demo-select { color:#a4e0d4; text-decoration:none; font-size:14px; padding:12px 5px; }
+</style>
 <main><header><span aria-hidden="true">☰</span><div><b>Focus session</b><small>ChatGPT (Codex)</small></div><canvas class="headOrb" width="80" height="80"></canvas><span aria-hidden="true">✎</span></header><article aria-live="polite"><div class="bubble">I have an hour free before lunch.</div><div class="reply">What would you like to work on?</div><div class="bubble" id="prompt" hidden></div><div class="reply" id="reply"></div>
 <section id="ask" class="ask" aria-labelledby="question-title" hidden>
   <p id="question-title">How long would you like to focus?</p>
@@ -21,14 +32,108 @@ footer{padding:6px 12px max(12px,env(safe-area-inset-bottom))}.status{display:fl
     <button data-min="50"><span>50 minutes</span></button>
   </div>
 </section>
-<div class="bubble" id="chosen" hidden></div><div class="reply" id="plan"></div></article><footer><div id="status" class="status" role="status" hidden><canvas width="52" height="52" style="width:26px;height:26px"></canvas><span id="phase"></span></div><button id="again" class="replay" hidden>Replay demo</button><form class="field"><span aria-hidden="true">＋</span><input aria-label="Message Mike" value="Help me plan a focus session." autocomplete="off"><button id="act" aria-label="Send">↑</button></form><div class="chips"><span>Skills</span><span>6.1 Sol Low ⌄</span><span>Ask ⌄</span></div></footer></main><script>
+<div class="bubble" id="chosen" hidden></div><div class="reply" id="plan"></div></article><footer><div id="status" class="status" role="status" hidden><canvas width="52" height="52" style="width:26px;height:26px"></canvas><span id="phase"></span></div><button id="again" class="replay" hidden>Replay demo</button><a class="demo-select" href="#during-run" hidden>Try writing during a run</a>
+<div id="hold" hidden>
+  <span id="hold-text"></span>
+  <button class="queue-action" id="resume" hidden>Resume</button>
+  <button class="queue-action" id="remove">Cancel</button>
+</div>
+<form class="field"><span aria-hidden="true">＋</span><input aria-label="Message Mike" value="Help me plan a focus session." autocomplete="off"><button id="act" aria-label="Send">↑</button></form>
+<div class="delivery" hidden>
+  <button type="button" id="steer">Apply now</button>
+  <button type="button" id="queue">Send next</button>
+</div>
+<div class="chips"><span>Skills</span><span>6.1 Sol Low ⌄</span><span>Ask ⌄</span></div></footer></main><script>
 const $=s=>document.querySelector(s), input=$('input'), act=$('#act'), reply=$('#reply'),phase=$('#phase');
 let mode='draft',pending=[];
 function cancel(){pending.forEach(clearTimeout);pending=[]}
 function later(f,ms){pending.push(setTimeout(f,ms))}
-function sync(){const live=['working','question'].includes(mode),q=mode==='question',end=mode==='end';$('#status').hidden=!live;phase.textContent=q?'Waiting for your answer':'Working';$('#ask').hidden=!q&&!(end&&!$('#chosen').hidden);$('.answers').hidden=!q;$('#again').hidden=!end;input.placeholder=q?'Type your answer…':live?'Add an instruction…':'Message Mike…';input.readOnly=mode==='working'||end;act.hidden=end;const stop=live&&(!q||!input.value.trim());act.textContent=stop?'■':'↑';act.setAttribute('aria-label',stop?'Stop':'Send');}
+function sync(){if(inRunDemo()){renderRun();return}const live=['working','question'].includes(mode),q=mode==='question',end=mode==='end';$('#status').hidden=!live;phase.textContent=q?'Waiting for your answer':'Working';$('#ask').hidden=!q&&!(end&&!$('#chosen').hidden);$('.answers').hidden=!q;$('#again').hidden=!end;$('.demo-select').hidden=!end;input.placeholder=q?'Type your answer…':live?'Add an instruction…':'Message Mike…';input.readOnly=mode==='working'||end;act.hidden=end;const stop=live&&(!q||!input.value.trim());act.textContent=stop?'■':'↑';act.setAttribute('aria-label',stop?'Stop':'Send');}
 function start(){if(!input.value.trim())return;$('#prompt').textContent=input.value.trim();$('#prompt').hidden=false;input.value='';input.blur();mode='working';sync();const s='Let’s pick a focus block that fits your hour.';for(let i=1;i<=s.length;i++)later(()=>reply.textContent=s.slice(0,i),800+i*48);later(()=>{mode='question';sync();$('#ask').scrollIntoView({block:'nearest'})},3550)}
 function finish(answer){cancel();if(answer){$('#chosen').hidden=false;$('#chosen').textContent=answer;$('#plan').textContent=answer==='25 minutes'?'Your focus block\n\n5 min    Choose one outcome\n15 min  Work without switching tasks\n5 min    Write down the next step':answer==='50 minutes'?'Your focus block\n\n5 min    Choose one outcome\n40 min  Work without switching tasks\n5 min    Write down the next step':'Your focus block\n\nChoose one outcome, work on it for '+answer+', then write down the next step.'}else{$('#plan').textContent='You stopped this task.'}input.value='';input.blur();mode='end';sync();$('article').scrollTop=$('article').scrollHeight}
-$('form').onsubmit=e=>{e.preventDefault();if(mode==='draft')start();else if(mode==='question'&&input.value.trim())finish(input.value.trim());else if(mode==='working'||mode==='question')finish(null)};input.oninput=sync;document.querySelectorAll('[data-min]').forEach(b=>b.onclick=()=>finish(b.textContent));$('#again').onclick=()=>{cancel();$('#chosen').hidden=$('#prompt').hidden=true;reply.textContent=$('#plan').textContent='';input.value='Help me plan a focus session.';mode='draft';sync();$('article').scrollTop=0};sync();
+$('form').onsubmit=e=>{e.preventDefault();if(inRunDemo()){submitDuringRun(false);return}if(mode==='draft')start();else if(mode==='question'&&input.value.trim())finish(input.value.trim());else if(mode==='working'||mode==='question')finish(null)};input.oninput=sync;document.querySelectorAll('[data-min]').forEach(b=>b.onclick=()=>finish(b.textContent));$('#again').onclick=()=>{if(inRunDemo()){startRunDemo();return}cancel();$('#chosen').hidden=$('#prompt').hidden=true;reply.textContent=$('#plan').textContent='';input.value='Help me plan a focus session.';mode='draft';sync();$('article').scrollTop=0};
+let queued = '', runTimer;
+function inRunDemo() { return location.hash === '#during-run'; }
+function startRunDemo() {
+  cancel();
+  clearTimeout(runTimer);
+  mode = 'running-demo';
+  queued = '';
+  $('#prompt').hidden = false;
+  $('#prompt').textContent = 'Draft a plan for my free hour.';
+  reply.textContent = 'Start by choosing one outcome for the hour. Then set aside a block of time to focus on it.';
+  $('#chosen').hidden = true;
+  $('#plan').textContent = '';
+  input.value = 'Keep it to three steps.';
+  renderRun();
+}
+function renderRun() {
+  const active = mode === 'running-demo';
+  const paused = mode === 'paused-demo';
+  $('#ask').hidden = true;
+  $('.demo-select').hidden = true;
+  $('#again').hidden = active || paused;
+  $('#status').hidden = !active;
+  phase.textContent = 'Working';
+  input.readOnly = !active;
+  input.placeholder = active ? 'Add an instruction…' : 'Message Mike…';
+  act.hidden = !active;
+  act.type = 'button';
+  act.onclick = stopRun;
+  act.textContent = '■';
+  act.setAttribute('aria-label', 'Stop');
+  $('.delivery').hidden = !active || !input.value.trim();
+  $('#queue').disabled = Boolean(queued);
+  $('#hold').hidden = !queued;
+  $('#hold-text').textContent = (paused ? 'Paused · ' : 'Up next · ') + queued;
+  $('#resume').hidden = !paused;
+}
+function addTurn(text) {
+  $('#chosen').hidden = false;
+  $('#chosen').textContent = text;
+  $('article').scrollTop = $('article').scrollHeight;
+}
+function submitDuringRun(next) {
+  const message = input.value.trim();
+  if (mode !== 'running-demo' || !message || (next && queued)) return;
+  clearTimeout(runTimer);
+  input.value = '';
+  input.blur();
+  if (next) queued = message;
+  else {
+    addTurn(message);
+    $('#plan').textContent = 'Instruction added to this run.';
+  }
+  renderRun();
+  runTimer = setTimeout(() => {
+    mode = 'finished-demo';
+    if (queued) deliverNext();
+    else { $('#plan').textContent = 'Task complete.'; renderRun(); }
+  }, 6500);
+}
+function deliverNext() {
+  addTurn(queued);
+  queued = '';
+  mode = 'finished-demo';
+  $('#plan').textContent = 'Started as a new turn.';
+  renderRun();
+}
+function stopRun() {
+  clearTimeout(runTimer);
+  mode = queued ? 'paused-demo' : 'finished-demo';
+  $('#plan').textContent = 'You stopped this task.';
+  renderRun();
+}
+$('#steer').onclick = () => submitDuringRun(false);
+$('#queue').onclick = () => submitDuringRun(true);
+$('#remove').onclick = () => {
+  queued = '';
+  if (mode === 'paused-demo') mode = 'finished-demo';
+  renderRun();
+};
+$('#resume').onclick = deliverNext;
+window.addEventListener('hashchange', () => location.reload());
+if (inRunDemo()) startRunDemo();
+else { sync(); $('.demo-select').hidden = true; }
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;function paint(t){document.querySelectorAll('canvas').forEach(c=>{if(!c.offsetWidth)return;const g=c.getContext('2d'),s=c.width;g.clearRect(0,0,s,s);const a=t*.00033;for(let i=0;i<220;i++){const y=1-i*2/219,r=Math.sqrt(1-y*y),x=Math.cos(i*2.399963+a)*r,z=Math.sin(i*2.399963+a)*r,yy=y*Math.cos(.38)-z*Math.sin(.38),zz=y*Math.sin(.38)+z*Math.cos(.38),d=(zz+1)/2,k=2.6/(2.6-zz);g.beginPath();g.fillStyle='rgba(131,217,202,'+(.1+.9*d*d)+')';g.arc(s*(.5+.33*x*k),s*(.5+.33*yy*k),s/40*(.35+.75*d),0,Math.PI*2);g.fill()}});if(!reduced)requestAnimationFrame(paint)}paint(0);
 </script></html>
