@@ -91,6 +91,8 @@ Settings links route to a shared feature destination. A notification, widget or 
 
 ## Shared design system
 
+Use Mike's typography, spacing, color and interaction states for app-owned controls, including search and choice lists. Keep standard input semantics, keyboard navigation and visible focus. Native Android permission prompts and system pickers keep their platform appearance.
+
 In chat, show a simple question as an assistant message. Put short answers side by side under the question, allow wrapping, and keep a 48 dp touch target for each answer. Keep the composer available for a typed answer. After a choice, keep the question and answer together in the transcript. This direction was reviewed with the inline question prototype on 2026-12-01.
 
 Every screen uses the shared tokens and components, including Setup, Settings, chat, Library, Computers, Browser and Voice. Floating controls, the assistant, notifications and widgets use host adapters for the same component behavior. Use native system components for OS permission prompts, pickers and notification controls. Views receive small typed state and actions from their feature. `docs/rebuild/04-problems.md:39-53`, `docs/rebuild/02-lessons-from-history.md:170-181`.
