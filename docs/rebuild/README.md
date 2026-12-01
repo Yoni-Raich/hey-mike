@@ -6,6 +6,8 @@ The working branch is `rebuild/next`, created from `origin/dev` at `83a708d8`. T
 
 ## Reading order
 
+For the first chat design review, open the [Figma prototype](https://www.figma.com/proto/ooc4bWEszc8xNvvuR4MTyh/Hey-Mike-Active-chat?node-id=1-295&starting-point-node-id=1%3A295) or open the [offline HTML demo](prototypes/active-chat.html) in a browser. It covers sending, streaming, answering and stopping. This is a design draft for feedback.
+
 | Read | What it gives you |
 | --- | --- |
 | [01. History](01-history.md) | The commit timeline, feature changes, churn and removed experiments. Use it to trace how a behavior arrived or why it went away. |
