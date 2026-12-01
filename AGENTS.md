@@ -29,6 +29,8 @@ Read `PROGRESS.md` and `docs/ARCHITECTURE.md` before work. Write short, clear En
 - x86_64 emulator app-server exits `SIGSYS` (159) — not a valid runtime target; Q8 is. Emulator Compose fixture tests do not prove real chat, ADB, or voice.
 
 ## Workflow
+- On `rebuild/next`, commit each logical change as soon as it is ready to review. Keep the implementation, its tests and the docs needed to explain it together. Give independent features, fixes and cleanups their own commits.
+- Use a Conventional Commit subject that names the outcome. For a non-obvious change, explain why in the body and record what you checked. Include the build-plan task ID when one applies. Preserve these commit boundaries when integrating work into the rebuild branch.
 - **Phone APK delivery:** never copy a full APK to a phone. Use `copy_file` (delta) and read `.agents/skills/phone-apk-delivery/SKILL.md` before building for, copying to or installing on a phone.
 
 - Worktrees and temporary builds: follow `.agents/skills/worktree-lifecycle/SKILL.md`. Close and delete every worktree, build bucket and temp folder you opened before the task ends (`worktree.ps1 remove`), or name it in your report. Never delete another agent's worktree without the user's OK.
