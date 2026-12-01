@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
+<meta name="color-scheme" content="dark">
+<title>Mike · Chat workspace</title>
+<style>
+*{box-sizing:border-box}
+:root{font:15px/1.48 Roboto,"Segoe UI",Arial,sans-serif;color:#eaecea;background:#050606;--muted:#a3aba7;--mint:#95dacc;--rule:#282d2b}
+body{margin:0}button,input,select{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none;padding:0}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+button:hover{color:#fff}button:disabled{opacity:.38;cursor:default}svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round;flex:none}
+#workspace{height:100vh;height:100dvh;display:grid;grid-template-columns:302px minmax(0,1fr);overflow:hidden}
+aside{display:flex;flex-direction:column;background:#101211;border-right:1px solid var(--rule);min-height:0;padding:22px 16px 12px}header,.brand,.line,.tabs,.sendbox,.toolrow,.row{display:flex;align-items:center}
+.brand{gap:9px;font-size:19px;font-weight:600;letter-spacing:-.6px}.orb{width:33px;height:33px;vertical-align:middle}.icon{width:44px;height:44px;display:inline-grid;place-items:center;border-radius:10px;color:#c5ccc8}.icon:hover,.chatlink:hover{background:#1b201d}
+.spread{justify-content:space-between}.shelf-title{margin:30px 9px 10px;font-size:26px;font-weight:500;letter-spacing:-1px}.new{color:var(--mint);display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 8px;font-size:14px}
+.search{display:flex;align-items:center;gap:8px;padding:0 11px;border:1px solid #343937;border-radius:10px;color:#a4ada7}.search input{width:100%;height:43px;background:none;border:0;outline:0}.search:focus-within{border-color:var(--mint)}.tabs{gap:18px;padding:3px 6px;border-bottom:1px solid var(--rule)}.tabs button{height:44px;color:var(--muted);position:relative}.tabs [aria-pressed=true]{color:var(--mint)}.tabs [aria-pressed=true]:after{content:"";position:absolute;bottom:0;left:0;right:0;height:2px;background:var(--mint)}
+#list{overflow:auto;min-height:0;flex:1}.group{font-size:12px;color:#a9b1ac;font-weight:500;margin:20px 8px 5px}.chatlink{width:100%;display:flex;align-items:center;text-align:left;gap:10px;padding:11px 10px;min-height:52px;border-radius:8px}.chatlink[aria-current=true]{background:#202623}.chatlink span:first-child{min-width:0;flex:1;overflow-wrap:anywhere}.chatlink small,.muted{color:var(--muted)}.chatlink small{display:block;font-size:12px;margin-top:2px}.dot{width:6px;height:6px;border-radius:50%;background:var(--mint)}
+main{display:flex;flex-direction:column;min-width:0;min-height:0;background:#050606}header{padding:10px 19px;min-height:70px;gap:10px;border-bottom:1px solid #1c211e}#title{font-size:16px;letter-spacing:-.2px;display:block}#route{font-size:12px;color:var(--muted)}.push{margin-left:auto}.mobile{display:none}
+#thread{flex:1;overflow:auto;padding:32px max(18px,calc((100% - 680px)/2))}.message{width:fit-content;white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 22px;font-size:16px}.message.user{margin-left:auto;max-width:87%;background:#222624;border-radius:16px;padding:11px 15px}.empty{margin-top:min(15vh,100px);text-align:center}.empty h2{font-size:25px;font-weight:500;letter-spacing:-.8px}
+footer{width:min(100%,724px);align-self:center;padding:8px 18px max(12px,env(safe-area-inset-bottom))}.sendbox{gap:10px;padding:5px 6px 5px 17px;background:#1c1f1d;border:1px solid #404642;border-radius:26px}.sendbox input{min-width:0;flex:1;border:0;background:none;font-size:16px;outline:0}.sendbox:focus-within{border-color:#778c82}.send{width:42px;height:42px;border-radius:50%;background:#eee;color:#121514;display:grid;place-items:center}.send:hover{color:#111}.toolrow{justify-content:space-between;min-height:46px;color:#b7c0ba}.toolrow button{display:flex;gap:5px;align-items:center;min-height:44px}.toolrow button svg{width:15px}.runline{font-size:13px;color:var(--mint)}
+dialog{color:inherit;background:#151917;border:1px solid #333b36;border-radius:18px;width:min(410px,95vw);max-height:83dvh;padding:18px 22px 22px}dialog::backdrop{background:#000a}dialog h2{margin:0;font-size:21px;font-weight:500;letter-spacing:-.5px}.row{gap:12px;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--rule)}select{background:#212823;border:1px solid #47514b;border-radius:7px;padding:7px}.value{color:var(--mint);font-size:14px}.action{min-height:44px;color:var(--mint)}.footnote{font-size:13px;color:var(--muted);margin:12px 0 0}.emptylist{padding:18px 8px;color:var(--muted)}
+@media(max-width:720px){#workspace{display:flex}aside,main{width:100%}aside{border:0;padding:14px 16px}.mobile{display:inline-grid}body[data-view=library] main,body[data-view=chat] aside{display:none}.shelf-title{margin-top:18px}header{padding:6px 10px;min-height:62px;gap:4px}#thread{padding-top:24px}footer{padding-inline:12px}dialog{width:100%;max-width:100%;margin:auto 0 0;border-radius:20px 20px 0 0;padding-bottom:max(22px,env(safe-area-inset-bottom))}}
+.host-link{display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--rule);min-height:52px;padding:0 8px;color:#c2cdc7;text-align:left}
+@media(max-width:720px){.host-link{display:none}}
+[hidden]{display:none!important}
+</style>
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg"><defs>
+<symbol id="menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h12M4 18h16"/></symbol>
+<symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></symbol>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/></symbol>
+<symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+</defs></svg>
+<div id="workspace"><aside aria-label="Chat library">
+<div class="brand"><canvas class="orb" width="80" height="80"></canvas>Mike</div>
+<div class="line spread"><h1 class="shelf-title">Library</h1><button class="new" id="new"><svg><use href="#plus"/></svg>New chat</button></div>
+<label class="search"><svg><use href="#search"/></svg><input id="query" type="search" placeholder="Search chats" aria-label="Search chats"></label>
+<div class="tabs" aria-label="Filter by device"></div><nav id="list" aria-label="Chats"></nav>
+<button id="host" class="host-link">Desktop host <span aria-hidden="true">↗</span></button></aside>
+<main><header><button id="library" class="icon mobile" aria-label="Open library"><svg><use href="#menu"/></svg></button><div><strong id="title"></strong><span id="route"></span></div><button id="status" class="icon push" aria-label="Run and connection status"><canvas class="orb" width="80" height="80"></canvas></button></header>
+<section id="thread" aria-label="Conversation"></section>
+<footer><form class="sendbox"><input id="draft" autocomplete="off" aria-label="Message Mike" placeholder="Message Mike…"><button class="send" id="send" aria-label="Send"><svg><use href="#arrow"/></svg></button></form>
+<div class="toolrow"><button id="model"><span></span><svg><use href="#down"/></svg></button><span class="runline" id="run"></span></div></footer></main></div>
+<dialog id="sheet" aria-labelledby="sheetTitle"><div class="line spread"><h2 id="sheetTitle"></h2><button id="dismiss" class="icon" aria-label="Close"><svg><use href="#close"/></svg></button></div><div id="body"></div></dialog>
+<script>
+const $ = selector => document.querySelector(selector);
+const examples = [
+ ['Focus session','Phone',true,'Help me plan a focus session.','Start with one outcome. Give it 25 minutes, then take a short break.'],
+ ['Chat redesign','PC',true,'Review the chat layout.','The question now sits in the conversation. The short answers sit beneath it.'],
+ ['Quiet evening','Phone',false,'Suggest a simple evening routine.','Put tomorrow’s essentials by the door, then leave the last half hour free.'],
+ ['Build notes','PC',false,'What should I check after the build?','Open a saved chat, send a message, then stop the run.'],
+ ['Weekly review','Phone',false,'What is worth keeping for next week?','Pick one habit that helped and one thing to simplify.']
+];
+const chats=examples.map(([title,place,pin,prompt,reply],i)=>({id:i,title,place,pin,messages:[['user',prompt],['assistant',reply]],model:'GPT-6.1 Sol',effort:'Low',draft:'',running:false}));
+let current=chats[0], filter='All';
+function node(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;}
+function showList(){
+ const result=chats.filter(c=>(filter==='All'||c.place===filter)&&c.title.toLowerCase().includes($('#query').value.trim().toLowerCase()));
+ const list=$('#list');list.replaceChildren();
+ for(const pinned of [true,false]){
+  const items=result.filter(c=>c.pin===pinned);if(!items.length)continue;
+  list.append(node('h2','group',pinned?'Pinned':'Recent'));
+  for(const c of items){
+   const b=node('button','chatlink');b.setAttribute('aria-current',String(c===current));
+   const label=node('span','',c.title);label.append(node('small','',c.place==='PC'?'PC · Project workspace':'On this phone'));b.append(label);
+   if(c.running){const dot=node('i','dot');dot.setAttribute('aria-label','Working');b.append(dot);}
+   b.onclick=()=>openChat(c);list.append(b);
+  }
+ }
+ if(!result.length)list.append(node('p','emptylist','No matching chats.'));
+ for(const b of $('.tabs').children)b.setAttribute('aria-pressed',String(b.textContent===filter));
+}
+function openChat(chat){
+ current=chat;document.body.dataset.view='chat';$('#draft').value=chat.draft;
+ renderChat();showList();$('#thread').scrollTop=$('#thread').scrollHeight;
+}
+function renderChat(){
+ $('#title').textContent=current.title;$('#route').textContent=current.place+' · ChatGPT (Codex)';
+ $('#model span').textContent=current.model+' · '+current.effort;$('#run').textContent=current.running?'Working':'';
+ $('#send').disabled=!current.draft.trim()||current.running;
+ const thread=$('#thread');thread.replaceChildren();
+ if(!current.messages.length){const empty=node('div','empty');empty.append(node('h2','','What’s on your mind?'));thread.append(empty);}
+ for(const [role,text] of current.messages)thread.append(node('p','message '+role,text));
+}
+for(const name of ['All','Phone','PC']){
+ const b=node('button','',name);b.onclick=()=>{filter=name;showList()};$('.tabs').append(b);
+}
+$('#library').onclick=()=>{document.body.dataset.view='library';showList();};
+$('#query').oninput=showList;
+$('#new').onclick=()=>{
+ const chat={id:chats.length,title:'New chat',place:filter==='PC'?'PC':'Phone',pin:false,messages:[],draft:'',running:false,model:'GPT-6.1 Sol',effort:'Low'};
+ chats.unshift(chat);$('#query').value='';openChat(chat);$('#draft').focus();
+};
+$('#draft').oninput=e=>{current.draft=e.target.value;$('#send').disabled=!current.draft.trim()||current.running;};
+$('.sendbox').onsubmit=e=>{
+ e.preventDefault();const chat=current,text=chat.draft.trim();if(!text||chat.running)return;
+ if(!chat.messages.length)chat.title=text.length>38?text.slice(0,37)+'…':text;
+ chat.messages.push(['user',text]);chat.draft='';chat.running=true;openChat(chat);
+ chat.timer=setTimeout(()=>{chat.running=false;chat.messages.push(['assistant','Your message arrived. This is a demo reply.']);updateAfterRun(chat);},5500);
+};
+function updateAfterRun(chat){if(chat===current){renderChat();$('#thread').scrollTop=$('#thread').scrollHeight;if($('#sheet').open&&$('#sheetTitle').textContent==='Run status')statusContent();}if($('#sheet').open&&$('#sheetTitle').textContent==='Desktop host')hostContent();showList();}
+function sheet(title){$('#sheetTitle').textContent=title;$('#body').replaceChildren();if(!$('#sheet').open)$('#sheet').showModal();}
+function row(label,control){const r=node('div','row');r.append(node('span','',label),control);$('#body').append(r);}
+function selectRow(label,options,key){
+ const s=node('select');s.setAttribute('aria-label',label);
+ for(const v of options)s.add(new Option(v,v,false,v===current[key]));
+ s.onchange=()=>{current[key]=s.value;renderChat();};row(label,s);
+}
+$('#model').onclick=()=>{sheet('Model settings');selectRow('Model',['GPT-6.1 Sol','GPT-6.2 Astra'],'model');selectRow('Intelligence',['Low','Medium','High','Extra High','Max','Ultra'],'effort');$('#body').append(node('p','footnote','Applies to the next message in this chat.'));};
+function statusContent(){
+ sheet('Run status');row('Current task',node('span','value',current.running?'Working':'Idle'));
+ row('Runs on',node('span','',current.place==='PC'?'PC · Project workspace':'This phone'));
+ if(current.place==='PC')row('Phone link',node('span','value','Connected'));
+ else {row('Accessibility',node('span','value','Connected'));row('Wireless ADB',node('span','value','Connected'));}
+ if(current.running){const stop=node('button','action','Stop task');stop.onclick=()=>{clearTimeout(current.timer);current.running=false;current.messages.push(['assistant','You stopped this task.']);updateAfterRun(current);};$('#body').append(stop);}
+ $('#body').append(node('p','footnote','Demo connection and run data.'));
+}
+$('#status').onclick=statusContent;$('#dismiss').onclick=()=>$('#sheet').close();
+function hostContent(){
+ sheet('Desktop host');
+ row('This computer',node('span','','PC · Windows'));
+ row('Paired phone',node('span','value','Connected via LAN'));
+ row('Codex engine',node('span','value','Ready'));
+ const active=chats.filter(c=>c.place==='PC'&&c.running);
+ row('Active runs',node('span','',String(active.length)));
+ for(const chat of active){
+  const open=node('button','action','Open '+chat.title);
+  open.onclick=()=>{$('#sheet').close();openChat(chat);};$('#body').append(open);
+ }
+ $('#body').append(node('p','footnote','Demo host and pairing data.'));
+}
+$('#host').onclick=hostContent;
+$('#sheet').onclick=e=>{if(e.target===$('#sheet')){const r=e.target.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)e.target.close();}};
+function paint(time){
+ for(const c of document.querySelectorAll('canvas')){
+  if(!c.offsetWidth)continue;const g=c.getContext('2d');g.clearRect(0,0,80,80);
+  for(let i=0;i<220;i++){const y=1-2*i/219,r=Math.sqrt(1-y*y),a=i*2.399963+time*.00028,x=Math.cos(a)*r,z=Math.sin(a)*r,h=y*Math.cos(.38)-z*Math.sin(.38),v=y*Math.sin(.38)+z*Math.cos(.38),k=2.6/(2.6-v),depth=(v+1)/2;
+   g.fillStyle='rgba(131,217,202,'+(.1+.9*depth*depth)+')';g.beginPath();g.arc(40+x*k*27,40+h*k*27,.6+1.65*depth,0,Math.PI*2);g.fill();}
+ }
+}
+openChat(current);if(innerWidth<=720)document.body.dataset.view='library';
+if(matchMedia('(prefers-reduced-motion: reduce)').matches){paint(0);new ResizeObserver(()=>paint(0)).observe($('main'));}else {const tick=t=>{paint(t);requestAnimationFrame(tick);};requestAnimationFrame(tick);}
+</script></html>
