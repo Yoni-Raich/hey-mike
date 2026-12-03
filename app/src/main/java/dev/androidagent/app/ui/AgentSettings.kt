@@ -346,9 +346,9 @@ private fun SettingsHub(state: AgentUiState, onOpen: (SettingsRoute) -> Unit) {
         AbilityRow(
             SettingsRoute.AUTOMATIONS,
             if (access) SetupState.DONE else SetupState.PENDING,
-            if (access) "For rules that react to messages" else "Asked when a rule needs it",
+            if (access) "Rules can react to messages" else "Asked when a rule needs it",
             onOpen,
-            title = "Read notifications",
+            title = "Read notifications for rules",
         )
         AbilityRow(SettingsRoute.MICROPHONE, row(SetupItem.MICROPHONE).state, row(SetupItem.MICROPHONE).summary, onOpen)
         AbilityRow(SettingsRoute.INSTALL_UPDATES, row(SetupItem.INSTALL_UPDATES).state, row(SetupItem.INSTALL_UPDATES).summary, onOpen)
