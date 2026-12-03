@@ -19,10 +19,15 @@
 - `gradlew.bat :app:testDevDebugUnitTest :app:assembleDevDebug
   :app:lintDevDebug :app:assembleDevDebugAndroidTest --no-daemon`: EXIT=0
   (after each step).
-- Gaps: none of these changes was seen on a device; the live-run images are
-  drawn from the code, both sides; the before/after images
-  are edited screenshots of 1238, not captures. The androidTest APK was
-  compiled, not run. The full release gate was not run.
+- Device: `0.17.0-dev.unslop-1240` (1240) installed with `adb install -r -t`
+  on the Redmi 12 test phone and on the chat phone (`install_apk`).
+  Screencaps on the Redmi show the settings hub on black with headings and no
+  cards, the chips without outlines, the skills menu without tiles, the Add
+  context sheet with round icons, the dark snackbar and the status headings
+  as intended.
+- Gaps: Steer/Queue and Up next were not seen on a device (that needs a live
+  run, which spends quota); their images are drawn from the code. The
+  androidTest APK was compiled, not run. The full release gate was not run.
 
 ### First wireless ADB pairing, and the Android 17 dialog — 2026-11-30
 
