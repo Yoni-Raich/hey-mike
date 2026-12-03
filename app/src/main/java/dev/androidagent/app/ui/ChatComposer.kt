@@ -67,24 +67,19 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.AddComment
-import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Compress
 import androidx.compose.material.icons.outlined.DriveFileRenameOutline
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -852,7 +847,6 @@ private fun QueuedTurnRow(position: Int, turn: dev.androidagent.core.QueuedTurn,
 private val PausedFill = Color(0xFF3A2E1A)
 
 private val MenuBorder = Color(0xFF2E2E2E)
-private val TileFill = Color(0xFF262626)
 private val TileInk = Color(0xFFE6E6E6)
 private val TagInk = Color(0xFF6B6B6B)
 private val NoteRule = Color(0xFF262626)
@@ -915,7 +909,7 @@ private fun LazyListScope.menuItems(
                 tag = if (skill.scope.equals("system", ignoreCase = true)) "System" else "",
                 enabled = true,
                 onClick = { onSkill(skill) },
-            ) { SkillTile(skill) }
+            )
         }
     }
     if (commands.isNotEmpty()) {
@@ -928,7 +922,7 @@ private fun LazyListScope.menuItems(
                 tag = "/${command.id}",
                 enabled = commandEnabled(command),
                 onClick = { onCommand(command) },
-            ) { CommandTile(command) }
+            )
         }
     }
     if (engineCommands.isNotEmpty()) {
@@ -941,7 +935,7 @@ private fun LazyListScope.menuItems(
                 tag = command.argumentHint,
                 enabled = engineCommandEnabled,
                 onClick = { onEngineCommand(command) },
-            ) { EngineCommandTile() }
+            )
         }
     }
     if (skills.isEmpty() && commands.isEmpty() && engineCommands.isEmpty()) {
@@ -972,7 +966,6 @@ private fun MenuRow(
     tag: String,
     enabled: Boolean,
     onClick: () -> Unit,
-    tile: @Composable () -> Unit,
 ) {
     val accent = MaterialTheme.colorScheme.secondary
     Row(
@@ -985,7 +978,8 @@ private fun MenuRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        tile()
+        // Text only, on the headings' column. The tiles were a column of
+        // grey initials (A, A, A, B, C) that told nothing the name did not.
         Column(Modifier.weight(1f)) {
             Text(
                 buildAnnotatedString {
@@ -1011,51 +1005,11 @@ private fun MenuRow(
     }
 }
 
-// Codex hands skill icons over as file paths that may be SVG, so the tile
-// uses the skill's own colour and initial instead.
-@Composable
-private fun SkillTile(skill: AgentSkill) {
-    val brand = skill.brand()
-    Box(
-        Modifier.size(34.dp).background(brand.copy(alpha = 0.16f), RoundedCornerShape(10.dp)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(skill.label.take(1).uppercase(), color = brand, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-    }
-}
-
-@Composable
-private fun EngineCommandTile() {
-    Box(
-        Modifier.size(34.dp).background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f), RoundedCornerShape(10.dp)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text("/", color = MaterialTheme.colorScheme.secondary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-    }
-}
-
 /** The menu heading for the commands the chat's own engine lists. */
 private fun engineLabel(engine: EngineKind): String = when (engine) {
     EngineKind.CODEX -> "Codex commands"
     EngineKind.CLAUDE -> "Claude Code commands"
     EngineKind.ANTIGRAVITY -> "Antigravity commands"
-}
-
-@Composable
-private fun CommandTile(command: ComposerCommand) {
-    Box(Modifier.size(34.dp).background(TileFill, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-        Icon(command.icon(), contentDescription = null, modifier = Modifier.size(18.dp), tint = TileInk)
-    }
-}
-
-private fun ComposerCommand.icon(): ImageVector = when (this) {
-    ComposerCommand.NEW -> Icons.Outlined.AddComment
-    ComposerCommand.COMPACT -> Icons.Outlined.Compress
-    ComposerCommand.PLAN -> Icons.Outlined.Checklist
-    ComposerCommand.MODEL -> Icons.Outlined.Tune
-    ComposerCommand.RENAME -> Icons.Outlined.DriveFileRenameOutline
-    ComposerCommand.STATUS -> Icons.Outlined.Info
-    ComposerCommand.LIMITS -> Icons.Outlined.Autorenew
 }
 
 /** Every skill and command, with search; opened from the Skills chip. */
