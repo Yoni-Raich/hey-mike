@@ -10,9 +10,17 @@
   Skills sparkle is neutral; the skills and commands menu uses sentence-case
   headings and text rows without letter tiles; "Add context" has no X and
   shows round icons in place of outlined boxes.
+- While a chat runs: the Steer/Queue toggle is one muted line, "Joins this
+  turn · Queue instead" (the reverse in Queue mode; only the reason when
+  steering is not possible). The old note was cut to "Join…" beside Stop and
+  Send. "Up next" is a section on the canvas without a card or numbered
+  circles; a queue held by Stop is the one amber line, with Resume queue.
+  "Next" on the model chip is no longer amber.
 - `gradlew.bat :app:testDevDebugUnitTest :app:assembleDevDebug
-  :app:lintDevDebug :app:assembleDevDebugAndroidTest --no-daemon`: EXIT=0.
-- Gaps: none of these changes was seen on a device; the before/after images
+  :app:lintDevDebug :app:assembleDevDebugAndroidTest --no-daemon`: EXIT=0
+  (after each step).
+- Gaps: none of these changes was seen on a device; the live-run images are
+  drawn from the code, both sides; the before/after images
   are edited screenshots of 1238, not captures. The androidTest APK was
   compiled, not run. The full release gate was not run.
 

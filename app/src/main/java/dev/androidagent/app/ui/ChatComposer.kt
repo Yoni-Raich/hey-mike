@@ -48,21 +48,20 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
-import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Stop
@@ -394,11 +393,10 @@ internal fun AgentComposer(
                         DeliveryChoice(
                             delivery = delivery,
                             steerEnabled = !steerBlocked && !stopping,
-                            queued = state.queuedTurns.count { it.sessionId == state.activeSessionId },
                             note = when {
                                 state.attachments.isNotEmpty() -> "Files go in a turn of their own"
                                 delivery == Delivery.QUEUE -> "Runs after this turn"
-                                else -> "Joins the running turn"
+                                else -> "Joins this turn"
                             },
                             onChoose = { chosenDelivery = it },
                         )
@@ -674,65 +672,43 @@ private fun runStatusText(runState: RunState): String {
 }
 
 /**
- * Steer or queue, under what is typed while the chat runs. The send button
- * follows the choice; files and a turn still starting always queue.
+ * Steer or queue, under what is typed while the chat runs: one muted line
+ * that says where the message goes, and the other way as its only action.
+ * The send button's icon follows the choice. Files, a turn still starting and
+ * an engine that cannot steer always queue, so then only the reason shows.
+ * A two-option toggle with a white segment repeated the send button's white
+ * and offered a dead Steer on engines that never steer.
  */
 @Composable
-private fun DeliveryChoice(delivery: Delivery, steerEnabled: Boolean, queued: Int, note: String, onChoose: (Delivery) -> Unit) {
+private fun DeliveryChoice(delivery: Delivery, steerEnabled: Boolean, note: String, onChoose: (Delivery) -> Unit) {
+    val switchTo = when {
+        delivery == Delivery.STEER -> Delivery.QUEUE
+        steerEnabled -> Delivery.STEER
+        else -> null
+    }
     Row(
         Modifier.fillMaxWidth().padding(top = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(
-            Modifier
-                .clip(RoundedCornerShape(12.dp))
-                .background(OptionFill)
-                .padding(2.dp)
-                .selectableGroup(),
-        ) {
-            DeliveryOption("Steer", Icons.Outlined.Bolt, selected = delivery == Delivery.STEER, enabled = steerEnabled) {
-                onChoose(Delivery.STEER)
-            }
-            DeliveryOption(if (queued > 0) "Queue · $queued" else "Queue", Icons.AutoMirrored.Outlined.PlaylistAdd,
-                selected = delivery == Delivery.QUEUE, enabled = true) { onChoose(Delivery.QUEUE) }
+        // The field is narrow beside Stop and Send: the note gives way, the action does not.
+        Text(note, Modifier.weight(1f, fill = false), fontSize = 12.sp, lineHeight = 16.sp, color = MutedInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        switchTo?.let { other ->
+            Text(" · ", fontSize = 12.sp, lineHeight = 16.sp, color = MutedInk)
+            Text(
+                if (other == Delivery.QUEUE) "Queue instead" else "Steer instead",
+                Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(role = Role.Button) { onChoose(other) }
+                    .heightIn(min = 32.dp)
+                    .wrapContentHeight(Alignment.CenterVertically)
+                    .padding(horizontal = 4.dp),
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.Medium,
+                color = ChipInk,
+                maxLines = 1,
+            )
         }
-        Text(
-            note,
-            Modifier.weight(1f),
-            fontSize = 12.sp,
-            lineHeight = 16.sp,
-            color = MutedInk,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun DeliveryOption(label: String, icon: ImageVector, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    val fill by animateColorAsState(if (selected) Color.White else Color.Transparent, tween(180), label = "delivery-fill")
-    val ink by animateColorAsState(
-        when {
-            selected -> Color.Black
-            !enabled -> DisabledInk
-            else -> ChipInk
-        },
-        tween(180),
-        label = "delivery-ink",
-    )
-    Row(
-        Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(fill)
-            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
-            .heightIn(min = 32.dp)
-            .padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(15.dp), tint = ink)
-        Text(label, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = ink, maxLines = 1)
     }
 }
 
@@ -748,71 +724,45 @@ internal fun queuedTurnDetail(state: AgentUiState, turn: dev.androidagent.core.Q
 /**
  * The open chat's queued messages, in the order they will run, each with its
  * model and a cancel. Other chats' queues show as one line, so Resume after a
- * Stop is reachable from anywhere.
+ * Stop is reachable from anywhere. A section on the canvas, not a bordered
+ * card; the prompts are a shade dimmer than sent messages, as they are not
+ * sent yet. A queue that Stop held is the one state marked, in amber.
  */
 @Composable
 private fun QueuedTurns(state: AgentUiState, actions: AgentUiActions) {
     val here = state.queuedTurns.filter { it.sessionId == state.activeSessionId }
     val elsewhere = state.queuedTurns.size - here.size
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = SheetFill,
-        border = BorderStroke(1.dp, MenuBorder),
-    ) {
-        Column(Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 6.dp)) {
-            Row(Modifier.heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.AutoMirrored.Outlined.PlaylistAdd, contentDescription = null, modifier = Modifier.size(16.dp), tint = MutedInk)
-                Text(
-                    when {
-                        here.isEmpty() -> "$elsewhere queued in other chats"
-                        here.size == 1 -> "Up next"
-                        else -> "Up next · ${here.size}"
-                    },
-                    Modifier.weight(1f).padding(start = 8.dp),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = ChipInk,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (state.queuePaused) {
-                    Text(
-                        "Paused",
-                        Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(PausedFill)
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = SkillsAccent,
-                    )
-                    TextButton(onClick = actions.onResumeQueue) { Text("Resume queue", fontSize = 13.sp) }
-                }
+    val paused = state.queuePaused
+    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 0.dp)) {
+        Row(Modifier.heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                when {
+                    here.isEmpty() -> if (paused) "$elsewhere held in other chats" else "$elsewhere queued in other chats"
+                    else -> (if (paused) "Held by Stop" else "Up next") + if (here.size > 1) " · ${here.size}" else ""
+                },
+                Modifier.weight(1f).semantics { heading() },
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (paused) SkillsAccent else MutedInk,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (paused) TextButton(onClick = actions.onResumeQueue) { Text("Resume queue", fontSize = 13.sp, color = ChipInk) }
+        }
+        if (here.isNotEmpty()) {
+            Column(Modifier.heightIn(max = 176.dp).verticalScroll(rememberScrollState())) {
+                here.forEachIndexed { index, queued -> QueuedTurnRow(index + 1, queued, queuedTurnDetail(state, queued)) {
+                    actions.onCancelQueued(queued.id)
+                } }
             }
-            if (here.isNotEmpty()) {
-                if (state.queuePaused) {
-                    Text(
-                        "Stop held these. Resume runs them in order.",
-                        Modifier.padding(end = 12.dp, bottom = 4.dp),
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
-                        color = MutedInk,
-                    )
-                }
-                Column(Modifier.heightIn(max = 176.dp).verticalScroll(rememberScrollState())) {
-                    here.forEachIndexed { index, queued -> QueuedTurnRow(index + 1, queued, queuedTurnDetail(state, queued)) {
-                        actions.onCancelQueued(queued.id)
-                    } }
-                }
-                if (elsewhere > 0) {
-                    Text(
-                        "+ $elsewhere in other chats",
-                        Modifier.padding(top = 2.dp, bottom = 2.dp),
-                        fontSize = 12.sp,
-                        color = TagInk,
-                    )
-                }
+            if (elsewhere > 0) {
+                Text(
+                    "+ $elsewhere in other chats",
+                    Modifier.padding(top = 2.dp, bottom = 2.dp),
+                    fontSize = 12.sp,
+                    color = TagInk,
+                )
             }
         }
     }
@@ -821,15 +771,13 @@ private fun QueuedTurns(state: AgentUiState, actions: AgentUiActions) {
 @Composable
 private fun QueuedTurnRow(position: Int, turn: dev.androidagent.core.QueuedTurn, detail: String, onCancel: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(22.dp).background(OptionFill, CircleShape), contentAlignment = Alignment.Center) {
-            Text("$position", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = ChipInk)
-        }
-        Column(Modifier.weight(1f).padding(start = 10.dp, end = 4.dp)) {
+        Text("$position", Modifier.width(16.dp), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MutedInk)
+        Column(Modifier.weight(1f).padding(start = 6.dp, end = 4.dp)) {
             Text(
                 (turn.displayPrompt ?: turn.prompt).lineSequence().firstOrNull { it.isNotBlank() }.orEmpty(),
                 fontSize = 14.sp,
                 lineHeight = 19.sp,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = ChipInk,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -842,8 +790,6 @@ private fun QueuedTurnRow(position: Int, turn: dev.androidagent.core.QueuedTurn,
         }
     }
 }
-
-private val PausedFill = Color(0xFF3A2E1A)
 
 private val MenuBorder = Color(0xFF2E2E2E)
 private val TileInk = Color(0xFFE6E6E6)
@@ -1329,7 +1275,7 @@ private fun ModelChip(state: AgentUiState, enabled: Boolean, next: Boolean = fal
     )
     val label = state.selectedModel?.let { id ->
         buildAnnotatedString {
-            if (next) withStyle(SpanStyle(color = SkillsAccent, fontWeight = FontWeight.SemiBold)) { append("Next  ") }
+            if (next) withStyle(SpanStyle(color = ChipInk, fontWeight = FontWeight.SemiBold)) { append("Next  ") }
             withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(displayModelName(state, id) ?: shortModelName(id)) }
             effort?.let { append(" " + effortLabel(it)) }
         }
