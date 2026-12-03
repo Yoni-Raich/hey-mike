@@ -1,5 +1,21 @@
 # Progress
 
+### Unslop pass on settings, status and the composer — 2026-12-04
+
+- Branch `design/settings-unslop`: settings hub grouped by headings on the
+  chat's black, only rows that need something are marked, one readiness line,
+  Status sheet scrolls, sentence-case sheet headings, Mike's neutrals for
+  surfaces and snackbars, clearer Usage, rules and error-banner text.
+- Composer: quiet chips have no outline (only Full access keeps one) and the
+  Skills sparkle is neutral; the skills and commands menu uses sentence-case
+  headings and text rows without letter tiles; "Add context" has no X and
+  shows round icons in place of outlined boxes.
+- `gradlew.bat :app:testDevDebugUnitTest :app:assembleDevDebug
+  :app:lintDevDebug :app:assembleDevDebugAndroidTest --no-daemon`: EXIT=0.
+- Gaps: none of these changes was seen on a device; the before/after images
+  are edited screenshots of 1238, not captures. The androidTest APK was
+  compiled, not run. The full release gate was not run.
+
 ### First wireless ADB pairing, and the Android 17 dialog — 2026-11-30
 
 - Pixel 8, Android 17, Mike 0.17.0: pairing failed before any connection.
