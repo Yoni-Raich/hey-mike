@@ -116,6 +116,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -905,7 +906,7 @@ private fun LazyListScope.menuItems(
     empty: String,
 ) {
     if (skills.isNotEmpty()) {
-        item(key = "skills-label") { MenuLabel("SKILLS") }
+        item(key = "skills-label") { MenuLabel("Skills") }
         items(skills, key = { "skill:${it.path}" }) { skill ->
             MenuRow(
                 title = skill.label,
@@ -918,7 +919,7 @@ private fun LazyListScope.menuItems(
         }
     }
     if (commands.isNotEmpty()) {
-        item(key = "commands-label") { MenuLabel("COMMANDS") }
+        item(key = "commands-label") { MenuLabel("Commands") }
         items(commands, key = { "command:${it.id}" }) { command ->
             MenuRow(
                 title = command.label,
@@ -950,14 +951,16 @@ private fun LazyListScope.menuItems(
 
 @Composable
 private fun MenuLabel(text: String) {
+    // Sentence case, the same heading as the app's sheets.
     Text(
         text,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.8.sp,
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+        fontWeight = FontWeight.Medium,
         color = MutedInk,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp),
+        modifier = Modifier
+            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp)
+            .semantics { heading() },
     )
 }
 
@@ -1032,7 +1035,11 @@ private fun EngineCommandTile() {
 }
 
 /** The menu heading for the commands the chat's own engine lists. */
-private fun engineLabel(engine: EngineKind): String = "${engine.name} COMMANDS"
+private fun engineLabel(engine: EngineKind): String = when (engine) {
+    EngineKind.CODEX -> "Codex commands"
+    EngineKind.CLAUDE -> "Claude Code commands"
+    EngineKind.ANTIGRAVITY -> "Antigravity commands"
+}
 
 @Composable
 private fun CommandTile(command: ComposerCommand) {
