@@ -450,7 +450,7 @@ internal fun LimitPlanSheet(limits: ChatLimits, onSave: (LimitPlan) -> Unit, onD
 
 @Composable
 private fun SectionLabel(text: String) {
-    Text(text.uppercase(Locale.ROOT), fontSize = 11.sp, letterSpacing = 0.8.sp, fontWeight = FontWeight.SemiBold, color = LimitMuted)
+    Text(text, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, color = LimitMuted)
 }
 
 @Composable
