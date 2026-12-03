@@ -215,6 +215,10 @@ internal fun AgentSettingsSheet(state: AgentUiState, actions: AgentUiActions) {
         // make it walk detail then hub. Verified on device.
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
         modifier = Modifier.fillMaxHeight(0.94f),
+        // Without this the sheet reads surfaceContainerLow, which the dark
+        // scheme leaves unset, and settings showed Material's purple-gray
+        // instead of the black the chat uses.
+        containerColor = MaterialTheme.colorScheme.background,
     ) {
         BackHandler { if (route != null) routeName = null else actions.onCloseSettings() }
         Column(
