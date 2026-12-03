@@ -326,7 +326,7 @@ private fun SettingsHub(state: AgentUiState, onOpen: (SettingsRoute) -> Unit) {
         AbilityRow(
             SettingsRoute.AUTOMATIONS,
             if (access) SetupState.DONE else SetupState.PENDING,
-            if (access) "On · for rules that react to messages" else "Asked when a rule needs it",
+            if (access) "For rules that react to messages" else "Asked when a rule needs it",
             onOpen,
             title = "Read notifications",
         )
@@ -441,7 +441,7 @@ private fun SettingsHub(state: AgentUiState, onOpen: (SettingsRoute) -> Unit) {
 private fun combined(screen: SetupRow, floating: SetupRow): Pair<SetupState, String> = when {
     screen.state != SetupState.DONE -> screen.state to screen.summary
     floating.state != SetupState.DONE -> floating.state to "Stop button not allowed · Mike can't act yet"
-    else -> SetupState.DONE to "On · with the floating Stop button"
+    else -> SetupState.DONE to "With the floating Stop button"
 }
 
 @Composable
@@ -457,8 +457,10 @@ private fun AbilityRow(
         title = title,
         summary = summary,
         state = state,
+        // A done row ends in its chevron only. The summary already says how
+        // it stands, and the spoken label still says "Done".
         action = when (state) {
-            SetupState.DONE -> "On"
+            SetupState.DONE -> null
             SetupState.BLOCKED -> "Fix"
             SetupState.WORKING -> "…"
             SetupState.PENDING -> "Set up"
