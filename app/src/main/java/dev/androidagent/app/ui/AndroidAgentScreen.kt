@@ -195,6 +195,20 @@ private val AgentDarkColors = darkColorScheme(
     onSurface = Color(0xFFF2F2F2),
     surfaceVariant = Color(0xFF303030),
     onSurfaceVariant = Color(0xFFAAAAAA),
+    // Sheets, menus, dialogs and the drawer read these. Left unset they fell
+    // back to Material's purple-gray (#1D1B20 and up). Same steps, no hue.
+    surfaceDim = Color(0xFF141414),
+    surfaceBright = Color(0xFF3A3A3A),
+    surfaceContainerLowest = Color(0xFF0F0F0F),
+    surfaceContainerLow = Color(0xFF1A1A1A),
+    surfaceContainer = Color(0xFF1E1E1E),
+    surfaceContainerHigh = Color(0xFF282828),
+    surfaceContainerHighest = Color(0xFF333333),
+    // Snackbars read the inverse roles. Unset, they flashed light gray over
+    // the black chat.
+    inverseSurface = Color(0xFF262626),
+    inverseOnSurface = Color(0xFFF2F2F2),
+    inversePrimary = Color(0xFF83D9CA),
     // Used by the approval card and the one-time-code box. Without them the
     // scheme fell through to the Material baseline purple.
     tertiaryContainer = Color(0xFF1E3A34),
