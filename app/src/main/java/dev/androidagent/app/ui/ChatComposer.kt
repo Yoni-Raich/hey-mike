@@ -149,7 +149,6 @@ import dev.androidagent.core.capabilities
 // that reports a state (Full access, Plan, a limit plan) is tinted.
 private val FieldBorder = Color(0xFF5C5C5C)
 private val FieldBorderFocused = Color(0xFF9A9A9A)
-private val ChipBorder = Color(0xFF5C5C5C)
 private val ChipInk = Color(0xFFCFCFCF)
 internal val FullAccessInk = Color(0xFFF2B34C)
 private val SheetFill = Color(0xFF1B1B1B)
@@ -1201,7 +1200,7 @@ internal fun CommandNote(text: String) {
 
 /**
  * The plus opens "Add context": the three things worth attaching as three
- * equal tiles, each with its picture, in a sheet like the app's other sheets.
+ * equal choices, each with its picture, in a sheet like the app's other sheets.
  * A single "Attach file" button sent everyone through the system file browser,
  * where a photo from the gallery is three taps deep and the camera is not
  * offered at all.
@@ -1223,12 +1222,14 @@ private fun AttachMenu(enabled: Boolean, onPhoto: () -> Unit, onCamera: () -> Un
                 .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
-                IconButton(onClick = { open = false }, modifier = Modifier.align(Alignment.CenterStart)) {
-                    Icon(Icons.Outlined.Close, contentDescription = "Close")
-                }
-                Text("Add context", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-            }
+            // The handle and the scrim already close the sheet, so no X.
+            Text(
+                "Add context",
+                Modifier.padding(start = 4.dp).semantics { heading() },
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 AttachTile("Camera", Icons.Outlined.PhotoCamera, Modifier.weight(1f)) { open = false; onCamera() }
                 AttachTile("Photos", Icons.Outlined.Image, Modifier.weight(1f)) { open = false; onPhoto() }
@@ -1240,20 +1241,22 @@ private fun AttachMenu(enabled: Boolean, onPhoto: () -> Unit, onCamera: () -> Un
 
 @Composable
 private fun AttachTile(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier, onClick: () -> Unit) {
+    // A round icon and its name, as in the system share sheet; no outlined box.
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
         color = Color.Transparent,
-        border = BorderStroke(1.dp, ChipBorder),
         modifier = modifier.heightIn(min = 104.dp),
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(vertical = 18.dp),
+            Modifier.fillMaxWidth().padding(vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
         ) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(28.dp), tint = ChipInk)
-            Text(label, fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+            Box(Modifier.size(60.dp).background(OptionFill, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(26.dp), tint = ChipInk)
+            }
+            Text(label, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
         }
     }
 }
