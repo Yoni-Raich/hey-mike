@@ -30,6 +30,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,6 +54,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Assistant
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DataUsage
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -110,7 +112,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -279,31 +284,46 @@ private fun SettingsHub(state: AgentUiState, onOpen: (SettingsRoute) -> Unit) {
     fun row(item: SetupItem) = rows.first { it.item == item }
 
     // The orb says at a glance whether Mike can act, the same way the chat's
-    // top bar does, and one sentence says what to do if not.
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            AgentOrb(
-                modifier = Modifier.size(72.dp),
-                phase = RunPhase.IDLE,
-                idleColor = if (ready) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+    // top bar does. One line, not a card: when all is well it has little to
+    // say, and when something is off it names that thing and opens it.
+    val first = rows.firstOrNull { it.importance == SetupImportance.REQUIRED && it.state != SetupState.DONE }
+    val more = SetupChecklist.outstanding(rows) - 1
+    val lead = if (ready) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val line = buildAnnotatedString {
+        withStyle(SpanStyle(color = lead, fontWeight = FontWeight.Medium)) {
+            append(if (ready) "Mike is ready. " else "Mike needs your help. ")
+        }
+        withStyle(SpanStyle(color = muted)) {
+            append(
+                when {
+                    ready -> "Everything needed is on."
+                    first == null -> "${SetupChecklist.headline(rows)}."
+                    more > 0 -> "${first.item.route().title()}, and $more more."
+                    else -> "${first.item.route().title()}."
+                },
             )
-            Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    if (ready) "Mike is ready" else "Mike needs your help",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = if (ready) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error,
-                )
-                Text(
-                    if (ready) "Everything needed is on. Mike asks before adding more." else
-                        "${SetupChecklist.headline(rows)}. Everything else is fine.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+        }
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (first != null) Modifier.clickable { onOpen(first.item.route()) } else Modifier)
+            .padding(horizontal = 4.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AgentOrb(
+            modifier = Modifier.size(40.dp),
+            phase = RunPhase.IDLE,
+            idleColor = if (ready) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error,
+        )
+        Text(
+            line,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f).padding(start = 14.dp),
+        )
+        if (first != null) {
+            Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = muted)
         }
     }
 
