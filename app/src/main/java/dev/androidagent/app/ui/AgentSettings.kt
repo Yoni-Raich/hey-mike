@@ -421,8 +421,15 @@ private fun SettingsHub(state: AgentUiState, onOpen: (SettingsRoute) -> Unit) {
             summary = activeUsagePrimary(
                 state,
                 UsageSummary.windows(state.usageLimits, System.currentTimeMillis() / 1000L),
-            )?.fraction?.let { "${((1f - it) * 100).roundToInt()}% of the quota left" }
-                ?: "Token usage and account quota",
+            )?.let { window ->
+                // Name the window: "0% of the quota left" read as all of it
+                // gone, while a weekly window could still have most left.
+                window.fraction?.let { used ->
+                    val left = ((1f - used) * 100).roundToInt()
+                    val reset = window.resetText?.takeIf { left == 0 }?.let { " · $it" }.orEmpty()
+                    "${window.label} · $left% left$reset"
+                }
+            } ?: "Token usage and account quota",
             onClick = { onOpen(SettingsRoute.USAGE) },
         )
         SettingsHubRow(
