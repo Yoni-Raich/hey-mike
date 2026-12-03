@@ -147,9 +147,10 @@ import dev.androidagent.core.capabilities
 // Stop is never more than one tap away. Model and reasoning share one chip
 // under the field, which opens a sheet.
 
-// Outlines are what mark a field or a chip as one, so they need 3:1 against
-// the black behind them (WCAG 1.4.11). The old #383838, #4A4A4A and #333333
-// measured 1.8, 2.4 and 1.7, and the chips read as disabled.
+// The field's outline is what marks it as a field, so it needs 3:1 against
+// the black behind it (WCAG 1.4.11); the old #383838 measured 1.8. The chips
+// under it carry no outline: a label and a chevron mark them, and only a chip
+// that reports a state (Full access, Plan, a limit plan) is tinted.
 private val FieldBorder = Color(0xFF5C5C5C)
 private val FieldBorderFocused = Color(0xFF9A9A9A)
 private val ChipBorder = Color(0xFF5C5C5C)
@@ -431,8 +432,8 @@ internal fun AgentComposer(
             }
         }
         FlowRow(
-            Modifier.fillMaxWidth().padding(horizontal = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             SkillsChip(enabled = state.activeSessionId != null && !voiceActive) { browsing = true }
@@ -1138,13 +1139,12 @@ private fun SearchField(value: String, onValueChange: (String) -> Unit, modifier
 
 @Composable
 private fun SkillsChip(enabled: Boolean, onClick: () -> Unit) {
-    val ink = if (enabled) MaterialTheme.colorScheme.onSurface else DisabledInk
+    val ink = if (enabled) ChipInk else DisabledInk
     Surface(
         onClick = onClick,
         enabled = enabled,
         shape = RoundedCornerShape(16.dp),
         color = Color.Transparent,
-        border = BorderStroke(1.dp, ChipBorder),
         modifier = Modifier.semantics { contentDescription = "Skills and commands" },
     ) {
         Row(
@@ -1152,7 +1152,8 @@ private fun SkillsChip(enabled: Boolean, onClick: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp), tint = if (enabled) SkillsAccent else DisabledInk)
+            // Amber in this row means Full access; Skills at rest stays neutral.
+            Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp), tint = if (enabled) ChipInk else DisabledInk)
             Text("Skills", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = ink, maxLines = 1)
         }
     }
@@ -1329,7 +1330,7 @@ private fun PermissionChip(fullAccess: Boolean, enabled: Boolean, onClick: () ->
         enabled = enabled,
         shape = RoundedCornerShape(16.dp),
         color = if (fullAccess && enabled) FullAccessInk.copy(alpha = 0.12f) else Color.Transparent,
-        border = BorderStroke(1.dp, if (fullAccess && enabled) FullAccessInk.copy(alpha = 0.7f) else ChipBorder),
+        border = if (fullAccess && enabled) BorderStroke(1.dp, FullAccessInk.copy(alpha = 0.7f)) else null,
         modifier = Modifier.semantics {
             contentDescription = "Permissions: " + if (fullAccess) "full access" else "ask first"
         },
@@ -1374,7 +1375,6 @@ private fun ModelChip(state: AgentUiState, enabled: Boolean, next: Boolean = fal
         enabled = enabled,
         shape = RoundedCornerShape(16.dp),
         color = Color.Transparent,
-        border = BorderStroke(1.dp, ChipBorder),
         modifier = Modifier.semantics { contentDescription = "Choose model and reasoning" },
     ) {
         Row(
