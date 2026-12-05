@@ -1,5 +1,36 @@
 # Progress
 
+### Live cards in the chat (mike-card) — 2026-12-05
+
+- A fenced `mike-card` JSON block in an assistant reply is drawn inside the
+  message: sliders, steppers, number fields, choices, toggles, computed values
+  (one hero), a stacked bar and a live chart. `LiveExpr` (core) evaluates a
+  closed set of operators and functions; `LiveCard` checks ids, unknown names
+  and cycles. Every change is computed on the phone, with no tool call and no
+  model turn. A card has only Reset and Copy; it cannot run tools or open
+  anything. A broken card is shown as code with the reason. Taught in the
+  `agent-ui` skill, the agent manual and the computer Claude prompt.
+- `:core:test :remote:testDebugUnitTest :app:assembleDevDebug
+  :app:lintDevDebug` passed; `git diff --check` clean.
+- Xiaomi Redmi 12 (`cd4928027d76`), dev debug 1241 (`-PversionCodeOverride`;
+  the phone had 1240), Codex 6.1 Sol Low:
+  - "Split a 340 shekel dinner bill between 4 people, with a tip I can
+    adjust." Codex wrote a card by itself: ₪40.80 / ₪380.80 / ₪95.20 at 12%.
+    The 20% preset gave ₪68 / ₪408 / ₪102; dragging to 8% gave ₪91.80. The
+    token count stayed at 40.8k through all changes. Copy pasted plain lines;
+    Reset went back to 12%.
+  - "Answer in Hebrew. Mortgage of 1.2 million shekel at 4.5% for 25 years..."
+    gave a right-to-left Hebrew card: ₪6,669.99 a month, mirrored sliders and
+    chart. Years 25 to 12 gave ₪10,800.10 (checked by hand) and the chart
+    redrew to 12 years.
+  - Found on the phone and fixed: a Hebrew axis suffix read "25שנים" (now a
+    first-strong isolate, and affix spaces are kept), and a 1.2M top rounded
+    to a 2M axis (now 1.5M). Seen fixed after reinstalling.
+- Gaps: TalkBack reading of values and the live region not checked; card
+  state is lost when the app restarts; card values do not go back to the model;
+  no card from the computer Claude or from Claude on the phone was tried; no
+  stepper, choice, toggle or bar from a model was seen on the phone.
+
 ### First wireless ADB pairing, and the Android 17 dialog — 2026-11-30
 
 - Pixel 8, Android 17, Mike 0.17.0: pairing failed before any connection.
