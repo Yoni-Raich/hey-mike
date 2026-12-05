@@ -32,7 +32,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import dev.androidagent.core.ChatMessage
+import dev.androidagent.core.LiveCards
+import dev.androidagent.core.MessagePart
 import io.noties.markwon.Markwon
 import io.noties.markwon.AbstractMarkwonPlugin
 import io.noties.markwon.MarkwonConfiguration
@@ -44,6 +48,30 @@ import io.noties.markwon.ext.strikethrough.StrikethroughPlugin
 import io.noties.markwon.syntax.Prism4jThemeDarkula
 import io.noties.markwon.syntax.SyntaxHighlightPlugin
 import io.noties.prism4j.Prism4j
+
+/**
+ * Mike's reply: its Markdown, with each `mike-card` fence drawn as a live
+ * card in place. A fence still streaming shows as an empty card frame.
+ */
+@Composable
+internal fun AssistantText(message: ChatMessage, textColor: Color, onLongPress: (() -> Unit)? = null) {
+    val streaming = message.state.equals("streaming", ignoreCase = true)
+    val parts = remember(message.text, streaming) { LiveCards.split(message.text, streaming) }
+    if (parts.size == 1 && parts[0] is MessagePart.Markdown) {
+        MarkdownMessage(message.text, textColor, onLongPress)
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        parts.forEachIndexed { index, part ->
+            when (part) {
+                is MessagePart.Markdown -> MarkdownMessage(part.text, textColor, onLongPress)
+                is MessagePart.Card -> LiveCardView(part.card, key = "${message.id}#$index")
+                is MessagePart.Broken -> BrokenLiveCard(part.reason, part.source, textColor)
+                MessagePart.Pending -> LiveCardSkeleton()
+            }
+        }
+    }
+}
 
 @Composable
 internal fun MarkdownMessage(value: String, textColor: Color, onLongPress: (() -> Unit)? = null) {

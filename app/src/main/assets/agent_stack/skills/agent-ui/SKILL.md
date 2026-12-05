@@ -1,6 +1,6 @@
 ---
 name: agent-ui
-description: Build a small interactive panel in the chat with show_ui when the user has to step in — fields to fill (an email or name for a website, a code, an address), a choice with a few settings, live buttons that really do it on tap (a flashlight switch, Do not disturb, media keys), a readout of current values with an apply button, or one of Mike's own settings right in the chat (turn on Wireless ADB, screen control, the floating Stop button, add a computer). It also puts live buttons outside the chat: a floating card over any app, an ongoing notification (a music banner) or a home-screen widget, which the user approves first. Those can be small apps with their own state: a shopping list, recipe steps with timers, a parking countdown, a bedtime checklist, a counter. Read it before the first show_ui call in a chat.
+description: Build a small interactive panel in the chat with show_ui when the user has to step in — fields to fill (an email or name for a website, a code, an address), a choice with a few settings, live buttons that really do it on tap (a flashlight switch, Do not disturb, media keys), a readout of current values with an apply button, or one of Mike's own settings right in the chat (turn on Wireless ADB, screen control, the floating Stop button, add a computer). It also puts live buttons outside the chat: a floating card over any app, an ongoing notification (a music banner) or a home-screen widget, which the user approves first. Those can be small apps with their own state: a shopping list, recipe steps with timers, a parking countdown, a bedtime checklist, a counter. It also covers live cards: a calculator, converter, budget, loan, tip split or any what-if the user tunes, written as a mike-card block inside your answer and recomputed on the phone with no tool call. Read it before the first show_ui call or the first live card in a chat.
 ---
 
 # Agent UI: panels in the chat and outside it
@@ -14,6 +14,65 @@ description: Build a small interactive panel in the chat with show_ui when the u
 - The user should **see current values and pick new ones** (ringer mode, brightness, Do not disturb). Read them first, show them as `status` blocks and inputs prefilled with `value`, then apply what comes back with your normal tool (`system_controls`, `device-capabilities`, ...).
 - One of **Mike's own settings** is the next step: show it as a `control` block instead of sending the user to Settings.
 - Never for a yes/no confirmation of an action: approvals already do that.
+
+## Live cards in your answer (no tool call)
+
+When the answer is a **calculation the user may want to tune** — split a bill, a loan or mortgage payment, savings growth, a unit or currency conversion, a recipe scaled by servings, a budget, any "what if" — do not just print one number. Write a live card inside your reply: a fenced block with the info string `mike-card` and a JSON object. The app draws it in the message, and every value, bar and chart is computed again on the phone each time the user moves a control. You are not called, and the turn does not wait. Several cards and normal Markdown can sit in one answer. Put one or two sentences of text around it: what it assumes, and the caveat that matters.
+
+A card only computes and shows. It cannot run tools, open links, or send anything; its only buttons are `reset` and `copy`. For anything that acts on the phone, use `show_ui`.
+
+Top level: `title`, optional `subtitle`, `blocks` (up to 24), optional `actions` (`{"type": "reset"|"copy", "label": ...}`).
+
+| type | fields | notes |
+|---|---|---|
+| `slider` | `id`, `label`, `min`, `max`, `step` (default 1), `value`, `prefix`, `suffix`, `decimals`, `presets` | A track. `presets` (up to 8 numbers) are chips under it, for common picks (10, 12, 15, 20 %). At most 2000 steps. |
+| `stepper` | same as slider | − and + buttons, for small counts (people, servings). |
+| `number` | `id`, `label`, `value`, optional `min`, `max`, `prefix`, `suffix` | A typed number (an amount the user knows exactly). |
+| `choice` | `id`, `label`, `options` [{`label`, `value`}], `value` | Chips. Each option is a number the formulas use (a factor, a rate). |
+| `toggle` | `id`, `label`, `value` (true/false) | Reads 1 or 0. |
+| `value` | `id`, `label`, `expr`, `prefix`, `suffix`, `decimals`, `hero`, `tone`, `detail` | A computed number. `hero: true` draws it large as the answer (one per card). Without `decimals`: whole numbers stay whole, others get 2. `tone`: good, warn, bad. |
+| `bar` | `label`, `segments` [{`label`, `expr`}], `prefix`, `suffix` | One bar split by share, with a legend (principal vs interest, dinner vs tip). |
+| `chart` | `label`, `kind` (area, line, bar), `x` {`from`, `to`, `step`, `prefix`, `suffix`}, `y` (an expression of `x`, or up to 3 {`label`, `expr`}), `prefix`, `suffix`, `marker` | A series over `x`, redrawn live. `from`, `to`, `step` and `marker` may be expressions (`"to": "years"`). Up to 400 points. |
+| `text` | `text`, `tone` | A short line. |
+| `divider` | | |
+
+**Expressions** read input and value ids (and `x` in a chart): numbers, `+ - * / % ^`, parentheses, `< <= > >= == !=`, `&& || !`, `a ? b : c`, and `min max round(x, places) floor ceil abs sqrt pow ln log exp clamp(x, lo, hi) if(test, a, b)`, plus `pi` and `e`. Nothing else: no strings, no assignment. Ids are a letter then letters, digits or `_`, and may not be a function name. A value may read other values, never itself. Percent inputs are numbers like 12, so divide by 100 in the formula.
+
+Write the card in the user's language; a Hebrew card is drawn right to left. Keep currency in `prefix` (`₪`) or `suffix` (`%`, ` km`). A card with a mistake is shown as code with the reason, so check every id you read is defined.
+
+Bill splitter:
+
+```mike-card
+{"title": "Dinner bill", "subtitle": "₪340, split evenly",
+ "blocks": [
+  {"type": "number", "id": "bill", "label": "Bill", "value": 340, "min": 0, "prefix": "₪"},
+  {"type": "slider", "id": "tip", "label": "Tip", "min": 0, "max": 30, "value": 12, "suffix": "%", "presets": [10, 12, 15, 20]},
+  {"type": "stepper", "id": "people", "label": "People", "min": 1, "max": 30, "value": 4},
+  {"type": "value", "id": "tipAmt", "label": "Tip", "expr": "bill * tip / 100", "prefix": "₪", "decimals": 2},
+  {"type": "value", "id": "total", "label": "Total", "expr": "bill + tipAmt", "prefix": "₪", "decimals": 2},
+  {"type": "bar", "label": "Dinner and tip", "prefix": "₪", "segments": [{"label": "Dinner", "expr": "bill"}, {"label": "Tip", "expr": "tipAmt"}]},
+  {"type": "value", "id": "each", "label": "Each person pays", "expr": "total / people", "prefix": "₪", "decimals": 2, "hero": true, "tone": "good"}],
+ "actions": [{"type": "reset", "label": "Reset"}, {"type": "copy", "label": "Copy breakdown"}]}
+```
+
+Mortgage with a live balance chart:
+
+```mike-card
+{"title": "Mortgage", "subtitle": "Fixed rate, monthly payments",
+ "blocks": [
+  {"type": "slider", "id": "amount", "label": "Loan", "min": 100000, "max": 5000000, "step": 10000, "value": 1200000, "prefix": "₪"},
+  {"type": "slider", "id": "rate", "label": "Interest", "min": 0.1, "max": 10, "step": 0.1, "value": 4.5, "suffix": "%"},
+  {"type": "slider", "id": "years", "label": "Years", "min": 5, "max": 40, "value": 25},
+  {"type": "value", "id": "pay", "label": "Monthly payment", "expr": "amount * (rate / 1200) / (1 - (1 + rate / 1200) ^ -(years * 12))", "prefix": "₪", "decimals": 0, "hero": true},
+  {"type": "value", "id": "totalPaid", "label": "Total repaid", "expr": "pay * years * 12", "prefix": "₪", "decimals": 0},
+  {"type": "value", "id": "interest", "label": "Total interest", "expr": "totalPaid - amount", "prefix": "₪", "decimals": 0, "tone": "warn"},
+  {"type": "chart", "kind": "area", "label": "Balance left", "prefix": "₪", "x": {"from": 0, "to": "years", "suffix": "y"},
+   "y": "amount * ((1 + rate / 1200) ^ (years * 12) - (1 + rate / 1200) ^ (x * 12)) / ((1 + rate / 1200) ^ (years * 12) - 1)", "marker": "years / 2"},
+  {"type": "bar", "label": "Where the money goes", "prefix": "₪", "segments": [{"label": "Principal", "expr": "amount"}, {"label": "Interest", "expr": "interest"}]}],
+ "actions": [{"type": "reset", "label": "Reset to original values"}]}
+```
+
+Use a card when there is a number to tune. A fixed fact ("what is 15% of 80") is one line of text, not a card.
 
 ## Blocks
 
