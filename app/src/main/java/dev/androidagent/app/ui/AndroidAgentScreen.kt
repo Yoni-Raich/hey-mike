@@ -167,6 +167,7 @@ import dev.androidagent.core.EngineKind
 import dev.androidagent.core.LimitPhase
 import dev.androidagent.app.update.AppUpdateInfo
 import dev.androidagent.app.update.UpdateStatus
+import dev.androidagent.core.LiveCards
 import dev.androidagent.core.RunPhase
 import dev.androidagent.core.SetupChecklist
 import dev.androidagent.core.UsageSummary
@@ -1157,7 +1158,8 @@ internal fun MessageBubble(message: ChatMessage, copyText: String? = null, showC
                     )
                 }
                 if (message.text.isNotBlank()) {
-                    val blockText = if (user) message.text else copyText ?: message.text
+                    // A live card copies as its lines, never as its JSON.
+                    val blockText = if (user) message.text else copyText ?: message.text.let { if (LiveCards.mayHold(it)) LiveCards.plain(it) else it }
                     MessageActions(message.id, blockText, showCopyAction = !user && showCopyAction) { onLongPress ->
                         if (user) {
                             Text(
@@ -1171,7 +1173,7 @@ internal fun MessageBubble(message: ChatMessage, copyText: String? = null, showC
                                 style = MaterialTheme.typography.bodyLarge,
                             )
                         } else {
-                            MarkdownMessage(message.text, textColor, onLongPress = onLongPress)
+                            AssistantText(message, textColor, onLongPress = onLongPress)
                         }
                     }
                 } else if (message.state.equals("streaming", ignoreCase = true)) {
