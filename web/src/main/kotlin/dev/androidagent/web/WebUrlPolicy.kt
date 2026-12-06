@@ -24,6 +24,7 @@ import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.URI
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Where the agent's browser may go.
@@ -39,6 +40,15 @@ import java.net.URI
  *   that trust whoever can reach them. A page that sent the agent there would
  *   be reading through the user's own front door.
  *
+ * One thing can lift the second refusal, and only the user can do it: a host
+ * on the home network (10/8, 172.16/12, 192.168/16, a Tailscale 100.64/10
+ * address, an IPv6 fc00::/7 one, or a `.local` name). A [Decision.Blocked] for
+ * such a host carries [Decision.Blocked.grantHost]; the caller asks the user,
+ * and only a yes reaches [grantLocalNetwork]. The grant is for that one host,
+ * lives as long as this policy, and never covers this phone itself (loopback),
+ * link-local addresses (cloud metadata) or reserved ranges. Plain `http` is
+ * opened only for a granted host, since the app now permits cleartext traffic.
+ *
  * [resolve] turns a name into addresses so a public-looking name that points
  * at loopback is caught too. It is a check at navigation, not a firewall: a
  * name that changes its answer afterwards is not seen.
@@ -51,8 +61,22 @@ open class WebUrlPolicy(
 ) {
     sealed interface Decision {
         data class Allowed(val url: String) : Decision
-        data class Blocked(val errorType: String, val message: String, val remedy: String) : Decision
+        data class Blocked(
+            val errorType: String,
+            val message: String,
+            val remedy: String,
+            /** Set when the host is on the user's own network and the user may allow it. */
+            val grantHost: String? = null,
+        ) : Decision
     }
+
+    private val grants = ConcurrentHashMap.newKeySet<String>()
+
+    /** The user allowed [blocked]'s host. False when the block was not a grantable one. */
+    fun grantLocalNetwork(blocked: Decision.Blocked): Boolean = blocked.grantHost?.let { grants.add(it) } != null
+
+    /** Take a grant back, for the user's "forget" and for tests. */
+    fun revokeLocalNetwork() = grants.clear()
 
     /**
      * Judge [raw]. [lookUp] false skips the name lookup, for a caller on a
@@ -83,8 +107,10 @@ open class WebUrlPolicy(
             )
         }
         if (allowPrivateNetwork) return Decision.Allowed(candidate)
+        val granted = host in grants
         if (host == "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) {
-            return privateHost(host)
+            val mdns = host.endsWith(".local") && !host.endsWith(".localhost")
+            return if (mdns && granted) Decision.Allowed(candidate) else privateHost(host, grantable = mdns)
         }
         val literal = literalAddress(host)
         val addresses = when {
@@ -92,16 +118,25 @@ open class WebUrlPolicy(
             lookUp -> resolve(host)
             else -> emptyList()
         }
-        if (addresses.any(::isPrivate)) return privateHost(host)
+        if (addresses.any(::isPrivate)) {
+            val lan = addresses.all(::isLocalNetwork)
+            return if (lan && granted) Decision.Allowed(candidate) else privateHost(host, grantable = lan)
+        }
         if (lookUp && literal == null && addresses.isEmpty()) return Decision.Blocked(
             "dns_unresolved", "The browser could not resolve this address.", "Check the address or connection and try again.")
+        // The app permits cleartext traffic so a home server can be opened; the open web stays https.
+        if (candidate.startsWith("http://", ignoreCase = true) && !granted) return Decision.Blocked(
+            "cleartext_blocked", "\"$host\" is not on the local network, and the browser opens it over https only.",
+            "Use an https:// address. Nothing was opened.")
         return Decision.Allowed(candidate)
     }
 
-    private fun privateHost(host: String) = Decision.Blocked(
+    private fun privateHost(host: String, grantable: Boolean) = Decision.Blocked(
         "private_network_blocked",
-        "\"$host\" is this phone or its local network, which the browser does not open.",
-        "Nothing was opened. Tell the user if the task really needs a device on their network.",
+        "\"$host\" is this phone or its local network, which the browser does not open without the user's approval.",
+        if (grantable) "Nothing was opened. Open it again and the user is asked to allow this one host."
+        else "Nothing was opened. This phone itself is never opened. Tell the user if the task really needs it.",
+        grantHost = host.takeIf { grantable },
     )
 
     private companion object {
@@ -114,6 +149,20 @@ open class WebUrlPolicy(
         /** An address written out, parsed without asking the network. */
         fun literalAddress(host: String): InetAddress? =
             if (IPV4.matches(host) || host.contains(':')) runCatching { InetAddress.getByName(host) }.getOrNull() else null
+
+        /** A home or office network address a user may allow: private IPv4, Tailscale/CGNAT, IPv6 unique-local. */
+        fun isLocalNetwork(address: InetAddress): Boolean {
+            val bytes = address.address
+            return when (address) {
+                is Inet4Address -> {
+                    val a = bytes[0].toInt() and 0xFF
+                    val b = bytes[1].toInt() and 0xFF
+                    a == 10 || (a == 172 && (b and 0xF0) == 16) || (a == 192 && b == 168) || (a == 100 && (b and 0xC0) == 0x40)
+                }
+                is Inet6Address -> (bytes[0].toInt() and 0xFE) == 0xFC
+                else -> false
+            }
+        }
 
         fun isPrivate(address: InetAddress): Boolean {
             if (address.isLoopbackAddress || address.isAnyLocalAddress || address.isLinkLocalAddress ||

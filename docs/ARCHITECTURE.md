@@ -1347,6 +1347,18 @@ page closes or the service stops. Anyone already authorized for ADB can inspect
 these pages while it is enabled; this is an intentional control channel, not a
 hidden debug flag.
 
+**Local network (decided 2026-12-06).** `WebUrlPolicy` still refuses this
+phone and the network it sits on, because a page can ask the agent to open
+another page. A host on the user's own network (10/8, 172.16/12, 192.168/16,
+Tailscale 100.64/10, IPv6 fc00::/7, `.local`) can be opened after the user
+approves that one host: `BrowserSession.open` gets a `Blocked` with
+`grantHost`, asks through the same approval path as uploads, and only a yes
+calls `grantLocalNetwork`. The grant is per host, in memory for the process,
+and never covers loopback, link-local (cloud metadata), reserved ranges or a
+name that now resolves to them. The manifest allows cleartext traffic so an
+`http://` home server loads; `WebUrlPolicy` therefore opens `http` only for a
+granted host and keeps the open web https-only.
+
 **Targets.** `BrowserSession` puts a helper in an isolated world to produce
 bounded semantic DOM snapshots, page reading text, stable element refs, and
 selectors. It reads open shadow roots and readable child frames. Out-of-process

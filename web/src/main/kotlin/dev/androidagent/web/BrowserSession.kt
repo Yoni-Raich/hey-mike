@@ -230,7 +230,17 @@ class BrowserSession(
     // --- navigation ---------------------------------------------------------
 
     suspend fun open(url: String): WebAction = lock.withLock {
-        val allowed = when (val decision = browserPhase("policy") { withContext(Dispatchers.IO) { policy.check(url) } }) {
+        var judged = browserPhase("policy") { withContext(Dispatchers.IO) { policy.check(url) } }
+        val lan = (judged as? WebUrlPolicy.Decision.Blocked)?.takeIf { it.grantHost != null }
+        if (lan != null) {
+            // Only the user may open the home network to the agent, one host at a time.
+            if (!confirm("Open ${url.take(200)}, a device on your local network (${lan.grantHost}). Allow the browser to reach this host?"))
+                throw WebFailure("approval_denied", "The user did not allow ${lan.grantHost} on their local network. Nothing was opened.",
+                    "Do not try again unless the user asks.")
+            policy.grantLocalNetwork(lan)
+            judged = browserPhase("policy") { withContext(Dispatchers.IO) { policy.check(url) } }
+        }
+        val allowed = when (val decision = judged) {
             is WebUrlPolicy.Decision.Allowed -> decision.url
             is WebUrlPolicy.Decision.Blocked -> throw WebFailure(decision.errorType, decision.message, decision.remedy)
         }
