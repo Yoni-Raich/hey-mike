@@ -30,6 +30,34 @@
   state is lost when the app restarts; card values do not go back to the model;
   no card from the computer Claude or from Claude on the phone was tried; no
   stepper, choice, toggle or bar from a model was seen on the phone.
+### Unslop pass on settings, status and the composer — 2026-12-04
+
+- Branch `design/settings-unslop`: settings hub grouped by headings on the
+  chat's black, only rows that need something are marked, one readiness line,
+  Status sheet scrolls, sentence-case sheet headings, Mike's neutrals for
+  surfaces and snackbars, clearer Usage, rules and error-banner text.
+- Composer: quiet chips have no outline (only Full access keeps one) and the
+  Skills sparkle is neutral; the skills and commands menu uses sentence-case
+  headings and text rows without letter tiles; "Add context" has no X and
+  shows round icons in place of outlined boxes.
+- While a chat runs: the Steer/Queue toggle is one muted line, "Joins this
+  turn · Queue instead" (the reverse in Queue mode; only the reason when
+  steering is not possible). The old note was cut to "Join…" beside Stop and
+  Send. "Up next" is a section on the canvas without a card or numbered
+  circles; a queue held by Stop is the one amber line, with Resume queue.
+  "Next" on the model chip is no longer amber.
+- `gradlew.bat :app:testDevDebugUnitTest :app:assembleDevDebug
+  :app:lintDevDebug :app:assembleDevDebugAndroidTest --no-daemon`: EXIT=0
+  (after each step).
+- Device: `0.17.0-dev.unslop-1240` (1240) installed with `adb install -r -t`
+  on the Redmi 12 test phone and on the chat phone (`install_apk`).
+  Screencaps on the Redmi show the settings hub on black with headings and no
+  cards, the chips without outlines, the skills menu without tiles, the Add
+  context sheet with round icons, the dark snackbar and the status headings
+  as intended.
+- Gaps: Steer/Queue and Up next were not seen on a device (that needs a live
+  run, which spends quota); their images are drawn from the code. The
+  androidTest APK was compiled, not run. The full release gate was not run.
 
 ### First wireless ADB pairing, and the Android 17 dialog — 2026-11-30
 

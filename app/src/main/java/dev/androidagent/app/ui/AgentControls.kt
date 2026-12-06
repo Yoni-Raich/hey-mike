@@ -152,12 +152,6 @@ fun SettingsHubRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (state != null) {
-            StatusDot(
-                color = readinessColor(state),
-                pulsing = state == SetupState.WORKING,
-            )
-        }
         Icon(
             icon,
             contentDescription = null,
@@ -165,23 +159,36 @@ fun SettingsHubRow(
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                summary,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (state == SetupState.BLOCKED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            // Two lines so an action label beside it never cuts the title.
+            Text(title, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // The dot marks only rows that need something. On every row
+                // it said "on" a third time, next to the summary and "On".
+                if (state != null && state != SetupState.DONE) {
+                    StatusDot(
+                        color = readinessColor(state),
+                        size = 7.dp,
+                        pulsing = state == SetupState.WORKING,
+                        modifier = Modifier.padding(end = 6.dp),
+                    )
+                }
+                Text(
+                    summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (state == SetupState.BLOCKED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         if (action != null) {
             Text(
                 action,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelLarge,
                 color = when (state) {
                     SetupState.BLOCKED -> MaterialTheme.colorScheme.error
                     SetupState.DONE -> MaterialTheme.colorScheme.onSurfaceVariant
-                    else -> ActionBlueInk
+                    else -> MaterialTheme.colorScheme.secondary
                 },
             )
         } else if (importance != SetupImportance.REQUIRED && state != null && state != SetupState.DONE) {

@@ -48,43 +48,37 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
-import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.AddComment
-import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Compress
 import androidx.compose.material.icons.outlined.DriveFileRenameOutline
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -116,6 +110,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -147,12 +142,12 @@ import dev.androidagent.core.capabilities
 // Stop is never more than one tap away. Model and reasoning share one chip
 // under the field, which opens a sheet.
 
-// Outlines are what mark a field or a chip as one, so they need 3:1 against
-// the black behind them (WCAG 1.4.11). The old #383838, #4A4A4A and #333333
-// measured 1.8, 2.4 and 1.7, and the chips read as disabled.
+// The field's outline is what marks it as a field, so it needs 3:1 against
+// the black behind it (WCAG 1.4.11); the old #383838 measured 1.8. The chips
+// under it carry no outline: a label and a chevron mark them, and only a chip
+// that reports a state (Full access, Plan, a limit plan) is tinted.
 private val FieldBorder = Color(0xFF5C5C5C)
 private val FieldBorderFocused = Color(0xFF9A9A9A)
-private val ChipBorder = Color(0xFF5C5C5C)
 private val ChipInk = Color(0xFFCFCFCF)
 internal val FullAccessInk = Color(0xFFF2B34C)
 private val SheetFill = Color(0xFF1B1B1B)
@@ -398,11 +393,10 @@ internal fun AgentComposer(
                         DeliveryChoice(
                             delivery = delivery,
                             steerEnabled = !steerBlocked && !stopping,
-                            queued = state.queuedTurns.count { it.sessionId == state.activeSessionId },
                             note = when {
                                 state.attachments.isNotEmpty() -> "Files go in a turn of their own"
                                 delivery == Delivery.QUEUE -> "Runs after this turn"
-                                else -> "Joins the running turn"
+                                else -> "Joins this turn"
                             },
                             onChoose = { chosenDelivery = it },
                         )
@@ -431,8 +425,8 @@ internal fun AgentComposer(
             }
         }
         FlowRow(
-            Modifier.fillMaxWidth().padding(horizontal = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             SkillsChip(enabled = state.activeSessionId != null && !voiceActive) { browsing = true }
@@ -678,65 +672,43 @@ private fun runStatusText(runState: RunState): String {
 }
 
 /**
- * Steer or queue, under what is typed while the chat runs. The send button
- * follows the choice; files and a turn still starting always queue.
+ * Steer or queue, under what is typed while the chat runs: one muted line
+ * that says where the message goes, and the other way as its only action.
+ * The send button's icon follows the choice. Files, a turn still starting and
+ * an engine that cannot steer always queue, so then only the reason shows.
+ * A two-option toggle with a white segment repeated the send button's white
+ * and offered a dead Steer on engines that never steer.
  */
 @Composable
-private fun DeliveryChoice(delivery: Delivery, steerEnabled: Boolean, queued: Int, note: String, onChoose: (Delivery) -> Unit) {
+private fun DeliveryChoice(delivery: Delivery, steerEnabled: Boolean, note: String, onChoose: (Delivery) -> Unit) {
+    val switchTo = when {
+        delivery == Delivery.STEER -> Delivery.QUEUE
+        steerEnabled -> Delivery.STEER
+        else -> null
+    }
     Row(
         Modifier.fillMaxWidth().padding(top = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(
-            Modifier
-                .clip(RoundedCornerShape(12.dp))
-                .background(OptionFill)
-                .padding(2.dp)
-                .selectableGroup(),
-        ) {
-            DeliveryOption("Steer", Icons.Outlined.Bolt, selected = delivery == Delivery.STEER, enabled = steerEnabled) {
-                onChoose(Delivery.STEER)
-            }
-            DeliveryOption(if (queued > 0) "Queue · $queued" else "Queue", Icons.AutoMirrored.Outlined.PlaylistAdd,
-                selected = delivery == Delivery.QUEUE, enabled = true) { onChoose(Delivery.QUEUE) }
+        // The field is narrow beside Stop and Send: the note gives way, the action does not.
+        Text(note, Modifier.weight(1f, fill = false), fontSize = 12.sp, lineHeight = 16.sp, color = MutedInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        switchTo?.let { other ->
+            Text(" · ", fontSize = 12.sp, lineHeight = 16.sp, color = MutedInk)
+            Text(
+                if (other == Delivery.QUEUE) "Queue instead" else "Steer instead",
+                Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(role = Role.Button) { onChoose(other) }
+                    .heightIn(min = 32.dp)
+                    .wrapContentHeight(Alignment.CenterVertically)
+                    .padding(horizontal = 4.dp),
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.Medium,
+                color = ChipInk,
+                maxLines = 1,
+            )
         }
-        Text(
-            note,
-            Modifier.weight(1f),
-            fontSize = 12.sp,
-            lineHeight = 16.sp,
-            color = MutedInk,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun DeliveryOption(label: String, icon: ImageVector, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    val fill by animateColorAsState(if (selected) Color.White else Color.Transparent, tween(180), label = "delivery-fill")
-    val ink by animateColorAsState(
-        when {
-            selected -> Color.Black
-            !enabled -> DisabledInk
-            else -> ChipInk
-        },
-        tween(180),
-        label = "delivery-ink",
-    )
-    Row(
-        Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(fill)
-            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
-            .heightIn(min = 32.dp)
-            .padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(15.dp), tint = ink)
-        Text(label, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = ink, maxLines = 1)
     }
 }
 
@@ -752,71 +724,45 @@ internal fun queuedTurnDetail(state: AgentUiState, turn: dev.androidagent.core.Q
 /**
  * The open chat's queued messages, in the order they will run, each with its
  * model and a cancel. Other chats' queues show as one line, so Resume after a
- * Stop is reachable from anywhere.
+ * Stop is reachable from anywhere. A section on the canvas, not a bordered
+ * card; the prompts are a shade dimmer than sent messages, as they are not
+ * sent yet. A queue that Stop held is the one state marked, in amber.
  */
 @Composable
 private fun QueuedTurns(state: AgentUiState, actions: AgentUiActions) {
     val here = state.queuedTurns.filter { it.sessionId == state.activeSessionId }
     val elsewhere = state.queuedTurns.size - here.size
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = SheetFill,
-        border = BorderStroke(1.dp, MenuBorder),
-    ) {
-        Column(Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 6.dp)) {
-            Row(Modifier.heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.AutoMirrored.Outlined.PlaylistAdd, contentDescription = null, modifier = Modifier.size(16.dp), tint = MutedInk)
-                Text(
-                    when {
-                        here.isEmpty() -> "$elsewhere queued in other chats"
-                        here.size == 1 -> "Up next"
-                        else -> "Up next · ${here.size}"
-                    },
-                    Modifier.weight(1f).padding(start = 8.dp),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = ChipInk,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (state.queuePaused) {
-                    Text(
-                        "Paused",
-                        Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(PausedFill)
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = SkillsAccent,
-                    )
-                    TextButton(onClick = actions.onResumeQueue) { Text("Resume queue", fontSize = 13.sp) }
-                }
+    val paused = state.queuePaused
+    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 0.dp)) {
+        Row(Modifier.heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                when {
+                    here.isEmpty() -> if (paused) "$elsewhere held in other chats" else "$elsewhere queued in other chats"
+                    else -> (if (paused) "Held by Stop" else "Up next") + if (here.size > 1) " · ${here.size}" else ""
+                },
+                Modifier.weight(1f).semantics { heading() },
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (paused) SkillsAccent else MutedInk,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (paused) TextButton(onClick = actions.onResumeQueue) { Text("Resume queue", fontSize = 13.sp, color = ChipInk) }
+        }
+        if (here.isNotEmpty()) {
+            Column(Modifier.heightIn(max = 176.dp).verticalScroll(rememberScrollState())) {
+                here.forEachIndexed { index, queued -> QueuedTurnRow(index + 1, queued, queuedTurnDetail(state, queued)) {
+                    actions.onCancelQueued(queued.id)
+                } }
             }
-            if (here.isNotEmpty()) {
-                if (state.queuePaused) {
-                    Text(
-                        "Stop held these. Resume runs them in order.",
-                        Modifier.padding(end = 12.dp, bottom = 4.dp),
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
-                        color = MutedInk,
-                    )
-                }
-                Column(Modifier.heightIn(max = 176.dp).verticalScroll(rememberScrollState())) {
-                    here.forEachIndexed { index, queued -> QueuedTurnRow(index + 1, queued, queuedTurnDetail(state, queued)) {
-                        actions.onCancelQueued(queued.id)
-                    } }
-                }
-                if (elsewhere > 0) {
-                    Text(
-                        "+ $elsewhere in other chats",
-                        Modifier.padding(top = 2.dp, bottom = 2.dp),
-                        fontSize = 12.sp,
-                        color = TagInk,
-                    )
-                }
+            if (elsewhere > 0) {
+                Text(
+                    "+ $elsewhere in other chats",
+                    Modifier.padding(top = 2.dp, bottom = 2.dp),
+                    fontSize = 12.sp,
+                    color = TagInk,
+                )
             }
         }
     }
@@ -825,15 +771,13 @@ private fun QueuedTurns(state: AgentUiState, actions: AgentUiActions) {
 @Composable
 private fun QueuedTurnRow(position: Int, turn: dev.androidagent.core.QueuedTurn, detail: String, onCancel: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(22.dp).background(OptionFill, CircleShape), contentAlignment = Alignment.Center) {
-            Text("$position", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = ChipInk)
-        }
-        Column(Modifier.weight(1f).padding(start = 10.dp, end = 4.dp)) {
+        Text("$position", Modifier.width(16.dp), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MutedInk)
+        Column(Modifier.weight(1f).padding(start = 6.dp, end = 4.dp)) {
             Text(
                 (turn.displayPrompt ?: turn.prompt).lineSequence().firstOrNull { it.isNotBlank() }.orEmpty(),
                 fontSize = 14.sp,
                 lineHeight = 19.sp,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = ChipInk,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -847,10 +791,7 @@ private fun QueuedTurnRow(position: Int, turn: dev.androidagent.core.QueuedTurn,
     }
 }
 
-private val PausedFill = Color(0xFF3A2E1A)
-
 private val MenuBorder = Color(0xFF2E2E2E)
-private val TileFill = Color(0xFF262626)
 private val TileInk = Color(0xFFE6E6E6)
 private val TagInk = Color(0xFF6B6B6B)
 private val NoteRule = Color(0xFF262626)
@@ -904,7 +845,7 @@ private fun LazyListScope.menuItems(
     empty: String,
 ) {
     if (skills.isNotEmpty()) {
-        item(key = "skills-label") { MenuLabel("SKILLS") }
+        item(key = "skills-label") { MenuLabel("Skills") }
         items(skills, key = { "skill:${it.path}" }) { skill ->
             MenuRow(
                 title = skill.label,
@@ -913,11 +854,11 @@ private fun LazyListScope.menuItems(
                 tag = if (skill.scope.equals("system", ignoreCase = true)) "System" else "",
                 enabled = true,
                 onClick = { onSkill(skill) },
-            ) { SkillTile(skill) }
+            )
         }
     }
     if (commands.isNotEmpty()) {
-        item(key = "commands-label") { MenuLabel("COMMANDS") }
+        item(key = "commands-label") { MenuLabel("Commands") }
         items(commands, key = { "command:${it.id}" }) { command ->
             MenuRow(
                 title = command.label,
@@ -926,7 +867,7 @@ private fun LazyListScope.menuItems(
                 tag = "/${command.id}",
                 enabled = commandEnabled(command),
                 onClick = { onCommand(command) },
-            ) { CommandTile(command) }
+            )
         }
     }
     if (engineCommands.isNotEmpty()) {
@@ -939,7 +880,7 @@ private fun LazyListScope.menuItems(
                 tag = command.argumentHint,
                 enabled = engineCommandEnabled,
                 onClick = { onEngineCommand(command) },
-            ) { EngineCommandTile() }
+            )
         }
     }
     if (skills.isEmpty() && commands.isEmpty() && engineCommands.isEmpty()) {
@@ -949,14 +890,16 @@ private fun LazyListScope.menuItems(
 
 @Composable
 private fun MenuLabel(text: String) {
+    // Sentence case, the same heading as the app's sheets.
     Text(
         text,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.8.sp,
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+        fontWeight = FontWeight.Medium,
         color = MutedInk,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp),
+        modifier = Modifier
+            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp)
+            .semantics { heading() },
     )
 }
 
@@ -968,7 +911,6 @@ private fun MenuRow(
     tag: String,
     enabled: Boolean,
     onClick: () -> Unit,
-    tile: @Composable () -> Unit,
 ) {
     val accent = MaterialTheme.colorScheme.secondary
     Row(
@@ -981,7 +923,8 @@ private fun MenuRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        tile()
+        // Text only, on the headings' column. The tiles were a column of
+        // grey initials (A, A, A, B, C) that told nothing the name did not.
         Column(Modifier.weight(1f)) {
             Text(
                 buildAnnotatedString {
@@ -1007,47 +950,11 @@ private fun MenuRow(
     }
 }
 
-// Codex hands skill icons over as file paths that may be SVG, so the tile
-// uses the skill's own colour and initial instead.
-@Composable
-private fun SkillTile(skill: AgentSkill) {
-    val brand = skill.brand()
-    Box(
-        Modifier.size(34.dp).background(brand.copy(alpha = 0.16f), RoundedCornerShape(10.dp)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(skill.label.take(1).uppercase(), color = brand, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-    }
-}
-
-@Composable
-private fun EngineCommandTile() {
-    Box(
-        Modifier.size(34.dp).background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f), RoundedCornerShape(10.dp)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text("/", color = MaterialTheme.colorScheme.secondary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-    }
-}
-
 /** The menu heading for the commands the chat's own engine lists. */
-private fun engineLabel(engine: EngineKind): String = "${engine.name} COMMANDS"
-
-@Composable
-private fun CommandTile(command: ComposerCommand) {
-    Box(Modifier.size(34.dp).background(TileFill, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-        Icon(command.icon(), contentDescription = null, modifier = Modifier.size(18.dp), tint = TileInk)
-    }
-}
-
-private fun ComposerCommand.icon(): ImageVector = when (this) {
-    ComposerCommand.NEW -> Icons.Outlined.AddComment
-    ComposerCommand.COMPACT -> Icons.Outlined.Compress
-    ComposerCommand.PLAN -> Icons.Outlined.Checklist
-    ComposerCommand.MODEL -> Icons.Outlined.Tune
-    ComposerCommand.RENAME -> Icons.Outlined.DriveFileRenameOutline
-    ComposerCommand.STATUS -> Icons.Outlined.Info
-    ComposerCommand.LIMITS -> Icons.Outlined.Autorenew
+private fun engineLabel(engine: EngineKind): String = when (engine) {
+    EngineKind.CODEX -> "Codex commands"
+    EngineKind.CLAUDE -> "Claude Code commands"
+    EngineKind.ANTIGRAVITY -> "Antigravity commands"
 }
 
 /** Every skill and command, with search; opened from the Skills chip. */
@@ -1138,13 +1045,12 @@ private fun SearchField(value: String, onValueChange: (String) -> Unit, modifier
 
 @Composable
 private fun SkillsChip(enabled: Boolean, onClick: () -> Unit) {
-    val ink = if (enabled) MaterialTheme.colorScheme.onSurface else DisabledInk
+    val ink = if (enabled) ChipInk else DisabledInk
     Surface(
         onClick = onClick,
         enabled = enabled,
         shape = RoundedCornerShape(16.dp),
         color = Color.Transparent,
-        border = BorderStroke(1.dp, ChipBorder),
         modifier = Modifier.semantics { contentDescription = "Skills and commands" },
     ) {
         Row(
@@ -1152,7 +1058,8 @@ private fun SkillsChip(enabled: Boolean, onClick: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp), tint = if (enabled) SkillsAccent else DisabledInk)
+            // Amber in this row means Full access; Skills at rest stays neutral.
+            Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp), tint = if (enabled) ChipInk else DisabledInk)
             Text("Skills", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = ink, maxLines = 1)
         }
     }
@@ -1239,7 +1146,7 @@ internal fun CommandNote(text: String) {
 
 /**
  * The plus opens "Add context": the three things worth attaching as three
- * equal tiles, each with its picture, in a sheet like the app's other sheets.
+ * equal choices, each with its picture, in a sheet like the app's other sheets.
  * A single "Attach file" button sent everyone through the system file browser,
  * where a photo from the gallery is three taps deep and the camera is not
  * offered at all.
@@ -1261,12 +1168,14 @@ private fun AttachMenu(enabled: Boolean, onPhoto: () -> Unit, onCamera: () -> Un
                 .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
-                IconButton(onClick = { open = false }, modifier = Modifier.align(Alignment.CenterStart)) {
-                    Icon(Icons.Outlined.Close, contentDescription = "Close")
-                }
-                Text("Add context", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-            }
+            // The handle and the scrim already close the sheet, so no X.
+            Text(
+                "Add context",
+                Modifier.padding(start = 4.dp).semantics { heading() },
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 AttachTile("Camera", Icons.Outlined.PhotoCamera, Modifier.weight(1f)) { open = false; onCamera() }
                 AttachTile("Photos", Icons.Outlined.Image, Modifier.weight(1f)) { open = false; onPhoto() }
@@ -1278,20 +1187,22 @@ private fun AttachMenu(enabled: Boolean, onPhoto: () -> Unit, onCamera: () -> Un
 
 @Composable
 private fun AttachTile(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier, onClick: () -> Unit) {
+    // A round icon and its name, as in the system share sheet; no outlined box.
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
         color = Color.Transparent,
-        border = BorderStroke(1.dp, ChipBorder),
         modifier = modifier.heightIn(min = 104.dp),
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(vertical = 18.dp),
+            Modifier.fillMaxWidth().padding(vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
         ) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(28.dp), tint = ChipInk)
-            Text(label, fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+            Box(Modifier.size(60.dp).background(OptionFill, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(26.dp), tint = ChipInk)
+            }
+            Text(label, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
         }
     }
 }
@@ -1329,7 +1240,7 @@ private fun PermissionChip(fullAccess: Boolean, enabled: Boolean, onClick: () ->
         enabled = enabled,
         shape = RoundedCornerShape(16.dp),
         color = if (fullAccess && enabled) FullAccessInk.copy(alpha = 0.12f) else Color.Transparent,
-        border = BorderStroke(1.dp, if (fullAccess && enabled) FullAccessInk.copy(alpha = 0.7f) else ChipBorder),
+        border = if (fullAccess && enabled) BorderStroke(1.dp, FullAccessInk.copy(alpha = 0.7f)) else null,
         modifier = Modifier.semantics {
             contentDescription = "Permissions: " + if (fullAccess) "full access" else "ask first"
         },
@@ -1364,7 +1275,7 @@ private fun ModelChip(state: AgentUiState, enabled: Boolean, next: Boolean = fal
     )
     val label = state.selectedModel?.let { id ->
         buildAnnotatedString {
-            if (next) withStyle(SpanStyle(color = SkillsAccent, fontWeight = FontWeight.SemiBold)) { append("Next  ") }
+            if (next) withStyle(SpanStyle(color = ChipInk, fontWeight = FontWeight.SemiBold)) { append("Next  ") }
             withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(displayModelName(state, id) ?: shortModelName(id)) }
             effort?.let { append(" " + effortLabel(it)) }
         }
@@ -1374,7 +1285,6 @@ private fun ModelChip(state: AgentUiState, enabled: Boolean, next: Boolean = fal
         enabled = enabled,
         shape = RoundedCornerShape(16.dp),
         color = Color.Transparent,
-        border = BorderStroke(1.dp, ChipBorder),
         modifier = Modifier.semantics { contentDescription = "Choose model and reasoning" },
     ) {
         Row(
