@@ -660,6 +660,50 @@ class BrowserSession(
         }
     }
 
+    // --- quiz pilot ------------------------------------------------------------
+
+    private val pilotScript: String by lazy {
+        checkNotNull(BrowserSession::class.java.getResourceAsStream("quiz_pilot.js")) {
+            "quiz_pilot.js is missing from the build"
+        }.use { it.readBytes().toString(Charsets.UTF_8) }
+    }
+
+    /** Ask the user once before [QuizPilot] starts; it never asks again while it runs. */
+    internal suspend fun approvePilot(question: String): Boolean = confirm(question)
+
+    /**
+     * Run one of the pilot's own calls (`__mikePilot.<call>`) in the page,
+     * installing the pilot first. Only [QuizPilot] calls this, with its own
+     * fixed script, so it skips the approval a model's eval needs: the user
+     * approved the pilot as a whole when it started.
+     */
+    internal suspend fun pilotCall(call: String, timeoutMs: Long): JsonElement? = lock.withLock {
+        val result = cdp.call(
+            "Runtime.evaluate",
+            buildJsonObject {
+                put("expression", "$pilotScript\n;window.__mikePilot.$call")
+                put("returnByValue", true)
+                put("awaitPromise", true)
+                put("timeout", timeoutMs)
+            },
+            timeoutMs + 2_000,
+        )
+        (result["exceptionDetails"] as? JsonObject)?.let { details ->
+            val thrown = (details["exception"] as? JsonObject)?.get("description")?.jsonPrimitive?.contentOrNull ?: "The pilot script threw."
+            throw WebFailure("pilot_error", thrown.take(300))
+        }
+        (result["result"] as? JsonObject)?.get("value")?.takeUnless { it is JsonNull }
+    }
+
+    /** A trusted press at page point ([x], [y]), as a click would send. */
+    internal suspend fun pilotTap(x: Double, y: Double) = lock.withLock {
+        sent()
+        tap(x, y)
+    }
+
+    /** The page's address now, to stop the pilot when the page leaves. */
+    internal suspend fun pilotLocation(): String = lock.withLock { location().first }
+
     /** A PNG of what the page shows now, as base64, or null when the browser cannot capture it. */
     suspend fun screenshot(): String? = lock.withLock {
         guardRead()
