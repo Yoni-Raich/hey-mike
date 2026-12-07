@@ -29,13 +29,17 @@ import kotlinx.serialization.Serializable
 @Serializable enum class IntentScope { ANY_UI, LOCAL_ONLY }
 
 /**
- * Something a UI asks the node to do. [id] is made by the caller; the node acts
- * on an id once. See [MikeNode.perform].
+ * Something a UI asks the node to do. The node acts on an id once; see [MikeNode.perform].
  */
 @Serializable
 sealed interface Intent {
+    /** A random UUID made by the caller. */
     val id: String
-    val scope: IntentScope get() = IntentScope.ANY_UI
+    /**
+     * Who may perform this intent. Every intent states it, as a getter, so it is
+     * never serialized and a new intent does not compile until someone chooses.
+     */
+    val scope: IntentScope
 }
 
 /** An intent about one chat. */
@@ -44,9 +48,24 @@ sealed interface ChatIntent : Intent { val chatId: String }
 /** Whether a UI may perform this intent; [remote] is true for a UI on another machine. */
 fun Intent.allowedFrom(remote: Boolean): Boolean = !remote || scope == IntentScope.ANY_UI
 
+/** Whether the node may take [folder] from this caller; see [CreateChat.folder]. A null folder is always allowed. */
+fun folderAllowedFrom(folder: String?, remote: Boolean, recentFolders: List<RecentFolder>): Boolean =
+    folder == null || !remote || recentFolders.any { it.path == folder }
+
 /** Make a new chat, on [engine] or the default engine, working in the project [folder] or none. Accepted value: the new chat's id. */
 @Serializable @SerialName("CreateChat")
-data class CreateChat(override val id: String, val engine: EngineKind? = null, val folder: String? = null) : Intent
+data class CreateChat(
+    override val id: String,
+    val engine: EngineKind? = null,
+    /**
+     * An absolute path of a folder on the node. A UI in the node's own process may name any
+     * folder. From a UI on another machine the node accepts only a folder that is in
+     * `NodeState.recentFolders`, and refuses any other with `NOT_ALLOWED`.
+     */
+    val folder: String? = null,
+) : Intent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Leave a chat with nothing sent in it; the node deletes it. Only the home node's own UI does this. */
 @Serializable @SerialName("CloseBlankChat")
@@ -56,35 +75,60 @@ data class CloseBlankChat(override val id: String, override val chatId: String) 
 
 /** Change the project folder of a chat that has not sent its first message. Null makes it a general chat. */
 @Serializable @SerialName("SetChatFolder")
-data class SetChatFolder(override val id: String, override val chatId: String, val folder: String?) : ChatIntent
+data class SetChatFolder(
+    override val id: String,
+    override val chatId: String,
+    /**
+     * An absolute path of a folder on the node. A UI in the node's own process may name any
+     * folder. From a UI on another machine the node accepts only a folder that is in
+     * `NodeState.recentFolders`, and refuses any other with `NOT_ALLOWED`.
+     */
+    val folder: String?,
+) : ChatIntent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Give the chat a new title. */
 @Serializable @SerialName("RenameChat")
-data class RenameChat(override val id: String, override val chatId: String, val title: String) : ChatIntent
+data class RenameChat(override val id: String, override val chatId: String, val title: String) : ChatIntent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
-/** Delete the chat and its files. */
+/** Delete the chat and the files in its own folder (`FileRoot.CHAT`). A project folder is never touched. */
 @Serializable @SerialName("DeleteChat")
-data class DeleteChat(override val id: String, override val chatId: String) : ChatIntent
+data class DeleteChat(override val id: String, override val chatId: String) : ChatIntent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Pin or unpin the chat. */
 @Serializable @SerialName("PinChat")
-data class PinChat(override val id: String, override val chatId: String, val pinned: Boolean) : ChatIntent
+data class PinChat(override val id: String, override val chatId: String, val pinned: Boolean) : ChatIntent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Move a pinned chat to just before [beforeChatId]; null moves it to the end. */
 @Serializable @SerialName("MovePin")
-data class MovePin(override val id: String, override val chatId: String, val beforeChatId: String?) : ChatIntent
+data class MovePin(override val id: String, override val chatId: String, val beforeChatId: String?) : ChatIntent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** The user has seen the chat's latest outcome. */
 @Serializable @SerialName("MarkSeen")
-data class MarkSeen(override val id: String, override val chatId: String) : ChatIntent
+data class MarkSeen(override val id: String, override val chatId: String) : ChatIntent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Show the chat as unread again. */
 @Serializable @SerialName("MarkUnread")
-data class MarkUnread(override val id: String, override val chatId: String) : ChatIntent
+data class MarkUnread(override val id: String, override val chatId: String) : ChatIntent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Keep the composer's unsent text. */
 @Serializable @SerialName("SaveDraft")
-data class SaveDraft(override val id: String, override val chatId: String, val text: String) : ChatIntent
+data class SaveDraft(override val id: String, override val chatId: String, val text: String) : ChatIntent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Send [text] with the staged files. With [Delivery.AUTO] the node chooses send, steer or queue. Accepted value: the id of the message or queued turn. */
 @Serializable @SerialName("Submit")
@@ -93,7 +137,9 @@ data class Submit(
     override val chatId: String,
     val text: String,
     val delivery: Delivery = Delivery.AUTO,
-) : ChatIntent
+) : ChatIntent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Attach files of this machine, by absolute path, to the next message. */
 @Serializable @SerialName("StageFiles")
@@ -103,47 +149,69 @@ data class StageFiles(override val id: String, override val chatId: String, val 
 
 /** Attach a file the chat already holds to the next message. */
 @Serializable @SerialName("StageChatFile")
-data class StageChatFile(override val id: String, override val chatId: String, val file: FileRef) : ChatIntent
+data class StageChatFile(override val id: String, override val chatId: String, val file: FileRef) : ChatIntent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Take a staged file off the next message. */
 @Serializable @SerialName("UnstageFile")
-data class UnstageFile(override val id: String, override val chatId: String, val file: FileRef) : ChatIntent
+data class UnstageFile(override val id: String, override val chatId: String, val file: FileRef) : ChatIntent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Turn the chat's plan mode on or off. */
 @Serializable @SerialName("SetPlanMode")
-data class SetPlanMode(override val id: String, override val chatId: String, val on: Boolean) : ChatIntent
+data class SetPlanMode(override val id: String, override val chatId: String, val on: Boolean) : ChatIntent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Compact the chat's history. */
 @Serializable @SerialName("Compact")
-data class Compact(override val id: String, override val chatId: String) : ChatIntent
+data class Compact(override val id: String, override val chatId: String) : ChatIntent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Write a note into the chat with its engine, model, usage and limits, as `/status` does. */
 @Serializable @SerialName("PostStatusNote")
-data class PostStatusNote(override val id: String, override val chatId: String) : ChatIntent
+data class PostStatusNote(override val id: String, override val chatId: String) : ChatIntent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Stop the chat's run and hold its queued turns. */
 @Serializable @SerialName("StopChat")
-data class StopChat(override val id: String, override val chatId: String) : ChatIntent
+data class StopChat(override val id: String, override val chatId: String) : ChatIntent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Stop every run and hold every chat's queue. */
 @Serializable @SerialName("StopAll")
-data class StopAll(override val id: String) : Intent
+data class StopAll(override val id: String) : Intent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Remove a queued turn. */
 @Serializable @SerialName("CancelQueued")
-data class CancelQueued(override val id: String, override val chatId: String, val turnId: String) : ChatIntent
+data class CancelQueued(override val id: String, override val chatId: String, val turnId: String) : ChatIntent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Change the text of a queued turn. */
 @Serializable @SerialName("EditQueued")
-data class EditQueued(override val id: String, override val chatId: String, val turnId: String, val text: String) : ChatIntent
+data class EditQueued(override val id: String, override val chatId: String, val turnId: String, val text: String) : ChatIntent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Start a queued turn now, ahead of its place. */
 @Serializable @SerialName("SendQueuedNow")
-data class SendQueuedNow(override val id: String, override val chatId: String, val turnId: String) : ChatIntent
+data class SendQueuedNow(override val id: String, override val chatId: String, val turnId: String) : ChatIntent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Release the chat's held queue. */
 @Serializable @SerialName("ResumeQueue")
-data class ResumeQueue(override val id: String, override val chatId: String) : ChatIntent
+data class ResumeQueue(override val id: String, override val chatId: String) : ChatIntent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Answer the approval [requestId]. */
 @Serializable @SerialName("AnswerApproval")
@@ -152,7 +220,9 @@ data class AnswerApproval(
     override val chatId: String,
     val requestId: String,
     val choice: ApprovalChoice,
-) : ChatIntent
+) : ChatIntent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Answer the agent's question; null declines it. */
 @Serializable @SerialName("AnswerQuestion")
@@ -161,7 +231,9 @@ data class AnswerQuestion(
     override val chatId: String,
     val questionId: String,
     val answer: String?,
-) : ChatIntent
+) : ChatIntent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Answer a panel with a button, or dismiss it with a null [buttonId]. [values] holds the panel's fields. */
 @Serializable @SerialName("AnswerPanel")
@@ -171,7 +243,9 @@ data class AnswerPanel(
     val panelId: String,
     val buttonId: String?,
     val values: Map<String, String> = emptyMap(),
-) : ChatIntent
+) : ChatIntent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Pick the model, and with it the engine, for the chat's next message. Null is the engine's default. */
 @Serializable @SerialName("PickModel")
@@ -180,11 +254,15 @@ data class PickModel(
     override val chatId: String,
     val engine: EngineKind,
     val model: String?,
-) : ChatIntent
+) : ChatIntent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Pick the reasoning effort for the chat's next message. Null is the model's default. */
 @Serializable @SerialName("PickEffort")
-data class PickEffort(override val id: String, override val chatId: String, val effort: String?) : ChatIntent
+data class PickEffort(override val id: String, override val chatId: String, val effort: String?) : ChatIntent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Set the chat's permission level. */
 @Serializable @SerialName("SetPermission")
@@ -194,39 +272,57 @@ data class SetPermission(override val id: String, override val chatId: String, v
 
 /** Save what the chat does when it reaches a usage limit. */
 @Serializable @SerialName("SaveLimitPlan")
-data class SaveLimitPlan(override val id: String, override val chatId: String, val plan: LimitPlan) : ChatIntent
+data class SaveLimitPlan(override val id: String, override val chatId: String, val plan: LimitPlan) : ChatIntent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Wait for the usage limit to reset, then continue the chat. */
 @Serializable @SerialName("ContinueAtReset")
-data class ContinueAtReset(override val id: String, override val chatId: String) : ChatIntent
+data class ContinueAtReset(override val id: String, override val chatId: String) : ChatIntent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Stop waiting for the usage limit to reset. */
 @Serializable @SerialName("CancelLimitWait")
-data class CancelLimitWait(override val id: String, override val chatId: String) : ChatIntent
+data class CancelLimitWait(override val id: String, override val chatId: String) : ChatIntent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Continue the chat now, after a usage limit stopped it. */
 @Serializable @SerialName("ContinueAfterLimit")
-data class ContinueAfterLimit(override val id: String, override val chatId: String) : ChatIntent
+data class ContinueAfterLimit(override val id: String, override val chatId: String) : ChatIntent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Continue the chat on another account or engine; [target] is a `LimitOptionView.target`. */
 @Serializable @SerialName("SwitchAfterLimit")
-data class SwitchAfterLimit(override val id: String, override val chatId: String, val target: String) : ChatIntent
+data class SwitchAfterLimit(override val id: String, override val chatId: String, val target: String) : ChatIntent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Close the usage-limit card. */
 @Serializable @SerialName("DismissLimit")
-data class DismissLimit(override val id: String, override val chatId: String) : ChatIntent
+data class DismissLimit(override val id: String, override val chatId: String) : ChatIntent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Set the engine new chats use. */
 @Serializable @SerialName("SetDefaultEngine")
-data class SetDefaultEngine(override val id: String, val engine: EngineKind) : Intent
+data class SetDefaultEngine(override val id: String, val engine: EngineKind) : Intent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Set the model and effort new chats on [engine] use. Null is the engine's default. */
 @Serializable @SerialName("SetEngineDefault")
-data class SetEngineDefault(override val id: String, val engine: EngineKind, val model: String?, val effort: String?) : Intent
+data class SetEngineDefault(override val id: String, val engine: EngineKind, val model: String?, val effort: String?) : Intent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Turn long context on or off for models that have it. */
 @Serializable @SerialName("SetLongContext")
-data class SetLongContext(override val id: String, val on: Boolean) : Intent
+data class SetLongContext(override val id: String, val on: Boolean) : Intent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Set the permission level new chats start with. */
 @Serializable @SerialName("SetDefaultPermission")
@@ -297,39 +393,57 @@ data class RefreshAccount(override val id: String, val engine: EngineKind) : Int
 
 /** Read the engine's usage again. */
 @Serializable @SerialName("RefreshUsage")
-data class RefreshUsage(override val id: String, val engine: EngineKind) : Intent
+data class RefreshUsage(override val id: String, val engine: EngineKind) : Intent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Read every engine's model catalog again. */
 @Serializable @SerialName("RefreshModels")
-data class RefreshModels(override val id: String) : Intent
+data class RefreshModels(override val id: String) : Intent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Turn memory on or off. */
 @Serializable @SerialName("SetMemoryEnabled")
-data class SetMemoryEnabled(override val id: String, val on: Boolean) : Intent
+data class SetMemoryEnabled(override val id: String, val on: Boolean) : Intent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Let memory learn from chats on its own, or not. */
 @Serializable @SerialName("SetMemoryAutoLearn")
-data class SetMemoryAutoLearn(override val id: String, val on: Boolean) : Intent
+data class SetMemoryAutoLearn(override val id: String, val on: Boolean) : Intent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Set the hour of the nightly memory review; null turns it off. */
 @Serializable @SerialName("SetMemoryNightlyHour")
-data class SetMemoryNightlyHour(override val id: String, val hour: Int?) : Intent
+data class SetMemoryNightlyHour(override val id: String, val hour: Int?) : Intent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Replace the memory profile with [text]. */
 @Serializable @SerialName("WriteMemoryProfile")
-data class WriteMemoryProfile(override val id: String, val text: String) : Intent
+data class WriteMemoryProfile(override val id: String, val text: String) : Intent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Clear the memory profile. */
 @Serializable @SerialName("ClearMemory")
-data class ClearMemory(override val id: String) : Intent
+data class ClearMemory(override val id: String) : Intent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Put a saved backup of the memory profile back. */
 @Serializable @SerialName("RestoreMemoryBackup")
-data class RestoreMemoryBackup(override val id: String, val backupId: String) : Intent
+data class RestoreMemoryBackup(override val id: String, val backupId: String) : Intent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Run the memory review now. */
 @Serializable @SerialName("RunMemoryReviewNow")
-data class RunMemoryReviewNow(override val id: String) : Intent
+data class RunMemoryReviewNow(override val id: String) : Intent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** The user accepted the consent text of [textVersion]. */
 @Serializable @SerialName("AcceptConsent")
@@ -345,7 +459,9 @@ data class WithdrawConsent(override val id: String) : Intent {
 
 /** Look for a new version of the app. */
 @Serializable @SerialName("CheckForUpdate")
-data class CheckForUpdate(override val id: String) : Intent
+data class CheckForUpdate(override val id: String) : Intent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Download the new version. */
 @Serializable @SerialName("DownloadUpdate")
@@ -361,7 +477,9 @@ data class InstallUpdate(override val id: String) : Intent {
 
 /** This UI has handled the [UiRequest] with [requestId]. */
 @Serializable @SerialName("AcknowledgeRequest")
-data class AcknowledgeRequest(override val id: String, val requestId: String) : Intent
+data class AcknowledgeRequest(override val id: String, val requestId: String) : Intent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
 
 /** Why the node refused an intent or a query. */
 @Serializable enum class RefusalCode { NOT_FOUND, BUSY, NOT_ALLOWED, LOCAL_ONLY, UNSUPPORTED, INVALID, CONFLICT, NOT_READY, FAILED }

@@ -25,7 +25,28 @@ import kotlinx.serialization.Serializable
 /** Where a [FileRef]'s path starts: the chat's own files, or its project folder. */
 @Serializable enum class FileRoot { CHAT, PROJECT }
 
-/** A file of a chat. [path] is relative to the root, with forward slashes, and never holds `..`. */
+private val DRIVE = Regex("^[A-Za-z]:")
+
+/**
+ * Checks a path relative to a chat's root, as [FileRef.path] and [Query.Files.folder] hold it:
+ * forward slashes, no leading `/`, no `\`, no drive prefix, no `:`, no NUL, and no segment that
+ * is empty, `.` or `..`. The empty string is allowed and means the root itself.
+ *
+ * @throws IllegalArgumentException when [path] breaks the rule.
+ */
+fun requireRelativePath(path: String) {
+    if (path.isEmpty()) return
+    require(!path.startsWith("/")) { "A relative path must not start with /" }
+    require('\\' !in path) { "A relative path uses forward slashes only" }
+    require(!DRIVE.containsMatchIn(path)) { "A relative path must not start with a drive" }
+    require(':' !in path) { "A relative path must not hold :" }
+    require('\u0000' !in path) { "A relative path must not hold a NUL character" }
+    require(path.split('/').none { it.isEmpty() || it == "." || it == ".." }) {
+        "A relative path must not hold an empty, . or .. segment"
+    }
+}
+
+/** A file of a chat. [path] is relative to the root and follows [requireRelativePath]; it is never empty. */
 @Serializable
 data class FileRef(
     val chatId: String,
@@ -38,19 +59,14 @@ data class FileRef(
     val sha256: String? = null,
 ) {
     init {
-        require(!path.startsWith("/") && !DRIVE.containsMatchIn(path)) { "A FileRef path must be relative" }
-        require('\\' !in path) { "A FileRef path uses forward slashes only" }
-        require(path.split('/').none { it == ".." }) { "A FileRef path must not hold .." }
-    }
-
-    private companion object {
-        val DRIVE = Regex("^[A-Za-z]:")
+        require(path.isNotEmpty()) { "A FileRef path must not be empty" }
+        requireRelativePath(path)
     }
 }
 
 /** How a file changed in the chat's latest turn. */
 @Serializable enum class FileChange { ADDED, MODIFIED, DELETED }
 
-/** One entry of a folder listing. [modifiedAt] is epoch millis; [change] is null when the file did not change. */
+/** One entry of a folder listing. [modifiedAt] is epoch milliseconds; [change] is null when the file did not change. */
 @Serializable
 data class FileEntry(val ref: FileRef, val isDirectory: Boolean, val modifiedAt: Long, val change: FileChange? = null)

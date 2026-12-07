@@ -26,17 +26,25 @@ import kotlinx.serialization.Serializable
 /** A read a UI asks of the node. It changes nothing. */
 @Serializable
 sealed interface Query {
-    /** What happened to an intent this caller sent. */
+    /**
+     * What happened to an intent this caller sent. The node remembers results while it runs.
+     * After a restart of the node an older id answers null, and the caller reads the state to
+     * learn what happened.
+     */
     @Serializable @SerialName("outcome") data class Outcome(val intentId: String) : Query
-    /** The entries of [folder], relative to [root] of the chat; "" is the root itself. */
-    @Serializable @SerialName("files") data class Files(val chatId: String, val root: FileRoot, val folder: String = "") : Query
+    /** The entries of [folder], relative to [root] of the chat; "" is the root itself. [folder] follows [requireRelativePath]. */
+    @Serializable @SerialName("files") data class Files(val chatId: String, val root: FileRoot, val folder: String = "") : Query {
+        init {
+            requireRelativePath(folder)
+        }
+    }
     /** The memory profile and its backups. */
     @Serializable @SerialName("memoryProfile") data object MemoryProfile : Query
     /** Chats whose title or messages hold [text], at most [limit] of them. */
     @Serializable @SerialName("searchChats") data class SearchChats(val text: String, val limit: Int = 20) : Query
 }
 
-/** A saved copy of the memory profile. [savedAt] is epoch millis. */
+/** A saved copy of the memory profile. [savedAt] is epoch milliseconds. */
 @Serializable data class MemoryBackup(val id: String, val savedAt: Long)
 
 /** A chat that matched a search; [messageId] is the matching message, when the match is in one. */

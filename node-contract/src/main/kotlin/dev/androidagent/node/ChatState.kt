@@ -56,29 +56,84 @@ data class ChatState(
     /** A Stop holds this chat's queue. */
     val queueHeld: Boolean = false,
     val draft: Draft = Draft(),
-    /** Set while the chat's history is being compacted. */
+    /** Set while the chat's history is being compacted: when it began, epoch milliseconds. */
     val compactingSince: Long? = null,
     /** The helper agents this chat started. */
     val helpers: List<HelperView> = emptyList(),
-    val skills: List<AgentSkill> = emptyList(),
+    val skills: List<SkillView> = emptyList(),
     /** Built-in and engine commands, for the composer's `/` list. */
     val commands: List<CommandView> = emptyList(),
     /** The engine's own id for this chat's thread. */
     val engineThreadId: String? = null,
 )
 
+/** A skill the chat can use. The skill's file stays on the node. */
+@Serializable
+data class SkillView(
+    val name: String,
+    val label: String,
+    val summary: String,
+    val enabled: Boolean = true,
+    /** A `#RRGGBB` colour the skill's author picked for it. */
+    val brandColor: String? = null,
+    /** What to put in the composer when the skill is picked from an empty field. */
+    val defaultPrompt: String? = null,
+)
+
+/** This skill as a UI may see it: no file path, no scope. */
+fun AgentSkill.toView(): SkillView = SkillView(
+    name = name,
+    label = label,
+    summary = summary,
+    enabled = enabled,
+    brandColor = brandColor,
+    defaultPrompt = defaultPrompt,
+)
+
 /** A message as stored. Folding messages into rows is presentation logic and stays with the UI. */
 @Serializable
 data class ChatMessageView(
     val id: String,
-    /** Who wrote it, as stored, such as "user" or "assistant". */
+    /** Who wrote it, as stored; one of [MessageRole] today. A newer node may send another value. */
     val role: String,
     val text: String,
+    /** Epoch milliseconds. */
     val createdAt: Long,
-    /** The message's state as stored, such as "complete". */
-    val state: String = "complete",
+    /** The message's state as stored; one of [MessageState] today. A newer node may send another value. */
+    val state: String = MessageState.COMPLETE,
     val attachments: List<FileRef> = emptyList(),
 )
+
+/** The values of [ChatMessageView.role] the app writes today. */
+object MessageRole {
+    /** What the user sent, typed or spoken. */
+    const val USER = "user"
+    /** The agent's reply. */
+    const val ASSISTANT = "assistant"
+    /** A failure or warning from the app itself. */
+    const val SYSTEM = "system"
+    /** A tool's result. */
+    const val TOOL = "tool"
+    /** A line the user did not type: a notice from the app, or an update sent to the agent from another chat. */
+    const val NOTE = "note"
+    /** An item the engine ran on a computer, shown as it runs. */
+    const val REMOTE_ACTIVITY = "remote_activity"
+    /** A helper agent's progress, in the chat that started it. */
+    const val SUBAGENT = "subagent"
+}
+
+/** The values of [ChatMessageView.state] the app writes today. */
+object MessageState {
+    const val COMPLETE = "complete"
+    /** Still being written. */
+    const val STREAMING = "streaming"
+    /** A Stop ended the reply. */
+    const val INTERRUPTED = "interrupted"
+    /** The run failed while the reply was written. */
+    const val ERROR = "error"
+    /** An item on a computer failed, was declined or was interrupted. */
+    const val FAILED = "failed"
+}
 
 /** How the user answers an approval. ALLOW_FOR_CHAT allows the same for the rest of the chat. */
 @Serializable enum class ApprovalChoice { ALLOW, ALLOW_FOR_CHAT, DENY }
@@ -93,6 +148,7 @@ data class ApprovalCard(
     val command: String? = null,
     /** What the engine offered. ALLOW_FOR_CHAT is present only when the engine has it. */
     val choices: Set<ApprovalChoice> = setOf(ApprovalChoice.ALLOW, ApprovalChoice.DENY),
+    /** Epoch milliseconds. */
     val waitingSince: Long? = null,
 )
 
@@ -112,6 +168,7 @@ data class RunView(
     val status: String = "",
     /** The tool running now. */
     val tool: String? = null,
+    /** Epoch milliseconds. */
     val startedAt: Long? = null,
     /** This chat shows a helper's run; its own composer can still start a turn. */
     val delegated: Boolean = false,
@@ -183,7 +240,7 @@ data class ModelSelection(
 
 /**
  * One way to go on after a usage limit. [target] is what [SwitchAfterLimit] takes;
- * [account] is the Codex account's label; [freeAt] is when it frees up, epoch millis.
+ * [account] is the Codex account's label; [freeAt] is when it frees up, epoch milliseconds.
  */
 @Serializable
 data class LimitOptionView(val target: String, val engine: EngineKind, val account: String? = null, val freeAt: Long? = null, val current: Boolean = false)

@@ -43,7 +43,6 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.serializer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.reflect.KClass
@@ -178,7 +177,7 @@ internal fun fullNodeState() = NodeState(
 
 internal fun fullChatState() = ChatState(
     chatId = "c",
-    gone = true,
+    gone = false,
     loading = true,
     summary = fullChatSummary(),
     messages = listOf(ChatMessageView("m1", "assistant", "Hi", 5, "streaming", listOf(sampleFile))),
@@ -216,7 +215,7 @@ internal fun fullChatState() = ChatState(
     draft = Draft("draft", 4),
     compactingSince = 12,
     helpers = listOf(HelperView("h", "hc", "Helper", "task", "running", "half", "done", "m", "high", active = true)),
-    skills = listOf(AgentSkill("skill", "does things", "/skills/skill", "user", false, "Skill", "short", "#112233", "go")),
+    skills = listOf(SkillView("skill", "Skill", "short", enabled = false, brandColor = "#112233", defaultPrompt = "go")),
     commands = listOf(CommandView("compact", "Compact the chat", "[focus]", builtIn = true)),
     engineThreadId = "t",
 )
@@ -283,24 +282,31 @@ class ContractSerializationTest {
         assertEquals(state, ContractJson.decodeFromString<ChatState>(ContractJson.encodeToString(state)))
     }
 
+    @Test fun aGoneChatStateSurvivesARoundTrip() {
+        val state = ChatState("c", gone = true)
+        assertEquals(state, ContractJson.decodeFromString<ChatState>(ContractJson.encodeToString(state)))
+    }
+
+    @Test fun aFileRefAndAChatSummarySurviveARoundTripAtTheTopLevel() {
+        assertEquals(sampleFile, ContractJson.decodeFromString<FileRef>(ContractJson.encodeToString(sampleFile)))
+        val summary = fullChatSummary()
+        assertEquals(summary, ContractJson.decodeFromString<ChatSummary>(ContractJson.encodeToString(summary)))
+    }
+
+    @Test fun aSkillTravelsWithoutItsPath() {
+        val skill = AgentSkill("skill", "does things", "/skills/skill", "user", false, "Skill", "short", "#112233", "go")
+        val view = skill.toView()
+        assertEquals(SkillView("skill", "Skill", "short", enabled = false, brandColor = "#112233", defaultPrompt = "go"), view)
+        assertFalse(ContractJson.encodeToString(view).contains("/skills/skill"))
+    }
+
+    @Test fun aSkillWithoutDisplayTextShowsItsNameAndDescription() {
+        val view = AgentSkill("skill", "does things", "/skills/skill", "user").toView()
+        assertEquals(SkillView("skill", "skill", "does things"), view)
+    }
+
     @Test fun anUnknownFieldIsIgnored() {
         assertEquals(ChatState(chatId = "c"), ContractJson.decodeFromString<ChatState>("""{"chatId":"c","futureField":1}"""))
-    }
-
-    @Test fun aFileRefPathIsNeverAbsolute() {
-        assertThrows(IllegalArgumentException::class.java) { sampleFile.copy(path = "/etc/passwd") }
-        assertThrows(IllegalArgumentException::class.java) { sampleFile.copy(path = "C:/Windows/win.ini") }
-    }
-
-    @Test fun aFileRefPathHasNoBackslash() {
-        assertThrows(IllegalArgumentException::class.java) { sampleFile.copy(path = "src\\a.txt") }
-    }
-
-    @Test fun aFileRefPathHasNoParentSegment() {
-        assertThrows(IllegalArgumentException::class.java) { sampleFile.copy(path = "src/../../a.txt") }
-        assertThrows(IllegalArgumentException::class.java) { sampleFile.copy(path = "..") }
-        // A name that only starts with two dots is an ordinary name.
-        assertEquals("src/..a.txt", sampleFile.copy(path = "src/..a.txt").path)
     }
 
     @Test fun completeSignInDoesNotPrintTheCode() {

@@ -24,7 +24,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
 
-/** The version of this contract. A node and a UI with different versions do not talk. */
+/**
+ * The version of this contract. Raised when the contract changes in a way an older UI cannot
+ * read. How two versions meet is defined with the link between nodes.
+ */
 const val CONTRACT_VERSION = 1
 
 /**
@@ -43,7 +46,10 @@ interface MikeNode {
     val state: StateFlow<NodeState>
     /** One chat in full, while collected. A chat that is deleted or unknown gives one value with `gone = true`. */
     fun chat(chatId: String): Flow<ChatState>
-    /** What the node asks a UI to do. The UI that handles one performs [AcknowledgeRequest]. */
+    /**
+     * What the node asks a UI to do. The UI that handles one performs [AcknowledgeRequest].
+     * Each UI holds its own `MikeNode`; the node decides which of them gets a request.
+     */
     val requests: Flow<UiRequest>
     suspend fun perform(intent: Intent): IntentResult
     /** A read with no side effect. */

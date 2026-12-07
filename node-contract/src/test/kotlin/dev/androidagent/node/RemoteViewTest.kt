@@ -25,6 +25,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.reflect.KClass
+import kotlin.reflect.KType
+import kotlin.reflect.full.isSubclassOf
+import kotlin.reflect.full.memberProperties
 
 class RemoteViewTest {
     @Test fun signInMaterialDoesNotLeaveTheNode() {
@@ -40,6 +44,37 @@ class RemoteViewTest {
 
         val cleared = codex.copy(signIn = SignIn.InProgress(loginUrl = null, userCode = null, needsPastedCode = false))
         assertEquals(state.copy(engines = listOf(cleared) + full.engines), remote)
+    }
+
+    /** A field of type [SignIn] outside `EngineState.signIn` would leave the node unless `forRemote()` learns of it. */
+    @Test fun signInAppearsOnlyWhereForRemoteLooks() {
+        val walk = SignInWalk()
+        walk.visitClass(NodeState::class)
+        assertTrue("the walk reached EngineState", EngineState::class in walk.seen)
+        assertEquals(setOf("EngineState.signIn"), walk.found)
+    }
+
+    /** Walks data classes, and the type arguments of lists and maps, noting every property of a [SignIn] type. */
+    private class SignInWalk {
+        val found = mutableSetOf<String>()
+        val seen = mutableSetOf<KClass<*>>()
+
+        fun visitClass(type: KClass<*>) {
+            if (!seen.add(type)) return
+            for (property in type.memberProperties) {
+                visitType(property.returnType, "${type.simpleName}.${property.name}")
+            }
+        }
+
+        private fun visitType(type: KType, where: String) {
+            val classifier = type.classifier as? KClass<*>
+            if (classifier != null && classifier.isSubclassOf(SignIn::class)) {
+                found += where
+            } else if (classifier != null && classifier.isData) {
+                visitClass(classifier)
+            }
+            type.arguments.mapNotNull { it.type }.forEach { visitType(it, where) }
+        }
     }
 
     @Test fun aLocalOnlyIntentIsNotAllowedFromARemoteUi() {

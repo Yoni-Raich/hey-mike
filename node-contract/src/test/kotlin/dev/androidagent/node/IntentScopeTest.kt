@@ -20,10 +20,44 @@
 
 package dev.androidagent.node
 
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class IntentScopeTest {
+    @Test fun scopeIsNotPartOfTheWireFormat() {
+        val intent: Intent = SetPermission(id = "i", chatId = "c", level = PermissionLevel.FULL)
+        val text = ContractJson.encodeToString(Intent.serializer(), intent)
+        assertFalse(text, "scope" in ContractJson.parseToJsonElement(text).jsonObject)
+    }
+
+    @Test fun aLocalUiMayNameAnyFolder() {
+        assertTrue(folderAllowedFrom("C:/anywhere", remote = false, recentFolders = emptyList()))
+    }
+
+    @Test fun aNullFolderIsAlwaysAllowed() {
+        assertTrue(folderAllowedFrom(null, remote = true, recentFolders = emptyList()))
+        assertTrue(folderAllowedFrom(null, remote = false, recentFolders = emptyList()))
+    }
+
+    @Test fun aRemoteUiMayNameOnlyARecentFolder() {
+        val recent = listOf(RecentFolder("C:/work/app", "app", 1), RecentFolder("/home/me/site", "site", 2))
+        assertTrue(folderAllowedFrom("C:/work/app", remote = true, recentFolders = recent))
+        assertTrue(folderAllowedFrom("/home/me/site", remote = true, recentFolders = recent))
+        assertFalse(folderAllowedFrom("C:/work", remote = true, recentFolders = recent))
+        assertFalse(folderAllowedFrom("C:/Windows", remote = true, recentFolders = recent))
+    }
+
+    @Test fun aRemoteFolderIsComparedExactly() {
+        val recent = listOf(RecentFolder("C:/work/app", "app", 1))
+        assertFalse(folderAllowedFrom("c:/work/app", remote = true, recentFolders = recent))
+        assertFalse(folderAllowedFrom("C:\\work\\app", remote = true, recentFolders = recent))
+        assertFalse(folderAllowedFrom("C:/work/app/", remote = true, recentFolders = recent))
+        assertFalse(folderAllowedFrom("C:/work/other/../app", remote = true, recentFolders = recent))
+    }
+
     @Test fun exactlyTheseIntentsAreLocalOnly() {
         // allIntents holds every Intent class (ContractSerializationTest checks it by reflection),
         // so a new intent that is not marked local shows up here as missing from the set.
