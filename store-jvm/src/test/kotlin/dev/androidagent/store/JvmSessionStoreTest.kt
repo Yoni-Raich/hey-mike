@@ -25,6 +25,7 @@ import dev.androidagent.core.ChatMeta
 import dev.androidagent.core.EngineKind
 import dev.androidagent.core.PendingPick
 import dev.androidagent.core.QueuedTurn
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
@@ -198,33 +199,24 @@ class JvmSessionStoreTest {
         assertNull(store.meta.value[chat.id])
     }
 
-    @Test fun aLinkInThePrivateFolderIsRemovedNotFollowed() = runBlocking {
+    @Test fun aCancelledDeleteStillRemovesTheFolder() = runBlocking {
         val store = store()
         val chat = store.createSession()
-        val project = File(outside, "project").apply { mkdirs() }
-        val file = File(project, "keep.txt").apply { writeText("keep") }
-        val link = File(store.privateFolder(chat.id), "project-link").toPath()
-        // Windows lets only some accounts make links; elsewhere this always runs.
-        assumeTrue(runCatching { Files.createSymbolicLink(link, project.toPath()) }.isSuccess)
-        store.deleteSession(chat.id)
-        assertFalse(Files.exists(link, java.nio.file.LinkOption.NOFOLLOW_LINKS))
-        assertEquals("keep", file.readText())
-    }
-
-    @Test fun aJunctionInThePrivateFolderIsRemovedNotFollowed() = runBlocking {
-        assumeTrue(System.getProperty("os.name").startsWith("Windows"))
-        val store = store()
-        val chat = store.createSession()
-        val project = File(outside, "project").apply { mkdirs() }
-        val file = File(project, "keep.txt").apply { writeText("keep") }
-        val link = File(store.privateFolder(chat.id), "project-link")
-        // A junction needs no special right on Windows, unlike a symbolic link.
-        val made = ProcessBuilder("cmd", "/c", "mklink", "/J", link.path, project.path).redirectErrorStream(true).start().waitFor() == 0
-        assumeTrue(made)
-        assertTrue(File(link, "keep.txt").exists())
-        store.deleteSession(chat.id)
-        assertEquals("keep", file.readText())
-        assertFalse(File(root, "chats/${chat.id}").exists())
+        val folder = File(root, "chats/${chat.id}")
+        File(store.privateFolder(chat.id), "note.txt").writeText("chat file")
+        val deleting = launch(Dispatchers.IO, start = CoroutineStart.LAZY) { store.deleteSession(chat.id) }
+        // Unconfined: the collector runs inside the write that drops the chat
+        // from the list, so the cancel lands after the rows are gone and before
+        // the folder is removed, every time.
+        launch(Dispatchers.Unconfined) {
+            store.sessions.first { list -> list.none { it.id == chat.id } }
+            deleting.cancel()
+        }
+        deleting.start()
+        deleting.join()
+        assertTrue(deleting.isCancelled)
+        assertNull(store.getSession(chat.id))
+        assertFalse(folder.exists())
     }
 
     @Test fun theTraceOfAProjectChatIsNotWrittenIntoTheProject() = runBlocking {
@@ -341,6 +333,85 @@ class JvmSessionStoreTest {
         assertEquals(mapOf(chat.id to good), reopen(store).meta.value)
     }
 
+    @Test fun aChatWithABadStoredFolderCanStillBeUpdated() = runBlocking {
+        val store = store()
+        val chat = store.createSession()
+        store.close()
+        // Only a write made behind the store's back can store such a folder.
+        val inside = File(root, "chats/elsewhere").path
+        writePayload(chat.id, """{"folder":${JsonPrimitive(inside)}}""")
+        val reopened = store()
+        assertEquals(ChatMeta(pinned = true, folder = inside), reopened.update(chat.id) { it.copy(pinned = true) })
+        assertEquals(ChatMeta(pinned = true, folder = inside, seenUntil = 9), reopened.update(chat.id) { it.copy(seenUntil = 9) })
+        val stored = payloadOf(chat.id)
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { reopened.update(chat.id) { it.copy(folder = root.path) } }
+        }
+        assertEquals(stored, payloadOf(chat.id))
+        assertEquals(inside, reopened.meta.value.getValue(chat.id).folder)
+    }
+
+    @Test fun aFolderPathTheSystemRejectsIsRefused() = runBlocking {
+        assumeTrue(System.getProperty("os.name").startsWith("Windows"))
+        val store = store()
+        val chat = store.createSession()
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { store.update(chat.id) { it.copy(folder = "C:\\a<b") } }
+        }
+        assertNull(store.meta.value[chat.id])
+    }
+
+    @Test fun aClosedStoreRefusesEverything() = runBlocking {
+        val store = store()
+        val chat = store.createSession()
+        val parent = store.createSession()
+        store.append(ChatMessage("m", chat.id, "user", "hello", 5))
+        store.update(chat.id) { it.copy(pinned = true) }
+        val held = store.messages(chat.id)
+        val sessions = store.sessions.value
+        val meta = store.meta.value
+        val messages = held.first()
+        store.close()
+        val before = root.walkTopDown().toSet()
+        val fresh = java.util.UUID.randomUUID().toString()
+        val trace = buildJsonObject { put("event", JsonPrimitive("x")) }
+        val task = dev.androidagent.core.SessionAgentTask("t1", "request", parent.id, "Task", "do it", EngineKind.CODEX, createdAt = 1)
+        val calls: List<Pair<String, suspend () -> Any?>> = listOf(
+            "workspace" to { store.workspace(fresh) },
+            "privateFolder" to { store.privateFolder(fresh) },
+            "appendTrace" to { store.appendTrace(fresh, trace) },
+            "createSession" to { store.createSession() },
+            "createChildSession" to { store.createChildSession(parent.id, EngineKind.CODEX, "Child") },
+            "setParent" to { store.setParent(chat.id, parent.id) },
+            "setModelChoice" to { store.setModelChoice(chat.id, "model", "high") },
+            "saveAgentTask" to { store.saveAgentTask(task) },
+            "append" to { store.append(ChatMessage("n", chat.id, "user", "late", 6)) },
+            "updateMessage" to { store.updateMessage("m", "late", "complete") },
+            "setThread" to { store.setThread(chat.id, "thread") },
+            "setEngine" to { store.setEngine(chat.id, EngineKind.CLAUDE) },
+            "markCaughtUp" to { store.markCaughtUp(chat.id) },
+            "saveQueuedTurns" to { store.saveQueuedTurns(emptyList()) },
+            "rename" to { store.rename(chat.id, "name") },
+            "setAutomaticTitle" to { store.setAutomaticTitle(chat.id, "title", true) },
+            "deleteSession" to { store.deleteSession(chat.id) },
+            "saveComposerDraft" to { store.saveComposerDraft(chat.id, "draft") },
+            "update" to { store.update(chat.id) { it.copy(planMode = true) } },
+        )
+        calls.forEach { (name, call) ->
+            val error = assertThrows(name, IllegalStateException::class.java) { runBlocking { call() } }
+            assertTrue("$name: ${error.message}", error.message!!.contains("closed"))
+        }
+        assertEquals(before, root.walkTopDown().toSet())
+        assertEquals(sessions, store.sessions.value)
+        assertEquals(meta, store.meta.value)
+        assertEquals(messages, held.first())
+    }
+
+    @Test fun theDatabaseSyncsOnlyAtCheckpoints() {
+        // NORMAL: with WAL, a power cut may lose the last writes, never the database.
+        assertEquals("1", store().pragma("synchronous"))
+    }
+
     @Test fun aMetaPayloadWithUnknownFieldsKeepsTheKnownOnes() = runBlocking {
         val store = store()
         val chat = store.createSession()
@@ -434,12 +505,13 @@ class JvmSessionStoreTest {
         assertTrue(root.deleteRecursively())
     }
 
-    // NOSHARE_DELETE is a Windows option; other systems ignore it.
+    // NOSHARE_DELETE is a Windows option: other systems refuse it when the file is opened.
     private fun holdOpen(file: File): FileChannel = FileChannel.open(file.toPath(), StandardOpenOption.READ, ExtendedOpenOption.NOSHARE_DELETE)
 
     @Test fun aFileThatCannotBeDeletedDoesNotStopTheRest() = runBlocking {
         // Windows refuses to delete a file held open without delete sharing;
         // other systems allow it, and there this test cannot be set up.
+        assumeTrue(System.getProperty("os.name").startsWith("Windows"))
         val probe = File(outside, "probe").apply { writeText("x") }
         val deletable = holdOpen(probe).use { probe.delete() }
         assumeTrue(!deletable)

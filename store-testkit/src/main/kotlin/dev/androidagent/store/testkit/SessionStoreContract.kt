@@ -36,10 +36,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.File
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.util.UUID
 
 /**
@@ -54,6 +56,8 @@ abstract class SessionStoreContract {
 
     private lateinit var root: File
     private val opened = mutableListOf<SessionStore>()
+    /** Folders a test made outside [root]. */
+    private val outside = mutableListOf<File>()
 
     @Before fun makeRoot() {
         root = Files.createTempDirectory("session-store-contract").toFile()
@@ -63,6 +67,7 @@ abstract class SessionStoreContract {
         opened.forEach(::close)
         opened.clear()
         root.deleteRecursively()
+        outside.forEach { it.deleteRecursively() }
     }
 
     private fun store(): SessionStore = open(root).also { opened += it }
@@ -404,5 +409,63 @@ abstract class SessionStoreContract {
         val store = store()
         store.createSession()
         assertNull(store.getSession(UUID.randomUUID().toString()))
+    }
+
+    @Test fun aHeldMessagesFlowSeesLaterWrites() = runBlocking {
+        val store = store()
+        val chat = store.createSession()
+        // Taken before any message exists, as a chat screen opened on a new chat does.
+        val held = store.messages(chat.id)
+        assertTrue(held.first().isEmpty())
+        store.append(ChatMessage("m", chat.id, "assistant", "", 5, state = "streaming"))
+        assertEquals(listOf("m"), held.first().map { it.id })
+        store.updateMessage("m", "the answer", "complete")
+        val updated = held.first().single()
+        assertEquals("the answer", updated.text)
+        assertEquals("complete", updated.state)
+        store.deleteSession(chat.id)
+        assertTrue(held.first().isEmpty())
+    }
+
+    @Test fun updatingAnUnknownMessageChangesNothing() = runBlocking {
+        val store = store()
+        val chat = store.createSession()
+        store.append(ChatMessage("m", chat.id, "user", "hello", 5))
+        val messages = store.messages(chat.id).first()
+        val sessions = store.sessions.value
+        store.updateMessage("no-such-message", "changed", "complete")
+        assertEquals(messages, store.messages(chat.id).first())
+        assertEquals(sessions, store.sessions.value)
+        assertEquals(messages, reopen(store).messages(chat.id).first())
+    }
+
+    // Open so that a store which differs can record it with @Ignore in its subclass.
+    @Test open fun deletingAChatDoesNotFollowALinkOutOfItsFolder(): Unit = runBlocking {
+        val store = store()
+        val chat = store.createSession()
+        val target = Files.createTempDirectory("session-store-target").toFile().also { outside += it }
+        val kept = File(target, "keep.txt").apply { writeText("keep") }
+        val link = File(store.workspace(chat.id), "outside-link")
+        assumeTrue("This system lets the test make neither a link nor a junction.", makeDirectoryLink(link, target))
+        assertTrue(File(link, "keep.txt").exists())
+
+        store.deleteSession(chat.id)
+
+        assertTrue("The file the link points to was deleted.", kept.exists())
+        assertEquals("keep", kept.readText())
+        assertFalse(Files.exists(link.toPath(), LinkOption.NOFOLLOW_LINKS))
+    }
+
+    /**
+     * A symbolic link where the system lets this account make one. Otherwise,
+     * on Windows, a directory junction, which needs no special right and
+     * which Java reports as a plain folder.
+     */
+    private fun makeDirectoryLink(link: File, target: File): Boolean {
+        if (runCatching { Files.createSymbolicLink(link.toPath(), target.toPath()) }.isSuccess) return true
+        if (!System.getProperty("os.name").startsWith("Windows")) return false
+        return runCatching {
+            ProcessBuilder("cmd", "/c", "mklink", "/J", link.path, target.path).redirectErrorStream(true).start().waitFor() == 0
+        }.getOrDefault(false)
     }
 }

@@ -32,6 +32,7 @@ import dev.androidagent.core.QueuedTurn
 import dev.androidagent.core.SessionAgentTask
 import dev.androidagent.core.SessionStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -43,10 +44,12 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import java.io.File
+import java.io.IOException
 import java.nio.channels.FileChannel
 import java.nio.channels.FileLock
 import java.nio.channels.OverlappingFileLockException
 import java.nio.file.Files
+import java.nio.file.InvalidPathException
 import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption
@@ -77,7 +80,7 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable {
     /** [root] as its canonical and its real path: no project folder may be either one or under it. */
     private val rootPaths: List<Path>
     private val lock = Mutex()
-    private var closed = false
+    @Volatile private var closed = false
     private val streams = ConcurrentHashMap<String, MutableStateFlow<List<ChatMessage>>>()
     private val sessionStream: MutableStateFlow<List<ChatSession>>
     private val metaStream: MutableStateFlow<Map<String, ChatMeta>>
@@ -118,6 +121,9 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable {
             connection.createStatement().use { s ->
                 s.execute("PRAGMA foreign_keys=ON")
                 s.execute("PRAGMA journal_mode=WAL")
+                // With WAL, NORMAL syncs at checkpoints, not on every streaming
+                // flush: a power cut may lose the last moments of a reply, never the database.
+                s.execute("PRAGMA synchronous=NORMAL")
                 s.execute("PRAGMA busy_timeout=5000")
                 val version = s.executeQuery("PRAGMA user_version").use { it.next(); it.getInt(1) }
                 // A version above 9 was written by a newer build. Its extra
@@ -191,8 +197,10 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable {
         Unit
     }
     override suspend fun getSession(id: String): ChatSession? = mutate { loadSessions().firstOrNull { it.id == id } }
+    // The lookup and the first load are one step under the writers' monitor: a
+    // write between the load and the put would leave a stale flow.
     override fun messages(sessionId: String): Flow<List<ChatMessage>> =
-        streams.getOrPut(sessionId) { MutableStateFlow(synchronized(db) { loadMessages(sessionId) }) }.asStateFlow()
+        synchronized(db) { streams.getOrPut(sessionId) { MutableStateFlow(loadMessages(sessionId)) } }.asStateFlow()
     override suspend fun append(message: ChatMessage) = mutate {
         exec("INSERT INTO messages(id,session,role,text,created,state,attachments) VALUES(?,?,?,?,?,?,?)",
             message.id, message.sessionId, message.role, message.text, message.createdAt, message.state, Json.encodeToString(message.attachmentPaths))
@@ -248,22 +256,29 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable {
         changed
     }
     override suspend fun deleteSession(sessionId: String) {
-        val folder = mutate {
-            val folder = privateDirectory(sessionId).parentFile!!
-            require(folder.canonicalFile.parentFile == base.canonicalFile)
-            transaction {
-                exec("DELETE FROM messages WHERE session=?", sessionId)
-                exec("DELETE FROM sessions WHERE id=?", sessionId)
+        checkOpen()
+        val folder = privateDirectory(sessionId).parentFile!!
+        require(folder.canonicalFile.parentFile == base.canonicalFile)
+        var rowsGone = false
+        try {
+            mutate {
+                transaction {
+                    exec("DELETE FROM messages WHERE session=?", sessionId)
+                    exec("DELETE FROM sessions WHERE id=?", sessionId)
+                }
+                rowsGone = true
+                streams.remove(sessionId)?.value = emptyList()
+                refresh()
+                metaStream.value = loadMeta()
             }
-            streams.remove(sessionId)?.value = emptyList()
-            refresh()
-            metaStream.value = loadMeta()
-            folder
-        }
-        // Only the chat's own folder, never its project folder. Outside the
-        // lock: a large folder must not keep readers from the database.
-        withContext(Dispatchers.IO) {
-            runCatching { base.toPath().toRealPath() }.getOrNull()?.let { removeTree(folder.toPath(), it) }
+        } finally {
+            // Only the chat's own folder, never its project folder. Outside the
+            // lock: a large folder must not keep readers from the database.
+            // Once the rows are gone a cancelled caller must not skip this, or
+            // the files of a deleted chat stay on disk for ever.
+            if (rowsGone) withContext(NonCancellable + Dispatchers.IO) {
+                runCatching { base.toPath().toRealPath() }.getOrNull()?.let { removeTree(folder.toPath(), it) }
+            }
         }
     }
 
@@ -275,10 +290,9 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable {
      * cannot be deleted is left, and the rest is still deleted.
      */
     private fun removeTree(path: Path, parentReal: Path) {
-        val folder = Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS) &&
-            runCatching { path.toRealPath() == parentReal.resolve(path.fileName.toString()) }.getOrDefault(false)
-        if (folder) runCatching {
-            val real = path.toRealPath()
+        // Read once, so the check and the walk see the same path.
+        val real = if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) runCatching { path.toRealPath() }.getOrNull() else null
+        if (real != null && real == parentReal.resolve(path.fileName.toString())) runCatching {
             Files.newDirectoryStream(path).use { entries -> entries.forEach { removeTree(it, real) } }
         }
         runCatching { Files.deleteIfExists(path) }
@@ -286,6 +300,7 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable {
 
     /** The folder the engine works in: the chat's project folder when it has one, its private folder otherwise. */
     override fun workspace(sessionId: String): File {
+        checkOpen()
         val private = privateDirectory(sessionId)
         // A project folder is used as it is: the store creates nothing there,
         // even when it has gone, so the node can tell the user.
@@ -294,7 +309,10 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable {
     }
 
     /** The chat's own folder, which Mike owns: attachments, the trace, files of a general chat. Never the project folder. */
-    fun privateFolder(sessionId: String): File = privateDirectory(sessionId).apply { mkdirs() }
+    fun privateFolder(sessionId: String): File {
+        checkOpen()
+        return privateDirectory(sessionId).apply { mkdirs() }
+    }
 
     private fun privateDirectory(sessionId: String): File {
         require(runCatching { UUID.fromString(sessionId).toString() == sessionId }.getOrDefault(false)) { "Invalid session ID" }
@@ -319,13 +337,18 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable {
 
     /**
      * [change] runs while the store is locked, so it must not call the store.
-     * A [ChatMeta.folder] that is not absolute, or is the store's folder or
-     * inside it, is refused with [IllegalArgumentException] and nothing changes.
+     * A new [ChatMeta.folder] that is not absolute, that the system rejects as
+     * a path, or that is the store's folder or inside it, is refused with
+     * [IllegalArgumentException] and nothing changes. The folder is checked
+     * only when [change] changes it.
      */
     override suspend fun update(sessionId: String, change: (ChatMeta) -> ChatMeta): ChatMeta = mutate {
         check(query("SELECT 1 FROM sessions WHERE id=?", sessionId) { it.next() }) { "Chat no longer exists." }
-        val next = change(metaStream.value[sessionId] ?: ChatMeta())
-        next.folder?.let(::requireProjectFolder)
+        val current = metaStream.value[sessionId] ?: ChatMeta()
+        val next = change(current)
+        // A folder already stored is not checked again: a chat whose stored
+        // folder is bad can still be pinned or marked seen.
+        if (next.folder != current.folder) next.folder?.let(::requireProjectFolder)
         exec("INSERT OR REPLACE INTO chat_meta(session,payload) VALUES(?,?)", sessionId, Json.encodeToString(next))
         metaStream.value = metaStream.value + (sessionId to next)
         next
@@ -336,11 +359,21 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable {
     private fun requireProjectFolder(path: String) {
         val folder = File(path)
         require(folder.isAbsolute) { "A project folder must be an absolute path: $path" }
-        val seen = listOfNotNull(folder.canonicalFile.toPath(), runCatching { folder.toPath().toRealPath() }.getOrNull())
+        val seen = try {
+            listOfNotNull(folder.canonicalFile.toPath(), runCatching { folder.toPath().toRealPath() }.getOrNull())
+        } catch (e: IOException) {
+            throw IllegalArgumentException("A project folder must be a valid path: $path", e)
+        } catch (e: InvalidPathException) {
+            throw IllegalArgumentException("A project folder must be a valid path: $path", e)
+        }
         require(seen.none { candidate -> rootPaths.any { candidate.startsWith(it) } }) { "A project folder may not be in the store's folder: $path" }
     }
 
-    /** Close the database and release [root]. Calling it again does nothing. */
+    /**
+     * Close the database and release [root]. Calling it again does nothing.
+     * After it every write, [workspace], [privateFolder] and [appendTrace]
+     * throw [IllegalStateException]; the flows keep their last value.
+     */
     override fun close() = synchronized(db) {
         if (closed) return
         closed = true
@@ -356,7 +389,9 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable {
     // One connection, used by one caller at a time: the mutex orders the
     // store's operations and the monitor covers the first read of a chat's
     // messages, which is not a suspend call.
-    private suspend fun <T> mutate(block: () -> T): T = withContext(Dispatchers.IO) { lock.withLock { synchronized(db) { block() } } }
+    private suspend fun <T> mutate(block: () -> T): T = withContext(Dispatchers.IO) { lock.withLock { synchronized(db) { checkOpen(); block() } } }
+
+    private fun checkOpen() = check(!closed) { "The store is closed." }
 
     private fun exec(sql: String, vararg args: Any?): Int = db.prepareStatement(sql).use { statement ->
         args.forEachIndexed { index, value -> statement.setObject(index + 1, value) }
