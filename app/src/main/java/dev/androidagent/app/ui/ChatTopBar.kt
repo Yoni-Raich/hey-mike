@@ -90,6 +90,7 @@ import dev.androidagent.core.EngineKind
 import dev.androidagent.core.RunPhase
 import dev.androidagent.core.SetupChecklist
 import dev.androidagent.core.UsageSummary
+import dev.androidagent.uilogic.folderName
 
 // The chat's top bar. The title opens the chats; the agent's sphere is the
 // status, with the quota as a ring around it: teal when it can reach the

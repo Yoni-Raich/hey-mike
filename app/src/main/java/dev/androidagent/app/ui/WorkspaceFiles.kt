@@ -69,25 +69,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.androidagent.uilogic.FileKind
+import dev.androidagent.uilogic.displayName
+import dev.androidagent.uilogic.isAgentFile
+import dev.androidagent.uilogic.kindOf
 
 // The chat folder's files, as a sheet: what the user attached and what the
 // agent saved come first, newest on top; the instructions and app cards the
 // app plants in every folder wait folded at the bottom. A tap opens a file in
 // another app and the share button hands it on.
 
-internal enum class FileKind { IMAGE, PDF, TEXT, AUDIO, VIDEO, ARCHIVE, OTHER }
-
 internal data class FileEntry(val item: WorkspaceFileItem, val name: String, val folder: String, val kind: FileKind)
 
 internal data class WorkspaceListing(val yours: List<FileEntry>, val agent: List<FileEntry>)
-
-// What WorkspaceSeeder writes into every chat folder.
-private val AGENT_ROOTS = setOf("AGENTS.md", "preferences.json")
-
-// Attachments are stored as "<uuid>-name" so two files with one name can coexist.
-private val STORED_PREFIX = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}-")
-
-private val TEXT_TYPES = setOf("md", "markdown", "txt", "log", "json", "jsonl", "yaml", "yml", "csv", "xml", "kt", "py", "js", "ts", "sh")
 
 internal fun workspaceListing(items: List<WorkspaceFileItem>): WorkspaceListing {
     val entries = items.filterNot { it.isDirectory }.map { item ->
@@ -100,34 +94,6 @@ internal fun workspaceListing(items: List<WorkspaceFileItem>): WorkspaceListing 
         yours = yours.sortedByDescending { it.item.modifiedAt ?: 0L },
         agent = agent.sortedBy { it.item.path.lowercase() },
     )
-}
-
-internal fun isAgentFile(path: String): Boolean {
-    val top = path.replace('\\', '/').substringBefore('/')
-    return top.startsWith(".") || top in AGENT_ROOTS
-}
-
-internal fun displayName(fileName: String): String = fileName.replaceFirst(STORED_PREFIX, "").ifBlank { fileName }
-
-internal fun kindOf(fileName: String): FileKind = when (fileName.substringAfterLast('.', "").lowercase()) {
-    "png", "jpg", "jpeg", "gif", "webp", "heic", "bmp" -> FileKind.IMAGE
-    "pdf" -> FileKind.PDF
-    in TEXT_TYPES -> FileKind.TEXT
-    "mp3", "m4a", "wav", "ogg", "opus", "aac", "flac" -> FileKind.AUDIO
-    "mp4", "mov", "mkv", "webm", "3gp" -> FileKind.VIDEO
-    "zip", "tar", "gz", "7z", "rar" -> FileKind.ARCHIVE
-    else -> FileKind.OTHER
-}
-
-/**
- * The type another app is offered. Notes and JSON go out as plain text,
- * which nearly every viewer claims; the system's own guess would be
- * missing or so specific that no app takes it.
- */
-internal fun mimeTypeFor(fileName: String, system: (String) -> String?): String {
-    val extension = fileName.substringAfterLast('.', "").lowercase()
-    if (extension in TEXT_TYPES) return "text/plain"
-    return extension.takeIf { it.isNotEmpty() }?.let(system) ?: "*/*"
 }
 
 private val FilesSheetFill = Color(0xFF1B1B1B)

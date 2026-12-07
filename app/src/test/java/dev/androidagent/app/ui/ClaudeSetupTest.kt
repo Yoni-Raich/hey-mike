@@ -29,6 +29,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import dev.androidagent.uilogic.ComposerAction
+import dev.androidagent.uilogic.composerAction
 
 class ClaudeSetupTest {
     private val size = 232_077_120L

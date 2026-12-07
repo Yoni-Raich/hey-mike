@@ -62,6 +62,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.androidagent.core.ChatMessage
 import dev.androidagent.core.SecretRedactor
+import dev.androidagent.uilogic.ActionsRow
+import dev.androidagent.uilogic.actionsLabel
+import dev.androidagent.uilogic.toolNameOf
+import dev.androidagent.uilogic.toolStepLabel
 
 // Shared with the computer's activity group, which has to look like this one.
 internal val GroupBorder = Color(0xFF262626)

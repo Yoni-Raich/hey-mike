@@ -1,5 +1,70 @@
 # Progress
 
+### Presentation logic in `:ui-logic` — 2026-12-07
+
+- New JVM module `:ui-logic` holds the pure chat presentation logic and its
+  tests (see `docs/ARCHITECTURE.md`). The phone app imports it; no function
+  body changed.
+- Before: `gradlew.bat :app:testDevDebugUnitTest --no-daemon` ran 217 tests,
+  all passed.
+- After: `gradlew.bat :ui-logic:test :app:testDevDebugUnitTest --no-daemon`
+  ran 94 + 123 = 217 tests, all passed. Split test classes: ComposerCommands
+  18 = 10 + 8, ModelMenu 5 = 3 (`ModelLabelsTest`) + 2, SteerQueueComposer
+  4 = 2 (`ComposerDeliveryTest`) + 2, WorkspaceFiles 7 = 5 + 2.
+- `gradlew.bat :app:assembleDevDebug :app:lintDevDebug --no-daemon` passed;
+  lint `0 errors, 24 warnings`, as before. `:app:compileDevDebugAndroidTestKotlin`
+  compiled. `git diff --check` clean.
+- Gaps: not installed or run on a phone; the androidTest classes compile but
+  were not run.
+- Gap: the changed CI line (`.github/workflows/android.yml`) has run only on
+  this Windows machine with JDK 21, not yet on GitHub's Linux runner with
+  JDK 17.
+
+### Runtime downloads time out and retry — 2026-12-07
+
+- `tools/prepare_runtime.py`: `download_package` (its only `urlopen`) passes
+  `timeout=60` and tries up to 3 times, 5 s apart, removing the `.part` file
+  after each failure. After the third it fails closed, naming the URL and the
+  error. Checksum checks are unchanged. Three new `DownloadTest` tests patch
+  `urlopen` and `time.sleep`; no network.
+- `python -m unittest tools.test_prepare_runtime`: Ran 16, OK before. The new
+  tests against the old script: Ran 19, FAILED (failures=2, errors=1). After:
+  Ran 19, OK; with `tools.test_codex_runtime`: Ran 27, OK. `git diff --check`
+  clean.
+- Follow-up: the two download progress lines flush (Gradle reads a pipe), and
+  a cached download whose hash does not match is deleted before the error, so
+  the next run fetches it again. `python -m unittest tools.test_prepare_runtime`:
+  Ran 20, OK (the new test failed first); `python -u tools/prepare_runtime.py`
+  ended `OK version=0.172.0` from the cache.
+- Gaps: not run against a real failing network. The 60 s is per socket
+  operation, not per download, so a slow trickle is not cut off. A host that
+  never answers now fails after about 3 x 60 s + 2 x 5 s, about 3 minutes;
+  `git.musl-libc.org` (IPv4 and IPv6 both tried, each up to 60 s) about
+  6 minutes. Both are estimates, not measured.
+
+### Engine modules are JVM modules — 2026-12-07
+
+- `:engine-codex`, `:engine-claude`, `:mcp-loopback`, `:remote` are now JVM
+  modules (see `docs/ARCHITECTURE.md`). `KeystoreSecretBox` moved to `:app`,
+  the JSch rules to `app/jsch-rules.pro`, and the two log calls use
+  `java.util.logging`.
+- Before the change, the `android.yml` Gradle line with `gradlew.bat
+  --no-daemon` passed (after two tries that failed on downloads in
+  `prepare_runtime.py`: `git.musl-libc.org` cannot be reached over IPv4 from
+  this machine; the file was fetched over IPv6 and its pinned hash matched).
+  Tests: core 1078, engine-codex 74, engine-claude 128, mcp-loopback 15,
+  remote 196 (7 skipped), app 217, runtime 86, workspace 48, device-tools 124,
+  web 39, automations 15.
+- After: the new `android.yml` line (`:<module>:test` for the four modules)
+  passed with the same test counts per module, including
+  `:app:testDevDebugUnitTest`, `:app:assembleDevDebug` and `:app:lintDevDebug`
+  (`0 errors, 24 warnings`; again `0 errors, 24 warnings` after the
+  `:ui-logic` move below).
+  `gradlew.bat assembleDevRelease --no-daemon` passed; the release APK still
+  holds `:remote`'s resources. `git diff --check` clean.
+- Gaps: not installed or run on a phone; the `CodexEngine` and `MikeSsh` log
+  lines were not seen in logcat; the JSch rules are untested with minify on.
+
 ### Live cards in the chat (mike-card) — 2026-12-05
 
 - A fenced `mike-card` JSON block in an assistant reply is drawn inside the

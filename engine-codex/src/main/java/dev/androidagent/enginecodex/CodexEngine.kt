@@ -66,7 +66,7 @@ class CodexEngine(
     private val runtime: RuntimeHost,
     private val profile: EngineProfile = PHONE_PROFILE,
     /** Process diagnostics have no turn scope; keep them out of conversation failures. */
-    private val diagnosticSink: (String) -> Unit = { android.util.Log.w("CodexEngine", it) },
+    private val diagnosticSink: (String) -> Unit = { java.util.logging.Logger.getLogger("CodexEngine").warning(it) },
     private val compactWaitMs: Long = COMPACT_WAIT_MS,
     private val accountReadBridge: Boolean = false,
 ) : AgentEngine, RealtimeVoiceEngine, dev.androidagent.core.connections.AccountConnectorSource {

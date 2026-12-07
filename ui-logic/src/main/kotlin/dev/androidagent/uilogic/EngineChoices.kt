@@ -18,7 +18,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-package dev.androidagent.app
+package dev.androidagent.uilogic
 
 import dev.androidagent.core.AgentModel
 import dev.androidagent.core.ChatSession

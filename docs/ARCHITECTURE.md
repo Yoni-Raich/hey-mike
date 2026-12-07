@@ -1,5 +1,52 @@
 # Architecture
 
+### Presentation logic shared by every UI — 2026-12-07
+
+`:ui-logic` (package `dev.androidagent.uilogic`) is a plain Kotlin JVM module
+for the presentation logic that needs no Android: folding chat messages into
+rows, right-to-left helpers, approval summaries, composer commands and
+delivery, Codex activity steps, context and token labels, file kinds, model
+labels and groups, limit clocks, and the chat list filters (`PcChats`,
+`ChatLibrary`, `EngineChoices`). It depends on `:core` and `:remote`. The phone
+app uses it; a desktop UI can use the same code.
+
+- Rule: a declaration lives here only if the module compiles with no
+  `android.*`, no `androidx.*` and no type of `:app`. Nothing was rewritten to
+  fit; what failed the rule stayed in `:app`. Names and signatures did not
+  change; a declaration used from `:app` went from `internal` to public.
+- Stayed in `:app`, because they take `AgentUiState`: `voiceHere` and
+  `chatRunView` (now `app/.../ui/ChatRunView.kt`), `queuedTurnDetail`,
+  `engineCommands`, `claudeModelName`, `displayModelName`, `modelLabel`,
+  `modelNote`, `statusSummary`. `workspaceListing`, `FileEntry` and
+  `WorkspaceListing` stayed because they use `WorkspaceFileItem`, an `:app`
+  type. Composables, colours and icons stay in `:app`.
+- `folderName` moved from `ComputersSheet.kt`, because `PcChats` and the
+  activity steps need it.
+- Tests moved with the code: `:ui-logic:test` runs them on the JVM, and CI
+  runs it.
+
+### Engine modules are JVM modules — 2026-12-07
+
+`:engine-codex`, `:engine-claude`, `:mcp-loopback` and `:remote` are plain
+Kotlin JVM modules (`kotlin("jvm")`, JVM 17), like `:core`. They were Android
+libraries only by their build files. A desktop Mike node will run the same
+engines on a computer, so they must build without the Android SDK.
+
+- Packages and public API are unchanged. The phone app links them as before.
+- `KeystoreSecretBox` needs the Android Keystore, so it moved to `:app`
+  (`dev.androidagent.app.KeystoreSecretBox`). `SecretBox` stays in `:remote`.
+- The two `android.util.Log` calls (`CodexEngine` diagnostics, `MikeSsh` in
+  `RemoteHub`) now use `java.util.logging`. Android's runtime routes
+  `java.util.logging` to logcat, with the logger name as the tag; this has
+  not been seen on a phone yet.
+- A JVM module cannot ship consumer ProGuard rules. The JSch keep rules moved
+  from `remote/consumer-rules.pro` to `app/jsch-rules.pro`, named in the
+  release build type. Minify is off today; the rules are ready for when it is on.
+- `:app` declares `kotlinx-coroutines-android` itself (`Dispatchers.Main`),
+  since these modules no longer bring it.
+- Their unit tests run as `:<module>:test`, not `testDebugUnitTest`; CI
+  (`android.yml`) uses the new names.
+
 ### Phone-owned cross-engine user memory — 2026-11-25
 
 Personal facts, communication preferences, family/people context and ongoing
