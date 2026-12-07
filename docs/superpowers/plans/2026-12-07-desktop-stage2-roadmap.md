@@ -194,3 +194,30 @@ then: give it the Animal Sniffer check of the other JVM modules.
   plan 2E, one turn.
 - No phone was attached during stage 1: the phone check of stage 1 is still
   owed and is asked of the user at the stage 1 gate.
+
+## Plans written 2026-12-08, and how they run
+
+- `2026-12-08-desktop-stage2b2-runtime-desktop.md` (2B-2): four tasks, one checkout.
+- `2026-12-08-desktop-stage2c-node.md` (2C): sixteen tasks. Tasks 1 and 5 may run
+  beside the chain 2→3→4; after task 8 four lines run side by side.
+- `2026-12-08-desktop-stage2d-desktop-ui.md` (2D): phase A in order, phase B's
+  thirteen screen groups side by side, phase C in order on the merged result.
+
+The three plans run at the same time, each in its own checkout branched from
+`feat/mike-desktop`. Each adds a last line to `settings.gradle.kts`; the merge
+keeps all of them. 2B-2 and 2C both add files to `:core` and `:engine-claude`,
+never the same file. 2C and 2D both add to `:node-testkit`: 2D adds sample
+data in new files and in `SampleNodes`, 2C corrects the fake's handling.
+
+## Contract additions the desktop design still wants
+
+Found while planning 2D; none is made in stage 2A to 2D. They are ruled, as one
+contract round, before plan 2E starts: structured activity steps (kind,
+command, exit code, output, diff, files changed, failed), which also give the
+counts of the stopped note; undo of a deleted chat and of a removed queued
+message; several approval or question cards at once, a multi-choice question
+and a recommended option; a connectivity field; an intent that restarts an
+engine; `RetryTurn`; byte counts of a download; usage per Codex account;
+`MarkAllSeen`; `SettingsPage` values for chats, usage, keyboard and privacy;
+live cards as part of a message. Until then the UI draws only what the
+contract carries and lists the rest under "Left for later plans" of plan 2D.
