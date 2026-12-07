@@ -128,9 +128,10 @@ data class ChatSummary(
     /** When a usage limit resets, for LIMIT_REACHED and WAITING_FOR_RESET; epoch milliseconds. */
     val resumesAt: Long? = null,
     /**
-     * The status comes from a helper of this chat, not from the chat's own run. A helper's need
-     * always shows on its parent; a count of chats that need the user counts chats whose
-     * [parentChatId] is null.
+     * The status comes from a helper of this chat, not from the chat's own run. It is true only
+     * when a helper of this chat waits for the user and that need is what the status shows. A
+     * helper's need always shows on its parent; a count of chats that need the user counts
+     * chats whose [parentChatId] is null.
      */
     val fromHelper: Boolean = false,
     /** The user has not seen the latest outcome or reply. */
@@ -138,6 +139,7 @@ data class ChatSummary(
     /** The first line of the last reply. */
     val preview: String? = null,
     val queuedCount: Int = 0,
+    /** The number of entries of `ChatState.helpers`. */
     val helperCount: Int = 0,
     /** In the "Needs you" section of the list. The node decides it with [ChatStatus.needsYou]. */
     val needsYou: Boolean = false,
@@ -156,7 +158,10 @@ data class QueuedItem(
     val model: String? = null,
     val effort: String? = null,
     val planMode: Boolean = false,
-    /** A Stop holds it; it starts only after ResumeQueue or SendQueuedNow. */
+    /**
+     * The chat's queue is held; see `ChatState.queueHoldReason`. It equals its chat's
+     * `ChatState.queueHeld`. A held item starts only after ResumeQueue or SendQueuedNow.
+     */
     val held: Boolean = false,
 )
 
@@ -221,7 +226,10 @@ data class EngineState(
     /** A sign-in, a sign-out or an account switch is under way. */
     val busy: Boolean = false,
 ) {
-    /** A chat can run on this engine now. */
+    /**
+     * A chat can run on this engine now. The reader computes it. What a UI may do comes from
+     * `ComposerState.canStop` and `canSubmit`, which the node decides.
+     */
     val ready: Boolean get() = (runtime.stage == RuntimeStage.READY || runtime.stage == RuntimeStage.RUNNING) && signIn is SignIn.SignedIn
 }
 

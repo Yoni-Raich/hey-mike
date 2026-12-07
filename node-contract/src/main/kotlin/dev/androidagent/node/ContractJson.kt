@@ -24,13 +24,14 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.modules.SerializersModule
 
 /**
- * Reads an unknown kind of the sealed types of the state, and of [UiRequest], as their
- * `Unrecognized`. Unknown fields of that kind are skipped.
+ * Reads an unknown kind of the sealed types of the state, of [UiRequest], of [QueryResult] and
+ * of [IntentResult] as their `Unrecognized`. Unknown fields of that kind are skipped.
  */
 private val contractModule = SerializersModule {
     polymorphicDefaultDeserializer(SignIn::class) { SignIn.Unrecognized.serializer() }
     polymorphicDefaultDeserializer(UiRequest::class) { UiRequest.Unrecognized.serializer() }
     polymorphicDefaultDeserializer(QueryResult::class) { QueryResult.Unrecognized.serializer() }
+    polymorphicDefaultDeserializer(IntentResult::class) { IntentResult.Unrecognized.serializer() }
 }
 
 /**
@@ -42,7 +43,13 @@ private val contractModule = SerializersModule {
  * - a new field always has a default;
  * - a default never changes once shipped;
  * - a new enum value is added before `UNKNOWN`;
- * - a sealed type that is part of the state has an `Unrecognized`.
+ * - a sealed type that is part of the state, or of an answer, has an `Unrecognized`;
+ * - a check in an `init` block is part of the wire: once shipped it never becomes looser or
+ *   stricter, because it runs while a state is read (`FileRef`'s shape check does).
+ *
+ * Several unknown names of an enum all read as its one `UNKNOWN`, so in a set or as a map key
+ * they collapse into one entry; a reader ignores an `UNKNOWN` entry. An enum entry never gets a
+ * `@SerialName`: its name is the wire value.
  */
 val ContractJson: Json = Json {
     ignoreUnknownKeys = true

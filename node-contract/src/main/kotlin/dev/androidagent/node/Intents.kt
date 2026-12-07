@@ -223,7 +223,7 @@ data class ForceStop(override val id: String, override val chatId: String) : Cha
     override val scope: IntentScope get() = IntentScope.ANY_UI
 }
 
-/** Stop every run and hold every chat's queue. */
+/** Stop every live run, and hold the queue of every chat that has queued items, idle chats included. */
 @Serializable @SerialName("StopAll")
 data class StopAll(override val id: String) : Intent {
     override val scope: IntentScope get() = IntentScope.ANY_UI
@@ -560,4 +560,9 @@ sealed interface IntentResult {
     @Serializable @SerialName("accepted") data class Accepted(override val intentId: String, val value: String? = null) : IntentResult
     /** [message] is a sentence for the user, in English. */
     @Serializable @SerialName("refused") data class Refused(override val intentId: String, val code: RefusalCode, val message: String) : IntentResult
+    /**
+     * A kind this reader does not know: the node did something this version cannot name, and
+     * a UI reads the state to learn what. [intentId] is "" when the node did not send one.
+     */
+    @Serializable @SerialName("unrecognized") data class Unrecognized(override val intentId: String = "") : IntentResult
 }

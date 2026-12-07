@@ -27,9 +27,10 @@ import kotlinx.serialization.Serializable
 @Serializable
 sealed interface Query {
     /**
-     * What happened to an intent this caller sent. The node remembers results while it runs.
-     * After a restart of the node an older id answers null, and the caller reads the state to
-     * learn what happened.
+     * What happened to an intent this caller sent. The node remembers results as [Intent]
+     * says: for at least ten minutes and at least its latest 1,000 intents. After a restart of
+     * the node, or past that, an older id answers null, and the caller reads the state to learn
+     * what happened.
      */
     @Serializable @SerialName("outcome") data class Outcome(val intentId: String) : Query
     /** The entries of [folder], relative to [root] of the chat; "" is the root itself. [folder] follows [requireRelativePath]. */

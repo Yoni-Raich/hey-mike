@@ -21,6 +21,7 @@
 package dev.androidagent.node
 
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.SetSerializer
@@ -29,11 +30,18 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.serializer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import kotlin.reflect.KClass
 import kotlin.reflect.KType
 import kotlin.reflect.full.memberProperties
 import kotlin.reflect.full.starProjectedType
+
+/** A plain class: the walk cannot see its fields as a data class's. */
+@Serializable private class Unwalkable(val stage: RunStage)
+
+/** A value class. */
+@Serializable @JvmInline private value class Wrapped(val engine: Engine)
 
 /** A value or a kind added by a newer node never makes a state unreadable. */
 class UnknownValuesTest {
@@ -69,6 +77,8 @@ class UnknownValuesTest {
                     finalSubclasses(type).forEach { visitClass(it) }
                 }
                 type.isData || type.objectInstance != null -> type.memberProperties.forEach { visitType(it.returnType) }
+                type.java.isAnnotationPresent(Serializable::class.java) || type.qualifiedName.orEmpty().startsWith("dev.androidagent.") ->
+                    fail("The walk does not know how to walk $type; teach it, so no corner of the wire goes unchecked")
             }
         }
 
@@ -82,13 +92,17 @@ class UnknownValuesTest {
         val walk = Walk()
         walk.visitClass(NodeState::class)
         walk.visitClass(ChatState::class)
+        // The answers are not reachable from the two states.
+        walk.visitClass(IntentResult::class)
+        walk.visitClass(QueryResult::class)
 
         // The walk reaches the corners: a map key, a set element, a nullable field, a sealed type.
         assertTrue(walk.enums.containsAll(
             setOf(Engine::class, ChatStatus::class, Delivery::class, ApprovalChoice::class, ApprovalKind::class,
-                QueueHoldReason::class, LimitStage::class, RunResult::class, RuntimeStage::class, FileRoot::class),
+                QueueHoldReason::class, LimitStage::class, RunResult::class, RuntimeStage::class, FileRoot::class,
+                RefusalCode::class),
         ))
-        assertTrue(SignIn::class in walk.sealed)
+        assertTrue(walk.sealed.containsAll(setOf(SignIn::class, IntentResult::class, QueryResult::class)))
 
         walk.enums.forEach { assertReadsUnknownName(it) }
         walk.sealed.forEach { assertReadsUnknownKind(it) }
@@ -129,6 +143,24 @@ class UnknownValuesTest {
         assertEquals(SignIn.Unrecognized, ContractJson.decodeFromString<SignIn>("""{"type":"passkey","hint":"x"}"""))
         assertReadsUnknownKind(UiRequest::class)
         assertReadsUnknownKind(QueryResult::class)
+    }
+
+    @Test fun anUnknownIntentResultIsUnrecognizedBareAndInsideAnOutcome() {
+        assertEquals(IntentResult.Unrecognized("i1"), ContractJson.decodeFromString<IntentResult>("""{"type":"deferred","intentId":"i1","until":5}"""))
+        assertEquals(IntentResult.Unrecognized(), ContractJson.decodeFromString<IntentResult>("""{"type":"deferred"}"""))
+        // The JSON a reviewer proved unreadable before IntentResult had an Unrecognized.
+        assertEquals(QueryResult.Outcome(IntentResult.Unrecognized()),
+            ContractJson.decodeFromString<QueryResult>("""{"type":"outcome","result":{"type":"deferred"}}"""))
+        // A known kind still reads as itself.
+        assertEquals(QueryResult.Outcome(IntentResult.Accepted("i2", "c9")),
+            ContractJson.decodeFromString<QueryResult>("""{"type":"outcome","result":{"type":"accepted","intentId":"i2","value":"c9"}}"""))
+    }
+
+    @Test fun theWalkRefusesAClassItCannotWalk() {
+        val failure = runCatching { Walk().visitClass(Unwalkable::class) }.exceptionOrNull()
+        assertTrue("$failure", failure is AssertionError)
+        val value = runCatching { Walk().visitClass(Wrapped::class) }.exceptionOrNull()
+        assertTrue("$value", value is AssertionError)
     }
 
     @Test fun aNodeStateFromANewerNodeIsReadable() {

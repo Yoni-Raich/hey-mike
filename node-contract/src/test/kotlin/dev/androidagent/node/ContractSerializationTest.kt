@@ -236,7 +236,7 @@ class ContractSerializationTest {
     @Test fun everyIntentSurvivesARoundTrip() = assertEveryClassRoundTrips(allIntents)
 
     @Test fun everyIntentResultSurvivesARoundTrip() = assertEveryClassRoundTrips<IntentResult>(
-        listOf(IntentResult.Accepted("i", "v"), IntentResult.Refused("i", RefusalCode.LOCAL_ONLY, "Not from here.")),
+        listOf(IntentResult.Accepted("i", "v"), IntentResult.Refused("i", RefusalCode.LOCAL_ONLY, "Not from here."), IntentResult.Unrecognized("i")),
     )
 
     @Test fun everyQuerySurvivesARoundTrip() = assertEveryClassRoundTrips<Query>(

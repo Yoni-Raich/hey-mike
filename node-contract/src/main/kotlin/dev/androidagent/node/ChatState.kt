@@ -47,7 +47,7 @@ data class ChatState(
     /** Files that go with the next message. */
     val staged: List<FileRef> = emptyList(),
     val queued: List<QueuedItem> = emptyList(),
-    /** A Stop holds this chat's queue. */
+    /** The chat's queue is held; see [queueHoldReason]. A Stop holds it, and so does a restart. */
     val queueHeld: Boolean = false,
     /** Why the queue is held, while [queueHeld] is true. */
     val queueHoldReason: QueueHoldReason? = null,
@@ -184,9 +184,17 @@ data class ApprovalCard(
     val summary: String,
     /** The command to run, when the approval is for one. */
     val command: String? = null,
-    /** The folder the command runs in, when the engine said. */
+    /**
+     * The folder the command runs in, when the engine said. Written as [files] are; null when
+     * it may not be shown.
+     */
     val workingFolder: String? = null,
-    /** The files the approval is about. */
+    /**
+     * The files the approval is about. A path inside the chat's folder is written relative to
+     * it, in [FileRef.path] form. A path outside it is written whole only when it is inside a
+     * folder the user chose for a chat; any other path is left out. They are for showing, not
+     * for opening.
+     */
     val files: List<String> = emptyList(),
     /** Why the engine asks, in its own words. */
     val reason: String? = null,
@@ -263,6 +271,10 @@ data class RunView(
     /** Why the run failed, in words for the user. */
     val failure: String? = null,
 ) {
+    /**
+     * The run is live. The reader computes it, and an `UNKNOWN` stage counts as live. What a UI
+     * may do comes from `ComposerState.canStop` and `canSubmit`, which the node decides.
+     */
     val active: Boolean get() = stage != RunStage.IDLE && stage != RunStage.ERROR
 }
 
