@@ -39,5 +39,18 @@ internal fun makeDirectoryLink(link: File, target: File) {
     assumeTrue("This system lets the test make neither a link nor a junction.", junction)
 }
 
+/**
+ * Make [link] a link to the file [target]: a symbolic link where this account
+ * may make one, otherwise on Windows a hard link (no special right needed),
+ * which shares the target's content just as a write through a link would.
+ * Skips the test when neither can be made.
+ */
+internal fun makeFileLink(link: File, target: File) {
+    link.parentFile?.mkdirs()
+    if (runCatching { Files.createSymbolicLink(link.toPath(), target.toPath()) }.isSuccess) return
+    val hard = runCatching { Files.createLink(link.toPath(), target.toPath()) }.isSuccess
+    assumeTrue("This system lets the test make neither a symbolic nor a hard link.", hard)
+}
+
 /** True when [file] is there, link or not, without following a link. */
 internal fun existsNoFollow(file: File): Boolean = Files.exists(file.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)

@@ -21,15 +21,18 @@
 package dev.androidagent.workspace
 
 import java.io.File
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
 
 /**
- * Deletes files where the agent can write, without following directory links.
- * `File.deleteRecursively()` follows them and deletes what they point to.
+ * Deletes and writes files where the agent can write, without following links.
+ * `File.deleteRecursively()` follows directory links and deletes what they
+ * point to; `File.writeBytes()` writes into whatever a link points to.
  */
-internal object LinkSafeDelete {
+internal object LinkSafeFiles {
 
     /**
      * Delete [file], and everything under it when it is a real folder. A link
@@ -54,7 +57,7 @@ internal object LinkSafeDelete {
      * removed, never followed, so what it points to stays. A folder whose real
      * path is not where it sits is treated as a link too (a Windows junction
      * looks like a plain folder to Java). An entry that cannot be deleted is
-     * left, and the rest is still deleted.
+     * left, and the rest is still deleted. Never throws.
      */
     fun removeTree(path: Path, parentReal: Path) {
         // The check is made once per entry, before its folder is listed. It is
@@ -67,8 +70,55 @@ internal object LinkSafeDelete {
             // and an error while listing does not stop the entries already read.
             val children = mutableListOf<Path>()
             runCatching { Files.newDirectoryStream(path).use { entries -> entries.forEach { children.add(it) } } }
-            children.forEach { removeTree(it, real) }
+            // A failure deep in the tree must not reach the caller (a chat's
+            // rows may already be gone) nor stop the other entries.
+            children.forEach { child -> runCatching { removeTree(child, real) } }
         }
         runCatching { Files.deleteIfExists(path) }
+    }
+
+    /**
+     * Make [dir] a real folder inside [within]. Each name on the way from
+     * [within] to [dir] that is a link, or a folder whose real path is not
+     * where it sits, or a file, is removed (never followed) and a real folder
+     * made in its place. [within] itself is taken as it is.
+     */
+    fun ensureRealFolder(dir: File, within: File) {
+        val root = within.toPath().toAbsolutePath().normalize()
+        val target = dir.toPath().toAbsolutePath().normalize()
+        require(target.startsWith(root)) { "$dir is not inside $within" }
+        val rootReal = runCatching { root.toRealPath() }.getOrNull() ?: run { dir.mkdirs(); return }
+        var current = root
+        var currentReal = rootReal
+        for (name in root.relativize(target)) {
+            current = current.resolve(name)
+            val expected = currentReal.resolve(name.toString())
+            if (Files.exists(current, LinkOption.NOFOLLOW_LINKS)) {
+                val real = if (Files.isDirectory(current, LinkOption.NOFOLLOW_LINKS)) runCatching { current.toRealPath() }.getOrNull() else null
+                if (real != expected) removeTree(current, currentReal)
+            }
+            if (!Files.exists(current, LinkOption.NOFOLLOW_LINKS)) runCatching { Files.createDirectory(current) }
+            currentReal = expected
+        }
+    }
+
+    /**
+     * Put [bytes] at [target] without writing through a link: the bytes go to
+     * a new file beside it, which then replaces [target]. A link at [target]
+     * is replaced itself; what it pointed to is not touched.
+     */
+    fun replaceFile(target: File, bytes: ByteArray) {
+        val path = target.toPath().toAbsolutePath()
+        val temporary = Files.createTempFile(path.parent, ".${target.name}.", ".tmp")
+        try {
+            Files.write(temporary, bytes)
+            try {
+                Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING)
+            }
+        } finally {
+            runCatching { Files.deleteIfExists(temporary) }
+        }
     }
 }

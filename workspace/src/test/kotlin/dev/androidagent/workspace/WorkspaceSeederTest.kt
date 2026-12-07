@@ -304,6 +304,71 @@ class WorkspaceSeederTest {
     }
 
     @Test
+    fun seedReplacesALinkAtAgentsMdWithoutWritingThroughIt() {
+        // seedFrom is what every workspace(id) call runs. (The workspace
+        // module's Robolectric tests have no agent_stack assets, so a store
+        // test would write no AGENTS.md at all.)
+        val ws = tempFolder.newFolder("workspace_agents_link")
+        val outside = File(tempFolder.newFolder("outside_agents"), "notes.md").apply { writeText("outside") }
+        val agents = File(ws, "AGENTS.md")
+        makeFileLink(agents, outside)
+
+        WorkspaceSeeder.seedFrom(ws, bundled)
+
+        assertEquals("the file the link points to was written", "outside", outside.readText())
+        assertTrue(java.nio.file.Files.isRegularFile(agents.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS))
+        assertFalse(java.nio.file.Files.isSymbolicLink(agents.toPath()))
+        assertEquals(BUNDLED_AGENTS, agents.readText())
+    }
+
+    @Test
+    fun globalPreferencesReplaceALinkWithoutWritingThroughIt() {
+        val home = tempFolder.newFolder("home_prefs_link")
+        val outside = File(tempFolder.newFolder("outside_prefs"), "empty.json").apply { writeText("") }
+        val global = WorkspaceSeeder.preferencesFile(home)
+        makeFileLink(global, outside)
+
+        WorkspaceSeeder.ensureGlobalPreferences(home, tempFolder.newFolder("sessions_prefs_link"), bundled)
+
+        assertEquals("the file the link points to was written", "", outside.readText())
+        assertFalse(java.nio.file.Files.isSymbolicLink(global.toPath()))
+        assertEquals(BUNDLED_PREFERENCES, global.readText())
+    }
+
+    @Test
+    fun installReplacesALinkedSkillsFolderWithARealOne() {
+        val skills = File(assetRoot(), "skills")
+        val home = tempFolder.newFolder("home_linked_skills")
+        val outside = tempFolder.newFolder("outside_linked_skills")
+        val kept = File(outside, "device-automation/SKILL.md").apply { parentFile!!.mkdirs(); writeText("keep") }
+        val skillsDir = File(home, ".agents/skills")
+        makeDirectoryLink(skillsDir, outside)
+
+        WorkspaceSeeder.installDefaultSkills(home) { relativePath -> File(skills, relativePath).readBytes() }
+
+        assertEquals("a folder outside home was written through the linked skills folder", "keep", kept.readText())
+        assertEquals(listOf("device-automation"), outside.list()!!.toList())
+        assertEquals(skillsDir.toPath().toRealPath(), home.toPath().toRealPath().resolve(".agents").resolve("skills"))
+        assertTrue(File(skillsDir, "device-automation/SKILL.md").isFile)
+    }
+
+    @Test
+    fun installReplacesALinkedAgentsFolderWithARealOne() {
+        val skills = File(assetRoot(), "skills")
+        val home = tempFolder.newFolder("home_linked_agents")
+        val outside = tempFolder.newFolder("outside_linked_agents")
+        val kept = File(outside, "skills/device-automation/SKILL.md").apply { parentFile!!.mkdirs(); writeText("keep") }
+        makeDirectoryLink(File(home, ".agents"), outside)
+
+        WorkspaceSeeder.installDefaultSkills(home) { relativePath -> File(skills, relativePath).readBytes() }
+
+        assertEquals("a folder outside home was written through a linked .agents", "keep", kept.readText())
+        val skillsDir = File(home, ".agents/skills")
+        assertEquals(skillsDir.toPath().toRealPath(), home.toPath().toRealPath().resolve(".agents").resolve("skills"))
+        assertTrue(File(skillsDir, "device-automation/SKILL.md").isFile)
+    }
+
+    @Test
     fun everyShippedSkillFolderIsInstalledWithAllOfItsFiles() {
         // agent-ui and media-output-check shipped as assets but were left out
         // of the install list, so Mike could not find their SKILL.md.

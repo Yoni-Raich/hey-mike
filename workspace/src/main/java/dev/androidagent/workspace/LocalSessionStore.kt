@@ -164,7 +164,7 @@ class LocalSessionStore(context: Context) : SessionStore {
         db.beginTransaction()
         try { db.delete("messages", "session=?", arrayOf(sessionId)); db.delete("sessions", "id=?", arrayOf(sessionId)); db.setTransactionSuccessful() } finally { db.endTransaction() }
         // Only the chat's own folder; a link inside it is removed, never followed.
-        runCatching { base.toPath().toRealPath() }.getOrNull()?.let { LinkSafeDelete.removeTree(folder.toPath(), it) }
+        runCatching { base.toPath().toRealPath() }.getOrNull()?.let { LinkSafeFiles.removeTree(folder.toPath(), it) }
         streams.remove(sessionId)?.value = emptyList()
         refresh()
     }

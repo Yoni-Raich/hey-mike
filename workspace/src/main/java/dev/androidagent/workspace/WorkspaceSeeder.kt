@@ -22,6 +22,8 @@ package dev.androidagent.workspace
 
 import android.content.Context
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.LinkOption
 
 /**
  * Seeds the agent's guidance: `AGENTS.md` into each session workspace, the
@@ -109,7 +111,8 @@ object WorkspaceSeeder {
             runCatching { read(AGENTS_MD) }
                 .getOrNull()
                 ?.takeIf { it.isNotEmpty() }
-                ?.let { File(workspace, AGENTS_MD).writeBytes(it) }
+                // Replaces a link at that name; never writes into what it points to.
+                ?.let { LinkSafeFiles.replaceFile(File(workspace, AGENTS_MD), it) }
         }
 
         removeLegacyWorkspaceFiles(workspace, readAsset)
@@ -128,11 +131,12 @@ object WorkspaceSeeder {
      *
      * A user who taught an older release a preference has it in some chat's
      * workspace copy, so the most recently changed copy that differs from the
-     * defaults seeds the global file. Nothing is ever overwritten.
+     * defaults seeds the global file. A non-empty regular file is never
+     * overwritten; a link at that name is replaced, never written through.
      */
     internal fun ensureGlobalPreferences(homeDir: File, sessionsDir: File, readAsset: ((String) -> ByteArray)?) {
         val global = preferencesFile(homeDir)
-        if (global.isFile && global.length() > 0L) return
+        if (Files.isRegularFile(global.toPath(), LinkOption.NOFOLLOW_LINKS) && global.length() > 0L) return
         homeDir.mkdirs()
 
         val defaults = defaultPreferences(readAsset)
@@ -141,7 +145,7 @@ object WorkspaceSeeder {
             .filter { it.isFile && it.length() > 0L && !isDefaultPreferences(it.readBytes(), readAsset) }
             .maxByOrNull { it.lastModified() }
 
-        global.writeBytes(customized?.readBytes() ?: defaults)
+        LinkSafeFiles.replaceFile(global, customized?.readBytes() ?: defaults)
     }
 
     /**
@@ -158,7 +162,7 @@ object WorkspaceSeeder {
     fun quickActionsDir(homeDir: File): File = File(homeDir, QUICK_ACTIONS_DIR)
 
     internal fun installDefaultSkills(homeDir: File, claudeHome: File? = null, readAsset: (String) -> ByteArray) {
-        installSkillsInto(File(homeDir, ".agents/skills"), homeDir, readAsset)
+        installSkillsInto(File(homeDir, ".agents/skills"), homeDir, homeDir, readAsset)
 
         // Remove only paths created by older releases. Keep all
         // unrelated user and repository skills untouched.
@@ -167,11 +171,14 @@ object WorkspaceSeeder {
         // Claude reads the same skills from its own root. The data they point
         // at (preferences, quick actions, workflows) stays in [homeDir], so
         // both engines share one copy.
-        claudeHome?.let { installSkillsInto(File(it, ".claude/skills"), homeDir, readAsset) }
+        claudeHome?.let { installSkillsInto(File(it, ".claude/skills"), it, homeDir, readAsset) }
     }
 
-    private fun installSkillsInto(skillsDir: File, homeDir: File, readAsset: (String) -> ByteArray) {
-        skillsDir.mkdirs()
+    /** [skillsHome] is the home [skillsDir] belongs to; nothing on the way from it to [skillsDir] may be a link. */
+    private fun installSkillsInto(skillsDir: File, skillsHome: File, homeDir: File, readAsset: (String) -> ByteArray) {
+        // A link on the way (the skills folder itself or a parent) is removed and
+        // a real folder made, so nothing below is written into its target.
+        LinkSafeFiles.ensureRealFolder(skillsDir, skillsHome)
         val placeholders = mapOf(
             PREFERENCES_PATH_PLACEHOLDER to preferencesFile(homeDir).absolutePath,
             QUICK_ACTIONS_DIR_PLACEHOLDER to quickActionsDir(homeDir).absolutePath,
@@ -183,7 +190,7 @@ object WorkspaceSeeder {
             require(bytes.isNotEmpty()) { "Bundled skill $name is empty" }
             val staging = File(skillsDir, ".$name.installing")
             // The agent can write in the skills folder: never follow a link there.
-            LinkSafeDelete.delete(staging)
+            LinkSafeFiles.delete(staging)
             staging.mkdirs()
             File(staging, "SKILL.md").writeText(fill(bytes, placeholders), Charsets.UTF_8)
             for (relativePath in SKILL_FILES[name].orEmpty()) {
@@ -194,10 +201,10 @@ object WorkspaceSeeder {
             }
 
             val target = File(skillsDir, name)
-            LinkSafeDelete.delete(target)
+            LinkSafeFiles.delete(target)
             require(staging.renameTo(target)) { "Could not install bundled skill $name" }
         }
-        for (name in RETIRED_SKILL_NAMES) LinkSafeDelete.delete(File(skillsDir, name))
+        for (name in RETIRED_SKILL_NAMES) LinkSafeFiles.delete(File(skillsDir, name))
     }
 
     private fun fill(bytes: ByteArray, placeholders: Map<String, String>): String =
@@ -246,9 +253,9 @@ object WorkspaceSeeder {
      * costs one check.
      */
     private fun removeManagedSkills(root: File, within: File) {
-        if (!root.isDirectory || !LinkSafeDelete.isInside(root, within)) return
+        if (!root.isDirectory || !LinkSafeFiles.isInside(root, within)) return
         val rootReal = runCatching { root.toPath().toRealPath() }.getOrNull() ?: return
-        for (name in DEFAULT_SKILL_NAMES + RETIRED_SKILL_NAMES) LinkSafeDelete.removeTree(File(root, name).toPath(), rootReal)
+        for (name in DEFAULT_SKILL_NAMES + RETIRED_SKILL_NAMES) LinkSafeFiles.removeTree(File(root, name).toPath(), rootReal)
     }
 
     const val DEFAULT_PREFERENCES = """{
