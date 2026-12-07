@@ -74,6 +74,8 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable {
     private val lockChannel: FileChannel
     private val fileLock: FileLock
     private val db: Connection
+    /** [root] as its canonical and its real path: no project folder may be either one or under it. */
+    private val rootPaths: List<Path>
     private val lock = Mutex()
     private var closed = false
     private val streams = ConcurrentHashMap<String, MutableStateFlow<List<ChatMessage>>>()
@@ -91,11 +93,23 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable {
             throw IllegalStateException("The database in $root is in use by another store.")
         }
         fileLock = held
-        db = try { openDatabase(File(root, "mike.db")) } catch (t: Throwable) { fileLock.release(); lockChannel.close(); throw t }
-        sessionStream = MutableStateFlow(loadSessions())
-        sessions = sessionStream.asStateFlow()
-        metaStream = MutableStateFlow(loadMeta())
-        meta = metaStream.asStateFlow()
+        // From here on a failure must give back the database and the lock, or
+        // the folder stays "in use" until this process ends.
+        var connection: Connection? = null
+        try {
+            connection = openDatabase(File(root, "mike.db"))
+            db = connection
+            rootPaths = listOf(root.canonicalFile.toPath(), root.toPath().toRealPath()).distinct()
+            sessionStream = MutableStateFlow(loadSessions())
+            sessions = sessionStream.asStateFlow()
+            metaStream = MutableStateFlow(loadMeta())
+            meta = metaStream.asStateFlow()
+        } catch (t: Throwable) {
+            runCatching { connection?.close() }
+            runCatching { fileLock.release() }
+            runCatching { lockChannel.close() }
+            throw t
+        }
     }
 
     private fun openDatabase(file: File): Connection {
@@ -233,34 +247,41 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable {
         if (changed) refresh()
         changed
     }
-    override suspend fun deleteSession(sessionId: String) = mutate {
-        val folder = privateDirectory(sessionId).parentFile!!
-        require(folder.canonicalFile.parentFile == base.canonicalFile)
-        transaction {
-            exec("DELETE FROM messages WHERE session=?", sessionId)
-            exec("DELETE FROM sessions WHERE id=?", sessionId)
+    override suspend fun deleteSession(sessionId: String) {
+        val folder = mutate {
+            val folder = privateDirectory(sessionId).parentFile!!
+            require(folder.canonicalFile.parentFile == base.canonicalFile)
+            transaction {
+                exec("DELETE FROM messages WHERE session=?", sessionId)
+                exec("DELETE FROM sessions WHERE id=?", sessionId)
+            }
+            streams.remove(sessionId)?.value = emptyList()
+            refresh()
+            metaStream.value = loadMeta()
+            folder
         }
-        // Only the chat's own folder, never its project folder.
-        runCatching { removeTree(folder.toPath(), base.toPath().toRealPath()) }
-        streams.remove(sessionId)?.value = emptyList()
-        refresh()
-        metaStream.value = loadMeta()
+        // Only the chat's own folder, never its project folder. Outside the
+        // lock: a large folder must not keep readers from the database.
+        withContext(Dispatchers.IO) {
+            runCatching { base.toPath().toRealPath() }.getOrNull()?.let { removeTree(folder.toPath(), it) }
+        }
     }
 
     /**
      * Delete [path], whose parent's real path is [parentReal]. A link is
      * removed, never followed, so what it points to stays. That includes a
      * Windows junction, which Java reports as a plain folder: a folder whose
-     * real path is not where it sits is treated as a link.
+     * real path is not where it sits is treated as a link. An entry that
+     * cannot be deleted is left, and the rest is still deleted.
      */
     private fun removeTree(path: Path, parentReal: Path) {
         val folder = Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS) &&
             runCatching { path.toRealPath() == parentReal.resolve(path.fileName.toString()) }.getOrDefault(false)
-        if (folder) {
+        if (folder) runCatching {
             val real = path.toRealPath()
             Files.newDirectoryStream(path).use { entries -> entries.forEach { removeTree(it, real) } }
         }
-        Files.deleteIfExists(path)
+        runCatching { Files.deleteIfExists(path) }
     }
 
     /** The folder the engine works in: the chat's project folder when it has one, its private folder otherwise. */
@@ -296,13 +317,27 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable {
         query("SELECT text FROM composer_drafts WHERE session=?", sessionId) { if (it.next()) it.getString(1) else null }
     }
 
-    /** [change] runs while the store is locked, so it must not call the store. */
+    /**
+     * [change] runs while the store is locked, so it must not call the store.
+     * A [ChatMeta.folder] that is not absolute, or is the store's folder or
+     * inside it, is refused with [IllegalArgumentException] and nothing changes.
+     */
     override suspend fun update(sessionId: String, change: (ChatMeta) -> ChatMeta): ChatMeta = mutate {
         check(query("SELECT 1 FROM sessions WHERE id=?", sessionId) { it.next() }) { "Chat no longer exists." }
         val next = change(metaStream.value[sessionId] ?: ChatMeta())
+        next.folder?.let(::requireProjectFolder)
         exec("INSERT OR REPLACE INTO chat_meta(session,payload) VALUES(?,?)", sessionId, Json.encodeToString(next))
         metaStream.value = metaStream.value + (sessionId to next)
         next
+    }
+
+    // A project folder in the store's own folder would let a chat work on, and
+    // a project delete reach, Mike's database and other chats.
+    private fun requireProjectFolder(path: String) {
+        val folder = File(path)
+        require(folder.isAbsolute) { "A project folder must be an absolute path: $path" }
+        val seen = listOfNotNull(folder.canonicalFile.toPath(), runCatching { folder.toPath().toRealPath() }.getOrNull())
+        require(seen.none { candidate -> rootPaths.any { candidate.startsWith(it) } }) { "A project folder may not be in the store's folder: $path" }
     }
 
     /** Close the database and release [root]. Calling it again does nothing. */
@@ -358,14 +393,12 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable {
     private fun loadMessages(sessionId: String): List<ChatMessage> = query("SELECT id,role,text,created,state,attachments FROM messages WHERE session=? ORDER BY created,rowid", sessionId) { c ->
         buildList { while (c.next()) add(ChatMessage(c.getString(1), sessionId, c.getString(2), c.getString(3), c.getLong(4), c.getString(5), runCatching { Json.decodeFromString<List<String>>(c.getString(6)) }.getOrDefault(emptyList()))) }
     }
-    // An unreadable payload loses only the chat's extra data, never the chat.
+    // An unreadable field loses only that field, never the chat or its other data.
     private fun loadMeta(): Map<String, ChatMeta> = query("SELECT session,payload FROM chat_meta") { c ->
-        buildMap { while (c.next()) put(c.getString(1), runCatching { metaJson.decodeFromString<ChatMeta>(c.getString(2)) }.getOrDefault(ChatMeta())) }
+        buildMap { while (c.next()) put(c.getString(1), readChatMeta(c.getString(2))) }
     }
 
     private companion object {
         const val SCHEMA_VERSION = 9
-        // A newer build may add fields; the ones this build knows still read.
-        val metaJson = Json { ignoreUnknownKeys = true }
     }
 }

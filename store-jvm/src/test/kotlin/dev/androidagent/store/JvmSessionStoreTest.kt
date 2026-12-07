@@ -41,10 +41,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
+import com.sun.nio.file.ExtendedOpenOption
 import java.io.File
+import java.nio.channels.FileChannel
 import java.nio.file.Files
+import java.nio.file.StandardOpenOption
 import java.sql.Connection
 import java.sql.DriverManager
+import java.sql.SQLException
 
 class JvmSessionStoreTest {
     private lateinit var root: File
@@ -75,6 +79,27 @@ class JvmSessionStoreTest {
         db.createStatement().use { it.executeQuery("PRAGMA table_info($table)").use { rows ->
             buildList { while (rows.next()) add(Column(rows.getString("name"), rows.getString("type"), rows.getInt("notnull") == 1, rows.getString("dflt_value"), rows.getInt("pk"))) }
         } }
+    }
+
+    private data class ForeignKey(val table: String, val from: String, val to: String, val onDelete: String)
+
+    private fun foreignKeys(table: String): List<ForeignKey> = sql { db ->
+        db.createStatement().use { it.executeQuery("PRAGMA foreign_key_list($table)").use { rows ->
+            buildList { while (rows.next()) add(ForeignKey(rows.getString("table"), rows.getString("from"), rows.getString("to"), rows.getString("on_delete"))) }
+        } }
+    }
+
+    private fun payloadOf(sessionId: String): String? = sql { db ->
+        db.prepareStatement("SELECT payload FROM chat_meta WHERE session=?").use { statement ->
+            statement.setString(1, sessionId)
+            statement.executeQuery().use { if (it.next()) it.getString(1) else null }
+        }
+    }
+
+    private fun writePayload(sessionId: String, payload: String) = sql { db ->
+        db.prepareStatement("INSERT OR REPLACE INTO chat_meta(session,payload) VALUES(?,?)").use {
+            it.setString(1, sessionId); it.setString(2, payload); assertEquals(1, it.executeUpdate())
+        }
     }
 
     @Test fun theSchemaMatchesThePhonesVersionNine() {
@@ -118,6 +143,14 @@ class JvmSessionStoreTest {
             ),
         )
         expected.forEach { (table, columns) -> assertEquals(table, columns, columns(table)) }
+        // Written from the CREATE statements: the phone's tables and chat_meta.
+        val keys = mapOf(
+            "sessions" to listOf(ForeignKey("sessions", "parent_session", "id", "SET NULL")),
+            "messages" to listOf(ForeignKey("sessions", "session", "id", "CASCADE")),
+            "composer_drafts" to listOf(ForeignKey("sessions", "session", "id", "CASCADE")),
+            "chat_meta" to listOf(ForeignKey("sessions", "session", "id", "CASCADE")),
+        )
+        keys.forEach { (table, list) -> assertEquals(table, list, foreignKeys(table)) }
         sql { db ->
             db.createStatement().use { statement ->
                 statement.executeQuery("SELECT tbl_name FROM sqlite_master WHERE type='index' AND name='message_session'").use {
@@ -264,6 +297,50 @@ class JvmSessionStoreTest {
         assertEquals(ChatMeta(planMode = true), reopened.update(chat.id) { it.copy(planMode = true) })
     }
 
+    @Test fun anUnknownEngineInAPendingPickKeepsTheFolder() = runBlocking {
+        val store = store()
+        val chat = store.createSession()
+        store.close()
+        val project = File(outside, "project").apply { mkdirs() }
+        writePayload(chat.id, """{"folder":${JsonPrimitive(project.path)},"pinned":true,"pendingPick":{"engine":"GEMINI"}}""")
+        val reopened = store()
+        val meta = reopened.meta.value.getValue(chat.id)
+        assertEquals(project.path, meta.folder)
+        assertTrue(meta.pinned)
+        assertNull(meta.pendingPick)
+        assertEquals(project, reopened.workspace(chat.id))
+    }
+
+    @Test fun aFieldOfTheWrongTypeFallsBackAlone() = runBlocking {
+        val store = store()
+        val chat = store.createSession()
+        store.close()
+        writePayload(chat.id, """{"pinned":"yes","planMode":true}""")
+        assertEquals(ChatMeta(pinned = false, planMode = true), store().meta.value[chat.id])
+    }
+
+    @Test fun aProjectFolderInsideTheStoreIsRefused() = runBlocking {
+        val store = store()
+        val chat = store.createSession()
+        val other = store.createSession()
+        val project = File(outside, "project").apply { mkdirs() }
+        val good = store.update(chat.id) { it.copy(folder = project.path, pinned = true) }
+        val before = store.meta.value
+        val stored = payloadOf(chat.id)
+        val inOtherChat = File(root, "chats/${other.id}/workspace/proj")
+        val bad = listOf(root.path, File(root, "chats/..").path, inOtherChat.path, "proj")
+        bad.forEach { folder ->
+            assertThrows(folder, IllegalArgumentException::class.java) {
+                runBlocking { store.update(chat.id) { it.copy(folder = folder, planMode = true) } }
+            }
+            assertEquals(folder, before, store.meta.value)
+            assertEquals(folder, stored, payloadOf(chat.id))
+        }
+        assertFalse(inOtherChat.exists())
+        assertEquals(project, store.workspace(chat.id))
+        assertEquals(mapOf(chat.id to good), reopen(store).meta.value)
+    }
+
     @Test fun aMetaPayloadWithUnknownFieldsKeepsTheKnownOnes() = runBlocking {
         val store = store()
         val chat = store.createSession()
@@ -307,6 +384,9 @@ class JvmSessionStoreTest {
         val chat = store.createSession()
         val ids = (0 until 8).map { "m$it" }
         ids.forEach { store.append(ChatMessage(it, chat.id, "assistant", "", 1, state = "streaming")) }
+        // Held from before the writers, so a write lost in memory shows here
+        // even when the database has it.
+        val live = store.messages(chat.id)
         coroutineScope {
             ids.forEach { id ->
                 launch(Dispatchers.IO) { repeat(200) { n -> store.updateMessage(id, "$id-$n", if (n == 199) "complete" else "streaming") } }
@@ -315,7 +395,8 @@ class JvmSessionStoreTest {
             launch(Dispatchers.IO) { repeat(200) { n -> store.saveQueuedTurns(List(n % 4) { QueuedTurn(id = "q$it", sessionId = chat.id, prompt = "turn $n") }) } }
         }
         val expected = ids.map { "$it-199" }
-        assertEquals(expected, store.messages(chat.id).first().map { it.text })
+        assertEquals(expected, live.first().map { it.text })
+        assertEquals(List(8) { "complete" }, live.first().map { it.state })
         assertEquals(expected, reopen(store).messages(chat.id).first().map { it.text })
         assertEquals("draft 199", opened.last().composerDraft(chat.id))
         assertEquals(List(3) { "turn 199" }, opened.last().loadQueuedTurns().map { it.prompt })
@@ -335,5 +416,61 @@ class JvmSessionStoreTest {
         JvmSessionStore(root).close()
         assertTrue(root.deleteRecursively())
         assertFalse(root.exists())
+    }
+
+    @Test fun aStoreThatFailsToOpenReleasesTheFolder() {
+        // A version 9 file whose sessions table lacks columns the load query
+        // reads: the open fails after the lock is taken and the database opened.
+        sql { db -> db.createStatement().use {
+            it.execute("CREATE TABLE sessions(id TEXT PRIMARY KEY,title TEXT NOT NULL,created INTEGER NOT NULL,updated INTEGER NOT NULL)")
+            it.execute("CREATE TABLE messages(id TEXT PRIMARY KEY,session TEXT NOT NULL,role TEXT NOT NULL,text TEXT NOT NULL,created INTEGER NOT NULL,state TEXT NOT NULL,attachments TEXT NOT NULL)")
+            it.execute("PRAGMA user_version=9")
+        } }
+        val first = runCatching { JvmSessionStore(root).also { opened += it } }.exceptionOrNull()
+        val second = runCatching { JvmSessionStore(root).also { opened += it } }.exceptionOrNull()
+        assertTrue(first is SQLException)
+        assertEquals(second.toString(), first!!.javaClass, second!!.javaClass)
+        assertFalse(second.message!!, second.message!!.contains("in use"))
+        assertTrue(root.deleteRecursively())
+    }
+
+    // NOSHARE_DELETE is a Windows option; other systems ignore it.
+    private fun holdOpen(file: File): FileChannel = FileChannel.open(file.toPath(), StandardOpenOption.READ, ExtendedOpenOption.NOSHARE_DELETE)
+
+    @Test fun aFileThatCannotBeDeletedDoesNotStopTheRest() = runBlocking {
+        // Windows refuses to delete a file held open without delete sharing;
+        // other systems allow it, and there this test cannot be set up.
+        val probe = File(outside, "probe").apply { writeText("x") }
+        val deletable = holdOpen(probe).use { probe.delete() }
+        assumeTrue(!deletable)
+
+        val store = store()
+        val chat = store.createSession()
+        val folder = store.privateFolder(chat.id)
+        // Listed in name order on NTFS: the held file comes first.
+        val held = File(folder, "a-held.txt").apply { writeText("held") }
+        val other = File(folder, "b-other.txt").apply { writeText("other") }
+        holdOpen(held).use {
+            store.deleteSession(chat.id)
+            assertFalse(other.exists())
+            assertTrue(held.exists())
+        }
+        assertNull(store.getSession(chat.id))
+        assertFalse(store.sessions.value.any { it.id == chat.id })
+        assertFalse(reopen(store).sessions.value.any { it.id == chat.id })
+    }
+
+    @Test fun aChatIdThatIsNotAUuidIsRefused() {
+        val store = store()
+        val before = root.walkTopDown().toSet()
+        listOf("..", "", "a/b").forEach { id ->
+            assertThrows(id, IllegalArgumentException::class.java) { store.workspace(id) }
+            assertThrows(id, IllegalArgumentException::class.java) { store.privateFolder(id) }
+            assertThrows(id, IllegalArgumentException::class.java) {
+                runBlocking { store.appendTrace(id, buildJsonObject { put("event", JsonPrimitive("x")) }) }
+            }
+            assertThrows(id, IllegalArgumentException::class.java) { runBlocking { store.deleteSession(id) } }
+        }
+        assertEquals(before, root.walkTopDown().toSet())
     }
 }
