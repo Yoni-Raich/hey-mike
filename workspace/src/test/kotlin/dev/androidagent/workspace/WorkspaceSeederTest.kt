@@ -252,6 +252,57 @@ class WorkspaceSeederTest {
         assertEquals("keep me", unrelated.readText())
     }
 
+    @Test fun seedRemovesALinkUnderAgentsSkillsWithoutFollowingIt() = seedRemovesALinkWithoutFollowingIt(".agents/skills")
+
+    @Test fun seedRemovesALinkUnderCodexSkillsWithoutFollowingIt() = seedRemovesALinkWithoutFollowingIt(".codex/skills")
+
+    @Test fun seedRemovesALinkUnderSkillsWithoutFollowingIt() = seedRemovesALinkWithoutFollowingIt("skills")
+
+    // The agent can write in its workspace, so a link may sit where an old
+    // managed skill copy used to be. Removing it must not reach its target.
+    private fun seedRemovesALinkWithoutFollowingIt(parent: String) {
+        val ws = tempFolder.newFolder("workspace_link")
+        val outside = tempFolder.newFolder("outside_link")
+        val kept = File(outside, "keep.txt").apply { writeText("keep") }
+        val link = File(ws, "$parent/device-automation")
+        makeDirectoryLink(link, outside)
+
+        WorkspaceSeeder.seedFrom(ws, bundled)
+
+        assertTrue("$parent: the file the link points to was deleted", kept.isFile)
+        assertEquals("keep", kept.readText())
+        assertFalse("$parent: the link itself is removed", existsNoFollow(link))
+    }
+
+    @Test
+    fun seedDoesNotEnterALinkedSkillsFolder() {
+        val ws = tempFolder.newFolder("workspace_linked_parent")
+        val outside = tempFolder.newFolder("outside_skills")
+        val kept = File(outside, "device-automation/SKILL.md").apply { parentFile!!.mkdirs(); writeText("keep") }
+        makeDirectoryLink(File(ws, ".agents/skills"), outside)
+
+        WorkspaceSeeder.seedFrom(ws, bundled)
+
+        assertTrue("a skill outside the workspace was deleted through a linked .agents/skills", kept.isFile)
+        assertEquals("keep", kept.readText())
+    }
+
+    @Test
+    fun installRemovesALinkAtASkillNameWithoutFollowingIt() {
+        val skills = File(assetRoot(), "skills")
+        val home = tempFolder.newFolder("home_link")
+        val outside = tempFolder.newFolder("outside_install")
+        val kept = File(outside, "keep.txt").apply { writeText("keep") }
+        makeDirectoryLink(File(home, ".agents/skills/device-automation"), outside)
+        makeDirectoryLink(File(home, ".agents/skills/recovery-and-safety"), outside)
+
+        WorkspaceSeeder.installDefaultSkills(home) { relativePath -> File(skills, relativePath).readBytes() }
+
+        assertTrue("the file the link points to was deleted", kept.isFile)
+        assertTrue(File(home, ".agents/skills/device-automation/SKILL.md").isFile)
+        assertFalse(existsNoFollow(File(home, ".agents/skills/recovery-and-safety")))
+    }
+
     @Test
     fun everyShippedSkillFolderIsInstalledWithAllOfItsFiles() {
         // agent-ui and media-output-check shipped as assets but were left out

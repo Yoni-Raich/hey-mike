@@ -290,7 +290,10 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable {
      * cannot be deleted is left, and the rest is still deleted.
      */
     private fun removeTree(path: Path, parentReal: Path) {
-        // Read once, so the check and the walk see the same path.
+        // The check is made once per entry, before its folder is listed. It is
+        // not atomic: a link swapped in after the check can still be listed,
+        // one level deep, and the files directly in its target deleted. No
+        // folder in it is entered, because each entry is checked again.
         val real = if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) runCatching { path.toRealPath() }.getOrNull() else null
         if (real != null && real == parentReal.resolve(path.fileName.toString())) runCatching {
             Files.newDirectoryStream(path).use { entries -> entries.forEach { removeTree(it, real) } }

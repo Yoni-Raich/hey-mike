@@ -162,7 +162,7 @@ object WorkspaceSeeder {
 
         // Remove only paths created by older releases. Keep all
         // unrelated user and repository skills untouched.
-        removeManagedSkills(File(homeDir, ".codex/skills"))
+        removeManagedSkills(File(homeDir, ".codex/skills"), homeDir)
 
         // Claude reads the same skills from its own root. The data they point
         // at (preferences, quick actions, workflows) stays in [homeDir], so
@@ -182,7 +182,8 @@ object WorkspaceSeeder {
             val bytes = readAsset("$name/SKILL.md")
             require(bytes.isNotEmpty()) { "Bundled skill $name is empty" }
             val staging = File(skillsDir, ".$name.installing")
-            staging.deleteRecursively()
+            // The agent can write in the skills folder: never follow a link there.
+            LinkSafeDelete.delete(staging)
             staging.mkdirs()
             File(staging, "SKILL.md").writeText(fill(bytes, placeholders), Charsets.UTF_8)
             for (relativePath in SKILL_FILES[name].orEmpty()) {
@@ -193,10 +194,10 @@ object WorkspaceSeeder {
             }
 
             val target = File(skillsDir, name)
-            target.deleteRecursively()
+            LinkSafeDelete.delete(target)
             require(staging.renameTo(target)) { "Could not install bundled skill $name" }
         }
-        for (name in RETIRED_SKILL_NAMES) File(skillsDir, name).deleteRecursively()
+        for (name in RETIRED_SKILL_NAMES) LinkSafeDelete.delete(File(skillsDir, name))
     }
 
     private fun fill(bytes: ByteArray, placeholders: Map<String, String>): String =
@@ -233,13 +234,21 @@ object WorkspaceSeeder {
     }
 
     private fun removeLegacyWorkspaceSkillCopies(workspace: File) {
-        removeManagedSkills(File(workspace, ".agents/skills"))
-        removeManagedSkills(File(workspace, ".codex/skills"))
-        removeManagedSkills(File(workspace, "skills"))
+        removeManagedSkills(File(workspace, ".agents/skills"), workspace)
+        removeManagedSkills(File(workspace, ".codex/skills"), workspace)
+        removeManagedSkills(File(workspace, "skills"), workspace)
     }
 
-    private fun removeManagedSkills(root: File) {
-        for (name in DEFAULT_SKILL_NAMES + RETIRED_SKILL_NAMES) File(root, name).deleteRecursively()
+    /**
+     * Remove the managed skill folders in [root], never following a link. The
+     * agent can write here. Nothing is removed when [root] is a link, or under
+     * one, that leads out of [within]. Runs on every seed: a missing [root]
+     * costs one check.
+     */
+    private fun removeManagedSkills(root: File, within: File) {
+        if (!root.isDirectory || !LinkSafeDelete.isInside(root, within)) return
+        val rootReal = runCatching { root.toPath().toRealPath() }.getOrNull() ?: return
+        for (name in DEFAULT_SKILL_NAMES + RETIRED_SKILL_NAMES) LinkSafeDelete.removeTree(File(root, name).toPath(), rootReal)
     }
 
     const val DEFAULT_PREFERENCES = """{
