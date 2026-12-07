@@ -1,5 +1,37 @@
 # Progress
 
+### API-level check for the JVM modules, phone store delete — 2026-12-08
+
+- CI now runs Animal Sniffer (`animalsnifferMain`) on `:core`,
+  `:engine-codex`, `:engine-claude`, `:mcp-loopback`, `:remote` and
+  `:ui-logic` against the Android API 30 signature (see
+  `docs/ARCHITECTURE.md`).
+- Proof, before the fixes: the six tasks failed on exactly the two known
+  calls, `PanelState.kt:297` `URLEncoder.encode(String, Charset)` and
+  `SshLink.kt:204` `ByteArrayOutputStream.toString(Charset)`. After the fixes
+  (`String(bytes, UTF_8)`, `encode(text, "UTF-8")`) all six pass.
+- Tried first and dropped: `com.android.lint` on those modules with
+  `checkDependencies = true` in `:app`. `:app:lintDevDebug` did not report
+  either call; lint's NewApi check skips plain JVM modules. It did report two
+  errors elsewhere: `NewApi` at `adb/.../AdbServiceDiscovery.kt:228`
+  (`NsdManager#unregisterServiceInfoCallback`, API 34 or T extension 7) and
+  `BidiSpoofing` at `core/.../SendApproval.kt:78`. Neither was changed.
+- `LocalSessionStore.deleteSession` no longer follows directory links. The
+  shared link test now runs on the phone's store: it failed with the old
+  delete (28 tests, 1 failed) and passes with the new one.
+- `gradlew.bat :core:test :remote:test :engine-codex:test :engine-claude:test
+  :mcp-loopback:test :ui-logic:test :store-jvm:test
+  :workspace:testDebugUnitTest :app:testDevDebugUnitTest` plus the six
+  `animalsnifferMain` tasks and `:app:assembleDevDebug :app:lintDevDebug
+  --no-daemon` passed: core 1078, remote 196 (7 skipped), engine-codex 74,
+  engine-claude 128, mcp-loopback 15, ui-logic 94, store-jvm 58, workspace 76
+  (14 skipped), app 123. Lint `0 errors, 24 warnings`, as before.
+  `git diff --check` clean.
+- Gaps: Animal Sniffer checks the modules' own classes, not the libraries
+  they bring (jsch, kotlinx) and not `:connect-protocol`. The new delete was
+  run on Windows (Robolectric) only, not on a phone. Nothing was installed on
+  a phone.
+
 ### Session store for the desktop node (`:store-jvm`) — 2026-12-07
 
 - New JVM modules `:store-jvm` (`JvmSessionStore`, SQLite through sqlite-jdbc
@@ -17,10 +49,11 @@
   :app:assembleDevDebug :app:lintDevDebug --no-daemon` passed: core 1078,
   store-jvm 58, workspace 76 (15 skipped), remote 196 (7 skipped), ui-logic 94,
   engine-codex 74, engine-claude 128, mcp-loopback 15, app 123.
-- Found while testing, in the phone's store: `LocalSessionStore` deletes a
+- Found while testing, in the phone's store: `LocalSessionStore` deleted a
   chat's folder with `File.deleteRecursively()`, which follows directory
-  links. The shared test for it fails there ("The file the link points to was
-  deleted") and is `@Ignore`d on the phone's store until that is fixed.
+  links. The shared test for it failed there ("The file the link points to
+  was deleted"). Fixed on 2026-12-08; the test now runs on the phone's store
+  too (see the top entry).
 - Gaps: run on Windows only; the file lock and the link handling were not run
   on Linux or macOS. No real engine wrote to this store. Nothing reads it yet.
 
@@ -39,11 +72,11 @@
   shared the machine.
 - Gaps: the relay tests are sensitive to load and can fail a full gate; the
   cause was not looked for. Nothing here was installed or run on a phone.
-- Found in old code and not fixed here: `SshLink.kt` calls
-  `ByteArrayOutputStream.toString(Charset)` and `PanelState.kt` calls
+- Found in old code: `SshLink.kt` called
+  `ByteArrayOutputStream.toString(Charset)` and `PanelState.kt` called
   `URLEncoder.encode(String, Charset)`. Both are Android API 33 and `minSdk`
-  is 30, so they would throw on Android 11 and 12. No check in CI looks at
-  the API level of the JVM modules that go into the APK.
+  is 30, so they would throw on Android 11 and 12. Fixed on 2026-12-08, with
+  an API-level check in CI (see the top entry).
 
 ### Presentation logic in `:ui-logic` — 2026-12-07
 
