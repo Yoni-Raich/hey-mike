@@ -38,8 +38,12 @@
   checks the Android library modules too. It found two errors, both fixed:
   `NewApi` at `AdbServiceDiscovery.kt:228` (`unregisterServiceInfoCallback`,
   API 34; now under `SDK_INT >= 34`, as the other call; the map is only filled
-  on 34+) and `BidiSpoofing` at `SendApproval.kt:78` (now `\u` escapes; a new
-  test pins the eleven code points). Lint `0 errors, 96 warnings` (was 24).
+  on 34+) and `BidiSpoofing` at `SendApproval.kt:78`. The source now holds
+  ASCII `‎`...`⁩` escapes (a first attempt had left the raw
+  characters in the file; fixed in `fix(core): write the direction marks as
+  escapes`), and a new test pins the eleven code points, written as numbers.
+  `git grep -nP` for those characters in `core/ app/ adb/ workspace/` finds
+  nothing. Lint `0 errors, 96 warnings` (was 24), no BidiSpoofing.
   New warning kinds: ClickableViewAccessibility, DrawAllocation, Recycle,
   RtlHardcoded, SdCardPath, SetTextI18n, UsableSpace; more of GradleDependency,
   InlinedApi, ObsoleteSdkInt, TrustAllX509TrustManager, UnusedResources.
@@ -47,20 +51,32 @@
   after (one run each; another build may have shared the machine).
 - Deleting a chat on the phone no longer follows directory links:
   `LocalSessionStore.deleteSession` does not seed the workspace any more, and
-  `WorkspaceSeeder` removes managed skill copies and installs skills without
-  following a link (shared helper `LinkSafeDelete`); it does nothing in a
-  skills folder that is a link out of the workspace. Seven tests cover this
-  (the shared link test and six new ones); each failed on the old code.
+  `WorkspaceSeeder` removes managed skill copies without following a link
+  (shared helper `LinkSafeFiles`); it does nothing in a skills folder that is
+  a link out of the workspace.
+- `WorkspaceSeeder` no longer writes or installs through a link: `AGENTS.md`
+  and `$HOME/preferences.json` are written to a temporary file and moved over
+  the name, which replaces a link itself; before installing skills, a link on
+  the way to the skills folder (the folder or a parent) is removed and a real
+  folder made inside its home (`$HOME`, or Claude's home).
+- Eleven tests cover the links (the shared link test and ten new ones); each
+  failed on the old code.
 - `gradlew.bat :core:test :remote:test :engine-codex:test :engine-claude:test
   :mcp-loopback:test :ui-logic:test :store-jvm:test
   :workspace:testDebugUnitTest :app:testDevDebugUnitTest` plus the seven
   `animalsnifferMain` tasks and `:app:assembleDevDebug :app:lintDevDebug
   --no-daemon` passed: core 1081, remote 196 (7 skipped), engine-codex 74,
   engine-claude 128, mcp-loopback 15, ui-logic 94, store-jvm 58, workspace 82
-  (14 skipped), app 123. `git diff --check` clean.
+  (14 skipped), app 123. After the last fixes, `gradlew.bat :core:test
+  :workspace:testDebugUnitTest :app:testDevDebugUnitTest :core:animalsnifferMain
+  :app:assembleDevDebug :app:lintDevDebug --no-daemon` passed: core 1081,
+  workspace 86 (14 skipped), app 123; lint `0 errors, 96 warnings`.
+  `git diff --check` clean.
 - Gaps: Animal Sniffer checks the modules' own classes, not the libraries
-  they bring (jsch, kotlinx). The new delete was run on Windows (Robolectric
-  and JUnit) only, not on a phone. Nothing was installed on a phone.
+  they bring (jsch, kotlinx). The link-safe walk is not atomic: a link swapped
+  in during a delete can still be listed one level deep and the files directly
+  in its target deleted. The new code ran on Windows (Robolectric and JUnit)
+  only; nothing was installed or run on a phone.
 
 ### Session store for the desktop node (`:store-jvm`) — 2026-12-07
 

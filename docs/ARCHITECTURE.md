@@ -106,9 +106,11 @@ phone app uses it yet; the desktop node (plan 2C) will.
   writers. (The phone's `LocalSessionStore` also deleted with
   `File.deleteRecursively()`, which follows directory links, and seeded the
   workspace first, whose `WorkspaceSeeder` also deleted through links. Since
-  2026-12-08 deleting does not seed, both remove files with `LinkSafeDelete`,
+  2026-12-08 deleting does not seed, both remove files with `LinkSafeFiles`,
   the same walk as `JvmSessionStore`, and the shared test runs on both
-  stores.)
+  stores. The seeder also writes `AGENTS.md` and `preferences.json` by
+  moving a new file over the name, and installs skills only into a real
+  folder inside its home, so it never writes through a link either.)
 - For packaging (plan 2E): a trimmed runtime image needs the `java.sql`
   module; a shrinker must keep `org.sqlite.**` and the driver's service file;
   `org.sqlite.tmpdir` can move the native library out of `%TEMP%`; sqlite-jdbc
