@@ -1,5 +1,50 @@
 # Progress
 
+### Session store for the desktop node (`:store-jvm`) — 2026-12-07
+
+- New JVM modules `:store-jvm` (`JvmSessionStore`, SQLite through sqlite-jdbc
+  3.54.1.0) and `:store-testkit` (the shared `SessionStore` tests). `:core`
+  gains `ChatMeta` and `ChatMetaStore`. See `docs/ARCHITECTURE.md`. The phone
+  app does not use the new store.
+- `gradlew.bat :core:test :store-jvm:test :workspace:testDebugUnitTest
+  :app:assembleDevDebug :app:lintDevDebug --no-daemon` passed: core 1078,
+  store-jvm 58, workspace 76 (15 skipped: 14 as before, plus the shared
+  link test below). `git diff --check` clean.
+- Together with the stage 1 branches (the three entries below), on the
+  integration branch: `gradlew.bat :core:test :store-jvm:test
+  :workspace:testDebugUnitTest :remote:test :ui-logic:test :engine-codex:test
+  :engine-claude:test :mcp-loopback:test :app:testDevDebugUnitTest
+  :app:assembleDevDebug :app:lintDevDebug --no-daemon` passed: core 1078,
+  store-jvm 58, workspace 76 (15 skipped), remote 196 (7 skipped), ui-logic 94,
+  engine-codex 74, engine-claude 128, mcp-loopback 15, app 123.
+- Found while testing, in the phone's store: `LocalSessionStore` deletes a
+  chat's folder with `File.deleteRecursively()`, which follows directory
+  links. The shared test for it fails there ("The file the link points to was
+  deleted") and is `@Ignore`d on the phone's store until that is fixed.
+- Gaps: run on Windows only; the file lock and the link handling were not run
+  on Linux or macOS. No real engine wrote to this store. Nothing reads it yet.
+
+### Stage 1 of the desktop work, the full gate — 2026-12-07
+
+- On the stage 1 branch (the three entries below): `gradlew.bat test
+  assembleDevRelease assembleDevDebugAndroidTest :voice:lintDebug
+  :app:lintDevDebug --no-daemon --continue` passed on the second run, with
+  `python -m unittest tools.test_prepare_runtime` and a clean
+  `git diff --check`.
+- The first run failed in `:remote:test` only: two `CodexRelayHostTest` tests
+  ("Relay condition timed out"; `expected:<[X]> but was:<[E -1]>`). The
+  branch changes nothing they touch. `:remote:test` alone passed twice (196
+  tests, 7 skipped) and the whole gate passed when run again. These tests
+  start child processes with short waits; they failed while a full build
+  shared the machine.
+- Gaps: the relay tests are sensitive to load and can fail a full gate; the
+  cause was not looked for. Nothing here was installed or run on a phone.
+- Found in old code and not fixed here: `SshLink.kt` calls
+  `ByteArrayOutputStream.toString(Charset)` and `PanelState.kt` calls
+  `URLEncoder.encode(String, Charset)`. Both are Android API 33 and `minSdk`
+  is 30, so they would throw on Android 11 and 12. No check in CI looks at
+  the API level of the JVM modules that go into the APK.
+
 ### Presentation logic in `:ui-logic` — 2026-12-07
 
 - New JVM module `:ui-logic` holds the pure chat presentation logic and its

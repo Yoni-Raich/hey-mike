@@ -1,5 +1,47 @@
 # Architecture
 
+### A session store for the desktop node — 2026-12-07
+
+`:store-jvm` holds `JvmSessionStore`, the chats of a Mike node that runs on a
+computer. It implements `:core`'s `SessionStore`, like the phone's
+`LocalSessionStore`, over one SQLite file through `sqlite-jdbc`. Nothing in the
+phone app uses it yet; the desktop node (plan 2C) will.
+
+- Under the store's root: `mike.db`, its lock `mike.lock`, and one private
+  folder per chat, `chats/<id>/workspace`. The caller chooses the root; the
+  desktop node will use `%LOCALAPPDATA%\HeyMike\`.
+- The tables are the phone's, schema version 9, so a chat means the same on
+  both. One table is new, for what a desktop chat has and a phone chat does
+  not yet (`ChatMeta` in `:core`: pin and its order, plan mode, the project
+  folder, a pending model pick, seen-until, the signed permission level):
+  `CREATE TABLE IF NOT EXISTS chat_meta(session TEXT PRIMARY KEY REFERENCES
+  sessions(id) ON DELETE CASCADE, payload TEXT NOT NULL)`. The payload is JSON,
+  read field by field, so one field a build does not understand does not cost
+  the others.
+- A chat with a project folder works there (`workspace(id)` answers it). The
+  store never writes into a project folder and never deletes anything in one.
+  It refuses a project folder inside its own root. Deleting a chat removes its
+  private folder without following directory links: a recursive delete that
+  followed a Windows junction would have removed the user's project files.
+- One store per root. A second one, in this process or another, is refused
+  until the first closes. A closed store refuses every call.
+- WAL with `synchronous=NORMAL`: a power cut may lose the last moments of a
+  reply that was streaming, never the database. A message left `streaming` by
+  a process that died reads as `interrupted` at the next open.
+- `:store-testkit` holds `SessionStoreContract`, the tests of a `SessionStore`.
+  Both stores run them: `:store-jvm:test` on the JVM and
+  `:workspace:testDebugUnitTest` (Robolectric) for the phone's.
+- Known and not done: `:core` still writes a chat's images and trace
+  artifacts into `workspace(id)`, which for a project chat is the user's
+  folder. Plan 2C adds `SessionStore.privateFolder(id)` and moves those two
+  writers. The phone's `LocalSessionStore` deletes with
+  `File.deleteRecursively()`, which follows directory links; the shared test
+  for that is ignored on the phone's store until it is fixed.
+- For packaging (plan 2E): a trimmed runtime image needs the `java.sql`
+  module; a shrinker must keep `org.sqlite.**` and the driver's service file;
+  `org.sqlite.tmpdir` can move the native library out of `%TEMP%`; sqlite-jdbc
+  (Apache-2.0) needs a NOTICE entry.
+
 ### Presentation logic shared by every UI — 2026-12-07
 
 `:ui-logic` (package `dev.androidagent.uilogic`) is a plain Kotlin JVM module
