@@ -131,7 +131,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.androidagent.app.ChatEngines
+import dev.androidagent.uilogic.ChatEngines
 import dev.androidagent.core.AgentCommand
 import dev.androidagent.core.AgentSkill
 import dev.androidagent.core.EngineKind
@@ -140,6 +140,9 @@ import dev.androidagent.core.RunPhase
 import dev.androidagent.core.RunState
 import dev.androidagent.core.VoicePhase
 import dev.androidagent.core.capabilities
+import dev.androidagent.uilogic.RLM
+import dev.androidagent.uilogic.rtlLineStarts
+import dev.androidagent.uilogic.runStatusLabel
 
 // The composer: one rounded field and one button that is voice while the
 // field is empty, send once there is text, and stop while the agent works.

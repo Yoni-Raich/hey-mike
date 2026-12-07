@@ -45,6 +45,11 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.util.UUID
+import dev.androidagent.uilogic.ChatEngines
+import dev.androidagent.uilogic.EngineChoices
+import dev.androidagent.uilogic.ModelChoice
+import dev.androidagent.uilogic.PcChats
+import dev.androidagent.uilogic.folderName
 
 class AgentViewModel(application: Application) : AndroidViewModel(application) {
     val graph = (application as AgentApplication).graph

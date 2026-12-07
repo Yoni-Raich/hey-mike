@@ -9,6 +9,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import dev.androidagent.uilogic.ActionsRow
+import dev.androidagent.uilogic.chatListRows
 
 /**
  * The chat list's Working line and the composer's main button, read from the

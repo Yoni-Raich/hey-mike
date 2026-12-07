@@ -23,6 +23,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
+import dev.androidagent.uilogic.PcProject
 
 /** Synthetic chats only: UI evidence without a real account or personal history. */
 class ChatLibraryUiTest {

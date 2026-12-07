@@ -64,6 +64,7 @@ import dev.androidagent.voice.AndroidRealtimeVoiceController
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.withLock
 import java.io.File
+import dev.androidagent.uilogic.ChatEngines
 
 class AgentApplication : Application(), AutomationHostOwner {
     lateinit var graph: AgentGraph

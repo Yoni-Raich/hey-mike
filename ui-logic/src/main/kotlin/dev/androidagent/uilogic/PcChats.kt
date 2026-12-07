@@ -1,4 +1,4 @@
-package dev.androidagent.app.ui
+package dev.androidagent.uilogic
 
 import dev.androidagent.core.ChatSession
 import dev.androidagent.core.EngineKind

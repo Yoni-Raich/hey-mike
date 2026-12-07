@@ -18,7 +18,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-package dev.androidagent.app.ui
+package dev.androidagent.uilogic
 
 import dev.androidagent.core.EngineEvent
 import dev.androidagent.core.SecretRedactor
@@ -37,7 +37,7 @@ import java.net.URLDecoder
  * so the one thing the user had to verify, who gets which message, was
  * percent-encoded JSON.
  */
-internal data class ApprovalSummary(
+data class ApprovalSummary(
     val headline: String,
     /** Label and value pairs, in display order. */
     val lines: List<Pair<String, String>>,
@@ -46,7 +46,7 @@ internal data class ApprovalSummary(
     val sendRecipient: String? = null,
 )
 
-internal fun EngineEvent.Approval.summary(): ApprovalSummary {
+fun EngineEvent.Approval.summary(): ApprovalSummary {
     fun detail(key: String) = (details[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
     if (method == "antigravity/request_permission") return ApprovalSummary(
         headline = "Allow Antigravity to use this computer tool?",

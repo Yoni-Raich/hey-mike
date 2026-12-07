@@ -79,7 +79,7 @@ dependencies {
     implementation(project(":connect-host"))
     implementation(project(":web"))
     implementation(project(":core")); implementation(project(":workspace")); implementation(project(":runtime"))
-    implementation(project(":engine-codex")); implementation(project(":engine-claude")); implementation(project(":mcp-loopback")); implementation(project(":adb")); implementation(project(":device-tools")); implementation(project(":overlay")); implementation(project(":voice")); implementation(project(":a11y")); implementation(project(":automations")); implementation(project(":remote"))
+    implementation(project(":engine-codex")); implementation(project(":engine-claude")); implementation(project(":mcp-loopback")); implementation(project(":adb")); implementation(project(":device-tools")); implementation(project(":overlay")); implementation(project(":voice")); implementation(project(":a11y")); implementation(project(":automations")); implementation(project(":remote")); implementation(project(":ui-logic"))
     implementation("androidx.core:core-ktx:1.15.0")
     // Dispatchers.Main. Declared here so no change in a library module can drop it.
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")

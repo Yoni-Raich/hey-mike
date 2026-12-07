@@ -76,6 +76,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.androidagent.core.ChatMessage
+import dev.androidagent.uilogic.RemoteActivityRow
+import dev.androidagent.uilogic.folderName
 
 // What Codex does on a computer, as one row. Each Codex item (a command, a
 // file change, a thought) arrives as its own `remote_activity` message named

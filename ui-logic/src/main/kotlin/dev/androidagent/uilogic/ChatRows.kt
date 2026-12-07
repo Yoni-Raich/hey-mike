@@ -18,13 +18,13 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-package dev.androidagent.app.ui
+package dev.androidagent.uilogic
 
 import dev.androidagent.core.AgentPanels
 import dev.androidagent.core.ChatMessage
 
 /** One row of the conversation: a message, or a run of device or computer actions folded together. */
-internal sealed interface ChatRow {
+sealed interface ChatRow {
     val key: String
 }
 
@@ -33,7 +33,7 @@ internal sealed interface ChatRow {
  * its turn, from after the user's prompt to the end, however many blocks the
  * activity between them split it into.
  */
-internal data class MessageRow(
+data class MessageRow(
     val message: ChatMessage,
     val copyText: String? = null,
     val showCopyAction: Boolean = false,
@@ -45,7 +45,7 @@ internal data class MessageRow(
  * Back-to-back tool messages. [live] while the run that produced them is
  * still going and nothing has been said since.
  */
-internal data class ActionsRow(val steps: List<ChatMessage>, val live: Boolean) : ChatRow {
+data class ActionsRow(val steps: List<ChatMessage>, val live: Boolean) : ChatRow {
     // Keyed by the first step, so the row keeps its place and state as it grows.
     override val key: String get() = "actions-${steps.first().id}"
 }
@@ -54,7 +54,7 @@ internal data class ActionsRow(val steps: List<ChatMessage>, val live: Boolean) 
  * Back-to-back `remote_activity` messages: the commands, file changes and
  * thinking Codex did on a computer. [live] as for [ActionsRow].
  */
-internal data class RemoteActivityRow(val steps: List<ChatMessage>, val live: Boolean) : ChatRow {
+data class RemoteActivityRow(val steps: List<ChatMessage>, val live: Boolean) : ChatRow {
     override val key: String get() = "remote-${steps.first().id}"
 }
 
@@ -136,7 +136,7 @@ internal fun turnCopyTexts(messages: List<ChatMessage>): Map<String, String> {
 }
 
 /** What the "Suggest workflows" chip sends. Visible as the user's message, so the model's answer reads in context. */
-internal const val SUGGEST_WORKFLOWS_PROMPT =
+const val SUGGEST_WORKFLOWS_PROMPT =
     "Suggest workflows from this chat: read the workflows skill, look at what you just did on the " +
         "phone, and propose up to 3 workflows worth saving — a name, what it does, and which values " +
         "should be parameters. Write and test one only after I pick it."
@@ -157,7 +157,7 @@ private const val MIN_ACTIONS_FOR_SUGGESTION = 4
  * saved workflow would have saved turns. A question answered in words, or a
  * run that was itself one workflow call, offers nothing.
  */
-internal fun offersWorkflowSuggestion(messages: List<ChatMessage>, running: Boolean): Boolean {
+fun offersWorkflowSuggestion(messages: List<ChatMessage>, running: Boolean): Boolean {
     if (running) return false
     val last = messages.lastOrNull() ?: return false
     if (!last.role.equals("assistant", ignoreCase = true) || !last.state.equals("complete", ignoreCase = true)) return false
@@ -169,14 +169,14 @@ internal fun offersWorkflowSuggestion(messages: List<ChatMessage>, running: Bool
     return actions >= MIN_ACTIONS_FOR_SUGGESTION
 }
 
-internal fun actionsLabel(count: Int, live: Boolean): String = when {
+fun actionsLabel(count: Int, live: Boolean): String = when {
     live -> if (count > 0) "Working on your phone · $count" else "Working on your phone"
     count == 1 -> "1 action on your phone"
     else -> "$count actions on your phone"
 }
 
 /** The tool a stored tool message came from; it is saved as "name: result". */
-internal fun toolNameOf(message: ChatMessage): String = message.text.substringBefore(':').trim()
+fun toolNameOf(message: ChatMessage): String = message.text.substringBefore(':').trim()
 
 private val TOOL_ACTIONS = mapOf(
     // tool name to (done, in progress)
@@ -204,14 +204,14 @@ private val TOOL_ACTIONS = mapOf(
 )
 
 /** "read_ui" as a finished step: "Read the screen". Unknown tools read as their name. */
-internal fun toolStepLabel(name: String): String =
+fun toolStepLabel(name: String): String =
     TOOL_ACTIONS[toolKey(name)]?.first ?: plainName(name)
 
 /**
  * The run status as the composer shows it. The coordinator reports a tool by
  * its name ("read ui"); anything else it reports is already a sentence.
  */
-internal fun runStatusLabel(status: String): String =
+fun runStatusLabel(status: String): String =
     TOOL_ACTIONS[toolKey(status)]?.second ?: status
 
 private fun toolKey(name: String): String = name.trim().lowercase().replace(' ', '_')
@@ -220,20 +220,20 @@ private fun plainName(name: String): String =
     name.trim().replace('_', ' ').replaceFirstChar { it.uppercase() }.ifEmpty { "Device action" }
 
 private val RTL_LETTER = Regex("[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]")
-internal const val RLM = '\u200F'
+const val RLM = '\u200F'
 
 /** True when [text] holds any Hebrew or Arabic letter. */
 internal fun containsRtl(text: String): Boolean = RTL_LETTER.containsMatchIn(text)
 
 /** True when the last line of [text] reads right to left: the side the reader's eye ends on. */
-internal fun endsRtl(text: String): Boolean = containsRtl(text.trimEnd().substringAfterLast('\n'))
+fun endsRtl(text: String): Boolean = containsRtl(text.trimEnd().substringAfterLast('\n'))
 
 /**
  * Any line with a Hebrew or Arabic letter reads right to left, even when it
  * starts with Latin ("Yoni Raich (את/ה)"). Text is laid out by its first strong
  * character, so such lines get an invisible right-to-left mark in front.
  */
-internal fun withRtlLines(text: String): String =
+fun withRtlLines(text: String): String =
     text.lines().joinToString("\n") { line ->
         if (containsRtl(line) && !line.startsWith(RLM)) "$RLM$line" else line
     }
@@ -243,7 +243,7 @@ internal fun withRtlLines(text: String): String =
  * holds a Hebrew or Arabic letter. The composer uses it to show the marks
  * without writing them into the draft.
  */
-internal fun rtlLineStarts(text: String): List<Int> {
+fun rtlLineStarts(text: String): List<Int> {
     val starts = mutableListOf<Int>()
     var lineStart = 0
     for (line in text.split('\n')) {
@@ -260,7 +260,7 @@ private val LIST_ITEM = Regex("^(\\s*(?:[-*+]|\\d+[.)])\\s+)(.*)$")
  * block: its all-Latin items ("Team Standup") get a right-to-left mark so they
  * stay on the same side as their neighbours. Code blocks are left alone.
  */
-internal fun keepListsTogether(markdown: String): String {
+fun keepListsTogether(markdown: String): String {
     val lines = markdown.lines().toMutableList()
     var inFence = false
     var index = 0
@@ -293,7 +293,7 @@ private val RTL_WORD_THEN_NUMBER = Regex("(?<=[֐-׿؀-ۿ]) (?=\\d)")
  * Only lines with an RTL letter change, and never code: a fenced block or an
  * inline span keeps its spaces.
  */
-internal fun bindNumbersToLabels(markdown: String): String {
+fun bindNumbersToLabels(markdown: String): String {
     var inFence = false
     return markdown.lines().joinToString("\n") { line ->
         if (line.trimStart().startsWith("```")) inFence = !inFence
@@ -315,7 +315,7 @@ internal fun bindNumbersToLabels(markdown: String): String {
  * chat whose children still worked showed a Working line under the last
  * message beside a composer offering Send.
  */
-internal data class ChatRunView(
+data class ChatRunView(
     /** A run shows for this chat: its own, or its children's on its behalf. */
     val busy: Boolean,
     /** This chat's own run is going; its trailing actions read as live. */
@@ -324,26 +324,13 @@ internal data class ChatRunView(
     val statusLine: Boolean,
 )
 
-/** A voice call in this chat, or one not tied to any chat. */
-internal fun voiceHere(state: AgentUiState): Boolean =
-    state.voiceState.active && (state.voiceSessionId == null || state.voiceSessionId == state.activeSessionId)
-
-internal fun chatRunView(state: AgentUiState): ChatRunView {
-    val run = state.runState
-    val busy = run.active && run.sessionId != null && run.sessionId == state.activeSessionId
-    // A child's work is this chat's only on its behalf: the composer row
-    // reports it, with its own Stop, outside the conversation.
-    val own = busy && !run.delegated
-    return ChatRunView(busy = busy, ownRun = own, statusLine = own && !voiceHere(state))
-}
-
 /**
  * The rows the chat list draws. An agent message still empty is never drawn:
  * while the run works the Working line stands in for it, and once the run is
  * over an empty "streaming" message is only a leftover, which used to draw a
  * Working orb of its own under the final answer.
  */
-internal fun chatListRows(messages: List<ChatMessage>, view: ChatRunView): List<ChatRow> =
+fun chatListRows(messages: List<ChatMessage>, view: ChatRunView): List<ChatRow> =
     chatRows(messages.filterNot(::isEmptyStreamingReply), view.ownRun)
 
 private fun isEmptyStreamingReply(message: ChatMessage): Boolean =
@@ -354,7 +341,7 @@ private fun isEmptyStreamingReply(message: ChatMessage): Boolean =
  * any other message. The panel is gone for good: the receipt has no fields
  * and no buttons, so nothing in it can be sent.
  */
-internal fun expiredPanelNote(message: ChatMessage): String? {
+fun expiredPanelNote(message: ChatMessage): String? {
     if (!message.role.equals("assistant", true)) return null
     return when (message.state) {
         AgentPanels.EXPIRED -> "Expired, not sent."
@@ -364,4 +351,4 @@ internal fun expiredPanelNote(message: ChatMessage): String? {
 }
 
 /** True when an expired panel's receipt mirrors: its title holds a Hebrew or Arabic letter. */
-internal fun expiredReceiptRtl(title: String): Boolean = containsRtl(title)
+fun expiredReceiptRtl(title: String): Boolean = containsRtl(title)
