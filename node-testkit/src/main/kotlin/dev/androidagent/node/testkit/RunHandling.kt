@@ -31,7 +31,9 @@ import dev.androidagent.node.ComposerBlock
 import dev.androidagent.node.ComposerState
 import dev.androidagent.node.Delivery
 import dev.androidagent.node.DeliveryForce
+import dev.androidagent.node.HelperStatus
 import dev.androidagent.node.IntentResult
+import dev.androidagent.node.LimitStage
 import dev.androidagent.node.MessageRole
 import dev.androidagent.node.QueueHoldReason
 import dev.androidagent.node.QueuedItem
@@ -42,7 +44,9 @@ import dev.androidagent.node.RunView
 import dev.androidagent.node.SendQueuedNow
 import dev.androidagent.node.Submit
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /** The statuses of a live run; for them `statusSince` is when the run started. */
@@ -100,18 +104,26 @@ private fun ScriptedNode.sendMessage(chatId: String, text: String, steered: Bool
     }
 }
 
-/** With [ScriptedNode.autoReply] and a scope, play the script it returns as the turn of [text]. Runs under the lock. */
+/**
+ * With [ScriptedNode.autoReply] and an active scope, play the script it returns as the turn of
+ * [text]. A scope that is no longer active starts nothing, so the chat is not left STARTING.
+ * Runs under the lock.
+ */
 private fun ScriptedNode.startAutoReply(chatId: String, text: String) {
     val scope = scope ?: return
-    if (chatId in playing) return
+    if (!scope.isActive || chatId in playing) return
     val script = autoReply?.invoke(chatId, text) ?: return
     launched += startRun(chatId, script, scope).job
 }
 
-/** After a run completed: when the node answers by itself and the queue is free, send its first item. Runs under the lock. */
+/**
+ * When the node answers by itself and the chat is idle with a free queue, send the queue's
+ * first item: after a run completed, after `ResumeQueue`. Runs under the lock.
+ */
 internal fun ScriptedNode.sendNextQueued(chatId: String) {
     val chat = chatFlows[chatId]?.value ?: return
-    if (scope == null || autoReply == null || chat.run.result != RunResult.COMPLETED || chat.queueHeld) return
+    val scope = scope ?: return
+    if (!scope.isActive || autoReply == null || chat.run.live || chat.queueHeld || !chat.composer.canSubmit || chat.limit?.stop != null) return
     val item = chat.queued.firstOrNull() ?: return
     sendItem(chatId, item, steered = false)
     startAutoReply(chatId, item.text)
@@ -148,6 +160,8 @@ internal fun ScriptedNode.stopChat(chatId: String) {
     updateChat(chatId, create = false) { stopping(it) }
     val run = playing[chatId]
     if (run != null) {
+        // The run's own coroutine finishes this stop; a settle left from before must not.
+        settleJobs.remove(chatId)?.cancel()
         run.stopRequested = true
         run.steps?.cancel()
     } else {
@@ -155,25 +169,48 @@ internal fun ScriptedNode.stopChat(chatId: String) {
     }
 }
 
-/** With a scope, finish what waits in [chatId] after the settle time. Runs under the lock. */
+/**
+ * With an active scope, finish what waits in [chatId] after the settle time. A chat has one
+ * such job: a new one replaces the old. Runs under the lock.
+ */
 internal fun ScriptedNode.settleLater(chatId: String) {
+    settleJobs.remove(chatId)?.cancel()
     val scope = scope ?: return
-    launched += scope.launch(start = CoroutineStart.LAZY) {
+    if (!scope.isActive) return
+    val job = scope.launch(start = CoroutineStart.LAZY) {
         delay(settleMillis)
-        settle(chatId)
+        val self = coroutineContext[Job]
+        locked {
+            if (settleJobs[chatId] === self) {
+                settleJobs.remove(chatId)
+                settleChat(chatId, by = null)
+            }
+        }
+    }
+    settleJobs[chatId] = job
+    launched += job
+}
+
+/** With a scope, schedule the settle of every chat that waits for one: a stop under way, a compact. Runs under the lock. */
+internal fun ScriptedNode.settleWaitingChats() {
+    for ((chatId, flow) in chatFlows) {
+        val chat = flow.value
+        val stopping = chat.run.stage == RunStage.STOPPING && chat.run.stopConfirmed != false && chatId !in playing
+        if (stopping || chat.compactingSince != null) settleLater(chatId)
     }
 }
 
 /**
  * Finish what waits in [chatId]: a stop, a compact. [by] is the run whose own coroutine calls
- * this; any other playing run of the chat is ended. Runs under the lock.
+ * this; any other playing run of the chat is ended. A stop is found by the run's stage, never
+ * by the status, which an earlier status can hide. Runs under the lock.
  */
 internal fun ScriptedNode.settleChat(chatId: String, by: PlayingRun?) {
     val chat = chatFlows[chatId]?.value ?: return
     if (chat.compactingSince != null) {
         updateChat(chatId, create = false) { it.copy(compactingSince = null, composer = it.composer.unblocked(ComposerBlock.COMPACTING)) }
     }
-    if (chat.summary?.status != ChatStatus.STOPPING || chat.run.stage != RunStage.STOPPING) return
+    if (chat.run.stage != RunStage.STOPPING || chat.run.stopConfirmed == false) return
     if (stopConfirms) {
         endStop(chatId, RunResult.STOPPED, by)
     } else {
@@ -275,49 +312,95 @@ internal fun ScriptedNode.compact(intentId: String, chatId: String): IntentResul
 
 // ---- Statuses and composers ----
 
+/** The statuses a card shows; a helper that waits for the user shows one of them on its parent. */
+private val CARD_STATUSES = setOf(ChatStatus.NEEDS_APPROVAL, ChatStatus.NEEDS_ANSWER, ChatStatus.NEEDS_PANEL)
+
 /**
- * Show [status], or the status declared earlier in [ChatStatus] that the chat's cards or held
- * queue call for: when more than one applies, the first wins. Sets `statusSince` as the
- * contract says and clears `fromHelper`, since the fake's statuses come from the chat's own run.
+ * Show [status], or the status declared earlier in [ChatStatus] that the chat's cards, its held
+ * queue or a helper that waits for the user call for: when more than one applies, the first
+ * wins, and the chat's own need wins a tie with a helper's. `fromHelper` is true when the
+ * helper's need is what shows. Sets `statusSince` as the contract says.
  */
 internal fun ScriptedNode.withStatus(chat: ChatState, status: ChatStatus, detail: String? = null): ChatState {
-    val shown = listOfNotNull(
+    val own = listOfNotNull(
         status,
         ChatStatus.NEEDS_APPROVAL.takeIf { chat.run.approval != null },
         ChatStatus.NEEDS_ANSWER.takeIf { chat.run.question != null },
         ChatStatus.NEEDS_PANEL.takeIf { chat.run.panel != null },
         ChatStatus.QUEUE_HELD.takeIf { chat.queueHeld && chat.queued.isNotEmpty() },
     ).minBy { it.ordinal }
+    val need = helperNeed(chat)
+    val fromHelper = need != null && need.first.ordinal < own.ordinal
+    val shown = if (fromHelper) need!!.first else own
     val now = clock()
     return chat.summarized { summary ->
-        val same = summary.status == shown && !summary.fromHelper
+        val same = summary.status == shown && summary.fromHelper == fromHelper
         summary.copy(
             status = shown,
-            statusDetail = if (shown == status) detail else summary.statusDetail.takeIf { same },
+            statusDetail = when {
+                fromHelper -> need!!.second ?: summary.statusDetail.takeIf { same }
+                shown == status -> detail
+                else -> summary.statusDetail.takeIf { same }
+            },
             statusSince = when {
                 shown in RUN_STATUSES -> chat.run.startedAt ?: now
                 same -> summary.statusSince
                 else -> now
             },
-            fromHelper = false,
+            fromHelper = fromHelper,
         )
+    }
+}
+
+/**
+ * The need of the chat's helpers that wait for the user, and its detail: the card status of a
+ * helper's own chat when it has one, else `NEEDS_ANSWER`; the earliest declared wins.
+ */
+private fun ScriptedNode.helperNeed(chat: ChatState): Pair<ChatStatus, String?>? =
+    chat.helpers.filter { it.status == HelperStatus.WAITING_FOR_USER }.map { helper ->
+        val own = helper.chatId?.let { chatFlows[it]?.value?.summary }
+        val status = own?.status?.takeIf { it in CARD_STATUSES } ?: ChatStatus.NEEDS_ANSWER
+        status to own?.statusDetail.takeIf { own?.status == status }
+    }.minByOrNull { it.first.ordinal }
+
+/**
+ * The status of the chat's own run, its limit stop and the result of its last run, before
+ * cards, a held queue and helpers have their say.
+ */
+internal fun ownStatus(chat: ChatState): ChatStatus {
+    val run = chat.run
+    val stop = chat.limit?.stop
+    return when {
+        run.stage == RunStage.STARTING -> ChatStatus.STARTING
+        run.stage == RunStage.STOPPING -> if (run.stopConfirmed == false) ChatStatus.STOP_UNCONFIRMED else ChatStatus.STOPPING
+        run.live -> ChatStatus.WORKING
+        stop != null -> if (stop.stage == LimitStage.WAITING) ChatStatus.WAITING_FOR_RESET else ChatStatus.LIMIT_REACHED
+        else -> when (run.result) {
+            RunResult.COMPLETED -> ChatStatus.DONE
+            RunResult.STOPPED, RunResult.UNCERTAIN -> ChatStatus.STOPPED
+            RunResult.FAILED -> ChatStatus.FAILED
+            RunResult.UNKNOWN, null -> ChatStatus.IDLE
+        }
     }
 }
 
 /** After items left the queue: an empty queue is no longer held, and `QUEUE_HELD` gives way. */
 internal fun ScriptedNode.unheldIfEmpty(chat: ChatState): ChatState = if (chat.queued.isEmpty() && chat.queueHeld) unheld(chat) else chat
 
-/** The queue's hold and its reason cleared, and the status it called for gone. */
+/**
+ * The queue's hold and its reason cleared, and the status it called for gone. Decided by the
+ * hold itself, not by the status, which an earlier status can hide.
+ */
 internal fun ScriptedNode.unheld(chat: ChatState): ChatState {
+    if (!chat.queueHeld) return chat
     val free = chat.copy(queued = chat.queued.map { it.copy(held = false) }, queueHeld = false, queueHoldReason = null)
-    if (chat.summary?.status != ChatStatus.QUEUE_HELD) return free
-    val status = when {
-        !chat.run.live -> ChatStatus.STOPPED
-        chat.run.stage == RunStage.STARTING -> ChatStatus.STARTING
-        chat.run.stage == RunStage.STOPPING -> ChatStatus.STOPPING
-        else -> ChatStatus.WORKING
-    }
-    return withStatus(free, status)
+    return withStatus(free, ownStatus(free), chat.summary?.statusDetail.takeIf { chat.summary?.status == ownStatus(free) })
+}
+
+/** The chat's queue held, as `StopAll` holds it: every item held, the reason STOPPED. */
+internal fun ScriptedNode.held(chat: ChatState): ChatState {
+    val next = chat.copy(queued = chat.queued.map { it.copy(held = true) }, queueHeld = true, queueHoldReason = QueueHoldReason.STOPPED)
+    return withStatus(next, ownStatus(next), chat.summary?.statusDetail.takeIf { chat.summary?.status == ownStatus(next) })
 }
 
 internal fun ComposerState.idle(): ComposerState =

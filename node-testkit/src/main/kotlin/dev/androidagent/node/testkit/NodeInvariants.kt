@@ -27,6 +27,8 @@ import dev.androidagent.node.ChatStatus
 import dev.androidagent.node.ComposerBlock
 import dev.androidagent.node.ContractJson
 import dev.androidagent.node.Delivery
+import dev.androidagent.node.DeliveryForce
+import dev.androidagent.node.HelperStatus
 import dev.androidagent.node.NodeState
 import dev.androidagent.node.RunStage
 import dev.androidagent.node.inProgress
@@ -49,11 +51,12 @@ private val RUN_STATUSES = setOf(ChatStatus.STARTING, ChatStatus.WORKING, ChatSt
 /**
  * What is wrong with these states, one English sentence each; empty when nothing is.
  *
- * [chats] are the node's chats, as [dev.androidagent.node.MikeNode.chat] gives them at the
- * same moment as [node]. Every rule is one the contract's KDoc states, so it holds for a real
- * node as much as for [ScriptedNode]. A chat with `fromHelper` is not checked against its own
- * run, since its status comes from a helper; a chat that is `loading` and has no summary yet is
- * checked only for what it has.
+ * [chats] are the node's chats, as [dev.androidagent.node.MikeNode.chat] gives them. Every
+ * rule is one the contract's KDoc states, so it holds for a real node as much as for
+ * [ScriptedNode]. The rules that compare [node] with [chats] hold only for values read at the
+ * same instant: a caller that reads them apart checks once the node has gone quiet. A chat
+ * with `fromHelper` is not asked to hold the card its status names, since that card is a
+ * helper's; a chat that is `loading` and has no summary yet is checked only for what it has.
  */
 fun nodeViolations(node: NodeState, chats: Collection<ChatState>): List<String> {
     val out = mutableListOf<String>()
@@ -91,6 +94,9 @@ private fun chatViolations(chat: ChatState): List<String> {
     chat.messages.groupBy { it.id }.filterValues { it.size > 1 }.keys.forEach { out += "The chat $id holds two messages with the id $it." }
     chat.queued.filter { it.chatId != id }.forEach { out += "The chat $id queues the item ${it.id} of the chat ${it.chatId}." }
     if (chat.queueHeld != (chat.queueHoldReason != null)) out += "The chat $id has queueHeld ${chat.queueHeld} but queueHoldReason ${chat.queueHoldReason}."
+    chat.queued.filter { it.held != chat.queueHeld }.forEach { out += "The chat $id has queueHeld ${chat.queueHeld} but its item ${it.id} has held ${it.held}." }
+    if (chat.composer.blocked == ComposerBlock.COMPACTING && chat.compactingSince == null) out += "The composer of $id is blocked by COMPACTING with no compact under way."
+    if (chat.compactingSince != null && chat.composer.blocked == null) out += "The chat $id is compacting but its composer is not blocked."
     if (chat.run.live && chat.run.result != null) out += "The chat $id has a live run with a result."
     out += composerViolations(chat)
     val summary = chat.summary ?: return out
@@ -103,15 +109,24 @@ private fun chatViolations(chat: ChatState): List<String> {
         out += "The chat $id is $status without a limit stop."
     }
     if (status == ChatStatus.QUEUE_HELD && (!chat.queueHeld || chat.queued.isEmpty())) out += "The chat $id is QUEUE_HELD without a held queue that holds items."
-    if (summary.folder?.missing == true && chat.composer.blocked != ComposerBlock.FOLDER_MISSING) {
-        out += "The chat $id has a missing folder but its composer is not blocked by FOLDER_MISSING."
+    if (summary.folder?.missing == true && chat.composer.blocked == null) out += "The chat $id has a missing folder but its composer is not blocked."
+    if (chat.composer.blocked == ComposerBlock.FOLDER_MISSING && summary.folder?.missing != true) {
+        out += "The composer of $id is blocked by FOLDER_MISSING but the chat's folder is not missing."
     }
-    if (!summary.fromHelper) out += runViolations(chat, status)
+    if (summary.helperCount != chat.helpers.size) out += "The chat $id counts ${summary.helperCount} helpers but has ${chat.helpers.size}."
+    if (summary.fromHelper && chat.helpers.none { it.status == HelperStatus.WAITING_FOR_USER }) {
+        out += "The chat $id shows a helper's need but no helper waits for the user."
+    }
+    out += runViolations(chat, status, summary.fromHelper)
     return out
 }
 
-/** The status against the chat's own run, its cards and its queue. When more than one status applies, the one declared first wins. */
-private fun runViolations(chat: ChatState, status: ChatStatus): List<String> {
+/**
+ * The status against the chat's own run, its cards and its queue. When more than one status
+ * applies, the one declared first wins. With [fromHelper] the card the status names is a
+ * helper's, so only the rule that the chat holds that card is left out.
+ */
+private fun runViolations(chat: ChatState, status: ChatStatus, fromHelper: Boolean): List<String> {
     val id = chat.chatId
     val run = chat.run
     val out = mutableListOf<String>()
@@ -123,9 +138,14 @@ private fun runViolations(chat: ChatState, status: ChatStatus): List<String> {
     if (run.stage == RunStage.STARTING && status != ChatStatus.STARTING && !shows(ChatStatus.STARTING)) out += "The chat $id has a starting run but is $status."
     if (run.stage == RunStage.STOPPING && status != ChatStatus.STOPPING && !shows(ChatStatus.STARTING)) out += "The chat $id has a stopping run but is $status."
     if (status in RUN_STATUSES && chat.summary?.statusSince != run.startedAt) out += "The chat $id is $status but statusSince is not when its run started."
-    if (status == ChatStatus.NEEDS_APPROVAL && run.approval == null) out += "The chat $id is NEEDS_APPROVAL without an approval."
-    if (status == ChatStatus.NEEDS_ANSWER && run.question == null) out += "The chat $id is NEEDS_ANSWER without a question."
-    if (status == ChatStatus.NEEDS_PANEL && run.panel == null) out += "The chat $id is NEEDS_PANEL without a panel."
+    if (!fromHelper) {
+        if (status == ChatStatus.NEEDS_APPROVAL && run.approval == null) out += "The chat $id is NEEDS_APPROVAL without an approval."
+        if (status == ChatStatus.NEEDS_ANSWER && run.question == null) out += "The chat $id is NEEDS_ANSWER without a question."
+        if (status == ChatStatus.NEEDS_PANEL && run.panel == null) out += "The chat $id is NEEDS_PANEL without a panel."
+    }
+    val unconfirmed = run.stage == RunStage.STOPPING && run.stopConfirmed == false
+    if (status == ChatStatus.STOP_UNCONFIRMED && !unconfirmed) out += "The chat $id is STOP_UNCONFIRMED but its run is ${run.stage} with stopConfirmed ${run.stopConfirmed}."
+    if (unconfirmed && !shows(ChatStatus.STOP_UNCONFIRMED)) out += "The chat $id has a stop that is not confirmed but is $status."
     if (run.approval != null && !shows(ChatStatus.NEEDS_APPROVAL)) out += "The chat $id has an approval waiting but is $status."
     if (run.question != null && !shows(ChatStatus.NEEDS_ANSWER)) out += "The chat $id has a question waiting but is $status."
     if (run.panel != null && !shows(ChatStatus.NEEDS_PANEL)) out += "The chat $id has a panel waiting but is $status."
@@ -144,8 +164,9 @@ private fun composerViolations(chat: ChatState): List<String> {
     if (run.stage == RunStage.STOPPING && (composer.canStop || Delivery.STEER in composer.choices)) out += "The composer of $id can stop or steer a stopping run."
     if (composer.canStop && !run.live) out += "The composer of $id can stop with no live run."
     if (composer.blocked != null && composer.canSubmit) out += "The composer of $id is blocked by ${composer.blocked} but can submit."
-    if (composer.forced != null && !(run.live && composer.choices.size == 1)) out += "The composer of $id gives a forced delivery without a live run offering one choice."
-    if (composer.forced == null && run.live && composer.choices.size == 1) out += "The composer of $id offers one choice for a live run without saying why."
+    if (composer.forced != null && composer.choices.size != 1) out += "The composer of $id gives a forced delivery with ${composer.choices.size} choices."
+    if (composer.forced == DeliveryForce.RUN_STARTING && run.stage != RunStage.STARTING) out += "The composer of $id says the run is starting but its run is ${run.stage}."
+    if (composer.forced == DeliveryForce.STOPPING && run.stage != RunStage.STOPPING) out += "The composer of $id says the run is stopping but its run is ${run.stage}."
     if (composer.answersRequest && run.question == null && run.approval == null) out += "The composer of $id answers a request when none waits."
     return out
 }

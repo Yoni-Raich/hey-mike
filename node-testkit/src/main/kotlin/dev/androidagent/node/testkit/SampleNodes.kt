@@ -116,8 +116,8 @@ object SampleNodes {
 
     /**
      * [busy], answering by itself in [scope]: a turn sent to an idle chat thinks, shows one
-     * step and streams a short reply, and a stop or a compact settles after a moment. For
-     * running the UI on sample data.
+     * step and streams a short reply, and a stop or a compact settles after a moment, the
+     * sample chat that starts STOPPING included. For running the UI on sample data.
      */
     fun live(scope: CoroutineScope): ScriptedNode = busyNode(scope).apply {
         autoReply = { _, _ ->
@@ -164,6 +164,8 @@ object SampleNodes {
         )
         val node = ScriptedNode(info, state, clock = { NOW }, scope = scope, settleMillis = if (scope == null) 0 else 1_500)
         for (chat in SampleChats.busy()) node.setChat(chat.chatId) { chat }
+        // A sample chat that starts STOPPING finishes its stop, as a live node's would.
+        if (scope != null) node.locked { node.settleWaitingChats() }
         return node
     }
 

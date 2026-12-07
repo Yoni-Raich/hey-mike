@@ -86,14 +86,21 @@ import java.io.File
  *   start. When the stop finishes the run ends `STOPPED`, the queue is held (`QUEUE_HELD`
  *   while it holds items), or, with [stopConfirms] false, the chat is left
  *   `STOP_UNCONFIRMED`. `CheckStop` ends an unconfirmed stop once [stopConfirms] is true;
- *   `ForceStop` ends a stopping run as `UNCERTAIN`. A stop of a chat with no live run
- *   changes nothing; `StopAll` stops every live run. When any run ends, a pending model pick
- *   becomes the current one.
+ *   `ForceStop` ends a stopping run as `UNCERTAIN`. A stop is found by the run's stage and
+ *   its `stopConfirmed` mark, never by the status, which an earlier status can hide. A stop
+ *   of a chat with no live run changes nothing; `StopAll` stops every live run and holds the
+ *   queue of every chat that has queued items, idle ones included. When any run ends, a
+ *   pending model pick becomes the current one.
+ * - Statuses follow the contract's precedence: a card, a held queue, or a helper in
+ *   `helpers` that waits for the user can hide the run's own status; `fromHelper` is true
+ *   when a helper's need is what shows. A chat has at most one pending settle; [settle],
+ *   a new stop or compact, and [removeChat] cancel the old one.
  * - `Submit`: while a question waits it answers it. A `/` text whose first word is a listed
  *   command adds no message (`/compact` compacts). Otherwise it follows `composer.delivery`
  *   for AUTO: SEND appends a user message, STEER one marked `steered`, QUEUE adds a queued
- *   item. With [autoReply] and a [scope], a SEND, and a queued item when a run completes,
- *   start the script [autoReply] returns.
+ *   item. With [autoReply] and an active [scope], a SEND, and the first queued item when a
+ *   run completes or `ResumeQueue` frees an idle chat's queue, start the script [autoReply]
+ *   returns.
  * - `AnswerApproval`, `AnswerQuestion` and `AnswerPanel` clear the card. With a playing
  *   script, the script goes on, and a DENY appends a note and ends the run as `DONE`: a deny
  *   also ends a waiting script. Without one, the run ends: `DONE` with `unread = false`, or
@@ -141,10 +148,14 @@ class ScriptedNode(
     internal val playing = HashMap<String, PlayingRun>()
     /** Jobs made under the lock, started once it is released. */
     internal val launched = mutableListOf<Job>()
+    /** The one pending settle of each chat, in [scope]. */
+    internal val settleJobs = HashMap<String, Job>()
     /** The text of the last `WriteMemoryProfile`. */
     internal var memoryText = ""
-    private val waitingRequests = MutableStateFlow<List<UiRequest>>(emptyList())
+    /** The pending requests, each with the number of the send that made it, so a request sent again is told apart. */
+    private val waitingRequests = MutableStateFlow<List<Pair<Long, UiRequest>>>(emptyList())
     private var sequence = 0L
+    private var requestSends = 0L
     /** Called under the lock after every change, for the tests of this module. */
     internal var onChange: (() -> Unit)? = null
 
@@ -175,18 +186,20 @@ class ScriptedNode(
     /**
      * What the node asks a UI to do. A request stays pending until `AcknowledgeRequest` names
      * it; every collector gets each pending request once, the ones pending when it starts first.
+     * A request sent again with the id of a pending one replaces it and reaches every collector
+     * again.
      */
     override val requests: Flow<UiRequest> = flow {
-        val sent = HashSet<String>()
+        val sent = HashSet<Long>()
         waitingRequests.collect { pending ->
-            sent.retainAll(pending.map { it.id }.toSet())
-            for (request in pending) if (sent.add(request.id)) emit(request)
+            sent.retainAll(pending.map { it.first }.toSet())
+            for ((send, request) in pending) if (sent.add(send)) emit(request)
         }
     }
 
     /** The requests not acknowledged yet, oldest first. */
     val pendingRequests: List<UiRequest>
-        get() = waitingRequests.value
+        get() = waitingRequests.value.map { it.second }
 
     /** Every intent received, in order, including ones refused. A repeated id is listed once. */
     val performed: List<Intent>
@@ -222,12 +235,14 @@ class ScriptedNode(
             publish(nodeState.value, emptyMap())
             chat.value = ChatState(chatId = chatId, gone = true)
             playing.remove(chatId)?.job?.cancel()
+            settleJobs.remove(chatId)?.cancel()
             onChange?.invoke()
         }
     }
 
     /**
      * Send [request] to the UIs through [requests]; it stays pending until acknowledged. A
+     * request with the id of a pending one takes its place and is delivered again. A
      * `SeedDraft` also sets that chat's draft and raises `draft.version`.
      */
     fun request(request: UiRequest) {
@@ -235,15 +250,22 @@ class ScriptedNode(
             if (request is UiRequest.SeedDraft && request.chatId in chatFlows) {
                 updateChat(request.chatId, create = false) { it.copy(draft = Draft(text = request.text, version = it.draft.version + 1)) }
             }
+            val entry = ++requestSends to request
             val waiting = waitingRequests.value
-            val index = waiting.indexOfFirst { it.id == request.id }
-            waitingRequests.value = if (index < 0) waiting + request else waiting.toMutableList().also { it[index] = request }
+            val index = waiting.indexOfFirst { it.second.id == request.id }
+            waitingRequests.value = if (index < 0) waiting + entry else waiting.toMutableList().also { it[index] = entry }
         }
     }
 
-    /** Finishes what waits for time in this chat: a stop, a compact. Does nothing when nothing waits. */
+    /**
+     * Finishes what waits for time in this chat: a stop, a compact. Does nothing when nothing
+     * waits. A settle that [scope] would do later is cancelled.
+     */
     fun settle(chatId: String) {
-        locked { settleChat(chatId, by = null) }
+        locked {
+            settleJobs.remove(chatId)?.cancel()
+            settleChat(chatId, by = null)
+        }
     }
 
     /** Runs before the default handling. Returning null lets the default handle the intent. Handlers run in the order given. */
@@ -331,7 +353,7 @@ class ScriptedNode(
     }
 
     internal fun acknowledge(requestId: String) {
-        waitingRequests.value = waitingRequests.value.filterNot { it.id == requestId }
+        waitingRequests.value = waitingRequests.value.filterNot { it.second.id == requestId }
     }
 
     internal fun updateChat(chatId: String, create: Boolean, change: (ChatState) -> ChatState): ChatState? = synchronized(lock) {

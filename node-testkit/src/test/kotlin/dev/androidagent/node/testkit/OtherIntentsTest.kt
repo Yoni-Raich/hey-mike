@@ -213,11 +213,26 @@ class OtherIntentsTest {
         val first = mutableListOf<UiRequest>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { node.requests.toList(first) }
         node.request(UiRequest.OpenChat("r3", "c"))
-        node.request(UiRequest.Notice("r2", "Hello"))
         assertEquals(listOf("r1", "r2", "r3"), first.map { it.id })
         val second = node.requests.take(3).toList()
         assertEquals(listOf("r1", "r2", "r3"), second.map { it.id })
         assertEquals(listOf("r1", "r2", "r3"), node.pendingRequests.map { it.id })
+    }
+
+    @Test
+    fun aRequestSentAgainReplacesThePendingOneAndIsDeliveredAgain() = runTest {
+        val node = ScriptedNode()
+        node.request(UiRequest.OpenSettings("r1", "general"))
+        node.request(UiRequest.Notice("r2", "Hello"))
+        val first = mutableListOf<UiRequest>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { node.requests.toList(first) }
+        val changed = UiRequest.Notice("r2", "Hello again")
+        node.request(changed)
+        assertEquals(listOf("r1", "r2", "r2"), first.map { it.id })
+        assertEquals(changed, first.last())
+        // It keeps its place among the pending, and a new collector gets only the new content.
+        assertEquals(listOf(UiRequest.OpenSettings("r1", "general"), changed), node.pendingRequests)
+        assertEquals(listOf(UiRequest.OpenSettings("r1", "general"), changed), node.requests.take(2).toList())
     }
 
     @Test

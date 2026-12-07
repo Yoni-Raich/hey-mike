@@ -40,12 +40,14 @@ import dev.androidagent.node.ClearMemory
 import dev.androidagent.node.CloseBlankChat
 import dev.androidagent.node.Compact
 import dev.androidagent.node.CompleteSignIn
+import dev.androidagent.node.ComposerBlock
 import dev.androidagent.node.ComposerState
 import dev.androidagent.node.ContinueAfterLimit
 import dev.androidagent.node.ContinueAtReset
 import dev.androidagent.node.CreateChat
 import dev.androidagent.node.DeleteChat
 import dev.androidagent.node.Delivery
+import dev.androidagent.node.DeliveryForce
 import dev.androidagent.node.DismissLimit
 import dev.androidagent.node.DownloadUpdate
 import dev.androidagent.node.EditQueued
@@ -250,5 +252,61 @@ class NodeInvariantsTest {
             queueHeld = true, queueHoldReason = dev.androidagent.node.QueueHoldReason.STOPPED,
         )
         assertFinds("held queue", violationsOf(chat))
+    }
+
+    @Test
+    fun anItemWhoseHeldDiffersFromItsChatIsFound() {
+        val item = dev.androidagent.node.QueuedItem("q", "c", "later", held = true)
+        assertFinds("its item q has held true", violationsOf(ChatState(chatId = "c", summary = summary("c").copy(queuedCount = 1), queued = listOf(item))))
+    }
+
+    @Test
+    fun theBlocksOfAFolderAndACompactAreChecked() {
+        val missing = summary("c").copy(folder = dev.androidagent.node.ChatFolder("/x", "x", missing = true))
+        assertFinds("is not blocked", violationsOf(ChatState(chatId = "c", summary = missing)))
+        // A missing folder may show another block, such as LOADING.
+        val loading = ComposerState(blocked = ComposerBlock.LOADING, canSubmit = false)
+        assertEquals(emptyList<String>(), violationsOf(ChatState(chatId = "c", summary = missing, composer = loading)))
+        val folderBlock = ComposerState(blocked = ComposerBlock.FOLDER_MISSING, canSubmit = false)
+        assertFinds("folder is not missing", violationsOf(ChatState(chatId = "c", summary = summary("c"), composer = folderBlock)))
+        val compactBlock = ComposerState(blocked = ComposerBlock.COMPACTING, canSubmit = false)
+        assertFinds("no compact under way", violationsOf(ChatState(chatId = "c", summary = summary("c"), composer = compactBlock)))
+        assertFinds("compacting but its composer", violationsOf(ChatState(chatId = "c", summary = summary("c"), compactingSince = 5)))
+    }
+
+    @Test
+    fun aForcedDeliveryMustMatchTheRun() {
+        val running = RunView(stage = RunStage.THINKING, startedAt = 0)
+        val working = summary("c", ChatStatus.WORKING).copy(inProgress = true, statusSince = 0)
+        val starting = ComposerState(canStop = true, delivery = Delivery.QUEUE, choices = setOf(Delivery.QUEUE), forced = DeliveryForce.RUN_STARTING)
+        assertFinds("says the run is starting", violationsOf(ChatState(chatId = "c", summary = working, run = running, composer = starting)))
+        val two = starting.copy(forced = DeliveryForce.ENGINE_CANNOT_STEER, choices = setOf(Delivery.QUEUE, Delivery.SEND))
+        assertFinds("with 2 choices", violationsOf(ChatState(chatId = "c", summary = working, run = running, composer = two)))
+        // A live run with one choice need not say why any more.
+        val quiet = starting.copy(forced = null)
+        assertEquals(emptyList<String>(), violationsOf(ChatState(chatId = "c", summary = working, run = running, composer = quiet)))
+    }
+
+    @Test
+    fun stopUnconfirmedNeedsAStopThatWasNotConfirmed() {
+        val unconfirmed = summary("c", ChatStatus.STOP_UNCONFIRMED).copy(needsYou = true)
+        val stopping = RunView(stage = RunStage.STOPPING, startedAt = 0)
+        assertFinds("STOP_UNCONFIRMED but its run", violationsOf(ChatState(chatId = "c", summary = unconfirmed, run = stopping)))
+        val ok = ChatState(chatId = "c", summary = unconfirmed, run = stopping.copy(stopConfirmed = false), composer = ComposerState().stopping())
+        assertEquals(emptyList<String>(), violationsOf(ok))
+    }
+
+    @Test
+    fun theHelpersOfAChatAreChecked() {
+        val helper = dev.androidagent.node.HelperView(id = "h", chatId = null, title = "h", task = "t", status = dev.androidagent.node.HelperStatus.RUNNING)
+        val needs = summary("c", ChatStatus.NEEDS_ANSWER).copy(needsYou = true, fromHelper = true, helperCount = 1)
+        assertFinds("no helper waits", violationsOf(ChatState(chatId = "c", summary = needs, helpers = listOf(helper))))
+        val waiting = helper.copy(status = dev.androidagent.node.HelperStatus.WAITING_FOR_USER)
+        assertEquals(emptyList<String>(), violationsOf(ChatState(chatId = "c", summary = needs, helpers = listOf(waiting))))
+        assertFinds("counts 2 helpers", violationsOf(ChatState(chatId = "c", summary = needs.copy(helperCount = 2), helpers = listOf(waiting))))
+        // The chat's own approval still shows before a helper's question.
+        val approval = dev.androidagent.node.ApprovalCard(id = "a", title = "a", summary = "a", choices = setOf(ApprovalChoice.ALLOW))
+        val own = ChatState(chatId = "c", summary = needs, helpers = listOf(waiting), run = RunView(approval = approval))
+        assertFinds("approval waiting", violationsOf(own))
     }
 }

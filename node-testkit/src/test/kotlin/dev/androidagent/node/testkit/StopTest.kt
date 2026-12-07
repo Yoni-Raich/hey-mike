@@ -32,6 +32,7 @@ import dev.androidagent.node.QueueHoldReason
 import dev.androidagent.node.QueuedItem
 import dev.androidagent.node.RefusalCode
 import dev.androidagent.node.ResumeQueue
+import dev.androidagent.node.SendQueuedNow
 import dev.androidagent.node.RunResult
 import dev.androidagent.node.RunStage
 import dev.androidagent.node.StopAll
@@ -241,6 +242,86 @@ class StopTest {
         assertStopping(node.c("c"))
         assertStopping(node.c("d"))
         assertEquals(idle, node.c("idle"))
+    }
+
+    /** "c" running with a held queue of one item: `QUEUE_HELD` shows, and hides the run's own status. */
+    private fun TestScope.heldNode(withScope: Boolean = false, settleMillis: Long = 0): ScriptedNode = node(withScope, settleMillis).also {
+        it.setChat("c") { chat ->
+            val held = chat.copy(queued = listOf(QueuedItem("q1", "c", "later", held = true)), queueHeld = true, queueHoldReason = QueueHoldReason.STOPPED)
+            it.withStatus(held, ChatStatus.WORKING)
+        }
+    }
+
+    private fun assertStoppedWithHeldQueue(chat: ChatState, result: RunResult = RunResult.STOPPED) {
+        assertEquals(RunStage.IDLE, chat.run.stage)
+        assertEquals(result, chat.run.result)
+        assertEquals(ChatStatus.QUEUE_HELD, chat.summary!!.status)
+        assertEquals("later", chat.queued.single().text)
+    }
+
+    /** The reviewer's proof: a run started from a held queue, then stopped, stayed STOPPING for ever. */
+    @Test
+    fun aStopEndsInTheLiveSampleChatWhoseQueueIsHeld() = runTest {
+        val node = SampleNodes.live(this).also { watched += it.watchViolations() }
+        assertTrue(node.perform(SendQueuedNow("i1", "chat-queue-held", "chat-queue-held-q1")) is IntentResult.Accepted)
+        runCurrent()
+        node.perform(StopChat("i2", "chat-queue-held"))
+        advanceTimeBy(60_000)
+        val chat = node.c("chat-queue-held")
+        assertEquals(RunStage.IDLE, chat.run.stage)
+        assertEquals(RunResult.STOPPED, chat.run.result)
+        assertEquals(ChatStatus.QUEUE_HELD, chat.summary!!.status)
+        assertEquals(listOf("chat-queue-held-q2"), chat.queued.map { it.id })
+    }
+
+    @Test
+    fun aStopEndsInAChatWhoseQueueIsHeldWithAScope() = runTest {
+        val node = heldNode(withScope = true, settleMillis = 300)
+        node.perform(StopChat("i1", "c"))
+        assertEquals(RunStage.STOPPING, node.c("c").run.stage)
+        advanceTimeBy(301)
+        assertStoppedWithHeldQueue(node.c("c"))
+    }
+
+    @Test
+    fun aStopEndsInAChatWhoseQueueIsHeldWithSettle() = runTest {
+        val node = heldNode()
+        node.perform(StopChat("i1", "c"))
+        node.settle("c")
+        assertStoppedWithHeldQueue(node.c("c"))
+    }
+
+    @Test
+    fun aStopEndsInAChatWhoseQueueIsHeldThroughPlay() = runTest {
+        val node = ScriptedNode(clock = { testScheduler.currentTime }, settleMillis = 300).also { watched += it.watchViolations() }
+        node.setChat("c") { node.held(it.copy(queued = listOf(QueuedItem("q1", "c", "later")))) }
+        val play = launch { node.play("c", ScriptedRun.build { thinking(5_000); reply("Never") }) }
+        advanceTimeBy(100)
+        assertEquals(ChatStatus.QUEUE_HELD, node.c("c").summary!!.status)
+        node.perform(StopChat("i1", "c"))
+        play.join()
+        assertStoppedWithHeldQueue(node.c("c"))
+        assertTrue(testScheduler.currentTime < 1_000)
+    }
+
+    @Test
+    fun forceStopAndCheckStopWorkInAChatWhoseQueueIsHeld() = runTest {
+        val forced = heldNode()
+        forced.perform(StopChat("i1", "c"))
+        assertEquals(RefusalCode.CONFLICT, forced.perform(CheckStop("i2", "c")).code())
+        assertTrue(forced.perform(ForceStop("i3", "c")) is IntentResult.Accepted)
+        assertStoppedWithHeldQueue(forced.c("c"), RunResult.UNCERTAIN)
+
+        val checked = heldNode()
+        checked.stopConfirms = false
+        checked.perform(StopChat("i1", "c"))
+        checked.settle("c")
+        val unconfirmed = checked.c("c")
+        assertEquals(ChatStatus.STOP_UNCONFIRMED, unconfirmed.summary!!.status)
+        assertEquals(false, unconfirmed.run.stopConfirmed)
+        checked.stopConfirms = true
+        assertTrue(checked.perform(CheckStop("i2", "c")) is IntentResult.Accepted)
+        assertStoppedWithHeldQueue(checked.c("c"))
     }
 
     @Test

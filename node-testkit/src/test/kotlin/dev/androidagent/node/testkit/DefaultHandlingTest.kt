@@ -57,6 +57,7 @@ import dev.androidagent.node.PostStatusNote
 import dev.androidagent.node.PrepareEngine
 import dev.androidagent.node.Query
 import dev.androidagent.node.QueryResult
+import dev.androidagent.node.QueueHoldReason
 import dev.androidagent.node.QueuedItem
 import dev.androidagent.node.RefreshAccount
 import dev.androidagent.node.RefreshModels
@@ -101,12 +102,14 @@ class DefaultHandlingTest {
     val temp = TemporaryFolder()
 
     @Test
-    fun stopAllStopsEveryLiveRun() = runTest(timeout = 10.seconds) {
+    fun stopAllStopsEveryLiveRunAndHoldsEveryQueue() = runTest(timeout = 10.seconds) {
         val node = ScriptedNode(clock = { testScheduler.currentTime })
         val violations = node.watchViolations()
         node.setChat("a") { it }
         node.setLive("b") { it.copy(queued = listOf(QueuedItem("qb", "b", "later"))) }
-        node.setChat("quiet") { it.copy(queued = listOf(QueuedItem("qq", "quiet", "not held"))) }
+        node.setChat("quiet") { it.copy(queued = listOf(QueuedItem("qq", "quiet", "held too"))) }
+        node.setChat("empty") { it }
+        val empty = node.c("empty")
         val play = launch { node.play("a", ScriptedRun.build { thinking(1000); reply("Never") }) }
         advanceTimeBy(10)
         assertTrue(node.perform(StopAll("i1")) is IntentResult.Accepted)
@@ -119,9 +122,13 @@ class DefaultHandlingTest {
         val b = node.c("b")
         assertTrue(b.queued.single().held)
         assertEquals(ChatStatus.QUEUE_HELD, b.summary!!.status)
+        // An idle chat with queued items has its queue held too (the contract's StopAll).
         val quiet = node.c("quiet")
-        assertEquals(ChatStatus.IDLE, quiet.summary!!.status)
-        assertFalse(quiet.queueHeld)
+        assertEquals(ChatStatus.QUEUE_HELD, quiet.summary!!.status)
+        assertTrue(quiet.queueHeld)
+        assertEquals(QueueHoldReason.STOPPED, quiet.queueHoldReason)
+        assertTrue(quiet.queued.single().held)
+        assertEquals(empty, node.c("empty"))
         assertEquals(emptyList<String>(), violations)
     }
 

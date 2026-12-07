@@ -197,15 +197,15 @@ private suspend fun ScriptedNode.stream(run: PlayingRun, step: ScriptedRun.Step.
 /**
  * Change the chat for [run], or end the steps when [run] no longer plays or is being
  * stopped: no new work starts after a stop. A run that [ends] completed sends the next
- * queued turn when the node answers by itself.
+ * queued turn when the node answers by itself; a failed one does not.
  */
 private fun ScriptedNode.write(run: PlayingRun, ends: Boolean = false, change: (ChatState) -> ChatState) {
     locked {
         if (playing[run.chatId] !== run || run.stopRequested) throw CancellationException("The run of ${run.chatId} no longer plays")
-        updateChat(run.chatId, create = false, change)
+        val chat = updateChat(run.chatId, create = false, change)
         if (ends) {
             playing.remove(run.chatId)
-            sendNextQueued(run.chatId)
+            if (chat?.run?.result == RunResult.COMPLETED) sendNextQueued(run.chatId)
         }
     }
 }

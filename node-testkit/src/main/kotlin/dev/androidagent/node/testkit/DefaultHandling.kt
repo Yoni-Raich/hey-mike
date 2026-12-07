@@ -87,6 +87,7 @@ import dev.androidagent.node.RestoreMemoryBackup
 import dev.androidagent.node.ResumeQueue
 import dev.androidagent.node.RunMemoryReviewNow
 import dev.androidagent.node.RunResult
+import dev.androidagent.node.RunStage
 import dev.androidagent.node.RuntimeStage
 import dev.androidagent.node.SaveDraft
 import dev.androidagent.node.SaveLimitPlan
@@ -180,21 +181,29 @@ internal fun ScriptedNode.handleIntent(intent: Intent): IntentResult {
             accepted(intent)
         }
         is StopAll -> {
-            for (chatId in chatFlows.keys.toList()) stopChat(chatId)
+            val chatIds = chatFlows.keys.toList()
+            for (chatId in chatIds) stopChat(chatId)
+            val queued = chatIds.filter { current(it).queued.isNotEmpty() && !current(it).queueHeld }
+            if (queued.isNotEmpty()) updateChats(queued) { held(it) }
             accepted(intent)
         }
+        // A stop is decided by the run, never by the status: an earlier status, such as QUEUE_HELD, can hide STOPPING.
         is CheckStop -> {
-            if (current(intent.chatId).summary?.status != ChatStatus.STOP_UNCONFIRMED) return noStop(intent)
+            val run = current(intent.chatId).run
+            if (run.stage != RunStage.STOPPING || run.stopConfirmed != false) return noStop(intent)
             if (stopConfirms) endStop(intent.chatId, RunResult.STOPPED, by = null)
             accepted(intent)
         }
         is ForceStop -> {
-            val status = current(intent.chatId).summary?.status
-            if (status != ChatStatus.STOPPING && status != ChatStatus.STOP_UNCONFIRMED) return noStop(intent)
+            if (current(intent.chatId).run.stage != RunStage.STOPPING) return noStop(intent)
             endStop(intent.chatId, RunResult.UNCERTAIN, by = null)
             accepted(intent)
         }
-        is ResumeQueue -> edit(intent) { unheld(it) }
+        is ResumeQueue -> {
+            updateChat(intent.chatId, create = false) { unheld(it) }
+            sendNextQueued(intent.chatId)
+            accepted(intent)
+        }
         is CancelQueued -> {
             if (current(intent.chatId).queued.none { it.id == intent.itemId }) return noSuchTurn(intent)
             edit(intent) { chat -> unheldIfEmpty(chat.copy(queued = chat.queued.filterNot { it.id == intent.itemId })) }
@@ -306,7 +315,10 @@ internal fun ScriptedNode.answerQuery(query: Query): QueryResult = when (query) 
     is Query.SearchChats -> QueryResult.Chats(hits = emptyList())
 }
 
-/** Whether the intent holds a value of a contract enum that this reader does not know. */
+/**
+ * Whether the intent holds a value of a contract enum that this reader does not know. The
+ * `when` names every intent, as [handleIntent] does, so a new intent with an enum is not missed.
+ */
 private fun Intent.holdsUnknown(): Boolean {
     fun Engine?.bad() = this == Engine.UNKNOWN
     fun PermissionLevel.bad() = this == PermissionLevel.UNKNOWN
@@ -332,7 +344,15 @@ private fun Intent.holdsUnknown(): Boolean {
         is SignOut -> engine.bad()
         is RefreshAccount -> engine.bad()
         is RefreshUsage -> engine.bad()
-        else -> false
+        // No contract enum in these.
+        is CloseBlankChat, is DeleteChat, is SetChatFolder, is RenameChat, is PinChat, is MovePin, is MarkSeen, is MarkUnread,
+        is SaveDraft, is StageFiles, is SetPlanMode, is Compact, is PostStatusNote, is StopChat, is CheckStop, is ForceStop,
+        is StopAll, is CancelQueued, is EditQueued, is SendQueuedNow, is ResumeQueue, is AnswerQuestion, is AnswerPanel,
+        is PickEffort, is ContinueAtReset, is CancelLimitWait, is ContinueAfterLimit, is DismissLimit, is SetLongContext,
+        is RenameNode, is AddCodexAccount, is SwitchCodexAccount, is RemoveCodexAccount, is RefreshModels,
+        is SetMemoryEnabled, is SetMemoryAutoLearn, is SetMemoryNightlyHour, is WriteMemoryProfile, is ClearMemory,
+        is RestoreMemoryBackup, is RunMemoryReviewNow, is AcceptConsent, is WithdrawConsent, is CheckForUpdate,
+        is DownloadUpdate, is InstallUpdate, is AcknowledgeRequest -> false
     }
 }
 
@@ -345,7 +365,10 @@ private fun ScriptedNode.setChatFolder(intent: SetChatFolder): IntentResult {
     }
     val folder = intent.folder?.let { ChatFolder(path = it, name = folderName(it)) }
     return edit(intent) { current ->
-        current.copy(composer = current.composer.unblocked(ComposerBlock.FOLDER_MISSING)).summarized { it.copy(folder = folder) }
+        val composer = current.composer.unblocked(ComposerBlock.FOLDER_MISSING)
+        // A compact under way keeps the composer blocked.
+        val stillBlocked = if (current.compactingSince != null) composer.blockedBy(ComposerBlock.COMPACTING) else composer
+        current.copy(composer = stillBlocked).summarized { it.copy(folder = folder) }
     }
 }
 
