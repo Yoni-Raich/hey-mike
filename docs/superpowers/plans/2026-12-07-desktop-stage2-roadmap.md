@@ -57,8 +57,9 @@ The gate of the whole stage adds the full gate of `AGENTS.md`.
    gains `ChatMetaStore`: one `@Serializable` `ChatMeta` per chat (pinned, pin
    order, plan mode, folder, pending pick, seen-until, permission level with
    its signature). `:store-jvm` keeps it in a table `chat_meta(session TEXT
-   PRIMARY KEY, payload TEXT NOT NULL)` of the same database. The phone's
-   tables stay at version 9 until stage 3, which adds the same table.
+   PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE, payload TEXT NOT
+   NULL)` of the same database. The phone's tables stay at version 9 until
+   stage 3, which adds the same table.
 3. **A chat's folders.** Every chat has a private folder owned by the store
    (attachments, files Mike makes for a general chat). A project chat also has
    its project folder, which is where its engine works. Nothing Mike stores for
@@ -133,6 +134,57 @@ Markdown renderer with the phone's right-to-left rules.
 leave an engine process behind. The first-run flow against real engines.
 Notifications. The installer and the update check. `THIRD_PARTY_NOTICES` for
 the fonts and libraries. QA on the installed app.
+
+## What plans 2A and 2B-1 left for the next plans — 2026-12-08
+
+**For 2C Node.**
+- A mapping layer from `:core`'s types to the contract's (one file, tested):
+  enums, models, usage, limits, questions, accounts. `RunOutcome.UNKNOWN`
+  maps to `RunResult.UNCERTAIN`. Usage reset times are seconds in `:core`.
+- `SessionStore.privateFolder(id)` (default `workspace(id)`), and the two
+  writers that put Mike's own files into `workspace(id)` move to it
+  (`AgentCoordinator`: `images/`, `trace-artifacts/`). Decide there what a
+  sandboxed engine may read.
+- Additions to `:core`: a hold per chat with its reason; edit and send-now
+  for a queued turn; a bounded memory of intent results; the pending pick and
+  seen-until in `ChatMeta`; the saved last result of a run; chat search; how
+  a chat changed a file. "Allow for this chat" is not offered until an engine
+  really supports it.
+- Run every intent in the node's own scope, so a caller that goes away does
+  not cancel it. Keep list instances stable and keep summaries off the
+  streaming path.
+- The resolver of a `FileRef` on Windows: canonical path, containment, names
+  that Windows folds (`...`, a trailing dot or space), no drive or UNC escape.
+- `ApprovalCard.workingFolder` and `files` hold only chat-relative paths or
+  paths inside a folder the user chose.
+- Conformance: call `nodeViolations` on values read at one instant, once the
+  node is quiet.
+- The store's parked items: a race of `workspace`/`privateFolder` with
+  `close()`; a fast path for a cached `messages(id)`; a sweep for chat
+  folders with no row; a project folder that contains the store's root;
+  `update` erasing fields a newer build wrote.
+
+**For 2D Desktop UI.**
+- Build on `SampleNodes` and `ScriptedNode` (`live(scope)` for a sample
+  mode). Never read state right after `perform`; wait for the state.
+- Cancel a pending `SaveDraft` before a `Submit`. Compare `Draft.version` for
+  inequality only.
+- An injectable clock for every "x minutes ago".
+- Activity steps and panels arrive as text; draw them as text.
+- `:ui-logic` exports all of `:remote` for four data types and takes `:core`
+  types; use it only where the desktop needs that logic.
+- Known in the fake: a `play` cancelled while its stop waits leaves the chat
+  `STOPPING` until `settle`; a helper's need on its parent is recomputed only
+  when the parent changes.
+
+**For the link stage (4).** One wrapper applies `forRemote`, `allowedFrom` and
+`folderAllowedFrom`; an intent that cannot be read is `Refused(UNSUPPORTED)`;
+a clock offset between the two sides; windows of a long chat's messages; a
+scope for `Query`; a check that no node path travels (`RemoteViewTest`'s walk
+covers `NodeState` only today).
+
+**For stage 3 (the phone's node).** `:node-contract` will ship in the APK
+then: give it the Animal Sniffer check of the other JVM modules.
 
 ## Open checks carried from the spike
 

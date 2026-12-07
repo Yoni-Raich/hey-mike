@@ -10,6 +10,13 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-07-mike-node-contract-design.md`. Also read: `docs/superpowers/plans/2026-12-07-desktop-stage2-roadmap.md` (rulings 2, 3, 6, 7), `docs/design/mike-desktop/DESIGN.md` sections 4.1, 4.2, 5 and 14, and `docs/superpowers/research/2026-12-07-phone-ui-inventory.md` sections 1.2 and 2.
 
+> **Amended during execution (2026-12-08).** Reviews changed this plan's
+> design: `:node-contract` does not depend on `:core`, `:core` gets no
+> `@Serializable`, every wire enum has `UNKNOWN`, and several types and
+> intents were added or renamed. The text below is kept as it was written.
+> What is true now is in the spec's "Amendments after plan 2A" and in the
+> code.
+
 ## Global Constraints
 
 - No change to how the phone app behaves. In `:core` this plan only adds `@Serializable` (and `@SerialName` where needed) to existing types. No field, default, name or function of an existing type changes.

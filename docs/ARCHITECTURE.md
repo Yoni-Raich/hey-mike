@@ -1,5 +1,49 @@
 # Architecture
 
+### The Mike node and its contract — 2026-12-08
+
+A Mike node is everything that is not UI: chats, runs, the queue, engines,
+approvals. A UI sees and drives a node only through `MikeNode`, in the new
+JVM module `:node-contract` (package `dev.androidagent.node`). The desktop app
+is built on it; in a later stage the phone's UI and a UI on another machine
+use the same interface. Design:
+`docs/superpowers/specs/2026-12-07-mike-node-contract-design.md`, with its
+"Amendments after plan 2A". Nothing in the phone app uses these modules yet.
+
+- `MikeNode`: `info`, `state: StateFlow<NodeState>` (the chat list with a
+  status per chat, the queue, engines and sign-in, settings, update),
+  `chat(id): Flow<ChatState>` (one chat in full, with its composer state
+  decided by the node), `requests` (what the node asks a UI to show),
+  `perform(intent)` and `ask(query)`. `LocalNode` adds what only a UI on the
+  same machine may have (a local file for a `FileRef`).
+- 66 intents. Each has an id made by the caller and acts once; each declares
+  whether any UI may send it or only a UI on the node's machine (sign-in,
+  accounts, anything with a secret). `forRemote` strips sign-in material from
+  state that leaves the node.
+- The contract owns every type on its wire and depends on no other module.
+  The node maps `:core`'s types to it. `:core`'s types change with the app; a
+  wire format between two app versions cannot.
+- Two versions can read each other: every wire enum ends with `UNKNOWN` and
+  reads an unknown name as it; `SignIn`, `UiRequest`, `QueryResult` and
+  `IntentResult` read an unknown kind as `Unrecognized`; unknown fields are
+  skipped. A test fails for a new enum or sealed type with no fallback. The
+  rules of the wire are in the KDoc of `ContractJson`.
+- A file is a `FileRef` (chat, root, relative path), never a path of the
+  node's machine. The one path that travels is a project folder the user
+  chose. The contract checks a path's shape; the node checks where it leads.
+- Every time is epoch milliseconds. Text the node writes is English and is a
+  fallback; a status is an enum plus data and the UI makes the sentence.
+- `:node-testkit` holds `ScriptedNode`, a fake node that a UI and a test
+  script (a run step by step, approvals, questions, a stop that is not
+  confirmed, a usage limit), `SampleNodes` with a chat for every state of the
+  product design, and `nodeViolations`, the rules of a consistent state. The
+  desktop UI (plan 2D) is built against the fake; the real node (plan 2C) is
+  checked with the same rules.
+- Not in the first contract, each addable later as a field with a default:
+  several approvals or questions at once, multiple-choice questions, usage
+  per account, download progress in bytes, structured activity steps, an
+  offline state.
+
 ### API-level check for the JVM modules in the APK — 2026-12-08
 
 `:connect-protocol`, `:core`, `:engine-codex`, `:engine-claude`,

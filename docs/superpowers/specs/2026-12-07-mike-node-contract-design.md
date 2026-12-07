@@ -200,8 +200,11 @@ From the study of T3 Code, which has solved these on Windows:
 
 ## Decisions made by Claude
 
-1. The contract uses `:core` types where they are platform-free and adds
-   `@Serializable` to them. Wire formats for the link are a stage 4 matter.
+1. The contract owns every type on its wire. `:node-contract` depends on no
+   other module of the app, and the node maps `:core`'s types to it. (The
+   first version reused `:core` types and added `@Serializable` to them; the
+   review of plan 2A showed that this made `:core`'s internals a wire format.
+   See "Amendments after plan 2A".)
 2. Plan mode is saved per chat.
 3. A stop holds the queue of its own chat only. This follows the product
    design (`docs/design/mike-desktop/DESIGN.md`, section 14) and needs an
@@ -211,3 +214,64 @@ From the study of T3 Code, which has solved these on Windows:
    it from there, with no behaviour change.
 5. The node's rules are first written in `:node` for the desktop. In stage 3
    the phone's view model calls them and its own copies are deleted.
+
+## Amendments after plan 2A — 2026-12-08
+
+The code and KDoc of `:node-contract` are the authority for names and fields.
+Where the sketch above differs, the code is right. What changed, and why:
+
+1. **The contract owns its types.** `Engine`, `RunStage`, `RunResult`,
+   `RuntimeStage`, `LimitStage`, `ModelView`, `UsageLimitView`, `AccountView`,
+   `QuestionCard`, `SwitchTarget` and the limit views stand where `:core`'s
+   `EngineKind`, `RunPhase`, `RunOutcome` and the rest stood. The contract
+   changes nothing in `:core`. `:core`'s types change with the app; a wire
+   format between a phone and a computer on different versions cannot.
+2. **Two versions can read each other.** Every enum on the wire ends with
+   `UNKNOWN` and reads a name it does not know as `UNKNOWN`. `SignIn`,
+   `UiRequest`, `QueryResult` and `IntentResult` read a kind they do not know
+   as `Unrecognized`. Unknown fields are skipped. A test walks every type
+   reachable from the two states and fails for an enum or a sealed type with
+   no fallback. The rules of the wire are in the KDoc of `ContractJson`: a
+   field's type never changes; a new field has a default; a default never
+   changes once shipped; a new enum value goes before `UNKNOWN`; a check in an
+   `init` block never changes once shipped. `Intent` and `Query` have no
+   fallback: a node cannot do what it cannot name, and the link (stage 4)
+   answers `Refused(UNSUPPORTED)` for an intent it cannot read.
+3. **Every UI has a neutral branch.** A `when` over a contract enum draws
+   `UNKNOWN` as the plain case. What the user may do never comes from a status
+   a UI interprets: it comes from `composer` (`canSubmit`, `canStop`,
+   `choices`, `forced`, `blocked`), which the node decides.
+4. **The list's sections are stored.** `ChatSummary.needsYou` and `inProgress`
+   are fields the node sets, from rule functions the contract publishes. A
+   computed property would run in the reader's copy of the rule.
+5. **Every time is epoch milliseconds.**
+6. **A file path is checked for shape in the contract and for safety in the
+   node.** `requireRelativePath` refuses a leading `/`, a NUL and empty, `.`
+   and `..` segments. `\` and `:` are legal in names on a phone, macOS and
+   Linux. The node resolves a path on its own file system and refuses what
+   leaves the chat's root.
+7. **What any UI may ask.** Each intent declares `ANY_UI` or `LOCAL_ONLY`; a
+   forgotten scope does not compile. A UI on another machine may name only a
+   folder in `NodeState.recentFolders`. A chat made by a remote UI starts at
+   permission `ASK`. A switch after a usage limit is open to any UI, but only
+   to a target the node offered. The scope bounds direct intents, not what a
+   paired device can cause by directing the agent; that is decided with
+   pairing (stage 4).
+8. **A late failure has a place.** `SignIn.Failed`, and `UiRequest.Notice` for
+   an intent that was accepted and failed later. `Submit`'s `Accepted` carries
+   no message id; the message or the queued turn shows in the chat's state.
+9. **Added for the design's states:** a stopping composer; `CheckStop` and
+   `ForceStop` for a stop that could not be confirmed; a missing folder; why a
+   queue is held; an approval's kind and data; a steered mark on a message;
+   `Submit.skill`. There are 66 intents.
+10. **An intent's result is remembered** for at least ten minutes and at
+    least the latest 1,000 intents. Cancelling the caller does not cancel an
+    intent the node took on. The intents of one UI take effect in call order.
+11. **Not in the first contract, each addable later as a field with a
+    default:** multiple-choice questions and several questions or approvals
+    at once, usage per account, runtime download progress in bytes,
+    structured activity steps, an offline state.
+
+The fake node (`:node-testkit`) follows these rules. `nodeViolations(node,
+chats)` there states what a consistent pair of states is; plan 2C runs it
+against the real node.

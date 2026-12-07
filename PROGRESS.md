@@ -1,5 +1,24 @@
 # Progress
 
+### The node contract and a scripted fake node — 2026-12-08
+
+- New JVM modules `:node-contract` (`MikeNode`, `NodeState`, `ChatState`, 66
+  intents, queries, UI requests; no dependency on another module) and
+  `:node-testkit` (`ScriptedNode`, `SampleNodes`, `nodeViolations`). See
+  `docs/ARCHITECTURE.md`. The phone app does not use them; `:core` is
+  unchanged by them.
+- On the contract's branch: `gradlew.bat :core:test :node-contract:test
+  :node-testkit:test :app:assembleDevDebug :app:lintDevDebug --no-daemon`
+  passed: core 1078, node-contract 48, node-testkit 129. `git diff --check`
+  clean.
+- Reviews found and the branch fixed, among others: one enum value a reader
+  did not know made a whole state unreadable (proved with hand-written JSON,
+  now a test); the contract leaned on `:core` types; a stop in the fake never
+  ended when the chat's queue was held (a test that failed first).
+- Gaps: no real node implements the contract yet, so its rules were run only
+  against the fake. The wire format was read back only by the same build that
+  wrote it; no two versions exist yet. Nothing was run on Linux or macOS.
+
 ### API-level check for the JVM modules, phone store delete — 2026-12-08
 
 - CI now runs Animal Sniffer (`animalsnifferMain`, main code only) on

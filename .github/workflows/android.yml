@@ -39,6 +39,6 @@ jobs:
       # animalsniffer* checks the JVM modules that ship in the APK against the
       # Android API 30 (minSdk) signature; they compile against the JDK, so nothing
       # else notices a JDK method Android only has from a newer API level.
-      - run: ./gradlew :web:testDebugUnitTest :core:test :automations:testDebugUnitTest :engine-codex:test :engine-claude:test :mcp-loopback:test :runtime:testDebugUnitTest :workspace:testDebugUnitTest :remote:test :ui-logic:test :device-tools:testDebugUnitTest :app:testDevDebugUnitTest :connect-protocol:animalsnifferMain :core:animalsnifferMain :engine-codex:animalsnifferMain :engine-claude:animalsnifferMain :mcp-loopback:animalsnifferMain :remote:animalsnifferMain :ui-logic:animalsnifferMain :app:assembleDevDebug :app:lintDevDebug
+      - run: ./gradlew :web:testDebugUnitTest :core:test :automations:testDebugUnitTest :engine-codex:test :engine-claude:test :mcp-loopback:test :runtime:testDebugUnitTest :workspace:testDebugUnitTest :remote:test :ui-logic:test :store-jvm:test :node-contract:test :node-testkit:test :device-tools:testDebugUnitTest :app:testDevDebugUnitTest :connect-protocol:animalsnifferMain :core:animalsnifferMain :engine-codex:animalsnifferMain :engine-claude:animalsnifferMain :mcp-loopback:animalsnifferMain :remote:animalsnifferMain :ui-logic:animalsnifferMain :app:assembleDevDebug :app:lintDevDebug
         env:
           HEYMIKE_TEST_CHROME: /usr/bin/google-chrome
