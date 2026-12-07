@@ -1,5 +1,25 @@
 # Architecture
 
+### Engine modules are JVM modules — 2026-12-07
+
+`:engine-codex`, `:engine-claude`, `:mcp-loopback` and `:remote` are plain
+Kotlin JVM modules (`kotlin("jvm")`, JVM 17), like `:core`. They were Android
+libraries only by their build files. A desktop Mike node will run the same
+engines on a computer, so they must build without the Android SDK.
+
+- Packages and public API are unchanged. The phone app links them as before.
+- `KeystoreSecretBox` needs the Android Keystore, so it moved to `:app`
+  (`dev.androidagent.app.KeystoreSecretBox`). `SecretBox` stays in `:remote`.
+- The two `android.util.Log` calls (`CodexEngine` diagnostics, `MikeSsh` in
+  `RemoteHub`) now use `java.util.logging`. On Android it goes to logcat.
+- A JVM module cannot ship consumer ProGuard rules. The JSch keep rules moved
+  from `remote/consumer-rules.pro` to `app/jsch-rules.pro`, named in the
+  release build type. Minify is off today; the rules are ready for when it is on.
+- `:app` declares `kotlinx-coroutines-android` itself (`Dispatchers.Main`),
+  since these modules no longer bring it.
+- Their unit tests run as `:<module>:test`, not `testDebugUnitTest`; CI
+  (`android.yml`) uses the new names.
+
 ### Phone-owned cross-engine user memory — 2026-11-25
 
 Personal facts, communication preferences, family/people context and ongoing

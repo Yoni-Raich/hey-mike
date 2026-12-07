@@ -1,5 +1,26 @@
 # Progress
 
+### Engine modules are JVM modules — 2026-12-07
+
+- `:engine-codex`, `:engine-claude`, `:mcp-loopback`, `:remote` are now JVM
+  modules (see `docs/ARCHITECTURE.md`). `KeystoreSecretBox` moved to `:app`,
+  the JSch rules to `app/jsch-rules.pro`, and the two log calls use
+  `java.util.logging`.
+- Before the change, the `android.yml` Gradle line with `gradlew.bat
+  --no-daemon` passed (after two tries that failed on downloads in
+  `prepare_runtime.py`: `git.musl-libc.org` cannot be reached over IPv4 from
+  this machine; the file was fetched over IPv6 and its pinned hash matched).
+  Tests: core 1078, engine-codex 74, engine-claude 128, mcp-loopback 15,
+  remote 196 (7 skipped), app 217, runtime 86, workspace 48, device-tools 124,
+  web 39, automations 15.
+- After: the new `android.yml` line (`:<module>:test` for the four modules)
+  passed with the same test counts per module, including
+  `:app:testDevDebugUnitTest`, `:app:assembleDevDebug` and `:app:lintDevDebug`.
+  `gradlew.bat assembleDevRelease --no-daemon` passed; the release APK still
+  holds `:remote`'s resources. `git diff --check` clean.
+- Gaps: not installed or run on a phone; the `CodexEngine` and `MikeSsh` log
+  lines were not seen in logcat; the JSch rules are untested with minify on.
+
 ### Live cards in the chat (mike-card) — 2026-12-05
 
 - A fenced `mike-card` JSON block in an assistant reply is drawn inside the

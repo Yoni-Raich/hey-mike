@@ -1018,7 +1018,7 @@ class RemoteHub(
                     }
                 },
                 // Fixed labels only: never log commands, paths, arguments, or error messages.
-                diagnostic = { phase, reason -> android.util.Log.i("MikeSsh", "claude $phase $reason") },
+                diagnostic = { phase, reason -> java.util.logging.Logger.getLogger("MikeSsh").info("claude $phase $reason") },
             ).also { started += it; started.removeAll { old -> !old.isAlive } }
         }
 

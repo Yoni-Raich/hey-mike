@@ -1,7 +1,8 @@
-package dev.androidagent.remote
+package dev.androidagent.app
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import dev.androidagent.remote.SecretBox
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
