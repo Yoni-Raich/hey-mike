@@ -2,24 +2,28 @@
 
 ### API-level check for the JVM modules in the APK — 2026-12-08
 
-`:core`, `:engine-codex`, `:engine-claude`, `:mcp-loopback`, `:remote` and
-`:ui-logic` are plain Kotlin JVM modules that ship in the APK. They compile
-against the JDK, so a JDK method that Android only has from a newer API level
-compiles fine and throws `NoSuchMethodError` on an older phone.
+`:connect-protocol`, `:core`, `:engine-codex`, `:engine-claude`,
+`:mcp-loopback`, `:remote` and `:ui-logic` are plain Kotlin JVM modules that
+ship in the APK. They compile against the JDK, so a JDK method that Android
+only has from a newer API level compiles fine and throws `NoSuchMethodError`
+on an older phone.
 
 - Each of them applies Animal Sniffer (`ru.vyarus.animalsniffer`) with the
   gummy-bears Android API 30 signature (`minSdk`, no desugaring, as the app
   has no core library desugaring). `animalsnifferMain` fails on a call that
-  API 30 does not have. CI runs the six tasks in its Gradle line; they are not
-  part of `assembleDevDebug`, so a debug build is not slower.
+  API 30 does not have. Only main code is checked (`defaultTargets`): tests
+  run on the JVM, never on a phone. CI and the full gate run the seven tasks;
+  they are not part of `assembleDevDebug`, so a debug build is not slower.
 - Android lint does not do this: with `com.android.lint` on these modules and
   `checkDependencies = true` in `:app`, lint analysed them but its NewApi
   check skipped them (tried on 2026-12-08; the two known API 33 calls were not
   reported).
 - It checks the modules' own classes, not the libraries they depend on.
-  `:connect-protocol` (also a JVM module in the APK) is not covered yet. CI
-  lints only `:app` (plus `:voice` in the full gate); the other Android
-  library modules get no NewApi check in CI.
+- The Android library modules get NewApi through `:app`'s lint:
+  `lint { checkDependencies = true }` makes `:app:lintDevDebug` report the
+  library modules too, against the app's `minSdk`.
+- CI lints only `:app`, with its library modules.
+- The full gate command in `AGENTS.md` lints `:voice` (`:voice:lintDebug`).
 
 ### A session store for the desktop node — 2026-12-07
 
@@ -56,9 +60,11 @@ phone app uses it yet; the desktop node (plan 2C) will.
   artifacts into `workspace(id)`, which for a project chat is the user's
   folder. Plan 2C adds `SessionStore.privateFolder(id)` and moves those two
   writers. (The phone's `LocalSessionStore` also deleted with
-  `File.deleteRecursively()`, which follows directory links. Since 2026-12-08
-  it removes a chat's folder the same way as `JvmSessionStore`, and the
-  shared test runs on both stores.)
+  `File.deleteRecursively()`, which follows directory links, and seeded the
+  workspace first, whose `WorkspaceSeeder` also deleted through links. Since
+  2026-12-08 deleting does not seed, both remove files with `LinkSafeDelete`,
+  the same walk as `JvmSessionStore`, and the shared test runs on both
+  stores.)
 - For packaging (plan 2E): a trimmed runtime image needs the `java.sql`
   module; a shrinker must keep `org.sqlite.**` and the driver's service file;
   `org.sqlite.tmpdir` can move the native library out of `%TEMP%`; sqlite-jdbc

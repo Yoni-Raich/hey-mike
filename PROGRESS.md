@@ -2,35 +2,46 @@
 
 ### API-level check for the JVM modules, phone store delete — 2026-12-08
 
-- CI now runs Animal Sniffer (`animalsnifferMain`) on `:core`,
-  `:engine-codex`, `:engine-claude`, `:mcp-loopback`, `:remote` and
-  `:ui-logic` against the Android API 30 signature (see
-  `docs/ARCHITECTURE.md`).
-- Proof, before the fixes: the six tasks failed on exactly the two known
-  calls, `PanelState.kt:297` `URLEncoder.encode(String, Charset)` and
-  `SshLink.kt:204` `ByteArrayOutputStream.toString(Charset)`. After the fixes
-  (`String(bytes, UTF_8)`, `encode(text, "UTF-8")`) all six pass.
-- Tried first and dropped: `com.android.lint` on those modules with
-  `checkDependencies = true` in `:app`. `:app:lintDevDebug` did not report
-  either call; lint's NewApi check skips plain JVM modules. It did report two
-  errors elsewhere: `NewApi` at `adb/.../AdbServiceDiscovery.kt:228`
-  (`NsdManager#unregisterServiceInfoCallback`, API 34 or T extension 7) and
-  `BidiSpoofing` at `core/.../SendApproval.kt:78`. Neither was changed.
-- `LocalSessionStore.deleteSession` no longer follows directory links. The
-  shared link test now runs on the phone's store: it failed with the old
-  delete (28 tests, 1 failed) and passes with the new one.
+- CI now runs Animal Sniffer (`animalsnifferMain`, main code only) on
+  `:connect-protocol`, `:core`, `:engine-codex`, `:engine-claude`,
+  `:mcp-loopback`, `:remote` and `:ui-logic` against the Android API 30
+  signature (see `docs/ARCHITECTURE.md`).
+- Proof, before the fixes: of the first six tasks, two failed (`:core`,
+  `:remote`), on exactly the two known calls: `PanelState.kt:297`
+  `URLEncoder.encode(String, Charset)` and `SshLink.kt:204`
+  `ByteArrayOutputStream.toString(Charset)`. The other four passed. After the
+  fixes (`String(bytes, UTF_8)`, `encode(text, "UTF-8")`) all pass, and
+  `:connect-protocol` passed when it was added.
+- Lint with `com.android.lint` on the JVM modules was tried first and
+  dropped: lint's NewApi check skips plain JVM modules, so it reported neither
+  call.
+- `:app` now has `lint { checkDependencies = true }`, so `:app:lintDevDebug`
+  checks the Android library modules too. It found two errors, both fixed:
+  `NewApi` at `AdbServiceDiscovery.kt:228` (`unregisterServiceInfoCallback`,
+  API 34; now under `SDK_INT >= 34`, as the other call; the map is only filled
+  on 34+) and `BidiSpoofing` at `SendApproval.kt:78` (now `\u` escapes; a new
+  test pins the eleven code points). Lint `0 errors, 96 warnings` (was 24).
+  New warning kinds: ClickableViewAccessibility, DrawAllocation, Recycle,
+  RtlHardcoded, SdCardPath, SetTextI18n, UsableSpace; more of GradleDependency,
+  InlinedApi, ObsoleteSdkInt, TrustAllX509TrustManager, UnusedResources.
+  `:app:lintDevDebug` with all lint outputs removed: 130.5 s before, 111.2 s
+  after (one run each; another build may have shared the machine).
+- Deleting a chat on the phone no longer follows directory links:
+  `LocalSessionStore.deleteSession` does not seed the workspace any more, and
+  `WorkspaceSeeder` removes managed skill copies and installs skills without
+  following a link (shared helper `LinkSafeDelete`); it does nothing in a
+  skills folder that is a link out of the workspace. Seven tests cover this
+  (the shared link test and six new ones); each failed on the old code.
 - `gradlew.bat :core:test :remote:test :engine-codex:test :engine-claude:test
   :mcp-loopback:test :ui-logic:test :store-jvm:test
-  :workspace:testDebugUnitTest :app:testDevDebugUnitTest` plus the six
+  :workspace:testDebugUnitTest :app:testDevDebugUnitTest` plus the seven
   `animalsnifferMain` tasks and `:app:assembleDevDebug :app:lintDevDebug
-  --no-daemon` passed: core 1078, remote 196 (7 skipped), engine-codex 74,
-  engine-claude 128, mcp-loopback 15, ui-logic 94, store-jvm 58, workspace 76
-  (14 skipped), app 123. Lint `0 errors, 24 warnings`, as before.
-  `git diff --check` clean.
+  --no-daemon` passed: core 1081, remote 196 (7 skipped), engine-codex 74,
+  engine-claude 128, mcp-loopback 15, ui-logic 94, store-jvm 58, workspace 82
+  (14 skipped), app 123. `git diff --check` clean.
 - Gaps: Animal Sniffer checks the modules' own classes, not the libraries
-  they bring (jsch, kotlinx) and not `:connect-protocol`. The new delete was
-  run on Windows (Robolectric) only, not on a phone. Nothing was installed on
-  a phone.
+  they bring (jsch, kotlinx). The new delete was run on Windows (Robolectric
+  and JUnit) only, not on a phone. Nothing was installed on a phone.
 
 ### Session store for the desktop node (`:store-jvm`) — 2026-12-07
 
