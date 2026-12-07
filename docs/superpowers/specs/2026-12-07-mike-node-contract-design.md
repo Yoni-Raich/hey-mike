@@ -100,7 +100,8 @@ rename, delete, pin, draft); sending (submit with a delivery choice, stage and
 remove files, plan mode, compact); run control (stop a chat, stop all, cancel
 a queued turn, resume the queue); approvals, questions and panels; model,
 effort, engine, long context, permission level; usage-limit actions; accounts
-and engine sign-in; chat-folder files; memory settings; the app's update.
+and engine sign-in; chat-folder files; memory settings; the app's update. The product design in
+`docs/design/mike-desktop/DESIGN.md` is the list of what the UI must be able to do.
 
 ### Rules that move from the UI into the node
 
@@ -117,9 +118,12 @@ These are today's rules, unchanged, stated once so no UI re-implements them:
 - **Model and engine change during a run.** A same-engine pick applies to the
   next message. A pick for another engine waits until the chat is free and has
   nothing queued. The waiting pick is node state and is saved.
-- **Stop.** Stopping a chat pauses the queue first, as today. Stop revokes new
-  tool calls, then interrupts. What could not be confirmed is reported, never
-  assumed.
+- **Stop.** Stopping a chat first holds that chat's queued turns, so the next
+  one is not released at the user unannounced. Stop revokes new tool calls,
+  then interrupts. What could not be confirmed is reported, never assumed.
+  "Stop all" holds every chat's queue. Today the phone pauses the whole queue
+  on any stop; `SessionRunQueue` gains a hold per chat beside it.
+- **Queued turns** can be edited, sent now, or removed while they wait.
 - **Blank chats.** Only the home node deletes a blank chat, when its own UI
   leaves it or at start. Opening a chat from another UI never deletes anything.
 - **Built-in commands.** The node lists them with the engine's commands and
@@ -199,8 +203,10 @@ From the study of T3 Code, which has solved these on Windows:
 1. The contract uses `:core` types where they are platform-free and adds
    `@Serializable` to them. Wire formats for the link are a stage 4 matter.
 2. Plan mode is saved per chat.
-3. Stop keeps today's meaning, including the queue pause. A queue pause per
-   chat is a possible later change to `:core`, not part of this work.
+3. A stop holds the queue of its own chat only. This follows the product
+   design (`docs/design/mike-desktop/DESIGN.md`, section 14) and needs an
+   addition to `SessionRunQueue`; the phone's behaviour does not change until
+   stage 3.
 4. Pure presentation logic moves to `:ui-logic` in stage 1. The phone imports
    it from there, with no behaviour change.
 5. The node's rules are first written in `:node` for the desktop. In stage 3
