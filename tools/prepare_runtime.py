@@ -30,6 +30,7 @@ import shutil
 import struct
 import sys
 import tarfile
+import time
 import urllib.request
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -106,6 +107,10 @@ EM_X86_64 = 62
 ELF_MAGIC = b"\x7fELF"
 CODE_MODE_HOST_NAME = b"codex-code-mode-host"
 CODE_MODE_HOST_ANDROID_NAME = b"libcodex_codemode.so"
+# A stalled download once hung a build for an hour: every download times out and retries.
+DOWNLOAD_TIMEOUT_SECONDS = 60
+DOWNLOAD_ATTEMPTS = 3
+DOWNLOAD_RETRY_DELAY_SECONDS = 5
 
 
 def fail(message: str) -> "NoReturn":  # type: ignore[name-defined]
@@ -125,13 +130,23 @@ def download_package(url: str, dest: str) -> None:
     print("prepare_runtime: downloading " + url)
     os.makedirs(os.path.dirname(os.path.abspath(dest)), exist_ok=True)
     tmp = dest + ".part"
-    try:
-        with urllib.request.urlopen(url) as response, open(tmp, "wb") as handle:
-            shutil.copyfileobj(response, handle, 1024 * 1024)
-    except Exception as exc:
-        if os.path.exists(tmp):
-            os.remove(tmp)
-        fail("download failed: %s" % exc)
+    for attempt in range(1, DOWNLOAD_ATTEMPTS + 1):
+        try:
+            with urllib.request.urlopen(url, timeout=DOWNLOAD_TIMEOUT_SECONDS) as response, open(
+                tmp, "wb"
+            ) as handle:
+                shutil.copyfileobj(response, handle, 1024 * 1024)
+            break
+        except Exception as exc:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+            if attempt == DOWNLOAD_ATTEMPTS:
+                fail("download failed after %d attempts: %s: %s" % (attempt, url, exc))
+            print(
+                "prepare_runtime: download attempt %d/%d failed: %s; retrying"
+                % (attempt, DOWNLOAD_ATTEMPTS, exc)
+            )
+            time.sleep(DOWNLOAD_RETRY_DELAY_SECONDS)
     os.replace(tmp, dest)
 
 

@@ -1,3 +1,4 @@
+import contextlib
 import gzip
 import hashlib
 import io
@@ -6,6 +7,7 @@ import tarfile
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tools.prepare_runtime import (
     CODE_MODE_HOST_ANDROID_NAME,
@@ -17,6 +19,7 @@ from tools.prepare_runtime import (
     MUSL_LOADER_ABIS,
     MUSL_LOADER_LIB_NAME,
     MUSL_LOADER_MEMBER,
+    download_package,
     extract_archive_member,
     is_extractable_lib_name,
     patch_code_mode_host_lookup,
@@ -217,6 +220,45 @@ class MuslLoaderTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             stage_musl_loader(apk, str(jnilibs), hashlib.sha256(loader).hexdigest(), len(loader))
         self.assertFalse((jnilibs / MUSL_LOADER_LIB_NAME).exists())
+
+
+class DownloadTest(unittest.TestCase):
+    URL = "https://example.invalid/runtime.tgz"
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.dest = Path(self.directory.name) / "runtime.tgz"
+        sleep = mock.patch("time.sleep")
+        self.sleep = sleep.start()
+        self.addCleanup(sleep.stop)
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def test_download_passes_a_timeout(self):
+        with mock.patch("urllib.request.urlopen", return_value=io.BytesIO(b"payload")) as urlopen:
+            download_package(self.URL, str(self.dest))
+        urlopen.assert_called_once_with(self.URL, timeout=60)
+
+    def test_download_retries_then_succeeds(self):
+        responses = [TimeoutError("slow"), TimeoutError("slow"), io.BytesIO(b"payload")]
+        with mock.patch("urllib.request.urlopen", side_effect=responses) as urlopen:
+            download_package(self.URL, str(self.dest))
+        self.assertEqual(urlopen.call_count, 3)
+        self.assertEqual(self.dest.read_bytes(), b"payload")
+        self.assertFalse(Path(str(self.dest) + ".part").exists())
+
+    def test_download_fails_after_three_attempts(self):
+        stderr = io.StringIO()
+        with mock.patch("urllib.request.urlopen", side_effect=TimeoutError("timed out")) as urlopen, \
+                contextlib.redirect_stderr(stderr):
+            with self.assertRaises(SystemExit):
+                download_package(self.URL, str(self.dest))
+        self.assertEqual(urlopen.call_count, 3)
+        self.assertIn(self.URL, stderr.getvalue())
+        self.assertIn("timed out", stderr.getvalue())
+        self.assertFalse(self.dest.exists())
+        self.assertFalse(Path(str(self.dest) + ".part").exists())
 
 
 if __name__ == "__main__":
