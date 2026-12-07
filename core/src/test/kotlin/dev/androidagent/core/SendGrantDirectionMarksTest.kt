@@ -41,6 +41,6 @@ class SendGrantDirectionMarksTest {
     }
 
     @Test fun aJoinerIsNotADirectionMark() {
-        assertFalse(SendGrant.sameRecipient("Da‍na", "Dana"))
+        assertFalse(SendGrant.sameRecipient("Da\u200Dna", "Dana"))
     }
 }

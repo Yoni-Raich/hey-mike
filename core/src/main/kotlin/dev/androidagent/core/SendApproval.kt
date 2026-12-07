@@ -76,7 +76,7 @@ data class SendGrant(
 
         /** LRM, RLM, LRE, RLE, PDF, LRO, RLO, LRI, RLI, FSI, PDI. Escaped, so no reader sees reordered text. */
         internal const val DIRECTION_MARKS =
-            "‎‏‪‫‬‭‮⁦⁧⁨⁩"
+            "\u200E\u200F\u202A\u202B\u202C\u202D\u202E\u2066\u2067\u2068\u2069"
 
         private fun normalize(value: String): String =
             value.filterNot { it in DIRECTION_MARKS }
