@@ -20,10 +20,6 @@
 
 package dev.androidagent.node.testkit
 
-import dev.androidagent.core.EngineKind
-import dev.androidagent.core.RunOutcome
-import dev.androidagent.core.RunPhase
-import dev.androidagent.core.RuntimePhase
 import dev.androidagent.node.AcceptConsent
 import dev.androidagent.node.AcknowledgeRequest
 import dev.androidagent.node.AddCodexAccount
@@ -39,10 +35,12 @@ import dev.androidagent.node.ChatIntent
 import dev.androidagent.node.ChatState
 import dev.androidagent.node.ChatStatus
 import dev.androidagent.node.CheckForUpdate
+import dev.androidagent.node.CheckStop
 import dev.androidagent.node.ClearMemory
 import dev.androidagent.node.CloseBlankChat
 import dev.androidagent.node.Compact
 import dev.androidagent.node.CompleteSignIn
+import dev.androidagent.node.ComposerBlock
 import dev.androidagent.node.Consent
 import dev.androidagent.node.ContinueAfterLimit
 import dev.androidagent.node.ContinueAtReset
@@ -52,21 +50,25 @@ import dev.androidagent.node.Delivery
 import dev.androidagent.node.DismissLimit
 import dev.androidagent.node.DownloadUpdate
 import dev.androidagent.node.EditQueued
+import dev.androidagent.node.Engine
 import dev.androidagent.node.EngineDefault
 import dev.androidagent.node.EngineState
 import dev.androidagent.node.FileEntry
 import dev.androidagent.node.FileRef
 import dev.androidagent.node.FileRoot
+import dev.androidagent.node.ForceStop
 import dev.androidagent.node.InstallUpdate
 import dev.androidagent.node.Intent
 import dev.androidagent.node.IntentResult
+import dev.androidagent.node.LimitStage
 import dev.androidagent.node.LimitView
 import dev.androidagent.node.MarkSeen
 import dev.androidagent.node.MarkUnread
 import dev.androidagent.node.MessageRole
-import dev.androidagent.node.MessageState
 import dev.androidagent.node.MovePin
 import dev.androidagent.node.NodeState
+import dev.androidagent.node.PendingPickView
+import dev.androidagent.node.PermissionLevel
 import dev.androidagent.node.PickEffort
 import dev.androidagent.node.PickModel
 import dev.androidagent.node.PinChat
@@ -74,7 +76,6 @@ import dev.androidagent.node.PostStatusNote
 import dev.androidagent.node.PrepareEngine
 import dev.androidagent.node.Query
 import dev.androidagent.node.QueryResult
-import dev.androidagent.node.QueuedItem
 import dev.androidagent.node.RefreshAccount
 import dev.androidagent.node.RefreshModels
 import dev.androidagent.node.RefreshUsage
@@ -85,6 +86,8 @@ import dev.androidagent.node.RenameNode
 import dev.androidagent.node.RestoreMemoryBackup
 import dev.androidagent.node.ResumeQueue
 import dev.androidagent.node.RunMemoryReviewNow
+import dev.androidagent.node.RunResult
+import dev.androidagent.node.RuntimeStage
 import dev.androidagent.node.SaveDraft
 import dev.androidagent.node.SaveLimitPlan
 import dev.androidagent.node.SendQueuedNow
@@ -108,6 +111,7 @@ import dev.androidagent.node.StopChat
 import dev.androidagent.node.Submit
 import dev.androidagent.node.SwitchAfterLimit
 import dev.androidagent.node.SwitchCodexAccount
+import dev.androidagent.node.SwitchTarget
 import dev.androidagent.node.UnstageFile
 import dev.androidagent.node.WithdrawConsent
 import dev.androidagent.node.WriteMemoryProfile
@@ -122,8 +126,8 @@ private const val SIGNED_IN_AS = "personal"
  * what the fake does with it.
  */
 internal fun ScriptedNode.handleIntent(intent: Intent): IntentResult {
+    if (intent.holdsUnknown()) return refused(intent, RefusalCode.INVALID, "This intent holds a value this node does not know.")
     if (intent is ChatIntent && intent.chatId !in chatFlows) return refused(intent, RefusalCode.NOT_FOUND, "This chat does not exist.")
-    val accepted = IntentResult.Accepted(intent.id)
     return when (intent) {
         // ---- Chats ----
         is CreateChat -> {
@@ -135,19 +139,14 @@ internal fun ScriptedNode.handleIntent(intent: Intent): IntentResult {
         }
         is CloseBlankChat -> {
             if (current(intent.chatId).summary?.blank == true) removeChat(intent.chatId)
-            accepted
+            accepted(intent)
         }
         is DeleteChat -> {
+            if (current(intent.chatId).run.live) return refused(intent, RefusalCode.BUSY, "Stop the chat before you delete it.")
             removeChat(intent.chatId)
-            accepted
+            accepted(intent)
         }
-        is SetChatFolder -> {
-            if (!current(intent.chatId).composer.canChangeFolder) {
-                return refused(intent, RefusalCode.CONFLICT, "The folder can change only before the first message.")
-            }
-            val folder = intent.folder?.let { ChatFolder(path = it, name = folderName(it)) }
-            edit(intent) { chat -> chat.summarized { it.copy(folder = folder) } }
-        }
+        is SetChatFolder -> setChatFolder(intent)
         is RenameChat -> edit(intent) { chat -> chat.summarized { it.copy(title = intent.title, titlePending = false) } }
         is PinChat -> edit(intent) { chat ->
             val order = if (intent.pinned) nextPinOrder(intent.chatId) else 0
@@ -159,8 +158,8 @@ internal fun ScriptedNode.handleIntent(intent: Intent): IntentResult {
         is SaveDraft -> edit(intent) { it.copy(draft = it.draft.copy(text = intent.text)) }
         is SetPlanMode -> edit(intent) { it.copy(planMode = intent.on) }
         is SetPermission -> edit(intent) { it.copy(permission = intent.level) }
-        is PickModel -> edit(intent) { it.copy(models = it.models.copy(engine = intent.engine, model = intent.model)) }
-        is PickEffort -> edit(intent) { it.copy(models = it.models.copy(effort = intent.effort)) }
+        is PickModel -> pick(intent) { it.copy(engine = intent.engine, model = intent.model) }
+        is PickEffort -> pick(intent) { it.copy(effort = intent.effort) }
         is StageFiles -> stageFiles(intent)
         is StageChatFile -> {
             if (intent.file.chatId != intent.chatId) return refused(intent, RefusalCode.INVALID, "That file belongs to another chat.")
@@ -168,53 +167,71 @@ internal fun ScriptedNode.handleIntent(intent: Intent): IntentResult {
         }
         is UnstageFile -> edit(intent) { chat -> chat.copy(staged = chat.staged.filterNot { it.sameFile(intent.file) }) }
         is PostStatusNote -> edit(intent) { chat ->
-            val models = chat.models
-            val text = "Engine: ${models.engine}, model: ${models.model ?: "default"}, effort: ${models.effort ?: "default"}"
+            val selection = chat.selection
+            val text = "Engine: ${selection.engine}, model: ${selection.model ?: "default"}, effort: ${selection.effort ?: "default"}"
             chat.copy(messages = chat.messages + message(MessageRole.NOTE, text))
         }
         is Submit -> submit(intent)
+        is Compact -> compact(intent.id, intent.chatId)
 
         // ---- Runs and queues ----
         is StopChat -> {
             stopChat(intent.chatId)
-            accepted
+            accepted(intent)
         }
         is StopAll -> {
             for (chatId in chatFlows.keys.toList()) stopChat(chatId)
-            accepted
+            accepted(intent)
         }
-        is ResumeQueue -> edit(intent) { chat ->
-            chat.copy(queued = chat.queued.map { it.copy(held = false) }, queueHeld = false)
-                .summarized { if (it.status == ChatStatus.QUEUE_HELD) it.copy(status = ChatStatus.STOPPED) else it }
+        is CheckStop -> {
+            if (current(intent.chatId).summary?.status != ChatStatus.STOP_UNCONFIRMED) return noStop(intent)
+            if (stopConfirms) endStop(intent.chatId, RunResult.STOPPED, by = null)
+            accepted(intent)
         }
+        is ForceStop -> {
+            val status = current(intent.chatId).summary?.status
+            if (status != ChatStatus.STOPPING && status != ChatStatus.STOP_UNCONFIRMED) return noStop(intent)
+            endStop(intent.chatId, RunResult.UNCERTAIN, by = null)
+            accepted(intent)
+        }
+        is ResumeQueue -> edit(intent) { unheld(it) }
         is CancelQueued -> {
-            if (current(intent.chatId).queued.none { it.id == intent.turnId }) return noSuchTurn(intent)
-            edit(intent) { chat -> chat.copy(queued = chat.queued.filterNot { it.id == intent.turnId }).queueSettled() }
+            if (current(intent.chatId).queued.none { it.id == intent.itemId }) return noSuchTurn(intent)
+            edit(intent) { chat -> unheldIfEmpty(chat.copy(queued = chat.queued.filterNot { it.id == intent.itemId })) }
         }
         is EditQueued -> {
-            if (current(intent.chatId).queued.none { it.id == intent.turnId }) return noSuchTurn(intent)
-            edit(intent) { chat -> chat.copy(queued = chat.queued.map { if (it.id == intent.turnId) it.copy(text = intent.text) else it }) }
+            if (current(intent.chatId).queued.none { it.id == intent.itemId }) return noSuchTurn(intent)
+            edit(intent) { chat -> chat.copy(queued = chat.queued.map { if (it.id == intent.itemId) it.copy(text = intent.text) else it }) }
         }
-        is SendQueuedNow -> {
-            val item = current(intent.chatId).queued.firstOrNull { it.id == intent.turnId } ?: return noSuchTurn(intent)
-            val message = message(MessageRole.USER, item.text, item.attachments)
-            edit(intent) { chat ->
-                chat.copy(queued = chat.queued - item, messages = chat.messages + message).queueSettled()
-                    .summarized { it.copy(blank = false, lastActivityAt = message.createdAt) }
-            }
-        }
+        is SendQueuedNow -> sendQueuedNow(intent)
         is AnswerApproval -> answerApproval(intent)
         is AnswerQuestion -> answerQuestion(intent)
         is AnswerPanel -> answerPanel(intent)
-        is Compact -> accepted
 
         // ---- Limits ----
-        is SaveLimitPlan -> edit(intent) { it.copy(limit = (it.limit ?: LimitView()).copy(plan = intent.plan)) }
-        is ContinueAtReset -> edit(intent) { withStatus(it, ChatStatus.WAITING_FOR_RESET) }
-        is CancelLimitWait -> edit(intent) { withStatus(it, ChatStatus.LIMIT_REACHED) }
-        is ContinueAfterLimit -> clearLimit(intent)
-        is SwitchAfterLimit -> clearLimit(intent)
-        is DismissLimit -> clearLimit(intent)
+        is SaveLimitPlan -> {
+            if (!offers(intent.chatId, intent.plan.switchTo)) return notAnOption(intent)
+            edit(intent) { it.copy(limit = (it.limit ?: LimitView()).copy(plan = intent.plan)) }
+        }
+        is ContinueAtReset -> limitStop(intent) { chat ->
+            val limit = chat.limit!!
+            val stop = limit.stop!!
+            val waiting = chat.copy(limit = limit.copy(stop = stop.copy(stage = LimitStage.WAITING, continueAt = stop.resetsAt)))
+            withStatus(waiting, ChatStatus.WAITING_FOR_RESET).summarized { it.copy(resumesAt = stop.resetsAt) }
+        }
+        is CancelLimitWait -> limitStop(intent) { chat ->
+            val limit = chat.limit!!
+            withStatus(chat.copy(limit = limit.copy(stop = limit.stop!!.copy(stage = LimitStage.STOPPED, continueAt = null))), ChatStatus.LIMIT_REACHED)
+        }
+        is ContinueAfterLimit -> limitStop(intent) { clearLimit(it) }
+        is DismissLimit -> limitStop(intent) { clearLimit(it) }
+        is SwitchAfterLimit -> {
+            if (current(intent.chatId).limit?.stop != null && !offers(intent.chatId, listOf(intent.target))) return notAnOption(intent)
+            limitStop(intent) { chat ->
+                clearLimit(chat.copy(selection = chat.selection.copy(engine = intent.target.engine)))
+                    .summarized { it.copy(engine = intent.target.engine) }
+            }
+        }
 
         // ---- The node ----
         is AcceptConsent -> node(intent) { it.copy(consent = Consent(accepted = true, acceptedAt = clock(), textVersion = intent.textVersion)) }
@@ -237,11 +254,11 @@ internal fun ScriptedNode.handleIntent(intent: Intent): IntentResult {
             memoryText = ""
             node(intent) { it.copy(memory = it.memory.copy(hasProfile = false)) }
         }
-        is PrepareEngine -> engine(intent, intent.engine) { it.copy(runtime = it.runtime.copy(phase = RuntimePhase.READY)) }
+        is PrepareEngine -> engine(intent, intent.engine) { it.copy(runtime = it.runtime.copy(stage = RuntimeStage.READY)) }
         is StartSignIn -> engine(intent, intent.engine) {
             it.copy(
                 signIn = SignIn.InProgress(
-                    loginUrl = "https://example.invalid/sign-in", userCode = "TEST-CODE", needsPastedCode = intent.engine == EngineKind.CLAUDE,
+                    loginUrl = "https://example.invalid/sign-in", userCode = "TEST-CODE", needsPastedCode = intent.engine == Engine.CLAUDE,
                 ),
             )
         }
@@ -264,12 +281,15 @@ internal fun ScriptedNode.handleIntent(intent: Intent): IntentResult {
                 ),
             )
         }
+        is AcknowledgeRequest -> {
+            acknowledge(intent.requestId)
+            accepted(intent)
+        }
 
         // ---- Accepted and changing nothing, on purpose: a test moves these with setState. ----
         is AddCodexAccount, is RefreshAccount, is RefreshUsage, is RefreshModels,
         is RestoreMemoryBackup, is RunMemoryReviewNow,
-        is CheckForUpdate, is DownloadUpdate, is InstallUpdate,
-        is AcknowledgeRequest -> accepted
+        is CheckForUpdate, is DownloadUpdate, is InstallUpdate -> accepted(intent)
     }
 }
 
@@ -286,36 +306,59 @@ internal fun ScriptedNode.answerQuery(query: Query): QueryResult = when (query) 
     is Query.SearchChats -> QueryResult.Chats(hits = emptyList())
 }
 
+/** Whether the intent holds a value of a contract enum that this reader does not know. */
+private fun Intent.holdsUnknown(): Boolean {
+    fun Engine?.bad() = this == Engine.UNKNOWN
+    fun PermissionLevel.bad() = this == PermissionLevel.UNKNOWN
+    fun FileRef.bad() = root == FileRoot.UNKNOWN
+    fun SwitchTarget.bad() = engine.bad()
+    return when (this) {
+        is CreateChat -> engine.bad()
+        is Submit -> delivery == Delivery.UNKNOWN
+        is AnswerApproval -> choice == ApprovalChoice.UNKNOWN
+        is PickModel -> engine.bad()
+        is SetPermission -> level.bad()
+        is SetDefaultPermission -> level.bad()
+        is StageChatFile -> file.bad()
+        is UnstageFile -> file.bad()
+        is SaveLimitPlan -> plan.switchTo.any { it.bad() }
+        is SwitchAfterLimit -> target.bad()
+        is SetDefaultEngine -> engine.bad()
+        is SetEngineDefault -> engine.bad()
+        is PrepareEngine -> engine.bad()
+        is StartSignIn -> engine.bad()
+        is CompleteSignIn -> engine.bad()
+        is CancelSignIn -> engine.bad()
+        is SignOut -> engine.bad()
+        is RefreshAccount -> engine.bad()
+        is RefreshUsage -> engine.bad()
+        else -> false
+    }
+}
+
 // ---- Chats ----
 
-private fun ScriptedNode.submit(intent: Submit): IntentResult {
+private fun ScriptedNode.setChatFolder(intent: SetChatFolder): IntentResult {
     val chat = current(intent.chatId)
-    if (!chat.composer.canSubmit) return refused(intent, RefusalCode.NOT_READY, "This chat cannot take a message now.")
-    if (intent.delivery != Delivery.AUTO && intent.delivery !in chat.composer.choices) {
-        return refused(intent, RefusalCode.INVALID, "This chat does not offer that delivery now.")
+    if (!chat.composer.canChangeFolder && chat.summary?.folder?.missing != true) {
+        return refused(intent, RefusalCode.CONFLICT, "The folder can change only before the first message.")
     }
-    val delivery = if (intent.delivery == Delivery.AUTO) chat.composer.delivery else intent.delivery
-    if (delivery == Delivery.QUEUE) {
-        val item = QueuedItem(
-            id = nextId("queued"), chatId = intent.chatId, text = intent.text, attachments = chat.staged,
-            engine = chat.models.engine, model = chat.models.model, effort = chat.models.effort,
-            planMode = chat.planMode, held = chat.queueHeld,
-        )
-        updateChat(intent.chatId, create = false) {
-            it.copy(queued = it.queued + item, staged = emptyList(), draft = it.draft.copy(text = ""))
-        }
-        return IntentResult.Accepted(intent.id, item.id)
+    val folder = intent.folder?.let { ChatFolder(path = it, name = folderName(it)) }
+    return edit(intent) { current ->
+        current.copy(composer = current.composer.unblocked(ComposerBlock.FOLDER_MISSING)).summarized { it.copy(folder = folder) }
     }
-    val message = message(MessageRole.USER, intent.text, chat.staged)
-    updateChat(intent.chatId, create = false) { current ->
-        current.copy(
-            messages = current.messages + message,
-            staged = emptyList(),
-            draft = current.draft.copy(text = ""),
-            composer = current.composer.copy(canChangeFolder = false),
-        ).summarized { it.copy(blank = false, lastActivityAt = message.createdAt) }
+}
+
+/** A model pick: during a live run it waits as the pending pick, which the run's end applies. */
+private fun ScriptedNode.pick(intent: ChatIntent, change: (PendingPickView) -> PendingPickView): IntentResult = edit(intent) { chat ->
+    val selection = chat.selection
+    val pick = change(selection.pending ?: PendingPickView(engine = selection.engine, model = selection.model, effort = selection.effort))
+    if (chat.run.live) {
+        chat.copy(selection = selection.copy(pending = pick))
+    } else {
+        chat.copy(selection = selection.copy(engine = pick.engine, model = pick.model, effort = pick.effort, pending = null))
+            .summarized { it.copy(engine = pick.engine) }
     }
-    return IntentResult.Accepted(intent.id, message.id)
 }
 
 private fun ScriptedNode.movePin(intent: MovePin): IntentResult {
@@ -323,14 +366,12 @@ private fun ScriptedNode.movePin(intent: MovePin): IntentResult {
     if (pinned.none { it.id == intent.chatId }) return refused(intent, RefusalCode.INVALID, "Only a pinned chat can move.")
     val before = intent.beforeChatId
     if (before != null && pinned.none { it.id == before }) return refused(intent, RefusalCode.INVALID, "There is no pinned chat to move before.")
-    if (before == intent.chatId) return IntentResult.Accepted(intent.id)
+    if (before == intent.chatId) return accepted(intent)
     val order = pinned.sortedWith(compareBy({ it.pinOrder }, { it.id })).map { it.id }.toMutableList()
     order.remove(intent.chatId)
     order.add(if (before == null) order.size else order.indexOf(before), intent.chatId)
-    order.forEachIndexed { index, chatId ->
-        updateChat(chatId, create = false) { chat -> chat.summarized { it.copy(pinOrder = index + 1L) } }
-    }
-    return IntentResult.Accepted(intent.id)
+    updateChats(order) { chat -> chat.summarized { it.copy(pinOrder = order.indexOf(chat.chatId) + 1L) } }
+    return accepted(intent)
 }
 
 private fun ScriptedNode.stageFiles(intent: StageFiles): IntentResult {
@@ -352,117 +393,39 @@ private fun ScriptedNode.stageFiles(intent: StageFiles): IntentResult {
     }
 }
 
-// ---- Runs and queues ----
-
-/** Stop the chat's run, as `StopChat` does. The stopped state is written before the script is cancelled. */
-private fun ScriptedNode.stopChat(chatId: String) {
-    val run = playing.remove(chatId)
-    updateChat(chatId, create = false) { chat ->
-        val live = chat.run.active || run != null || chat.summary?.status == ChatStatus.STOP_UNCONFIRMED
-        val queued = chat.queued.map { it.copy(held = true) }
-        val held = queued.isNotEmpty()
-        var next = chat.copy(queued = queued, queueHeld = held)
-        if (live) {
-            next = next.copy(
-                run = chat.run.ended(RunPhase.IDLE, RunOutcome.STOPPED, "Stopped").copy(stopConfirmed = true),
-                messages = chat.messages.map { if (it.state == MessageState.STREAMING) it.copy(state = MessageState.INTERRUPTED) else it },
-                composer = chat.composer.idle(),
-            )
-        }
-        when {
-            held -> withStatus(next, ChatStatus.QUEUE_HELD)
-            live -> withStatus(next, ChatStatus.STOPPED)
-            else -> next
-        }
-    }
-    run?.job?.cancel()
-}
-
-private fun ScriptedNode.answerApproval(intent: AnswerApproval): IntentResult {
-    val card = current(intent.chatId).run.approval
-    if (card == null || card.requestId != intent.requestId) return refused(intent, RefusalCode.NOT_FOUND, "No approval waits for that answer.")
-    if (intent.choice !in card.choices) return refused(intent, RefusalCode.INVALID, "That choice was not offered.")
-    val scripted = intent.chatId in playing
-    if (intent.choice == ApprovalChoice.DENY) {
-        val note = message(MessageRole.NOTE, "You denied: ${card.title}")
-        val run = playing.remove(intent.chatId)
-        updateChat(intent.chatId, create = false) { chat ->
-            val denied = chat.copy(messages = chat.messages + note, run = chat.run.copy(approval = null))
-            if (scripted) completed(denied) else settled(denied, stopped = true)
-        }
-        run?.job?.cancel()
-    } else {
-        answered(intent.chatId, scripted) { it.copy(run = it.run.copy(approval = null)) }
-    }
-    return IntentResult.Accepted(intent.id)
-}
-
-private fun ScriptedNode.answerQuestion(intent: AnswerQuestion): IntentResult {
-    val question = current(intent.chatId).run.question
-    if (question == null || question.id != intent.questionId) return refused(intent, RefusalCode.NOT_FOUND, "No question waits for that answer.")
-    answered(intent.chatId, intent.chatId in playing) { it.copy(run = it.run.copy(question = null), composer = it.composer.copy(answersRequest = false)) }
-    return IntentResult.Accepted(intent.id)
-}
-
-private fun ScriptedNode.answerPanel(intent: AnswerPanel): IntentResult {
-    val panel = current(intent.chatId).run.panel
-    if (panel == null || panel.id != intent.panelId) return refused(intent, RefusalCode.NOT_FOUND, "No panel waits for that answer.")
-    answered(intent.chatId, intent.chatId in playing) { it.copy(run = it.run.copy(panel = null)) }
-    return IntentResult.Accepted(intent.id)
-}
-
-/** A card was answered: a playing script goes on; without one the run ends as done. */
-private fun ScriptedNode.answered(chatId: String, scripted: Boolean, clearCard: (ChatState) -> ChatState) {
-    updateChat(chatId, create = false) { chat ->
-        val cleared = clearCard(chat)
-        if (scripted) resumed(cleared) else settled(cleared, stopped = false)
-    }
-    if (scripted) wake(chatId)
-}
-
-/** The run of a chat with no playing script, ended after the user answered its card. */
-private fun ScriptedNode.settled(chat: ChatState, stopped: Boolean): ChatState {
-    val run = if (stopped) {
-        chat.run.ended(RunPhase.IDLE, RunOutcome.STOPPED, "Stopped").copy(stopConfirmed = true)
-    } else {
-        chat.run.ended(RunPhase.IDLE, RunOutcome.COMPLETED, "Done")
-    }
-    val settled = chat.copy(run = run, composer = chat.composer.idle())
-    return withStatus(settled, if (stopped) ChatStatus.STOPPED else ChatStatus.DONE).summarized { it.copy(unread = false) }
-}
-
-/** After a queued item left: an empty queue is no longer held. */
-private fun ChatState.queueSettled(): ChatState =
-    if (queued.isNotEmpty() || !queueHeld) {
-        this
-    } else {
-        copy(queueHeld = false).summarized { if (it.status == ChatStatus.QUEUE_HELD) it.copy(status = ChatStatus.STOPPED) else it }
-    }
-
 // ---- Limits ----
 
-private fun ScriptedNode.clearLimit(intent: ChatIntent): IntentResult = edit(intent) { chat ->
-    withStatus(chat.copy(limit = null), ChatStatus.IDLE).summarized { it.copy(resumesAt = null) }
+/** Change a chat stopped at a usage limit; `Refused(CONFLICT)` when it is not. */
+private fun ScriptedNode.limitStop(intent: ChatIntent, change: (ChatState) -> ChatState): IntentResult {
+    if (current(intent.chatId).limit?.stop == null) return refused(intent, RefusalCode.CONFLICT, "This chat is not stopped at a usage limit.")
+    return edit(intent, change)
+}
+
+/** Whether every target is one of the chat's `limit.options`. */
+private fun ScriptedNode.offers(chatId: String, targets: List<SwitchTarget>): Boolean {
+    val options = current(chatId).limit?.options.orEmpty().map { it.target }
+    return targets.all { it in options }
+}
+
+/** The limit's stop is over: the plan and the options stay, the chat is idle. */
+private fun ScriptedNode.clearLimit(chat: ChatState): ChatState {
+    val limit = chat.limit?.let { old -> old.plan?.let { LimitView(plan = it, options = old.options) } }
+    return withStatus(chat.copy(limit = limit), ChatStatus.IDLE).summarized { it.copy(resumesAt = null) }
 }
 
 // ---- Helpers ----
 
-private fun ScriptedNode.withStatus(chat: ChatState, status: ChatStatus): ChatState {
-    val now = clock()
-    return chat.summarized { if (it.status == status) it else it.copy(status = status, statusDetail = null, statusSince = now) }
-}
-
 private fun ScriptedNode.edit(intent: ChatIntent, change: (ChatState) -> ChatState): IntentResult {
     updateChat(intent.chatId, create = false, change)
-    return IntentResult.Accepted(intent.id)
+    return accepted(intent)
 }
 
 private fun ScriptedNode.node(intent: Intent, change: (NodeState) -> NodeState): IntentResult {
     setState(change)
-    return IntentResult.Accepted(intent.id)
+    return accepted(intent)
 }
 
-private fun ScriptedNode.engine(intent: Intent, kind: EngineKind, change: (EngineState) -> EngineState): IntentResult {
+private fun ScriptedNode.engine(intent: Intent, kind: Engine, change: (EngineState) -> EngineState): IntentResult {
     if (state.value.engines.none { it.kind == kind }) return refused(intent, RefusalCode.NOT_FOUND, "This node has no such engine.")
     return node(intent) { node -> node.copy(engines = node.engines.map { if (it.kind == kind) change(it) else it }) }
 }
@@ -476,9 +439,15 @@ private fun ScriptedNode.newChatId(): String {
 private fun ScriptedNode.nextPinOrder(chatId: String): Long =
     (chatFlows.values.mapNotNull { it.value.summary }.filter { it.pinned && it.id != chatId }.maxOfOrNull { it.pinOrder } ?: 0) + 1
 
-private fun refused(intent: Intent, code: RefusalCode, message: String): IntentResult = IntentResult.Refused(intent.id, code, message)
+internal fun accepted(intent: Intent): IntentResult = IntentResult.Accepted(intent.id)
 
-private fun noSuchTurn(intent: Intent): IntentResult = refused(intent, RefusalCode.NOT_FOUND, "That queued turn does not exist.")
+internal fun refused(intent: Intent, code: RefusalCode, message: String): IntentResult = IntentResult.Refused(intent.id, code, message)
+
+internal fun noSuchTurn(intent: Intent): IntentResult = refused(intent, RefusalCode.NOT_FOUND, "That queued turn does not exist.")
+
+private fun noStop(intent: Intent): IntentResult = refused(intent, RefusalCode.CONFLICT, "No stop of this chat is under way.")
+
+private fun notAnOption(intent: Intent): IntentResult = refused(intent, RefusalCode.INVALID, "That target is not one of the chat's options.")
 
 private fun FileRef.sameFile(other: FileRef): Boolean = chatId == other.chatId && root == other.root && path == other.path
 

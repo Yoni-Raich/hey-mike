@@ -20,11 +20,13 @@
 
 package dev.androidagent.node.testkit
 
-import dev.androidagent.core.EngineKind
+import dev.androidagent.node.CONTRACT_VERSION
 import dev.androidagent.node.ChatFolder
 import dev.androidagent.node.ChatState
 import dev.androidagent.node.ChatSummary
 import dev.androidagent.node.ComposerState
+import dev.androidagent.node.Draft
+import dev.androidagent.node.Engine
 import dev.androidagent.node.FileRef
 import dev.androidagent.node.FileRoot
 import dev.androidagent.node.Intent
@@ -38,22 +40,25 @@ import dev.androidagent.node.NodeState
 import dev.androidagent.node.Query
 import dev.androidagent.node.QueryResult
 import dev.androidagent.node.UiRequest
+import dev.androidagent.node.inProgress
+import dev.androidagent.node.needsYou
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.transformWhile
 import java.io.File
 
 /**
- * A fake [LocalNode] that a test or a UI preview scripts. It is not a model of the real
- * node's rules: its default handling exists so that a UI can be clicked through.
+ * A fake [LocalNode] that a test or a UI preview scripts. It is not a model of every rule of
+ * the real node, but every state it shows is one a real node can show: [nodeViolations]
+ * states what that means, and the tests check it after every change.
  *
  * Every read gives a snapshot. All state changes happen under one lock, so concurrent
  * callers never see a half-made change, and an intent id acts once however many callers
@@ -62,53 +67,65 @@ import java.io.File
  * of the node, except [perform] with the id they are handling.
  *
  * `NodeState.chats` and `NodeState.queue` are always made from the chats: [setState] cannot
- * change them, and [setChat] keeps them in step. A chat's `summary.id` and
- * `summary.queuedCount` are kept equal to its id and its queued items.
+ * change them, and [setChat] keeps them in step. A chat's `summary.id`, `queuedCount`,
+ * `needsYou` and `inProgress` are always set from its id, its queue and its status.
+ *
+ * Time. [perform] answers at once and the effect follows, as on a real node. A stop and a
+ * compact take [settleMillis]. They are finished by the coroutine of [play] when a script
+ * plays in that chat, else by [scope] when there is one, else only when a test calls
+ * [settle]. The fake never cancels [scope]. A script given to [play] runs on its caller's
+ * dispatcher; an [autoReply] script runs in [scope].
  *
  * Default handling of [perform], after the handlers of [onIntent]:
  * - An id seen before returns the first result again and changes nothing. An id whose first
- *   handling was cancelled is forgotten and runs again.
- * - An intent about a chat that does not exist is `Refused(NOT_FOUND)`.
- * - Chats: `CreateChat` adds a blank chat and answers its id; `DeleteChat` removes it (its
- *   collectors get `gone = true`); `CloseBlankChat` removes a blank chat and leaves any
- *   other. `RenameChat`, `PinChat`, `MarkSeen`, `MarkUnread`, `SaveDraft` (not
- *   `draft.version`), `SetPlanMode`, `SetPermission`, `PickModel`, `PickEffort`,
- *   `StageChatFile` and `UnstageFile` change the matching field. `SetChatFolder` does too,
- *   and is `Refused(CONFLICT)` after the first message. `MovePin` renumbers the pinned chats
- *   (`Refused(INVALID)` for a chat that is not pinned or an unknown `beforeChatId`).
- *   `StageFiles` stages each path as `attachments/<name>` of the chat's own files and makes
- *   [localFile] answer it. `PostStatusNote` appends one note.
- * - `Submit` follows `composer.delivery` for AUTO (a delivery not in `composer.choices` is
- *   `Refused(INVALID)`, a composer that cannot submit `Refused(NOT_READY)`): SEND and STEER
- *   append a user message with the staged files, QUEUE adds a queued item; both clear the
- *   staged files and the draft's text, and answer the new id.
- * - `StopChat` ends the playing script, sets a live run's outcome to `STOPPED` (status
- *   `STOPPED`, also from `STOP_UNCONFIRMED`) and holds the chat's queue (status `QUEUE_HELD`
- *   while held items remain). `StopAll` does that for every chat. `ResumeQueue` clears the
- *   hold; `CancelQueued`, `EditQueued` and `SendQueuedNow` change the item.
+ *   handling was cancelled is forgotten and runs again. An intent that holds an `UNKNOWN`
+ *   value is `Refused(INVALID)`; an intent about a chat that does not exist
+ *   `Refused(NOT_FOUND)`.
+ * - Runs. A run starts as `STARTING`, offering `QUEUE` only; the script's first step makes it
+ *   `WORKING`. `StopChat` makes a live run `STOPPING`; new tool work of its script does not
+ *   start. When the stop finishes the run ends `STOPPED`, the queue is held (`QUEUE_HELD`
+ *   while it holds items), or, with [stopConfirms] false, the chat is left
+ *   `STOP_UNCONFIRMED`. `CheckStop` ends an unconfirmed stop once [stopConfirms] is true;
+ *   `ForceStop` ends a stopping run as `UNCERTAIN`. A stop of a chat with no live run
+ *   changes nothing; `StopAll` stops every live run. When any run ends, a pending model pick
+ *   becomes the current one.
+ * - `Submit`: while a question waits it answers it. A `/` text whose first word is a listed
+ *   command adds no message (`/compact` compacts). Otherwise it follows `composer.delivery`
+ *   for AUTO: SEND appends a user message, STEER one marked `steered`, QUEUE adds a queued
+ *   item. With [autoReply] and a [scope], a SEND, and a queued item when a run completes,
+ *   start the script [autoReply] returns.
  * - `AnswerApproval`, `AnswerQuestion` and `AnswerPanel` clear the card. With a playing
- *   script, the script goes on, and a DENY appends a note and ends the run as `DONE`.
- *   Without one, the run ends: `DONE` with `unread = false`, or `STOPPED` after a DENY.
- * - Limits: `SaveLimitPlan` sets the plan, `ContinueAtReset` makes the chat
- *   `WAITING_FOR_RESET`, `CancelLimitWait` makes it `LIMIT_REACHED`, and `DismissLimit`,
- *   `ContinueAfterLimit` and `SwitchAfterLimit` clear the limit and leave the chat `IDLE`.
+ *   script, the script goes on, and a DENY appends a note and ends the run as `DONE`: a deny
+ *   also ends a waiting script. Without one, the run ends: `DONE` with `unread = false`, or
+ *   `STOPPED` after a DENY.
+ * - Chats: `CreateChat` adds a blank chat with the node's default permission and answers its
+ *   id; `DeleteChat` removes it (`Refused(BUSY)` with a live run); `CloseBlankChat` removes
+ *   a blank chat only. `SetChatFolder` works before the first message, or when the folder is
+ *   missing. `PickModel` and `PickEffort` during a live run set the pending pick. `Compact`
+ *   marks the chat compacting until it settles (`Refused(BUSY)` with a live run). The other
+ *   chat intents change the matching field; `StageFiles` stages each path as
+ *   `attachments/<name>` and makes [localFile] answer it; `PostStatusNote` appends a note.
+ * - Limits need a `limit.stop` (else `Refused(CONFLICT)`) and a target in `limit.options`
+ *   (else `Refused(INVALID)`).
  * - The node: consent, settings, memory, engine runtimes and sign-ins, and Codex accounts
  *   change as their intents say. A sign-in in progress shows `https://example.invalid/sign-in`
- *   and `TEST-CODE`; a completed one is signed in as `personal`. An engine that is not in
- *   `NodeState.engines`, or an unknown Codex account to switch to, is `Refused(NOT_FOUND)`.
- * - Accepted and changing nothing: `Compact`, `AddCodexAccount`, `RefreshAccount`,
- *   `RefreshUsage`, `RefreshModels`, `RestoreMemoryBackup`, `RunMemoryReviewNow`,
- *   `CheckForUpdate`, `DownloadUpdate`, `InstallUpdate`, `AcknowledgeRequest`. A test
- *   moves what they stand for with [setState].
+ *   and `TEST-CODE`; a completed one is signed in as `personal`. `AcknowledgeRequest` ends a
+ *   pending request. `AddCodexAccount`, `RefreshAccount`, `RefreshUsage`, `RefreshModels`,
+ *   `RestoreMemoryBackup`, `RunMemoryReviewNow`, `CheckForUpdate`, `DownloadUpdate` and
+ *   `InstallUpdate` are accepted and change nothing: a test moves them with [setState].
  *
  * Default answers of [ask]: `Outcome` answers the recorded result (null while the first
  * handling runs), `Files` the files given to [putLocalFile] directly in that folder,
  * `MemoryProfile` the text of the last `WriteMemoryProfile`, and `SearchChats` nothing.
  */
 class ScriptedNode(
-    override val info: NodeInfo = NodeInfo(id = "node-test", kind = NodeKind.DESKTOP, appVersion = "0.0.0-test"),
+    override val info: NodeInfo = NodeInfo(id = "node-test", kind = NodeKind.DESKTOP, appVersion = "0.0.0-test", contractVersion = CONTRACT_VERSION),
     initial: NodeState = NodeState(phase = NodePhase.READY),
     internal val clock: () -> Long = { 0L },
+    /** Where the fake does work nobody awaits: a stop or compact that settles, an [autoReply]. The caller's; never cancelled here. */
+    internal val scope: CoroutineScope? = null,
+    /** How long a stop or a compact takes. */
+    internal val settleMillis: Long = 0,
 ) : LocalNode {
     internal val lock = Any()
     internal val chatFlows = HashMap<String, MutableStateFlow<ChatState>>()
@@ -122,25 +139,54 @@ class ScriptedNode(
     private val queryHandlers = mutableListOf<suspend ScriptedNode.(Query) -> QueryResult?>()
     internal val localFiles = LinkedHashMap<FileKey, Pair<FileRef, File>>()
     internal val playing = HashMap<String, PlayingRun>()
+    /** Jobs made under the lock, started once it is released. */
+    internal val launched = mutableListOf<Job>()
     /** The text of the last `WriteMemoryProfile`. */
     internal var memoryText = ""
-    private val requestChannel = Channel<UiRequest>(Channel.UNLIMITED)
+    private val waitingRequests = MutableStateFlow<List<UiRequest>>(emptyList())
     private var sequence = 0L
+    /** Called under the lock after every change, for the tests of this module. */
+    internal var onChange: (() -> Unit)? = null
+
+    /** Whether a stop that finishes is confirmed. When false it leaves the chat `STOP_UNCONFIRMED`. */
+    @Volatile
+    var stopConfirms: Boolean = true
+
+    /**
+     * The script of the turn a `Submit` starts in an idle chat, or null for none. Used only with
+     * a [scope]. Runs under the node's lock.
+     */
+    @Volatile
+    var autoReply: ((chatId: String, text: String) -> ScriptedRun?)? = null
 
     init {
+        require(settleMillis >= 0) { "settleMillis must not be negative" }
         require(initial.queue.all { item -> initial.chats.any { it.id == item.chatId } }) { "Every queued item belongs to a chat of the state" }
         for (summary in initial.chats) {
             val chat = ChatState(chatId = summary.id, summary = summary, queued = initial.queue.filter { it.chatId == summary.id })
             chatFlows[summary.id] = MutableStateFlow(normalize(summary.id, chat, null))
             chatOrder += summary.id
         }
-        publish(initial)
+        publish(initial, emptyMap())
     }
 
     override val state: StateFlow<NodeState> = nodeState.asStateFlow()
 
-    /** What the node asks a UI to do. Each request goes to one collector, and waits in a buffer until one collects. */
-    override val requests: Flow<UiRequest> = requestChannel.receiveAsFlow()
+    /**
+     * What the node asks a UI to do. A request stays pending until `AcknowledgeRequest` names
+     * it; every collector gets each pending request once, the ones pending when it starts first.
+     */
+    override val requests: Flow<UiRequest> = flow {
+        val sent = HashSet<String>()
+        waitingRequests.collect { pending ->
+            sent.retainAll(pending.map { it.id }.toSet())
+            for (request in pending) if (sent.add(request.id)) emit(request)
+        }
+    }
+
+    /** The requests not acknowledged yet, oldest first. */
+    val pendingRequests: List<UiRequest>
+        get() = waitingRequests.value
 
     /** Every intent received, in order, including ones refused. A repeated id is listed once. */
     val performed: List<Intent>
@@ -157,7 +203,10 @@ class ScriptedNode(
 
     /** Change the node's state. `chats` and `queue` are made from the chats again before anyone sees it; change them with [setChat]. */
     fun setState(change: (NodeState) -> NodeState) {
-        synchronized(lock) { publish(change(nodeState.value)) }
+        synchronized(lock) {
+            publish(change(nodeState.value), emptyMap())
+            onChange?.invoke()
+        }
     }
 
     /** Change one chat. Creates it when absent, and keeps `NodeState.chats` equal to the chats' summaries. */
@@ -170,15 +219,31 @@ class ScriptedNode(
         synchronized(lock) {
             val chat = chatFlows.remove(chatId) ?: return
             chatOrder.remove(chatId)
-            publish(nodeState.value)
+            publish(nodeState.value, emptyMap())
             chat.value = ChatState(chatId = chatId, gone = true)
             playing.remove(chatId)?.job?.cancel()
+            onChange?.invoke()
         }
     }
 
-    /** Send [request] to a UI through [requests]. */
+    /**
+     * Send [request] to the UIs through [requests]; it stays pending until acknowledged. A
+     * `SeedDraft` also sets that chat's draft and raises `draft.version`.
+     */
     fun request(request: UiRequest) {
-        requestChannel.trySend(request)
+        synchronized(lock) {
+            if (request is UiRequest.SeedDraft && request.chatId in chatFlows) {
+                updateChat(request.chatId, create = false) { it.copy(draft = Draft(text = request.text, version = it.draft.version + 1)) }
+            }
+            val waiting = waitingRequests.value
+            val index = waiting.indexOfFirst { it.id == request.id }
+            waitingRequests.value = if (index < 0) waiting + request else waiting.toMutableList().also { it[index] = request }
+        }
+    }
+
+    /** Finishes what waits for time in this chat: a stop, a compact. Does nothing when nothing waits. */
+    fun settle(chatId: String) {
+        locked { settleChat(chatId, by = null) }
     }
 
     /** Runs before the default handling. Returning null lets the default handle the intent. Handlers run in the order given. */
@@ -200,13 +265,13 @@ class ScriptedNode(
 
     /**
      * Play [script] as the run of [chatId], creating the chat when absent. Suspends until the
-     * script ends, is stopped, or waits for the user, and rethrows what the script throws
-     * before then. The script runs on the caller's dispatcher, so under `runTest` its time is
-     * the test's virtual time. Once it waits for the user it no longer belongs to the caller:
-     * it goes on by itself after the answer, and a script left waiting is ended only by
-     * `StopChat`, `StopAll`, `DeleteChat` or [removeChat]. Cancelling the caller before then
-     * ends the script and leaves the chat as it was at that moment. A chat plays one script
-     * at a time.
+     * script ends, waits for the user, or is stopped and the stop has finished, and rethrows
+     * what the script throws before then. The script runs on the caller's dispatcher, so under
+     * `runTest` its time is the test's virtual time. Once it waits for the user it no longer
+     * belongs to the caller: it goes on by itself after the answer, and a script left waiting
+     * is ended only by a stop, a deny or [removeChat]. Cancelling the caller
+     * before then ends the script and leaves the chat as it was at that moment. A chat plays
+     * one script at a time.
      */
     suspend fun play(chatId: String, script: ScriptedRun) {
         playScript(chatId, script)
@@ -229,7 +294,7 @@ class ScriptedNode(
                 handled = handler(this, intent)
                 if (handled != null) break
             }
-            handled ?: synchronized(lock) { handleIntent(intent) }
+            handled ?: locked { handleIntent(intent) }
         } catch (e: CancellationException) {
             synchronized(lock) { if (pending[intent.id] === answer) pending.remove(intent.id) }
             answer.cancel(e)
@@ -251,22 +316,52 @@ class ScriptedNode(
 
     // ---- Bookkeeping, for the default handling and the scripts. Every function runs under the lock. ----
 
+    /** Run [block] under the lock, then start what it launched, outside the lock. */
+    internal inline fun <T> locked(block: () -> T): T {
+        val result = synchronized(lock) { block() }
+        startLaunched()
+        return result
+    }
+
+    /** Start the jobs made under the lock. Does nothing while this thread holds the lock: the outer caller starts them. */
+    internal fun startLaunched() {
+        if (Thread.holdsLock(lock)) return
+        val jobs = synchronized(lock) { launched.toList().also { launched.clear() } }
+        for (job in jobs) job.start()
+    }
+
+    internal fun acknowledge(requestId: String) {
+        waitingRequests.value = waitingRequests.value.filterNot { it.id == requestId }
+    }
+
     internal fun updateChat(chatId: String, create: Boolean, change: (ChatState) -> ChatState): ChatState? = synchronized(lock) {
-        val existing = chatFlows[chatId]
-        val current = existing?.value ?: if (create) blankChat(chatId, nodeState.value.settings.defaultEngine, null) else return null
-        val next = normalize(chatId, change(current), current.summary)
-        if (existing == null) chatOrder.add(0, chatId)
-        // The list first, so that a reader of the chat never finds the list behind it.
+        if (chatId !in chatFlows && !create) return null
+        updateChats(listOf(chatId)) { change(it) }.single()
+    }
+
+    /** Change several chats in one step, so that nobody sees some changed and others not. Creates the absent ones. */
+    internal fun updateChats(chatIds: List<String>, change: (ChatState) -> ChatState): List<ChatState> = synchronized(lock) {
+        val next = LinkedHashMap<String, ChatState>()
+        for (chatId in chatIds) {
+            val current = chatFlows[chatId]?.value ?: blankChat(chatId, nodeState.value.settings.defaultEngine, null)
+            next[chatId] = normalize(chatId, change(current), current.summary)
+        }
+        for (chatId in chatIds) if (chatId !in chatFlows) chatOrder.add(0, chatId)
+        // The list first, so that a reader of a chat never finds the list behind it.
         publish(nodeState.value, next)
-        if (existing == null) chatFlows[chatId] = MutableStateFlow(next) else existing.value = next
-        next
+        for ((chatId, chat) in next) {
+            val flow = chatFlows[chatId]
+            if (flow == null) chatFlows[chatId] = MutableStateFlow(chat) else flow.value = chat
+        }
+        onChange?.invoke()
+        next.values.toList()
     }
 
     internal fun current(chatId: String): ChatState = chatFlows.getValue(chatId).value
 
     internal fun nextId(prefix: String): String = synchronized(lock) { "$prefix-${++sequence}" }
 
-    internal fun blankChat(chatId: String, engine: EngineKind, folder: ChatFolder?): ChatState {
+    internal fun blankChat(chatId: String, engine: Engine, folder: ChatFolder?): ChatState {
         val now = clock()
         return ChatState(
             chatId = chatId,
@@ -275,20 +370,29 @@ class ScriptedNode(
                 createdAt = now, lastActivityAt = now, folder = folder, blank = true,
             ),
             composer = ComposerState(canChangeFolder = true),
-            models = ModelSelection(engine = engine),
+            selection = ModelSelection(engine = engine),
             permission = nodeState.value.settings.defaultPermission,
         )
     }
 
     private fun normalize(chatId: String, chat: ChatState, previous: ChatSummary?): ChatState {
         val summary = chat.summary ?: previous ?: blankChat(chatId, nodeState.value.settings.defaultEngine, null).summary!!
-        return chat.copy(chatId = chatId, gone = false, summary = summary.copy(id = chatId, queuedCount = chat.queued.size))
+        return chat.copy(
+            chatId = chatId,
+            gone = false,
+            summary = summary.copy(
+                id = chatId,
+                queuedCount = chat.queued.size,
+                needsYou = summary.status.needsYou(summary.unread),
+                inProgress = summary.status.inProgress,
+            ),
+        )
     }
 
-    /** Emit [base] with `chats` and `queue` made from the chats, [pending] standing in for its chat's present value. */
-    private fun publish(base: NodeState, pending: ChatState? = null) {
+    /** Emit [base] with `chats` and `queue` made from the chats, [pending] standing in for their chats' present values. */
+    private fun publish(base: NodeState, pending: Map<String, ChatState>) {
         val chats = chatOrder
-            .map { id -> if (pending?.chatId == id) pending else chatFlows.getValue(id).value }
+            .map { id -> pending[id] ?: chatFlows.getValue(id).value }
             .sortedByDescending { it.summary!!.lastActivityAt }
         nodeState.value = base.copy(chats = chats.map { it.summary!! }, queue = chats.flatMap { it.queued })
     }

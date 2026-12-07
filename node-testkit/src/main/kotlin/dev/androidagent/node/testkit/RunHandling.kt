@@ -1,0 +1,343 @@
+/*
+ * Hey Mike - an on-device Android AI agent.
+ * Copyright (C) 2025-2026 Yoni Raich
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ *
+ * This file is part of Hey Mike, which is dual-licensed. You may use it under
+ * the terms of the GNU Affero General Public License, version 3, as published
+ * by the Free Software Foundation, or under a commercial license from the
+ * copyright holder. See LICENSE, LICENSE-COMMERCIAL.md and NOTICE.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License
+ * for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+
+package dev.androidagent.node.testkit
+
+import dev.androidagent.node.AnswerApproval
+import dev.androidagent.node.AnswerPanel
+import dev.androidagent.node.AnswerQuestion
+import dev.androidagent.node.ApprovalChoice
+import dev.androidagent.node.ChatState
+import dev.androidagent.node.ChatStatus
+import dev.androidagent.node.ChatSummary
+import dev.androidagent.node.ComposerBlock
+import dev.androidagent.node.ComposerState
+import dev.androidagent.node.Delivery
+import dev.androidagent.node.DeliveryForce
+import dev.androidagent.node.IntentResult
+import dev.androidagent.node.MessageRole
+import dev.androidagent.node.QueueHoldReason
+import dev.androidagent.node.QueuedItem
+import dev.androidagent.node.RefusalCode
+import dev.androidagent.node.RunResult
+import dev.androidagent.node.RunStage
+import dev.androidagent.node.RunView
+import dev.androidagent.node.SendQueuedNow
+import dev.androidagent.node.Submit
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** The statuses of a live run; for them `statusSince` is when the run started. */
+private val RUN_STATUSES = setOf(ChatStatus.STARTING, ChatStatus.WORKING, ChatStatus.STOPPING)
+
+/** The run is live: it started and has not ended. A stop that was not confirmed is still live. */
+internal val RunView.live: Boolean
+    get() = stage in setOf(RunStage.STARTING, RunStage.THINKING, RunStage.TOOL, RunStage.CONTROLLING, RunStage.STOPPING)
+
+// ---- Submit ----
+
+internal fun ScriptedNode.submit(intent: Submit): IntentResult {
+    val chat = current(intent.chatId)
+    if (intent.skill != null && chat.skills.none { it.name == intent.skill }) return refused(intent, RefusalCode.INVALID, "This chat has no such skill.")
+    if (!chat.composer.canSubmit) return refused(intent, RefusalCode.NOT_READY, "This chat cannot take a message now.")
+    val question = chat.run.question
+    if (chat.composer.answersRequest && question != null) return answerQuestion(intent.id, intent.chatId, question.id, intent.text)
+    val word = intent.text.trimStart().substringBefore(' ').substringBefore('\n')
+    val command = chat.commands.firstOrNull { word.startsWith("/") && "/" + it.name.removePrefix("/") == word }
+    if (command != null) {
+        return if (command.name.removePrefix("/") == "compact") compact(intent.id, intent.chatId) else accepted(intent)
+    }
+    if (intent.delivery != Delivery.AUTO && intent.delivery !in chat.composer.choices) {
+        return refused(intent, RefusalCode.INVALID, "This chat does not offer that delivery now.")
+    }
+    when (if (intent.delivery == Delivery.AUTO) chat.composer.delivery else intent.delivery) {
+        Delivery.QUEUE -> {
+            val item = QueuedItem(
+                id = nextId("queued"), chatId = intent.chatId, text = intent.text, attachments = chat.staged,
+                engine = chat.selection.engine, model = chat.selection.model, effort = chat.selection.effort,
+                planMode = chat.planMode, held = chat.queueHeld,
+            )
+            updateChat(intent.chatId, create = false) { it.copy(queued = it.queued + item, staged = emptyList(), draft = it.draft.copy(text = "")) }
+        }
+        Delivery.STEER -> sendMessage(intent.chatId, intent.text, steered = true)
+        Delivery.SEND -> {
+            sendMessage(intent.chatId, intent.text, steered = false)
+            startAutoReply(intent.chatId, intent.text)
+        }
+        Delivery.AUTO, Delivery.UNKNOWN -> return refused(intent, RefusalCode.INVALID, "This chat does not offer that delivery now.")
+    }
+    return accepted(intent)
+}
+
+/** Append a user message with the staged files, and clear the staged files and the draft's text. */
+private fun ScriptedNode.sendMessage(chatId: String, text: String, steered: Boolean) {
+    updateChat(chatId, create = false) { chat ->
+        val message = message(MessageRole.USER, text, chat.staged, steered)
+        chat.copy(
+            messages = chat.messages + message,
+            staged = emptyList(),
+            draft = chat.draft.copy(text = ""),
+            composer = chat.composer.copy(canChangeFolder = false),
+        ).summarized { it.copy(blank = false, lastActivityAt = message.createdAt) }
+    }
+}
+
+/** With [ScriptedNode.autoReply] and a scope, play the script it returns as the turn of [text]. Runs under the lock. */
+private fun ScriptedNode.startAutoReply(chatId: String, text: String) {
+    val scope = scope ?: return
+    if (chatId in playing) return
+    val script = autoReply?.invoke(chatId, text) ?: return
+    launched += startRun(chatId, script, scope).job
+}
+
+/** After a run completed: when the node answers by itself and the queue is free, send its first item. Runs under the lock. */
+internal fun ScriptedNode.sendNextQueued(chatId: String) {
+    val chat = chatFlows[chatId]?.value ?: return
+    if (scope == null || autoReply == null || chat.run.result != RunResult.COMPLETED || chat.queueHeld) return
+    val item = chat.queued.firstOrNull() ?: return
+    sendItem(chatId, item, steered = false)
+    startAutoReply(chatId, item.text)
+}
+
+private fun ScriptedNode.sendItem(chatId: String, item: QueuedItem, steered: Boolean) {
+    updateChat(chatId, create = false) { chat ->
+        val message = message(MessageRole.USER, item.text, item.attachments, steered)
+        unheldIfEmpty(chat.copy(queued = chat.queued - item, messages = chat.messages + message))
+            .summarized { it.copy(blank = false, lastActivityAt = message.createdAt) }
+    }
+}
+
+internal fun ScriptedNode.sendQueuedNow(intent: SendQueuedNow): IntentResult {
+    val chat = current(intent.chatId)
+    val item = chat.queued.firstOrNull { it.id == intent.itemId } ?: return noSuchTurn(intent)
+    when {
+        chat.run.live && Delivery.STEER in chat.composer.choices -> sendItem(intent.chatId, item, steered = true)
+        !chat.run.live -> {
+            sendItem(intent.chatId, item, steered = false)
+            startAutoReply(intent.chatId, item.text)
+        }
+        else -> return refused(intent, RefusalCode.CONFLICT, "This run cannot take that turn now.")
+    }
+    return accepted(intent)
+}
+
+// ---- Stops ----
+
+/** Start stopping the chat's live run; nothing happens without one. Runs under the lock. */
+internal fun ScriptedNode.stopChat(chatId: String) {
+    val chat = current(chatId)
+    if (!chat.run.live || chat.run.stage == RunStage.STOPPING) return
+    updateChat(chatId, create = false) { stopping(it) }
+    val run = playing[chatId]
+    if (run != null) {
+        run.stopRequested = true
+        run.steps?.cancel()
+    } else {
+        settleLater(chatId)
+    }
+}
+
+/** With a scope, finish what waits in [chatId] after the settle time. Runs under the lock. */
+internal fun ScriptedNode.settleLater(chatId: String) {
+    val scope = scope ?: return
+    launched += scope.launch(start = CoroutineStart.LAZY) {
+        delay(settleMillis)
+        settle(chatId)
+    }
+}
+
+/**
+ * Finish what waits in [chatId]: a stop, a compact. [by] is the run whose own coroutine calls
+ * this; any other playing run of the chat is ended. Runs under the lock.
+ */
+internal fun ScriptedNode.settleChat(chatId: String, by: PlayingRun?) {
+    val chat = chatFlows[chatId]?.value ?: return
+    if (chat.compactingSince != null) {
+        updateChat(chatId, create = false) { it.copy(compactingSince = null, composer = it.composer.unblocked(ComposerBlock.COMPACTING)) }
+    }
+    if (chat.summary?.status != ChatStatus.STOPPING || chat.run.stage != RunStage.STOPPING) return
+    if (stopConfirms) {
+        endStop(chatId, RunResult.STOPPED, by)
+    } else {
+        updateChat(chatId, create = false) { withStatus(it.copy(run = it.run.copy(stopConfirmed = false, status = "Stop not confirmed")), ChatStatus.STOP_UNCONFIRMED) }
+    }
+}
+
+/** End the stopping run of [chatId] with [result] and hold its queue. Runs under the lock. */
+internal fun ScriptedNode.endStop(chatId: String, result: RunResult, by: PlayingRun?) {
+    val run = playing.remove(chatId)
+    updateChat(chatId, create = false) { chat ->
+        val ended = runEnded(chat, RunStage.IDLE, result, "Stopped")
+        val held = ended.queued.isNotEmpty()
+        val next = ended.copy(
+            run = ended.run.copy(stopConfirmed = true),
+            queued = ended.queued.map { it.copy(held = held) },
+            queueHeld = held,
+            queueHoldReason = QueueHoldReason.STOPPED.takeIf { held },
+        )
+        withStatus(next, ChatStatus.STOPPED)
+    }
+    if (run != null && run !== by) run.job.cancel()
+}
+
+private fun ScriptedNode.stopping(chat: ChatState): ChatState {
+    val run = chat.run.copy(stage = RunStage.STOPPING, status = "Stopping", tool = null, approval = null, question = null, panel = null)
+    return withStatus(chat.copy(run = run, composer = chat.composer.stopping()), ChatStatus.STOPPING)
+}
+
+// ---- Cards ----
+
+internal fun ScriptedNode.answerApproval(intent: AnswerApproval): IntentResult {
+    val card = current(intent.chatId).run.approval
+    if (card == null || card.id != intent.approvalId) return refused(intent, RefusalCode.NOT_FOUND, "No approval waits for that answer.")
+    if (intent.choice !in card.choices) return refused(intent, RefusalCode.INVALID, "That choice was not offered.")
+    val scripted = intent.chatId in playing
+    if (intent.choice == ApprovalChoice.DENY) {
+        val note = message(MessageRole.NOTE, "You denied: ${card.title}")
+        val run = playing.remove(intent.chatId)
+        updateChat(intent.chatId, create = false) { chat ->
+            val denied = chat.copy(messages = chat.messages + note, run = chat.run.copy(approval = null))
+            if (scripted) completed(denied) else settled(denied, stopped = true)
+        }
+        run?.job?.cancel()
+        if (scripted) sendNextQueued(intent.chatId)
+    } else {
+        answered(intent.chatId, scripted) { it.copy(run = it.run.copy(approval = null)) }
+    }
+    return accepted(intent)
+}
+
+internal fun ScriptedNode.answerQuestion(intentId: String, chatId: String, questionId: String, answer: String?): IntentResult {
+    val question = current(chatId).run.question
+    if (question == null || question.id != questionId) return IntentResult.Refused(intentId, RefusalCode.NOT_FOUND, "No question waits for that answer.")
+    answered(chatId, chatId in playing) { it.copy(run = it.run.copy(question = null), composer = it.composer.copy(answersRequest = false)) }
+    return IntentResult.Accepted(intentId)
+}
+
+internal fun ScriptedNode.answerQuestion(intent: AnswerQuestion): IntentResult = answerQuestion(intent.id, intent.chatId, intent.questionId, intent.answer)
+
+internal fun ScriptedNode.answerPanel(intent: AnswerPanel): IntentResult {
+    val panel = current(intent.chatId).run.panel
+    if (panel == null || panel.id != intent.panelId) return refused(intent, RefusalCode.NOT_FOUND, "No panel waits for that answer.")
+    answered(intent.chatId, intent.chatId in playing) { it.copy(run = it.run.copy(panel = null)) }
+    return accepted(intent)
+}
+
+/** A card was answered: a playing script goes on; without one the run ends as done. */
+private fun ScriptedNode.answered(chatId: String, scripted: Boolean, clearCard: (ChatState) -> ChatState) {
+    updateChat(chatId, create = false) { chat ->
+        val cleared = clearCard(chat)
+        if (scripted) resumed(cleared) else settled(cleared, stopped = false)
+    }
+    if (scripted) wake(chatId) else sendNextQueued(chatId)
+}
+
+/** The run of a chat with no playing script, ended after the user answered its card. */
+private fun ScriptedNode.settled(chat: ChatState, stopped: Boolean): ChatState {
+    val ended = if (stopped) {
+        runEnded(chat, RunStage.IDLE, RunResult.STOPPED, "Stopped").let { it.copy(run = it.run.copy(stopConfirmed = true)) }
+    } else {
+        runEnded(chat, RunStage.IDLE, RunResult.COMPLETED, "Done")
+    }
+    return withStatus(ended.summarized { it.copy(unread = false) }, if (stopped) ChatStatus.STOPPED else ChatStatus.DONE)
+}
+
+// ---- Compact ----
+
+/** Mark the chat compacting until it settles. Runs under the lock. */
+internal fun ScriptedNode.compact(intentId: String, chatId: String): IntentResult {
+    val chat = current(chatId)
+    if (chat.run.live) return IntentResult.Refused(intentId, RefusalCode.BUSY, "The chat is running.")
+    if (chat.compactingSince == null) {
+        updateChat(chatId, create = false) { it.copy(compactingSince = clock(), composer = it.composer.blockedBy(ComposerBlock.COMPACTING)) }
+        settleLater(chatId)
+    }
+    return IntentResult.Accepted(intentId)
+}
+
+// ---- Statuses and composers ----
+
+/**
+ * Show [status], or the status declared earlier in [ChatStatus] that the chat's cards or held
+ * queue call for: when more than one applies, the first wins. Sets `statusSince` as the
+ * contract says and clears `fromHelper`, since the fake's statuses come from the chat's own run.
+ */
+internal fun ScriptedNode.withStatus(chat: ChatState, status: ChatStatus, detail: String? = null): ChatState {
+    val shown = listOfNotNull(
+        status,
+        ChatStatus.NEEDS_APPROVAL.takeIf { chat.run.approval != null },
+        ChatStatus.NEEDS_ANSWER.takeIf { chat.run.question != null },
+        ChatStatus.NEEDS_PANEL.takeIf { chat.run.panel != null },
+        ChatStatus.QUEUE_HELD.takeIf { chat.queueHeld && chat.queued.isNotEmpty() },
+    ).minBy { it.ordinal }
+    val now = clock()
+    return chat.summarized { summary ->
+        val same = summary.status == shown && !summary.fromHelper
+        summary.copy(
+            status = shown,
+            statusDetail = if (shown == status) detail else summary.statusDetail.takeIf { same },
+            statusSince = when {
+                shown in RUN_STATUSES -> chat.run.startedAt ?: now
+                same -> summary.statusSince
+                else -> now
+            },
+            fromHelper = false,
+        )
+    }
+}
+
+/** After items left the queue: an empty queue is no longer held, and `QUEUE_HELD` gives way. */
+internal fun ScriptedNode.unheldIfEmpty(chat: ChatState): ChatState = if (chat.queued.isEmpty() && chat.queueHeld) unheld(chat) else chat
+
+/** The queue's hold and its reason cleared, and the status it called for gone. */
+internal fun ScriptedNode.unheld(chat: ChatState): ChatState {
+    val free = chat.copy(queued = chat.queued.map { it.copy(held = false) }, queueHeld = false, queueHoldReason = null)
+    if (chat.summary?.status != ChatStatus.QUEUE_HELD) return free
+    val status = when {
+        !chat.run.live -> ChatStatus.STOPPED
+        chat.run.stage == RunStage.STARTING -> ChatStatus.STARTING
+        chat.run.stage == RunStage.STOPPING -> ChatStatus.STOPPING
+        else -> ChatStatus.WORKING
+    }
+    return withStatus(free, status)
+}
+
+internal fun ComposerState.idle(): ComposerState =
+    copy(canStop = false, delivery = Delivery.SEND, choices = setOf(Delivery.SEND), forced = null, answersRequest = false)
+
+internal fun ComposerState.starting(): ComposerState = copy(
+    canStop = true, delivery = Delivery.QUEUE, choices = setOf(Delivery.QUEUE), forced = DeliveryForce.RUN_STARTING,
+    answersRequest = false, canChangeFolder = false,
+)
+
+internal fun ComposerState.running(): ComposerState =
+    copy(canStop = true, delivery = Delivery.STEER, choices = setOf(Delivery.STEER, Delivery.QUEUE), forced = null, answersRequest = false)
+
+internal fun ComposerState.stopping(): ComposerState =
+    copy(canStop = false, delivery = Delivery.QUEUE, choices = setOf(Delivery.QUEUE), forced = DeliveryForce.STOPPING, answersRequest = false)
+
+/** Blocked by [block], unless something else blocks it already. */
+internal fun ComposerState.blockedBy(block: ComposerBlock): ComposerState = if (blocked != null) this else copy(blocked = block, canSubmit = false)
+
+/** No longer blocked by [block]. */
+internal fun ComposerState.unblocked(block: ComposerBlock): ComposerState = if (blocked != block) this else copy(blocked = null, canSubmit = true)
+
+internal inline fun ChatState.summarized(change: (ChatSummary) -> ChatSummary): ChatState = copy(summary = summary?.let(change))

@@ -20,20 +20,21 @@
 
 package dev.androidagent.node.testkit
 
-import dev.androidagent.core.RunOutcome
 import dev.androidagent.node.AnswerApproval
 import dev.androidagent.node.AnswerQuestion
 import dev.androidagent.node.ApprovalChoice
+import dev.androidagent.node.ApprovalKind
 import dev.androidagent.node.ChatState
 import dev.androidagent.node.ChatStatus
-import dev.androidagent.node.DeleteChat
 import dev.androidagent.node.Delivery
+import dev.androidagent.node.DeliveryForce
 import dev.androidagent.node.IntentResult
 import dev.androidagent.node.MessageRole
 import dev.androidagent.node.MessageState
+import dev.androidagent.node.RunResult
+import dev.androidagent.node.RunStage
 import dev.androidagent.node.StopChat
 import dev.androidagent.node.Submit
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -42,6 +43,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -51,9 +53,20 @@ import org.junit.Test
 import kotlin.time.Duration.Companion.seconds
 
 class ScriptedRunTest {
-    private fun TestScope.node(): ScriptedNode = ScriptedNode(clock = { testScheduler.currentTime }).also { it.setChat("c") { chat -> chat } }
+    /** What was wrong in any state a script published, over the whole test. */
+    private var violations: List<String> = emptyList()
 
-    private suspend fun ScriptedNode.c(): ChatState = chat("c").first()
+    private fun TestScope.node(): ScriptedNode = ScriptedNode(clock = { testScheduler.currentTime }).also {
+        it.setChat("c") { chat -> chat }
+        violations = it.watchViolations()
+    }
+
+    private suspend fun ScriptedNode.c(): ChatState = c("c")
+
+    @After
+    fun everyPublishedStateWasConsistent() {
+        assertEquals(emptyList<String>(), violations)
+    }
 
     @Test
     fun aRunWalksThroughItsStatuses() = runTest {
@@ -63,6 +76,7 @@ class ScriptedRunTest {
         advanceTimeBy(500)
         val during = node.c()
         assertEquals(ChatStatus.WORKING, during.summary!!.status)
+        assertTrue(during.summary!!.inProgress)
         assertTrue(during.composer.canStop)
         assertTrue(during.run.active)
         assertEquals(Delivery.STEER, during.composer.delivery)
@@ -73,13 +87,33 @@ class ScriptedRunTest {
         val end = node.c()
         assertEquals(ChatStatus.DONE, end.summary!!.status)
         assertTrue(end.summary!!.unread)
+        assertFalse(end.summary!!.inProgress)
         assertEquals(listOf("Ran tests", "Done"), end.messages.map { it.text })
         assertEquals(MessageRole.ASSISTANT, end.messages.last().role)
         assertEquals(MessageState.COMPLETE, end.messages.last().state)
-        assertEquals(RunOutcome.COMPLETED, end.run.outcome)
+        assertEquals(RunResult.COMPLETED, end.run.result)
         assertFalse(end.run.active)
         assertFalse(end.composer.canStop)
         assertEquals(1000L, testScheduler.currentTime)
+    }
+
+    @Test
+    fun aRunStartsAsStartingAndOffersQueueOnly() = runTest {
+        val node = node()
+        val seen = mutableListOf<ChatState>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { node.chat("c").toList(seen) }
+        node.play("c", ScriptedRun.build { thinking(10); reply("Hi") })
+        val first = seen.first { it.run.runId != null }
+        assertEquals(RunStage.STARTING, first.run.stage)
+        assertEquals(ChatStatus.STARTING, first.summary!!.status)
+        assertEquals(setOf(Delivery.QUEUE), first.composer.choices)
+        assertEquals(Delivery.QUEUE, first.composer.delivery)
+        assertEquals(DeliveryForce.RUN_STARTING, first.composer.forced)
+        assertTrue(first.composer.canStop)
+        val next = seen[seen.indexOf(first) + 1]
+        assertEquals(RunStage.THINKING, next.run.stage)
+        assertEquals(ChatStatus.WORKING, next.summary!!.status)
+        assertNull(next.composer.forced)
     }
 
     @Test
@@ -88,12 +122,13 @@ class ScriptedRunTest {
         node.play("c", ScriptedRun.build { approval("Run the tests", "gradlew test"); reply("All green") })
         val waiting = node.c()
         assertEquals(ChatStatus.NEEDS_APPROVAL, waiting.summary!!.status)
-        assertNotNull(waiting.run.approval)
+        assertTrue(waiting.summary!!.needsYou)
         val card = waiting.run.approval!!
         assertEquals("gradlew test", card.command)
+        assertEquals(ApprovalKind.COMMAND, card.kind)
         assertTrue(waiting.messages.isEmpty())
 
-        val answer = node.perform(AnswerApproval("i1", "c", card.requestId, ApprovalChoice.ALLOW))
+        val answer = node.perform(AnswerApproval("i1", "c", card.id, ApprovalChoice.ALLOW))
         assertTrue(answer is IntentResult.Accepted)
         assertNull(node.c().run.approval)
         advanceUntilIdle()
@@ -107,7 +142,7 @@ class ScriptedRunTest {
         val node = node()
         node.play("c", ScriptedRun.build { approval("Delete the cache", "rm -r cache"); reply("Deleted") })
         val card = node.c().run.approval!!
-        node.perform(AnswerApproval("i1", "c", card.requestId, ApprovalChoice.DENY))
+        node.perform(AnswerApproval("i1", "c", card.id, ApprovalChoice.DENY))
         advanceUntilIdle()
         val end = node.c()
         assertTrue(end.messages.none { it.text == "Deleted" })
@@ -116,7 +151,7 @@ class ScriptedRunTest {
         assertNull(end.run.approval)
         assertFalse(end.composer.canStop)
         assertEquals(ChatStatus.DONE, end.summary!!.status)
-        assertEquals(RunOutcome.COMPLETED, end.run.outcome)
+        assertEquals(RunResult.COMPLETED, end.run.result)
     }
 
     @Test
@@ -129,6 +164,7 @@ class ScriptedRunTest {
         assertEquals(listOf("May", "June"), question.options)
         assertTrue(waiting.composer.answersRequest)
         node.perform(AnswerQuestion("i1", "c", question.id, "June"))
+        assertFalse(node.c().composer.answersRequest)
         advanceUntilIdle()
         assertEquals("June it is", node.c().messages.last().text)
     }
@@ -142,7 +178,7 @@ class ScriptedRunTest {
         play.join()
         advanceUntilIdle()
         val end = node.c()
-        assertEquals(RunOutcome.STOPPED, end.run.outcome)
+        assertEquals(RunResult.STOPPED, end.run.result)
         assertEquals(ChatStatus.STOPPED, end.summary!!.status)
         assertTrue(end.messages.none { it.text == "Never" })
         assertFalse(end.composer.canStop)
@@ -157,17 +193,17 @@ class ScriptedRunTest {
         assertTrue(play.isCompleted)
         val end = node.c()
         assertEquals(ChatStatus.STOPPED, end.summary!!.status)
-        assertEquals(RunOutcome.STOPPED, end.run.outcome)
+        assertEquals(RunResult.STOPPED, end.run.result)
         assertTrue(end.messages.isEmpty())
         node.play("c", ScriptedRun.build { reply("Again") })
         assertEquals("Again", node.c().messages.last().text)
     }
 
     @Test
-    fun aDeleteBeforeTheFirstStepEndsThePlay() = runTest(timeout = 10.seconds) {
+    fun aRemoveBeforeTheFirstStepEndsThePlay() = runTest(timeout = 10.seconds) {
         val node = node()
         val play = launch { node.play("c", ScriptedRun.build { reply("Never") }) }
-        launch { node.perform(DeleteChat("i1", "c")) }
+        launch { node.removeChat("c") }
         advanceUntilIdle()
         assertTrue(play.isCompleted)
         assertTrue(node.c().gone)
@@ -179,12 +215,12 @@ class ScriptedRunTest {
         val play = launch { node.play("c", ScriptedRun.build { approval("Wipe the disk", "format c:"); reply("Wiped") }) }
         runCurrent()
         val card = node.c().run.approval!!
-        launch { node.perform(AnswerApproval("i1", "c", card.requestId, ApprovalChoice.DENY)) }
+        launch { node.perform(AnswerApproval("i1", "c", card.id, ApprovalChoice.DENY)) }
         advanceUntilIdle()
         assertTrue(play.isCompleted)
         val end = node.c()
         assertEquals(ChatStatus.DONE, end.summary!!.status)
-        assertEquals(RunOutcome.COMPLETED, end.run.outcome)
+        assertEquals(RunResult.COMPLETED, end.run.result)
         assertTrue(end.messages.none { it.text == "Wiped" })
         node.play("c", ScriptedRun.build { reply("Next") })
         assertEquals("Next", node.c().messages.last().text)
@@ -204,10 +240,11 @@ class ScriptedRunTest {
         val play = launch { node.play("c", ScriptedRun.build { thinking(1000); reply("Done") }) }
         advanceTimeBy(500)
         val steer = node.perform(Submit("i1", "c", "faster")) as IntentResult.Accepted
-        assertEquals(steer.value, node.c().messages.single().id)
+        assertNull(steer.value)
+        assertTrue(node.c().messages.single().steered)
         node.setChat("c") { it.copy(composer = it.composer.copy(delivery = Delivery.QUEUE)) }
-        val queue = node.perform(Submit("i2", "c", "then this")) as IntentResult.Accepted
-        assertEquals(queue.value, node.c().queued.single().id)
+        assertTrue(node.perform(Submit("i2", "c", "then this")) is IntentResult.Accepted)
+        assertEquals("then this", node.c().queued.single().text)
         assertEquals(1, node.c().summary!!.queuedCount)
         play.join()
     }
@@ -235,13 +272,15 @@ class ScriptedRunTest {
         val failed = node.c()
         assertEquals(ChatStatus.FAILED, failed.summary!!.status)
         assertTrue(failed.summary!!.unread)
+        assertTrue(failed.summary!!.needsYou)
         assertEquals("The engine crashed", failed.run.failure)
-        assertEquals(RunOutcome.FAILED, failed.run.outcome)
+        assertEquals(RunResult.FAILED, failed.run.result)
         assertFalse(failed.run.active)
-        val limited = node.chat("d").first()
+        val limited = node.c("d")
         assertEquals(ChatStatus.LIMIT_REACHED, limited.summary!!.status)
         assertEquals(5_000L, limited.summary!!.resumesAt)
         assertEquals(5_000L, limited.limit!!.stop!!.resetsAt)
         assertFalse(limited.run.active)
+        assertNotNull(limited.limit)
     }
 }

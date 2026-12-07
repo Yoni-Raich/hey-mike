@@ -20,12 +20,13 @@
 
 package dev.androidagent.node.testkit
 
-import dev.androidagent.core.EngineKind
-import dev.androidagent.core.LimitPlan
-import dev.androidagent.core.RunOutcome
-import dev.androidagent.core.RuntimePhase
-import dev.androidagent.core.SavedAccount
 import dev.androidagent.node.AcceptConsent
+import dev.androidagent.node.AccountView
+import dev.androidagent.node.Engine
+import dev.androidagent.node.LimitPlanView
+import dev.androidagent.node.RunResult
+import dev.androidagent.node.RuntimeStage
+import dev.androidagent.node.SwitchTarget
 import dev.androidagent.node.AcknowledgeRequest
 import dev.androidagent.node.AddCodexAccount
 import dev.androidagent.node.AnswerApproval
@@ -34,12 +35,10 @@ import dev.androidagent.node.AnswerQuestion
 import dev.androidagent.node.ApprovalChoice
 import dev.androidagent.node.CancelLimitWait
 import dev.androidagent.node.CancelSignIn
-import dev.androidagent.node.ChatState
 import dev.androidagent.node.ChatStatus
 import dev.androidagent.node.CheckForUpdate
 import dev.androidagent.node.ClearMemory
 import dev.androidagent.node.CloseBlankChat
-import dev.androidagent.node.Compact
 import dev.androidagent.node.CompleteSignIn
 import dev.androidagent.node.Consent
 import dev.androidagent.node.ContinueAfterLimit
@@ -85,7 +84,6 @@ import dev.androidagent.node.SwitchAfterLimit
 import dev.androidagent.node.SwitchCodexAccount
 import dev.androidagent.node.WithdrawConsent
 import dev.androidagent.node.WriteMemoryProfile
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
@@ -102,28 +100,29 @@ class DefaultHandlingTest {
     @get:Rule
     val temp = TemporaryFolder()
 
-    private suspend fun ScriptedNode.c(chatId: String): ChatState = chat(chatId).first()
-
-    private fun IntentResult.code(): RefusalCode? = (this as? IntentResult.Refused)?.code
-
     @Test
-    fun stopAllStopsEveryRunAndHoldsEveryQueue() = runTest(timeout = 10.seconds) {
+    fun stopAllStopsEveryLiveRun() = runTest(timeout = 10.seconds) {
         val node = ScriptedNode(clock = { testScheduler.currentTime })
+        val violations = node.watchViolations()
         node.setChat("a") { it }
-        node.setChat("b") { it.copy(queued = listOf(QueuedItem("qb", "b", "later"))) }
-        node.setChat("quiet") { it }
+        node.setLive("b") { it.copy(queued = listOf(QueuedItem("qb", "b", "later"))) }
+        node.setChat("quiet") { it.copy(queued = listOf(QueuedItem("qq", "quiet", "not held"))) }
         val play = launch { node.play("a", ScriptedRun.build { thinking(1000); reply("Never") }) }
         advanceTimeBy(10)
         assertTrue(node.perform(StopAll("i1")) is IntentResult.Accepted)
         play.join()
+        node.settle("b")
         val a = node.c("a")
         assertEquals(ChatStatus.STOPPED, a.summary!!.status)
-        assertEquals(RunOutcome.STOPPED, a.run.outcome)
+        assertEquals(RunResult.STOPPED, a.run.result)
         assertTrue(a.messages.none { it.text == "Never" })
         val b = node.c("b")
         assertTrue(b.queued.single().held)
         assertEquals(ChatStatus.QUEUE_HELD, b.summary!!.status)
-        assertEquals(ChatStatus.IDLE, node.c("quiet").summary!!.status)
+        val quiet = node.c("quiet")
+        assertEquals(ChatStatus.IDLE, quiet.summary!!.status)
+        assertFalse(quiet.queueHeld)
+        assertEquals(emptyList<String>(), violations)
     }
 
     @Test
@@ -163,7 +162,7 @@ class DefaultHandlingTest {
     fun answeringACardWithoutAScriptEndsTheRun() = runTest {
         val node = SampleNodes.busy()
         val approval = node.c("chat-approval").run.approval!!
-        node.perform(AnswerApproval("i1", "chat-approval", approval.requestId, ApprovalChoice.ALLOW))
+        node.perform(AnswerApproval("i1", "chat-approval", approval.id, ApprovalChoice.ALLOW))
         val question = node.c("chat-question").run.question!!
         node.perform(AnswerQuestion("i2", "chat-question", question.id, "מאי"))
         val panel = node.c("chat-panel").run.panel!!
@@ -181,7 +180,7 @@ class DefaultHandlingTest {
         assertEquals(RefusalCode.NOT_FOUND, node.perform(AnswerPanel("i4", "chat-panel", panel.id, null)).code())
 
         val denied = SampleNodes.busy()
-        denied.perform(AnswerApproval("i5", "chat-approval", approval.requestId, ApprovalChoice.DENY))
+        denied.perform(AnswerApproval("i5", "chat-approval", approval.id, ApprovalChoice.DENY))
         val chat = denied.c("chat-approval")
         assertEquals(ChatStatus.STOPPED, chat.summary!!.status)
         assertFalse(chat.run.active)
@@ -191,7 +190,7 @@ class DefaultHandlingTest {
     @Test
     fun theLimitIntentsMoveTheLimitCard() = runTest {
         val node = SampleNodes.busy()
-        val plan = LimitPlan(continueAtReset = true)
+        val plan = LimitPlanView(continueAtReset = true)
         node.perform(SaveLimitPlan("i1", "chat-limit", plan))
         assertEquals(plan, node.c("chat-limit").limit!!.plan)
         node.perform(ContinueAtReset("i2", "chat-limit"))
@@ -202,7 +201,7 @@ class DefaultHandlingTest {
         val ways = listOf(
             DismissLimit("i4", "chat-limit"),
             ContinueAfterLimit("i5", "chat-limit"),
-            SwitchAfterLimit("i6", "chat-limit", "CLAUDE"),
+            SwitchAfterLimit("i6", "chat-limit", SwitchTarget(Engine.CLAUDE)),
         )
         for (way in ways) {
             val fresh = SampleNodes.busy()
@@ -226,14 +225,14 @@ class DefaultHandlingTest {
     @Test
     fun theSettingsIntentsChangeTheSettings() = runTest {
         val node = ScriptedNode()
-        node.perform(SetDefaultEngine("i1", EngineKind.CLAUDE))
-        node.perform(SetEngineDefault("i2", EngineKind.CODEX, "codex-large", "high"))
+        node.perform(SetDefaultEngine("i1", Engine.CLAUDE))
+        node.perform(SetEngineDefault("i2", Engine.CODEX, "codex-large", "high"))
         node.perform(SetLongContext("i3", true))
         node.perform(SetDefaultPermission("i4", PermissionLevel.FULL))
         node.perform(RenameNode("i5", "Studio"))
         val settings = node.state.value.settings
-        assertEquals(EngineKind.CLAUDE, settings.defaultEngine)
-        assertEquals(EngineDefault("codex-large", "high"), settings.engineDefaults[EngineKind.CODEX])
+        assertEquals(Engine.CLAUDE, settings.defaultEngine)
+        assertEquals(EngineDefault("codex-large", "high"), settings.engineDefaults[Engine.CODEX])
         assertTrue(settings.longContext)
         assertEquals(PermissionLevel.FULL, settings.defaultPermission)
         assertEquals("Studio", settings.nodeName)
@@ -263,30 +262,30 @@ class DefaultHandlingTest {
     @Test
     fun theEngineIntentsWalkThroughSignIn() = runTest {
         val node = SampleNodes.firstRun()
-        fun engine(kind: EngineKind) = node.state.value.engines.single { it.kind == kind }
-        node.perform(PrepareEngine("i1", EngineKind.CODEX))
-        assertEquals(RuntimePhase.READY, engine(EngineKind.CODEX).runtime.phase)
-        node.perform(StartSignIn("i2", EngineKind.CLAUDE))
+        fun engine(kind: Engine) = node.state.value.engines.single { it.kind == kind }
+        node.perform(PrepareEngine("i1", Engine.CODEX))
+        assertEquals(RuntimeStage.READY, engine(Engine.CODEX).runtime.stage)
+        node.perform(StartSignIn("i2", Engine.CLAUDE))
         assertEquals(
             SignIn.InProgress(loginUrl = "https://example.invalid/sign-in", userCode = "TEST-CODE", needsPastedCode = true),
-            engine(EngineKind.CLAUDE).signIn,
+            engine(Engine.CLAUDE).signIn,
         )
-        node.perform(StartSignIn("i3", EngineKind.CODEX))
-        assertFalse((engine(EngineKind.CODEX).signIn as SignIn.InProgress).needsPastedCode)
-        node.perform(CompleteSignIn("i4", EngineKind.CLAUDE, "secret"))
-        assertEquals(SignIn.SignedIn("personal"), engine(EngineKind.CLAUDE).signIn)
-        node.perform(CancelSignIn("i5", EngineKind.CODEX))
-        assertEquals(SignIn.SignedOut, engine(EngineKind.CODEX).signIn)
-        node.perform(SignOut("i6", EngineKind.CLAUDE))
-        assertEquals(SignIn.SignedOut, engine(EngineKind.CLAUDE).signIn)
-        assertEquals(RefusalCode.NOT_FOUND, node.perform(PrepareEngine("i7", EngineKind.ANTIGRAVITY)).code())
-        assertEquals(RefusalCode.NOT_FOUND, node.perform(StartSignIn("i8", EngineKind.ANTIGRAVITY)).code())
+        node.perform(StartSignIn("i3", Engine.CODEX))
+        assertFalse((engine(Engine.CODEX).signIn as SignIn.InProgress).needsPastedCode)
+        node.perform(CompleteSignIn("i4", Engine.CLAUDE, "secret"))
+        assertEquals(SignIn.SignedIn("personal"), engine(Engine.CLAUDE).signIn)
+        node.perform(CancelSignIn("i5", Engine.CODEX))
+        assertEquals(SignIn.SignedOut, engine(Engine.CODEX).signIn)
+        node.perform(SignOut("i6", Engine.CLAUDE))
+        assertEquals(SignIn.SignedOut, engine(Engine.CLAUDE).signIn)
+        assertEquals(RefusalCode.NOT_FOUND, node.perform(PrepareEngine("i7", Engine.ANTIGRAVITY)).code())
+        assertEquals(RefusalCode.NOT_FOUND, node.perform(StartSignIn("i8", Engine.ANTIGRAVITY)).code())
     }
 
     @Test
     fun theCodexAccountIntentsChangeTheAccounts() = runTest {
         val node = SampleNodes.empty()
-        node.setState { it.copy(codexAccounts = it.codexAccounts.copy(accounts = it.codexAccounts.accounts + SavedAccount("work", "work", 0))) }
+        node.setState { it.copy(codexAccounts = it.codexAccounts.copy(accounts = it.codexAccounts.accounts + AccountView("work", "work", 0))) }
         assertEquals(RefusalCode.NOT_FOUND, node.perform(SwitchCodexAccount("i1", "nope")).code())
         node.perform(SwitchCodexAccount("i2", "work"))
         assertEquals("work", node.state.value.codexAccounts.activeId)
@@ -324,8 +323,8 @@ class DefaultHandlingTest {
         val state = node.state.value
         val chats = state.chats.map { node.c(it.id) }
         val intents = listOf(
-            Compact("i1", "chat-idle"), AddCodexAccount("i2"), RefreshAccount("i3", EngineKind.CODEX),
-            RefreshUsage("i4", EngineKind.CODEX), RefreshModels("i5"), RestoreMemoryBackup("i6", "b1"),
+            AddCodexAccount("i2"), RefreshAccount("i3", Engine.CODEX),
+            RefreshUsage("i4", Engine.CODEX), RefreshModels("i5"), RestoreMemoryBackup("i6", "b1"),
             RunMemoryReviewNow("i7"), CheckForUpdate("i8"), DownloadUpdate("i9"), InstallUpdate("i10"),
             AcknowledgeRequest("i11", "r1"),
         )

@@ -142,7 +142,8 @@ class ScriptedNodeTest {
         val result = node.perform(Submit("i4", chatId, "hello")) as IntentResult.Accepted
         val after = node.chat(chatId).first()
         val message = after.messages.single()
-        assertEquals(result.value, message.id)
+        assertNull(result.value)
+        assertFalse(message.steered)
         assertEquals(MessageRole.USER, message.role)
         assertEquals("hello", message.text)
         assertEquals(listOf(file), message.attachments)
@@ -165,9 +166,10 @@ class ScriptedNodeTest {
     @Test
     fun stopHoldsThatChatsQueueOnly() = runTest {
         val node = ScriptedNode()
-        node.setChat("a") { it.copy(queued = listOf(QueuedItem("qa", "a", "one"))) }
-        node.setChat("b") { it.copy(queued = listOf(QueuedItem("qb", "b", "two"))) }
+        node.setLive("a") { it.copy(queued = listOf(QueuedItem("qa", "a", "one"))) }
+        node.setLive("b") { it.copy(queued = listOf(QueuedItem("qb", "b", "two"))) }
         node.perform(StopChat("i1", "a"))
+        node.settle("a")
         val a = node.chat("a").first()
         val b = node.chat("b").first()
         assertTrue(a.queued.single().held)

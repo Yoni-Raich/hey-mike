@@ -20,66 +20,50 @@
 
 package dev.androidagent.node.testkit
 
-import dev.androidagent.core.LimitStop
-import dev.androidagent.core.LimitTarget
-import dev.androidagent.core.RunOutcome
-import dev.androidagent.core.RunPhase
-import dev.androidagent.core.UserQuestion
 import dev.androidagent.node.ApprovalCard
+import dev.androidagent.node.ApprovalKind
 import dev.androidagent.node.ChatMessageView
 import dev.androidagent.node.ChatState
 import dev.androidagent.node.ChatStatus
-import dev.androidagent.node.ChatSummary
-import dev.androidagent.node.ComposerState
-import dev.androidagent.node.Delivery
 import dev.androidagent.node.FileRef
+import dev.androidagent.node.LimitStopView
 import dev.androidagent.node.LimitView
 import dev.androidagent.node.MessageRole
 import dev.androidagent.node.MessageState
+import dev.androidagent.node.QuestionCard
+import dev.androidagent.node.RunResult
+import dev.androidagent.node.RunStage
 import dev.androidagent.node.RunView
+import dev.androidagent.node.SwitchTarget
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 
-/** A script playing as the run of one chat. */
+/** A script playing as the run of one chat. Its fields other than [job] change under the node's lock. */
 internal class PlayingRun(val chatId: String) {
+    /** The whole run: the script's steps, then the end of a stop. */
     lateinit var job: Job
+    /** The script's own steps; a stop cancels them. */
+    var steps: Job? = null
     /** Completed when [ScriptedNode.play] may return; completed with the script's failure when it throws before then. */
     val released = CompletableDeferred<Unit>()
-    /** Completed by the user's answer; set under the node's lock. */
+    /** Completed by the user's answer. */
     var waiting: CompletableDeferred<Unit>? = null
+    /** A stop asked this run to end; [job] finishes the stop after the settle time. */
+    var stopRequested = false
 }
 
 /** See [ScriptedNode.play]. */
 internal suspend fun ScriptedNode.playScript(chatId: String, script: ScriptedRun) {
-    val run = PlayingRun(chatId)
-    val scope = CoroutineScope(currentCoroutineContext().minusKey(Job) + Job())
-    run.job = scope.launch(start = CoroutineStart.LAZY) {
-        try {
-            runScript(run, script)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (t: Throwable) {
-            // Fail the caller of play when it still waits; otherwise the scope's handler reports it.
-            if (!run.released.completeExceptionally(t)) throw t
-        }
-    }
-    synchronized(lock) {
-        check(chatId !in playing) { "The chat $chatId already plays a script" }
-        playing[chatId] = run
-        updateChat(chatId, create = true) { started(it, nextId("run")) }
-    }
-    // However the job ends, even cancelled before its first step, play returns and the chat is free.
-    run.job.invokeOnCompletion {
-        run.released.complete(Unit)
-        synchronized(lock) { if (playing[chatId] === run) playing.remove(chatId) }
-    }
+    val runScope = CoroutineScope(currentCoroutineContext().minusKey(Job) + Job())
+    val run = synchronized(lock) { startRun(chatId, script, runScope) }
     run.job.start()
     try {
         run.released.await()
@@ -87,6 +71,24 @@ internal suspend fun ScriptedNode.playScript(chatId: String, script: ScriptedRun
         run.job.cancel()
         throw e
     }
+}
+
+/**
+ * Under the lock: make [script] the run of [chatId], creating the chat when absent, and show
+ * the run starting. The job is made lazy; whoever called this starts it once the lock is free.
+ */
+internal fun ScriptedNode.startRun(chatId: String, script: ScriptedRun, runScope: CoroutineScope): PlayingRun {
+    check(chatId !in playing) { "The chat $chatId already plays a script" }
+    val run = PlayingRun(chatId)
+    run.job = runScope.launch(start = CoroutineStart.LAZY) { playBody(run, script) }
+    playing[chatId] = run
+    updateChat(chatId, create = true) { started(it, nextId("run")) }
+    // However the job ends, even cancelled before its first step, play returns and the chat is free.
+    run.job.invokeOnCompletion {
+        run.released.complete(Unit)
+        synchronized(lock) { if (playing[chatId] === run) playing.remove(chatId) }
+    }
+    return run
 }
 
 /** Let the script of [chatId] go on after the user answered its card. Runs under the lock; false when no script plays. */
@@ -97,33 +99,59 @@ internal fun ScriptedNode.wake(chatId: String): Boolean {
     return true
 }
 
-private suspend fun ScriptedNode.runScript(run: PlayingRun, script: ScriptedRun) {
+/** The script's steps, then, when a stop came, the settle time and the end of the stop. */
+private suspend fun ScriptedNode.playBody(run: PlayingRun, script: ScriptedRun) = coroutineScope {
+    val steps = synchronized(lock) {
+        if (run.stopRequested) {
+            null
+        } else {
+            launch(start = CoroutineStart.LAZY) {
+                try {
+                    runSteps(run, script)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    // Fail the caller of play when it still waits; otherwise the scope's handler reports it.
+                    if (!run.released.completeExceptionally(t)) throw t
+                }
+            }.also { run.steps = it }
+        }
+    }
+    steps?.start()
+    steps?.join()
+    if (synchronized(lock) { run.stopRequested }) {
+        delay(settleMillis)
+        locked { settleChat(run.chatId, by = run) }
+    }
+}
+
+private suspend fun ScriptedNode.runSteps(run: PlayingRun, script: ScriptedRun) {
     for (step in script.steps) {
         when (step) {
             is ScriptedRun.Step.Thinking -> {
-                write(run) { working(it, RunPhase.THINKING, "Thinking", detail = null) }
+                write(run) { working(it, RunStage.THINKING, "Thinking", detail = null) }
                 delay(step.millis)
             }
             is ScriptedRun.Step.Activity -> {
                 write(run) { chat ->
-                    working(chat.copy(messages = chat.messages + message(MessageRole.TOOL, step.text)), RunPhase.TOOL, step.text, detail = step.text)
+                    working(chat.copy(messages = chat.messages + message(MessageRole.TOOL, step.text)), RunStage.TOOL, step.text, detail = step.text)
                 }
                 delay(step.millis)
             }
-            is ScriptedRun.Step.Approval -> park(run) { chat ->
-                val now = clock()
+            is ScriptedRun.Step.Approval -> park(run) { started ->
+                val chat = working(started, RunStage.TOOL, "Waiting for approval", detail = null)
                 val card = ApprovalCard(
-                    requestId = nextId("approval"), title = step.title, summary = step.command ?: step.title,
-                    command = step.command, choices = step.choices, waitingSince = now,
+                    id = nextId("approval"), kind = if (step.command != null) ApprovalKind.COMMAND else ApprovalKind.OTHER,
+                    title = step.title, summary = step.command ?: step.title, command = step.command,
+                    choices = step.choices, waitingSince = clock(),
                 )
-                chat.copy(run = chat.run.copy(approval = card))
-                    .summarized { it.copy(status = ChatStatus.NEEDS_APPROVAL, statusDetail = step.command ?: step.title, statusSince = now) }
+                withStatus(chat.copy(run = chat.run.copy(approval = card)), ChatStatus.NEEDS_APPROVAL, step.command ?: step.title)
             }
-            is ScriptedRun.Step.Question -> park(run) { chat ->
-                val now = clock()
-                val question = UserQuestion(id = nextId("question"), question = step.question, options = step.options)
-                chat.copy(run = chat.run.copy(question = question), composer = chat.composer.copy(answersRequest = true))
-                    .summarized { it.copy(status = ChatStatus.NEEDS_ANSWER, statusDetail = step.question, statusSince = now) }
+            is ScriptedRun.Step.Question -> park(run) { started ->
+                val chat = working(started, RunStage.THINKING, "Waiting for an answer", detail = null)
+                val question = QuestionCard(id = nextId("question"), question = step.question, options = step.options)
+                val asked = chat.copy(run = chat.run.copy(question = question), composer = chat.composer.copy(answersRequest = true))
+                withStatus(asked, ChatStatus.NEEDS_ANSWER, step.question)
             }
             is ScriptedRun.Step.Reply -> stream(run, step)
             is ScriptedRun.Step.Fail -> {
@@ -160,93 +188,90 @@ private suspend fun ScriptedNode.stream(run: PlayingRun, step: ScriptedRun.Step.
         )
         write(run) { chat ->
             val messages = if (chat.messages.any { it.id == id }) chat.messages.map { if (it.id == id) message else it } else chat.messages + message
-            working(chat.copy(messages = messages), RunPhase.THINKING, "Writing", detail = null)
+            working(chat.copy(messages = messages), RunStage.THINKING, "Writing", detail = null)
         }
         if (!last) yield()
     }
 }
 
-/** Change the chat for [run], or end the script when [run] no longer plays. */
+/**
+ * Change the chat for [run], or end the steps when [run] no longer plays or is being
+ * stopped: no new work starts after a stop. A run that [ends] completed sends the next
+ * queued turn when the node answers by itself.
+ */
 private fun ScriptedNode.write(run: PlayingRun, ends: Boolean = false, change: (ChatState) -> ChatState) {
-    synchronized(lock) {
-        if (playing[run.chatId] !== run) throw CancellationException("The run of ${run.chatId} no longer plays")
+    locked {
+        if (playing[run.chatId] !== run || run.stopRequested) throw CancellationException("The run of ${run.chatId} no longer plays")
         updateChat(run.chatId, create = false, change)
-        if (ends) playing.remove(run.chatId)
+        if (ends) {
+            playing.remove(run.chatId)
+            sendNextQueued(run.chatId)
+        }
     }
 }
 
 // ---- Chat states of a run, shared with the default handling ----
 
-private fun ScriptedNode.started(chat: ChatState, runId: String): ChatState {
+internal fun ScriptedNode.started(chat: ChatState, runId: String): ChatState {
     val now = clock()
-    return chat.copy(
-        run = RunView(phase = RunPhase.STARTING, runId = runId, status = "Starting", startedAt = now),
-        composer = chat.composer.copy(
-            canStop = true, delivery = Delivery.STEER, choices = setOf(Delivery.STEER, Delivery.QUEUE),
-            forced = null, answersRequest = false, canChangeFolder = false,
-        ),
-        limit = chat.limit?.plan?.let { LimitView(plan = it) },
-    ).summarized {
-        it.copy(status = ChatStatus.WORKING, statusDetail = null, statusSince = now, lastActivityAt = now, blank = false, resumesAt = null)
-    }
+    val run = RunView(stage = RunStage.STARTING, runId = runId, status = "Starting", startedAt = now)
+    val next = chat.copy(run = run, composer = chat.composer.starting(), limit = chat.limit?.let { old -> old.plan?.let { LimitView(plan = it, options = old.options) } })
+        .summarized { it.copy(lastActivityAt = now, blank = false, resumesAt = null) }
+    return withStatus(next, ChatStatus.STARTING)
 }
 
-private fun ScriptedNode.working(chat: ChatState, phase: RunPhase, status: String, detail: String?): ChatState {
+private fun ScriptedNode.working(chat: ChatState, stage: RunStage, status: String, detail: String?): ChatState {
     val now = clock()
-    return chat.copy(run = chat.run.copy(phase = phase, status = status))
-        .summarized { it.copy(status = ChatStatus.WORKING, statusDetail = detail, lastActivityAt = now) }
+    val next = chat.copy(run = chat.run.copy(stage = stage, status = status, tool = detail.takeIf { stage == RunStage.TOOL }), composer = chat.composer.running())
+        .summarized { it.copy(lastActivityAt = now) }
+    return withStatus(next, ChatStatus.WORKING, detail)
 }
 
 /** The chat after the user answered a card of a playing script: working again. */
-internal fun ScriptedNode.resumed(chat: ChatState): ChatState {
-    val now = clock()
-    return chat.summarized { it.copy(status = ChatStatus.WORKING, statusDetail = null, statusSince = now) }
-}
+internal fun ScriptedNode.resumed(chat: ChatState): ChatState = withStatus(chat.copy(composer = chat.composer.running()), ChatStatus.WORKING)
 
 internal fun ScriptedNode.completed(chat: ChatState): ChatState {
     val now = clock()
     val preview = chat.messages.lastOrNull { it.role == MessageRole.ASSISTANT }?.text?.lineSequence()?.firstOrNull()
-    return chat.copy(
-        run = chat.run.ended(RunPhase.IDLE, RunOutcome.COMPLETED, "Done"),
-        composer = chat.composer.idle(),
-    ).summarized {
-        it.copy(
-            status = ChatStatus.DONE, statusDetail = null, statusSince = now, lastActivityAt = now, unread = true,
-            preview = preview ?: it.preview,
-        )
-    }
+    val ended = runEnded(chat, RunStage.IDLE, RunResult.COMPLETED, "Done")
+        .summarized { it.copy(lastActivityAt = now, unread = true, preview = preview ?: it.preview) }
+    return withStatus(ended, ChatStatus.DONE)
 }
 
 private fun ScriptedNode.failed(chat: ChatState, message: String): ChatState {
-    val now = clock()
-    return chat.copy(
-        run = chat.run.ended(RunPhase.ERROR, RunOutcome.FAILED, "Failed").copy(failure = message),
-        messages = chat.messages.map { if (it.state == MessageState.STREAMING) it.copy(state = MessageState.ERROR) else it },
-        composer = chat.composer.idle(),
-    ).summarized {
-        it.copy(status = ChatStatus.FAILED, statusDetail = message, statusSince = now, lastActivityAt = now, unread = true)
-    }
+    val ended = runEnded(chat, RunStage.ERROR, RunResult.FAILED, "Failed")
+    val next = ended.copy(run = ended.run.copy(failure = message)).summarized { it.copy(lastActivityAt = clock(), unread = true) }
+    return withStatus(next, ChatStatus.FAILED, message)
 }
 
 private fun ScriptedNode.limited(chat: ChatState, resetsAt: Long): ChatState {
     val now = clock()
-    val stop = LimitStop(sessionId = chat.chatId, target = LimitTarget(chat.models.engine), resetsAt = resetsAt, stoppedAt = now)
-    return chat.copy(
-        run = chat.run.ended(RunPhase.IDLE, RunOutcome.FAILED, "Usage limit reached"),
-        composer = chat.composer.idle(),
-        limit = LimitView(plan = chat.limit?.plan, stop = stop),
-    ).summarized {
-        it.copy(status = ChatStatus.LIMIT_REACHED, statusDetail = null, statusSince = now, lastActivityAt = now, resumesAt = resetsAt)
-    }
+    val stop = LimitStopView(target = SwitchTarget(chat.selection.engine), stoppedAt = now, resetsAt = resetsAt)
+    val ended = runEnded(chat, RunStage.IDLE, RunResult.FAILED, "Usage limit reached")
+    val next = ended.copy(limit = LimitView(plan = chat.limit?.plan, stop = stop, options = chat.limit?.options.orEmpty()))
+        .summarized { it.copy(lastActivityAt = now, resumesAt = resetsAt) }
+    return withStatus(next, ChatStatus.LIMIT_REACHED)
 }
 
-internal fun RunView.ended(phase: RunPhase, outcome: RunOutcome, status: String): RunView =
-    copy(phase = phase, outcome = outcome, status = status, tool = null, approval = null, question = null, panel = null)
+/**
+ * The run is over: its cards go, the composer is idle, streamed text is marked as cut off, and
+ * a pending model pick becomes the current one.
+ */
+internal fun ScriptedNode.runEnded(chat: ChatState, stage: RunStage, result: RunResult, status: String): ChatState {
+    val cut = when (result) {
+        RunResult.FAILED -> MessageState.ERROR
+        RunResult.STOPPED, RunResult.UNCERTAIN -> MessageState.INTERRUPTED
+        RunResult.COMPLETED, RunResult.UNKNOWN -> null
+    }
+    val pick = chat.selection.pending
+    val selection = if (pick == null) chat.selection else chat.selection.copy(engine = pick.engine, model = pick.model, effort = pick.effort, pending = null)
+    return chat.copy(
+        run = chat.run.copy(stage = stage, result = result, status = status, tool = null, approval = null, question = null, panel = null),
+        messages = if (cut == null) chat.messages else chat.messages.map { if (it.state == MessageState.STREAMING) it.copy(state = cut) else it },
+        composer = chat.composer.idle(),
+        selection = selection,
+    ).summarized { it.copy(engine = selection.engine) }
+}
 
-internal fun ComposerState.idle(): ComposerState =
-    copy(canStop = false, delivery = Delivery.SEND, choices = setOf(Delivery.SEND), forced = null, answersRequest = false)
-
-internal inline fun ChatState.summarized(change: (ChatSummary) -> ChatSummary): ChatState = copy(summary = summary?.let(change))
-
-internal fun ScriptedNode.message(role: String, text: String, attachments: List<FileRef> = emptyList()): ChatMessageView =
-    ChatMessageView(id = nextId("message"), role = role, text = text, createdAt = clock(), attachments = attachments)
+internal fun ScriptedNode.message(role: String, text: String, attachments: List<FileRef> = emptyList(), steered: Boolean = false): ChatMessageView =
+    ChatMessageView(id = nextId("message"), role = role, text = text, createdAt = clock(), attachments = attachments, steered = steered)
