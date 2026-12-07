@@ -1,0 +1,194 @@
+/*
+ * Hey Mike - an on-device Android AI agent.
+ * Copyright (C) 2025-2026 Yoni Raich
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ *
+ * This file is part of Hey Mike, which is dual-licensed. You may use it under
+ * the terms of the GNU Affero General Public License, version 3, as published
+ * by the Free Software Foundation, or under a commercial license from the
+ * copyright holder. See LICENSE, LICENSE-COMMERCIAL.md and NOTICE.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License
+ * for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+
+package dev.androidagent.node.testkit
+
+import dev.androidagent.core.RunOutcome
+import dev.androidagent.node.AnswerApproval
+import dev.androidagent.node.AnswerQuestion
+import dev.androidagent.node.ApprovalChoice
+import dev.androidagent.node.ChatState
+import dev.androidagent.node.ChatStatus
+import dev.androidagent.node.Delivery
+import dev.androidagent.node.IntentResult
+import dev.androidagent.node.MessageRole
+import dev.androidagent.node.MessageState
+import dev.androidagent.node.StopChat
+import dev.androidagent.node.Submit
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ScriptedRunTest {
+    private fun TestScope.node(): ScriptedNode = ScriptedNode(clock = { testScheduler.currentTime }).also { it.setChat("c") { chat -> chat } }
+
+    private suspend fun ScriptedNode.c(): ChatState = chat("c").first()
+
+    @Test
+    fun aRunWalksThroughItsStatuses() = runTest {
+        val node = node()
+        val script = ScriptedRun.build { thinking(1000); step("Ran tests"); reply("Done") }
+        val play = launch { node.play("c", script) }
+        advanceTimeBy(500)
+        val during = node.c()
+        assertEquals(ChatStatus.WORKING, during.summary!!.status)
+        assertTrue(during.composer.canStop)
+        assertTrue(during.run.active)
+        assertEquals(Delivery.STEER, during.composer.delivery)
+        assertEquals(setOf(Delivery.STEER, Delivery.QUEUE), during.composer.choices)
+        assertFalse(play.isCompleted)
+
+        play.join()
+        val end = node.c()
+        assertEquals(ChatStatus.DONE, end.summary!!.status)
+        assertTrue(end.summary!!.unread)
+        assertEquals(listOf("Ran tests", "Done"), end.messages.map { it.text })
+        assertEquals(MessageRole.ASSISTANT, end.messages.last().role)
+        assertEquals(MessageState.COMPLETE, end.messages.last().state)
+        assertEquals(RunOutcome.COMPLETED, end.run.outcome)
+        assertFalse(end.run.active)
+        assertFalse(end.composer.canStop)
+        assertEquals(1000L, testScheduler.currentTime)
+    }
+
+    @Test
+    fun anApprovalWaitsForItsAnswer() = runTest {
+        val node = node()
+        node.play("c", ScriptedRun.build { approval("Run the tests", "gradlew test"); reply("All green") })
+        val waiting = node.c()
+        assertEquals(ChatStatus.NEEDS_APPROVAL, waiting.summary!!.status)
+        assertNotNull(waiting.run.approval)
+        val card = waiting.run.approval!!
+        assertEquals("gradlew test", card.command)
+        assertTrue(waiting.messages.isEmpty())
+
+        val answer = node.perform(AnswerApproval("i1", "c", card.requestId, ApprovalChoice.ALLOW))
+        assertTrue(answer is IntentResult.Accepted)
+        assertNull(node.c().run.approval)
+        advanceUntilIdle()
+        val end = node.c()
+        assertEquals("All green", end.messages.last().text)
+        assertEquals(ChatStatus.DONE, end.summary!!.status)
+    }
+
+    @Test
+    fun aDenyEndsTheRun() = runTest {
+        val node = node()
+        node.play("c", ScriptedRun.build { approval("Delete the cache", "rm -r cache"); reply("Deleted") })
+        val card = node.c().run.approval!!
+        node.perform(AnswerApproval("i1", "c", card.requestId, ApprovalChoice.DENY))
+        advanceUntilIdle()
+        val end = node.c()
+        assertTrue(end.messages.none { it.text == "Deleted" })
+        assertEquals(MessageRole.NOTE, end.messages.last().role)
+        assertFalse(end.run.active)
+        assertNull(end.run.approval)
+        assertFalse(end.composer.canStop)
+        assertEquals(ChatStatus.DONE, end.summary!!.status)
+        assertEquals(RunOutcome.COMPLETED, end.run.outcome)
+    }
+
+    @Test
+    fun aQuestionWaitsForItsAnswer() = runTest {
+        val node = node()
+        node.play("c", ScriptedRun.build { question("Which month?", listOf("May", "June")); reply("June it is") })
+        val waiting = node.c()
+        assertEquals(ChatStatus.NEEDS_ANSWER, waiting.summary!!.status)
+        val question = waiting.run.question!!
+        assertEquals(listOf("May", "June"), question.options)
+        assertTrue(waiting.composer.answersRequest)
+        node.perform(AnswerQuestion("i1", "c", question.id, "June"))
+        advanceUntilIdle()
+        assertEquals("June it is", node.c().messages.last().text)
+    }
+
+    @Test
+    fun stopEndsTheRunAsStopped() = runTest {
+        val node = node()
+        val play = launch { node.play("c", ScriptedRun.build { thinking(1000); reply("Never") }) }
+        advanceTimeBy(500)
+        node.perform(StopChat("i1", "c"))
+        play.join()
+        advanceUntilIdle()
+        val end = node.c()
+        assertEquals(RunOutcome.STOPPED, end.run.outcome)
+        assertEquals(ChatStatus.STOPPED, end.summary!!.status)
+        assertTrue(end.messages.none { it.text == "Never" })
+        assertFalse(end.composer.canStop)
+    }
+
+    @Test
+    fun aSubmitWhileRunningFollowsTheComposer() = runTest {
+        val node = node()
+        val play = launch { node.play("c", ScriptedRun.build { thinking(1000); reply("Done") }) }
+        advanceTimeBy(500)
+        val steer = node.perform(Submit("i1", "c", "faster")) as IntentResult.Accepted
+        assertEquals(steer.value, node.c().messages.single().id)
+        node.setChat("c") { it.copy(composer = it.composer.copy(delivery = Delivery.QUEUE)) }
+        val queue = node.perform(Submit("i2", "c", "then this")) as IntentResult.Accepted
+        assertEquals(queue.value, node.c().queued.single().id)
+        assertEquals(1, node.c().summary!!.queuedCount)
+        play.join()
+    }
+
+    @Test
+    fun aStreamedReplyGrowsInPlace() = runTest {
+        val node = node()
+        val seen = mutableListOf<ChatState>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { node.chat("c").toList(seen) }
+        node.play("c", ScriptedRun.build { reply("abcdef", chunks = 3) })
+        val replies = seen.flatMap { it.messages }.filter { it.role == MessageRole.ASSISTANT }
+        assertEquals(1, replies.map { it.id }.toSet().size)
+        assertEquals(
+            listOf("ab" to MessageState.STREAMING, "abcd" to MessageState.STREAMING, "abcdef" to MessageState.COMPLETE),
+            replies.map { it.text to it.state }.distinct(),
+        )
+    }
+
+    @Test
+    fun aFailureAndALimitSetTheirStatuses() = runTest {
+        val node = node()
+        node.setChat("d") { it }
+        node.play("c", ScriptedRun.build { thinking(10); fail("The engine crashed") })
+        node.play("d", ScriptedRun.build { limitReached(resetsAt = 5_000) })
+        val failed = node.c()
+        assertEquals(ChatStatus.FAILED, failed.summary!!.status)
+        assertTrue(failed.summary!!.unread)
+        assertEquals("The engine crashed", failed.run.failure)
+        assertEquals(RunOutcome.FAILED, failed.run.outcome)
+        assertFalse(failed.run.active)
+        val limited = node.chat("d").first()
+        assertEquals(ChatStatus.LIMIT_REACHED, limited.summary!!.status)
+        assertEquals(5_000L, limited.summary!!.resumesAt)
+        assertEquals(5_000L, limited.limit!!.stop!!.resetsAt)
+        assertFalse(limited.run.active)
+    }
+}
