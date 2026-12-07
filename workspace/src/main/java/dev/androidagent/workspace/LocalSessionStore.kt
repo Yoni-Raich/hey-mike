@@ -34,6 +34,9 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.Path
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -161,9 +164,25 @@ class LocalSessionStore(context: Context) : SessionStore {
         require(folder.canonicalFile.parentFile == base.canonicalFile)
         db.beginTransaction()
         try { db.delete("messages", "session=?", arrayOf(sessionId)); db.delete("sessions", "id=?", arrayOf(sessionId)); db.setTransactionSuccessful() } finally { db.endTransaction() }
-        folder.deleteRecursively()
+        // Only the chat's own folder; a link inside it is removed, never followed.
+        runCatching { base.toPath().toRealPath() }.getOrNull()?.let { removeTree(folder.toPath(), it) }
         streams.remove(sessionId)?.value = emptyList()
         refresh()
+    }
+    /**
+     * Delete [path], whose parent's real path is [parentReal]. A link is
+     * removed, never followed, so what it points to stays. A folder whose real
+     * path is not where it sits is treated as a link too (a Windows junction
+     * looks like a plain folder to Java). An entry that cannot be deleted is
+     * left, and the rest is still deleted, as File.deleteRecursively() did.
+     */
+    private fun removeTree(path: Path, parentReal: Path) {
+        // Read once, so the check and the walk see the same path.
+        val real = if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) runCatching { path.toRealPath() }.getOrNull() else null
+        if (real != null && real == parentReal.resolve(path.fileName.toString())) runCatching {
+            Files.newDirectoryStream(path).use { entries -> entries.forEach { removeTree(it, real) } }
+        }
+        runCatching { Files.deleteIfExists(path) }
     }
     override fun workspace(sessionId: String): File {
         val ws = workspaceDirectory(sessionId).apply { mkdirs() }
