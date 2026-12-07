@@ -136,6 +136,7 @@ interface SessionStore {
     suspend fun saveQueuedTurns(turns: List<QueuedTurn>) {}
 }
 
+@Serializable
 enum class RuntimePhase { MISSING, PREPARING, READY, RUNNING, ERROR }
 data class RuntimeStatus(val phase: RuntimePhase = RuntimePhase.MISSING, val message: String = "Runtime not ready", val progress: Float? = null, val version: String? = null)
 interface RuntimeHost {
@@ -250,9 +251,11 @@ data class LocalIntentRequest(
 data class AccountStatus(val signedIn: Boolean, val label: String, val loginUrl: String? = null, val userCode: String? = null)
 
 /** A reasoning effort advertised by the connected engine for one model. */
+@Serializable
 data class ReasoningEffortOption(val value: String, val description: String = "")
 
 /** Model metadata returned by the connected engine's model catalog. */
+@Serializable
 data class AgentModel(
     val id: String,
     val displayName: String = id,
@@ -297,6 +300,7 @@ data class CompactResult(val tokensBefore: Long? = null, val tokensAfter: Long? 
  * A chat's token counts. [context] is how many tokens the model read on its
  * latest call: what the chat's context holds now, out of [contextWindow].
  */
+@Serializable
 data class TokenUsage(
     val total: Long,
     val input: Long,
@@ -305,15 +309,18 @@ data class TokenUsage(
     val contextWindow: Long? = null,
     val context: Long? = null,
 )
+@Serializable
 data class UsageLimit(val name: String, val usedPercent: Double?, val resetsAt: Long? = null, val windowMinutes: Long? = null)
 /**
  * One banked rate-limit reset: a credit the plan granted that clears the
  * account's windows when redeemed. [grantedAt] and [expiresAt] are epoch
  * seconds; an unused credit is lost at [expiresAt].
  */
+@Serializable
 data class ResetCredit(val id: String, val title: String? = null, val grantedAt: Long? = null, val expiresAt: Long? = null)
 
 /** The resets an account has banked and not used yet, soonest to expire first. */
+@Serializable
 data class ResetCredits(val available: Int, val credits: List<ResetCredit> = emptyList()) {
     /** Only the credits that have not expired by [nowSeconds]. */
     fun current(nowSeconds: Long): ResetCredits {
@@ -584,6 +591,7 @@ interface RealtimeVoiceEngine {
     suspend fun stopVoice()
 }
 
+@Serializable
 enum class RunPhase { IDLE, STARTING, THINKING, TOOL, CONTROLLING, STOPPING, ERROR }
 /** A live user gate, independent of the engine/tool phase. Stop and terminal phases close it. */
 enum class RunInteraction { NONE, APPROVAL, QUESTION, PANEL }
@@ -591,6 +599,7 @@ enum class RunInteraction { NONE, APPROVAL, QUESTION, PANEL }
  * How a run ended. Code reads this; [RunState.status] is text for the user and
  * may be reworded. [UNKNOWN] means the work may have happened: inspect, never replay.
  */
+@Serializable
 enum class RunOutcome { COMPLETED, FAILED, STOPPED, UNKNOWN }
 data class RunState(
     val phase: RunPhase = RunPhase.IDLE, val sessionId: String? = null, val status: String = "Ready", val controlling: Boolean = false, val approval: EngineEvent.Approval? = null, val toolName: String? = null,

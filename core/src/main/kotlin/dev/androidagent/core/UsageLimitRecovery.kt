@@ -37,6 +37,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
 /** A turn stopped because the account it ran on is out of usage. */
+@Serializable
 data class LimitReached(
     /** Epoch seconds at which the engine said the limit resets; null when it did not say. */
     val resetsAt: Long? = null,

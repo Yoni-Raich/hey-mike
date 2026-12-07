@@ -1,0 +1,377 @@
+/*
+ * Hey Mike - an on-device Android AI agent.
+ * Copyright (C) 2025-2026 Yoni Raich
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ *
+ * This file is part of Hey Mike, which is dual-licensed. You may use it under
+ * the terms of the GNU Affero General Public License, version 3, as published
+ * by the Free Software Foundation, or under a commercial license from the
+ * copyright holder. See LICENSE, LICENSE-COMMERCIAL.md and NOTICE.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License
+ * for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+
+package dev.androidagent.node
+
+import dev.androidagent.core.EngineKind
+import dev.androidagent.core.LimitPlan
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/** Who may perform an intent: any UI, or only a UI in the node's own process. */
+@Serializable enum class IntentScope { ANY_UI, LOCAL_ONLY }
+
+/**
+ * Something a UI asks the node to do. [id] is made by the caller; the node acts
+ * on an id once. See [MikeNode.perform].
+ */
+@Serializable
+sealed interface Intent {
+    val id: String
+    val scope: IntentScope get() = IntentScope.ANY_UI
+}
+
+/** An intent about one chat. */
+sealed interface ChatIntent : Intent { val chatId: String }
+
+/** Whether a UI may perform this intent; [remote] is true for a UI on another machine. */
+fun Intent.allowedFrom(remote: Boolean): Boolean = !remote || scope == IntentScope.ANY_UI
+
+/** Make a new chat, on [engine] or the default engine, working in the project [folder] or none. Accepted value: the new chat's id. */
+@Serializable @SerialName("CreateChat")
+data class CreateChat(override val id: String, val engine: EngineKind? = null, val folder: String? = null) : Intent
+
+/** Leave a chat with nothing sent in it; the node deletes it. Only the home node's own UI does this. */
+@Serializable @SerialName("CloseBlankChat")
+data class CloseBlankChat(override val id: String, override val chatId: String) : ChatIntent {
+    override val scope: IntentScope get() = IntentScope.LOCAL_ONLY
+}
+
+/** Change the project folder of a chat that has not sent its first message. Null makes it a general chat. */
+@Serializable @SerialName("SetChatFolder")
+data class SetChatFolder(override val id: String, override val chatId: String, val folder: String?) : ChatIntent
+
+/** Give the chat a new title. */
+@Serializable @SerialName("RenameChat")
+data class RenameChat(override val id: String, override val chatId: String, val title: String) : ChatIntent
+
+/** Delete the chat and its files. */
+@Serializable @SerialName("DeleteChat")
+data class DeleteChat(override val id: String, override val chatId: String) : ChatIntent
+
+/** Pin or unpin the chat. */
+@Serializable @SerialName("PinChat")
+data class PinChat(override val id: String, override val chatId: String, val pinned: Boolean) : ChatIntent
+
+/** Move a pinned chat to just before [beforeChatId]; null moves it to the end. */
+@Serializable @SerialName("MovePin")
+data class MovePin(override val id: String, override val chatId: String, val beforeChatId: String?) : ChatIntent
+
+/** The user has seen the chat's latest outcome. */
+@Serializable @SerialName("MarkSeen")
+data class MarkSeen(override val id: String, override val chatId: String) : ChatIntent
+
+/** Show the chat as unread again. */
+@Serializable @SerialName("MarkUnread")
+data class MarkUnread(override val id: String, override val chatId: String) : ChatIntent
+
+/** Keep the composer's unsent text. */
+@Serializable @SerialName("SaveDraft")
+data class SaveDraft(override val id: String, override val chatId: String, val text: String) : ChatIntent
+
+/** Send [text] with the staged files. With [Delivery.AUTO] the node chooses send, steer or queue. Accepted value: the id of the message or queued turn. */
+@Serializable @SerialName("Submit")
+data class Submit(
+    override val id: String,
+    override val chatId: String,
+    val text: String,
+    val delivery: Delivery = Delivery.AUTO,
+) : ChatIntent
+
+/** Attach files of this machine, by absolute path, to the next message. */
+@Serializable @SerialName("StageFiles")
+data class StageFiles(override val id: String, override val chatId: String, val paths: List<String>) : ChatIntent {
+    override val scope: IntentScope get() = IntentScope.LOCAL_ONLY
+}
+
+/** Attach a file the chat already holds to the next message. */
+@Serializable @SerialName("StageChatFile")
+data class StageChatFile(override val id: String, override val chatId: String, val file: FileRef) : ChatIntent
+
+/** Take a staged file off the next message. */
+@Serializable @SerialName("UnstageFile")
+data class UnstageFile(override val id: String, override val chatId: String, val file: FileRef) : ChatIntent
+
+/** Turn the chat's plan mode on or off. */
+@Serializable @SerialName("SetPlanMode")
+data class SetPlanMode(override val id: String, override val chatId: String, val on: Boolean) : ChatIntent
+
+/** Compact the chat's history. */
+@Serializable @SerialName("Compact")
+data class Compact(override val id: String, override val chatId: String) : ChatIntent
+
+/** Write a note into the chat with its engine, model, usage and limits, as `/status` does. */
+@Serializable @SerialName("PostStatusNote")
+data class PostStatusNote(override val id: String, override val chatId: String) : ChatIntent
+
+/** Stop the chat's run and hold its queued turns. */
+@Serializable @SerialName("StopChat")
+data class StopChat(override val id: String, override val chatId: String) : ChatIntent
+
+/** Stop every run and hold every chat's queue. */
+@Serializable @SerialName("StopAll")
+data class StopAll(override val id: String) : Intent
+
+/** Remove a queued turn. */
+@Serializable @SerialName("CancelQueued")
+data class CancelQueued(override val id: String, override val chatId: String, val turnId: String) : ChatIntent
+
+/** Change the text of a queued turn. */
+@Serializable @SerialName("EditQueued")
+data class EditQueued(override val id: String, override val chatId: String, val turnId: String, val text: String) : ChatIntent
+
+/** Start a queued turn now, ahead of its place. */
+@Serializable @SerialName("SendQueuedNow")
+data class SendQueuedNow(override val id: String, override val chatId: String, val turnId: String) : ChatIntent
+
+/** Release the chat's held queue. */
+@Serializable @SerialName("ResumeQueue")
+data class ResumeQueue(override val id: String, override val chatId: String) : ChatIntent
+
+/** Answer the approval [requestId]. */
+@Serializable @SerialName("AnswerApproval")
+data class AnswerApproval(
+    override val id: String,
+    override val chatId: String,
+    val requestId: String,
+    val choice: ApprovalChoice,
+) : ChatIntent
+
+/** Answer the agent's question; null declines it. */
+@Serializable @SerialName("AnswerQuestion")
+data class AnswerQuestion(
+    override val id: String,
+    override val chatId: String,
+    val questionId: String,
+    val answer: String?,
+) : ChatIntent
+
+/** Answer a panel with a button, or dismiss it with a null [buttonId]. [values] holds the panel's fields. */
+@Serializable @SerialName("AnswerPanel")
+data class AnswerPanel(
+    override val id: String,
+    override val chatId: String,
+    val panelId: String,
+    val buttonId: String?,
+    val values: Map<String, String> = emptyMap(),
+) : ChatIntent
+
+/** Pick the model, and with it the engine, for the chat's next message. Null is the engine's default. */
+@Serializable @SerialName("PickModel")
+data class PickModel(
+    override val id: String,
+    override val chatId: String,
+    val engine: EngineKind,
+    val model: String?,
+) : ChatIntent
+
+/** Pick the reasoning effort for the chat's next message. Null is the model's default. */
+@Serializable @SerialName("PickEffort")
+data class PickEffort(override val id: String, override val chatId: String, val effort: String?) : ChatIntent
+
+/** Set the chat's permission level. */
+@Serializable @SerialName("SetPermission")
+data class SetPermission(override val id: String, override val chatId: String, val level: PermissionLevel) : ChatIntent {
+    override val scope: IntentScope get() = IntentScope.LOCAL_ONLY
+}
+
+/** Save what the chat does when it reaches a usage limit. */
+@Serializable @SerialName("SaveLimitPlan")
+data class SaveLimitPlan(override val id: String, override val chatId: String, val plan: LimitPlan) : ChatIntent
+
+/** Wait for the usage limit to reset, then continue the chat. */
+@Serializable @SerialName("ContinueAtReset")
+data class ContinueAtReset(override val id: String, override val chatId: String) : ChatIntent
+
+/** Stop waiting for the usage limit to reset. */
+@Serializable @SerialName("CancelLimitWait")
+data class CancelLimitWait(override val id: String, override val chatId: String) : ChatIntent
+
+/** Continue the chat now, after a usage limit stopped it. */
+@Serializable @SerialName("ContinueAfterLimit")
+data class ContinueAfterLimit(override val id: String, override val chatId: String) : ChatIntent
+
+/** Continue the chat on another account or engine; [target] is a `LimitOptionView.target`. */
+@Serializable @SerialName("SwitchAfterLimit")
+data class SwitchAfterLimit(override val id: String, override val chatId: String, val target: String) : ChatIntent
+
+/** Close the usage-limit card. */
+@Serializable @SerialName("DismissLimit")
+data class DismissLimit(override val id: String, override val chatId: String) : ChatIntent
+
+/** Set the engine new chats use. */
+@Serializable @SerialName("SetDefaultEngine")
+data class SetDefaultEngine(override val id: String, val engine: EngineKind) : Intent
+
+/** Set the model and effort new chats on [engine] use. Null is the engine's default. */
+@Serializable @SerialName("SetEngineDefault")
+data class SetEngineDefault(override val id: String, val engine: EngineKind, val model: String?, val effort: String?) : Intent
+
+/** Turn long context on or off for models that have it. */
+@Serializable @SerialName("SetLongContext")
+data class SetLongContext(override val id: String, val on: Boolean) : Intent
+
+/** Set the permission level new chats start with. */
+@Serializable @SerialName("SetDefaultPermission")
+data class SetDefaultPermission(override val id: String, val level: PermissionLevel) : Intent {
+    override val scope: IntentScope get() = IntentScope.LOCAL_ONLY
+}
+
+/** Give this node a new name. */
+@Serializable @SerialName("RenameNode")
+data class RenameNode(override val id: String, val name: String) : Intent {
+    override val scope: IntentScope get() = IntentScope.LOCAL_ONLY
+}
+
+/** Install or repair the engine's runtime. */
+@Serializable @SerialName("PrepareEngine")
+data class PrepareEngine(override val id: String, val engine: EngineKind) : Intent {
+    override val scope: IntentScope get() = IntentScope.LOCAL_ONLY
+}
+
+/** Start the engine's own sign-in. */
+@Serializable @SerialName("StartSignIn")
+data class StartSignIn(override val id: String, val engine: EngineKind) : Intent {
+    override val scope: IntentScope get() = IntentScope.LOCAL_ONLY
+}
+
+/** Finish a sign-in with the code the user pasted. [code] is a secret and is never printed. */
+@Serializable @SerialName("CompleteSignIn")
+data class CompleteSignIn(override val id: String, val engine: EngineKind, val code: String) : Intent {
+    override val scope: IntentScope get() = IntentScope.LOCAL_ONLY
+    override fun toString(): String = "CompleteSignIn(id=$id, engine=$engine)"
+}
+
+/** Give up a sign-in under way. */
+@Serializable @SerialName("CancelSignIn")
+data class CancelSignIn(override val id: String, val engine: EngineKind) : Intent {
+    override val scope: IntentScope get() = IntentScope.LOCAL_ONLY
+}
+
+/** Sign out of the engine. */
+@Serializable @SerialName("SignOut")
+data class SignOut(override val id: String, val engine: EngineKind) : Intent {
+    override val scope: IntentScope get() = IntentScope.LOCAL_ONLY
+}
+
+/** Sign in one more Codex account. */
+@Serializable @SerialName("AddCodexAccount")
+data class AddCodexAccount(override val id: String) : Intent {
+    override val scope: IntentScope get() = IntentScope.LOCAL_ONLY
+}
+
+/** Make a saved Codex account the active one. */
+@Serializable @SerialName("SwitchCodexAccount")
+data class SwitchCodexAccount(override val id: String, val accountId: String) : Intent {
+    override val scope: IntentScope get() = IntentScope.LOCAL_ONLY
+}
+
+/** Forget a saved Codex account. */
+@Serializable @SerialName("RemoveCodexAccount")
+data class RemoveCodexAccount(override val id: String, val accountId: String) : Intent {
+    override val scope: IntentScope get() = IntentScope.LOCAL_ONLY
+}
+
+/** Read the engine's sign-in status again. */
+@Serializable @SerialName("RefreshAccount")
+data class RefreshAccount(override val id: String, val engine: EngineKind) : Intent {
+    override val scope: IntentScope get() = IntentScope.LOCAL_ONLY
+}
+
+/** Read the engine's usage again. */
+@Serializable @SerialName("RefreshUsage")
+data class RefreshUsage(override val id: String, val engine: EngineKind) : Intent
+
+/** Read every engine's model catalog again. */
+@Serializable @SerialName("RefreshModels")
+data class RefreshModels(override val id: String) : Intent
+
+/** Turn memory on or off. */
+@Serializable @SerialName("SetMemoryEnabled")
+data class SetMemoryEnabled(override val id: String, val on: Boolean) : Intent
+
+/** Let memory learn from chats on its own, or not. */
+@Serializable @SerialName("SetMemoryAutoLearn")
+data class SetMemoryAutoLearn(override val id: String, val on: Boolean) : Intent
+
+/** Set the hour of the nightly memory review; null turns it off. */
+@Serializable @SerialName("SetMemoryNightlyHour")
+data class SetMemoryNightlyHour(override val id: String, val hour: Int?) : Intent
+
+/** Replace the memory profile with [text]. */
+@Serializable @SerialName("WriteMemoryProfile")
+data class WriteMemoryProfile(override val id: String, val text: String) : Intent
+
+/** Clear the memory profile. */
+@Serializable @SerialName("ClearMemory")
+data class ClearMemory(override val id: String) : Intent
+
+/** Put a saved backup of the memory profile back. */
+@Serializable @SerialName("RestoreMemoryBackup")
+data class RestoreMemoryBackup(override val id: String, val backupId: String) : Intent
+
+/** Run the memory review now. */
+@Serializable @SerialName("RunMemoryReviewNow")
+data class RunMemoryReviewNow(override val id: String) : Intent
+
+/** The user accepted the consent text of [textVersion]. */
+@Serializable @SerialName("AcceptConsent")
+data class AcceptConsent(override val id: String, val textVersion: Int) : Intent {
+    override val scope: IntentScope get() = IntentScope.LOCAL_ONLY
+}
+
+/** The user withdrew consent. */
+@Serializable @SerialName("WithdrawConsent")
+data class WithdrawConsent(override val id: String) : Intent {
+    override val scope: IntentScope get() = IntentScope.LOCAL_ONLY
+}
+
+/** Look for a new version of the app. */
+@Serializable @SerialName("CheckForUpdate")
+data class CheckForUpdate(override val id: String) : Intent
+
+/** Download the new version. */
+@Serializable @SerialName("DownloadUpdate")
+data class DownloadUpdate(override val id: String) : Intent {
+    override val scope: IntentScope get() = IntentScope.LOCAL_ONLY
+}
+
+/** Install the downloaded version. */
+@Serializable @SerialName("InstallUpdate")
+data class InstallUpdate(override val id: String) : Intent {
+    override val scope: IntentScope get() = IntentScope.LOCAL_ONLY
+}
+
+/** This UI has handled the [UiRequest] with [requestId]. */
+@Serializable @SerialName("AcknowledgeRequest")
+data class AcknowledgeRequest(override val id: String, val requestId: String) : Intent
+
+/** Why the node refused an intent or a query. */
+@Serializable enum class RefusalCode { NOT_FOUND, BUSY, NOT_ALLOWED, LOCAL_ONLY, UNSUPPORTED, INVALID, CONFLICT, NOT_READY, FAILED }
+
+/** The node's answer to [MikeNode.perform]. */
+@Serializable
+sealed interface IntentResult {
+    val intentId: String
+    /** The node took the intent on. [value] is set where the intent's comment says so. */
+    @Serializable @SerialName("accepted") data class Accepted(override val intentId: String, val value: String? = null) : IntentResult
+    /** [message] is a sentence for the user, in English. */
+    @Serializable @SerialName("refused") data class Refused(override val intentId: String, val code: RefusalCode, val message: String) : IntentResult
+}
