@@ -133,6 +133,10 @@ object MessageState {
     const val ERROR = "error"
     /** An item on a computer failed, was declined or was interrupted. */
     const val FAILED = "failed"
+    /** A `show_ui` panel that closed before the user used it. The message's text is the panel's title. */
+    const val EXPIRED = "expired"
+    /** As [EXPIRED], after the user ran at least one of the panel's actions. Those stay done. */
+    const val EXPIRED_AFTER_TAPS = "expired_after_taps"
 }
 
 /** How the user answers an approval. ALLOW_FOR_CHAT allows the same for the rest of the chat. */
