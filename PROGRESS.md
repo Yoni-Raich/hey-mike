@@ -1,5 +1,22 @@
 # Progress
 
+### Presentation logic in `:ui-logic` — 2026-12-07
+
+- New JVM module `:ui-logic` holds the pure chat presentation logic and its
+  tests (see `docs/ARCHITECTURE.md`). The phone app imports it; no function
+  body changed.
+- Before: `gradlew.bat :app:testDevDebugUnitTest --no-daemon` ran 217 tests,
+  all passed.
+- After: `gradlew.bat :ui-logic:test :app:testDevDebugUnitTest --no-daemon`
+  ran 94 + 123 = 217 tests, all passed. Split test classes: ComposerCommands
+  18 = 10 + 8, ModelMenu 5 = 3 (`ModelLabelsTest`) + 2, SteerQueueComposer
+  4 = 2 (`ComposerDeliveryTest`) + 2, WorkspaceFiles 7 = 5 + 2.
+- `gradlew.bat :app:assembleDevDebug :app:lintDevDebug --no-daemon` passed;
+  lint `0 errors, 24 warnings`, as before. `:app:compileDevDebugAndroidTestKotlin`
+  compiled. `git diff --check` clean.
+- Gaps: not installed or run on a phone; the androidTest classes compile but
+  were not run.
+
 ### Engine modules are JVM modules — 2026-12-07
 
 - `:engine-codex`, `:engine-claude`, `:mcp-loopback`, `:remote` are now JVM
@@ -15,7 +32,9 @@
   web 39, automations 15.
 - After: the new `android.yml` line (`:<module>:test` for the four modules)
   passed with the same test counts per module, including
-  `:app:testDevDebugUnitTest`, `:app:assembleDevDebug` and `:app:lintDevDebug`.
+  `:app:testDevDebugUnitTest`, `:app:assembleDevDebug` and `:app:lintDevDebug`
+  (`0 errors, 24 warnings`; again `0 errors, 24 warnings` after the
+  `:ui-logic` move below).
   `gradlew.bat assembleDevRelease --no-daemon` passed; the release APK still
   holds `:remote`'s resources. `git diff --check` clean.
 - Gaps: not installed or run on a phone; the `CodexEngine` and `MikeSsh` log
