@@ -50,6 +50,7 @@ import dev.androidagent.uilogic.EngineChoices
 import dev.androidagent.uilogic.ModelChoice
 import dev.androidagent.uilogic.PcChats
 import dev.androidagent.uilogic.folderName
+import dev.androidagent.uilogic.compactedNote
 
 class AgentViewModel(application: Application) : AndroidViewModel(application) {
     val graph = (application as AgentApplication).graph

@@ -18,7 +18,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-package dev.androidagent.app.ui
+package dev.androidagent.uilogic
 
 import dev.androidagent.core.CompactResult
 import dev.androidagent.core.TokenUsage

@@ -143,6 +143,24 @@ import dev.androidagent.core.capabilities
 import dev.androidagent.uilogic.RLM
 import dev.androidagent.uilogic.rtlLineStarts
 import dev.androidagent.uilogic.runStatusLabel
+import dev.androidagent.uilogic.ComposerAction
+import dev.androidagent.uilogic.ComposerCommand
+import dev.androidagent.uilogic.Delivery
+import dev.androidagent.uilogic.brandArgb
+import dev.androidagent.uilogic.composerAction
+import dev.androidagent.uilogic.contextFill
+import dev.androidagent.uilogic.deliveryOf
+import dev.androidagent.uilogic.draft
+import dev.androidagent.uilogic.draftAfterPicking
+import dev.androidagent.uilogic.effectiveEffort
+import dev.androidagent.uilogic.effortLabel
+import dev.androidagent.uilogic.exactCommand
+import dev.androidagent.uilogic.matchRange
+import dev.androidagent.uilogic.matches
+import dev.androidagent.uilogic.menuQuery
+import dev.androidagent.uilogic.runsAtOnce
+import dev.androidagent.uilogic.shortModelName
+import dev.androidagent.uilogic.withSkill
 
 // The composer: one rounded field and one button that is voice while the
 // field is empty, send once there is text, and stop while the agent works.
@@ -162,37 +180,6 @@ private val SheetFill = Color(0xFF1B1B1B)
 private val OptionFill = Color(0xFF252525)
 private val AttachmentFill = Color(0xFF2A2A2A)
 private val MutedInk = Color(0xFF8F8F8F)
-
-internal enum class ComposerAction { VOICE, SEND, STEER, QUEUE, STOP }
-
-/**
- * Where a message typed while the chat runs goes: into the running turn now
- * (steer), or into the queue as the next turn of its own.
- */
-internal enum class Delivery { STEER, QUEUE }
-
-/**
- * The delivery a message typed while the chat runs actually gets. Files only
- * travel in a turn of their own, and a turn still starting cannot take an
- * instruction yet, so both queue whatever was chosen.
- */
-internal fun deliveryOf(chosen: Delivery, hasAttachments: Boolean, starting: Boolean, supportsSteer: Boolean = true): Delivery =
-    if (hasAttachments || starting || !supportsSteer) Delivery.QUEUE else chosen
-
-/**
- * The composer's main button. Voice when idle, except in a chat whose engine
- * has no voice: there the button stays Send, disabled until there is text.
- */
-internal fun composerAction(active: Boolean, hasDraft: Boolean, runActive: Boolean, voiceActive: Boolean, voiceAllowed: Boolean): ComposerAction = when {
-    active && hasDraft -> ComposerAction.STEER
-    active -> ComposerAction.STOP
-    hasDraft -> ComposerAction.SEND
-    voiceActive -> ComposerAction.VOICE
-    !runActive && voiceAllowed -> ComposerAction.VOICE
-    // Another chat is running, or this chat has no voice; a message typed
-    // here is sent, or waits for that chat.
-    else -> ComposerAction.SEND
-}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
