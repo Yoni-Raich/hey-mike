@@ -21,11 +21,25 @@
 package dev.androidagent.node.testkit
 
 import dev.androidagent.core.RunOutcome
+import dev.androidagent.node.AcceptConsent
+import dev.androidagent.node.AnswerApproval
+import dev.androidagent.node.AnswerPanel
+import dev.androidagent.node.AnswerQuestion
+import dev.androidagent.node.ApprovalChoice
 import dev.androidagent.node.ChatState
 import dev.androidagent.node.ChatStatus
+import dev.androidagent.node.CompleteSignIn
 import dev.androidagent.node.ContractJson
+import dev.androidagent.node.DismissLimit
+import dev.androidagent.node.Intent
+import dev.androidagent.node.IntentResult
+import dev.androidagent.node.MarkSeen
 import dev.androidagent.node.MessageRole
 import dev.androidagent.node.NodeState
+import dev.androidagent.node.PrepareEngine
+import dev.androidagent.node.ResumeQueue
+import dev.androidagent.node.StartSignIn
+import dev.androidagent.node.StopChat
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -95,6 +109,7 @@ class SampleNodesTest {
             )
             assertEquals(what, live, chat.run.active)
             assertEquals(what, live, chat.composer.canStop)
+            if (live) assertEquals(what, summary.statusSince, chat.run.startedAt)
             if (summary.status !in setOf(ChatStatus.NEEDS_APPROVAL)) assertEquals(what, null, chat.run.approval)
             if (summary.status !in setOf(ChatStatus.NEEDS_ANSWER)) assertEquals(what, null, chat.run.question)
             if (summary.status !in setOf(ChatStatus.NEEDS_PANEL)) assertEquals(what, null, chat.run.panel)
@@ -118,6 +133,42 @@ class SampleNodesTest {
         assertTrue(state.chats.isEmpty())
         assertTrue(state.consent.accepted)
         assertTrue(state.engines.isNotEmpty() && state.engines.all { it.ready })
+    }
+
+    @Test
+    fun firstRunCanBeClickedThrough() = runTest {
+        val node = SampleNodes.firstRun()
+        node.perform(AcceptConsent("i1", textVersion = 1))
+        for (engine in node.state.value.engines.map { it.kind }) {
+            node.perform(PrepareEngine("prepare-$engine", engine))
+            node.perform(StartSignIn("start-$engine", engine))
+            node.perform(CompleteSignIn("complete-$engine", engine, "code"))
+        }
+        val state = node.state.value
+        assertTrue(state.consent.accepted)
+        assertTrue(state.engines.isNotEmpty() && state.engines.all { it.ready })
+    }
+
+    @Test
+    fun everyStuckSampleHasAWayOut() = runTest {
+        val node = SampleNodes.busy()
+        val stuck = node.chats().filter { it.summary!!.needsYou }
+        assertTrue(stuck.isNotEmpty())
+        for (chat in stuck) {
+            val id = chat.chatId
+            val way: Intent = when (chat.summary!!.status) {
+                ChatStatus.NEEDS_APPROVAL -> AnswerApproval("way-$id", id, chat.run.approval!!.requestId, ApprovalChoice.ALLOW)
+                ChatStatus.NEEDS_ANSWER -> AnswerQuestion("way-$id", id, chat.run.question!!.id, chat.run.question!!.options.firstOrNull())
+                ChatStatus.NEEDS_PANEL -> AnswerPanel("way-$id", id, chat.run.panel!!.id, chat.run.panel!!.buttons.first().id)
+                ChatStatus.LIMIT_REACHED -> DismissLimit("way-$id", id)
+                ChatStatus.STOP_UNCONFIRMED -> StopChat("way-$id", id)
+                ChatStatus.QUEUE_HELD -> ResumeQueue("way-$id", id)
+                ChatStatus.FAILED -> MarkSeen("way-$id", id)
+                else -> error("No way out is known for $id (${chat.summary!!.status})")
+            }
+            assertTrue(id, node.perform(way) is IntentResult.Accepted)
+            assertFalse(id, node.chat(id).first().summary!!.needsYou)
+        }
     }
 
     @Test

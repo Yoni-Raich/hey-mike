@@ -26,6 +26,7 @@ import dev.androidagent.node.AnswerQuestion
 import dev.androidagent.node.ApprovalChoice
 import dev.androidagent.node.ChatState
 import dev.androidagent.node.ChatStatus
+import dev.androidagent.node.DeleteChat
 import dev.androidagent.node.Delivery
 import dev.androidagent.node.IntentResult
 import dev.androidagent.node.MessageRole
@@ -39,6 +40,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -46,6 +48,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.time.Duration.Companion.seconds
 
 class ScriptedRunTest {
     private fun TestScope.node(): ScriptedNode = ScriptedNode(clock = { testScheduler.currentTime }).also { it.setChat("c") { chat -> chat } }
@@ -143,6 +146,56 @@ class ScriptedRunTest {
         assertEquals(ChatStatus.STOPPED, end.summary!!.status)
         assertTrue(end.messages.none { it.text == "Never" })
         assertFalse(end.composer.canStop)
+    }
+
+    @Test
+    fun aStopBeforeTheFirstStepEndsThePlay() = runTest(timeout = 10.seconds) {
+        val node = node()
+        val play = launch { node.play("c", ScriptedRun.build { reply("Never") }) }
+        launch { node.perform(StopChat("i1", "c")) }
+        advanceUntilIdle()
+        assertTrue(play.isCompleted)
+        val end = node.c()
+        assertEquals(ChatStatus.STOPPED, end.summary!!.status)
+        assertEquals(RunOutcome.STOPPED, end.run.outcome)
+        assertTrue(end.messages.isEmpty())
+        node.play("c", ScriptedRun.build { reply("Again") })
+        assertEquals("Again", node.c().messages.last().text)
+    }
+
+    @Test
+    fun aDeleteBeforeTheFirstStepEndsThePlay() = runTest(timeout = 10.seconds) {
+        val node = node()
+        val play = launch { node.play("c", ScriptedRun.build { reply("Never") }) }
+        launch { node.perform(DeleteChat("i1", "c")) }
+        advanceUntilIdle()
+        assertTrue(play.isCompleted)
+        assertTrue(node.c().gone)
+    }
+
+    @Test
+    fun aDenyAtOnceEndsThePlay() = runTest(timeout = 10.seconds) {
+        val node = node()
+        val play = launch { node.play("c", ScriptedRun.build { approval("Wipe the disk", "format c:"); reply("Wiped") }) }
+        runCurrent()
+        val card = node.c().run.approval!!
+        launch { node.perform(AnswerApproval("i1", "c", card.requestId, ApprovalChoice.DENY)) }
+        advanceUntilIdle()
+        assertTrue(play.isCompleted)
+        val end = node.c()
+        assertEquals(ChatStatus.DONE, end.summary!!.status)
+        assertEquals(RunOutcome.COMPLETED, end.run.outcome)
+        assertTrue(end.messages.none { it.text == "Wiped" })
+        node.play("c", ScriptedRun.build { reply("Next") })
+        assertEquals("Next", node.c().messages.last().text)
+    }
+
+    @Test
+    fun aScriptThatThrowsFailsTheCaller() = runTest(timeout = 10.seconds) {
+        val node = ScriptedNode(clock = { if (testScheduler.currentTime >= 10) error("clock broke") else testScheduler.currentTime })
+        node.setChat("c") { it }
+        val failure = runCatching { node.play("c", ScriptedRun.build { thinking(10); reply("x") }) }.exceptionOrNull()
+        assertEquals("clock broke", failure?.message)
     }
 
     @Test

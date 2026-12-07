@@ -24,6 +24,7 @@ import dev.androidagent.node.ChatState
 import dev.androidagent.node.CreateChat
 import dev.androidagent.node.DeleteChat
 import dev.androidagent.node.Delivery
+import dev.androidagent.node.Draft
 import dev.androidagent.node.FileRef
 import dev.androidagent.node.FileRoot
 import dev.androidagent.node.IntentResult
@@ -40,6 +41,8 @@ import dev.androidagent.node.Submit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
@@ -200,8 +203,63 @@ class ScriptedNodeTest {
     }
 
     @Test
-    fun theFilesQueryAnswersTheLocalFilesOfThatFolder() = runTest {
+    fun aChatsReaderNeverSeesTheListBehindIt() = runTest {
         val node = ScriptedNode()
+        node.setChat("c") { it }
+        val mismatches = mutableListOf<String>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            node.chat("c").collect { chat ->
+                val listed = node.state.value.chats.singleOrNull { it.id == "c" }
+                if (!chat.gone && listed != chat.summary) mismatches += "${chat.summary?.title} vs ${listed?.title}"
+            }
+        }
+        for (n in 1..3) node.setChat("c") { it.copy(summary = it.summary!!.copy(title = "T$n")) }
+        node.perform(SaveDraft("i1", "c", "x"))
+        assertEquals(emptyList<String>(), mismatches)
+    }
+
+    @Test
+    fun setStateNeverShowsTheCallersChats() = runTest {
+        val node = ScriptedNode()
+        node.setChat("c") { it }
+        val seen = mutableListOf<Int>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { node.state.collect { seen += it.chats.size } }
+        node.setState { it.copy(chats = emptyList(), problem = "x") }
+        assertEquals("x", node.state.value.problem)
+        assertEquals(listOf(1), seen.distinct())
+    }
+
+    @Test
+    fun aCancelledFirstHandlingForgetsTheId() = runTest {
+        val node = ScriptedNode()
+        var calls = 0
+        node.onIntent {
+            calls++
+            if (calls == 1) awaitCancellation()
+            null
+        }
+        val first = launch { node.perform(CreateChat("i1")) }
+        runCurrent()
+        first.cancel()
+        runCurrent()
+        val again = node.perform(CreateChat("i1"))
+        assertTrue(again is IntentResult.Accepted)
+        assertEquals(1, node.state.value.chats.size)
+        assertEquals(listOf("i1"), node.performed.map { it.id })
+        assertEquals(again, (node.ask(Query.Outcome("i1")) as QueryResult.Outcome).result)
+    }
+
+    @Test
+    fun saveDraftKeepsTheDraftVersion() = runTest {
+        val node = ScriptedNode()
+        node.setChat("c") { it.copy(draft = Draft(text = "old", version = 3)) }
+        node.perform(SaveDraft("i1", "c", "new"))
+        assertEquals(Draft(text = "new", version = 3), node.chat("c").first().draft)
+    }
+
+    @Test
+    fun theFilesQueryAnswersTheLocalFilesOfThatFolder() = runTest {
+        val node = ScriptedNode(clock = { 77L })
         node.setChat("c") { it }
         val top = FileRef("c", FileRoot.PROJECT, "a.txt", "a.txt", 1)
         val nested = FileRef("c", FileRoot.PROJECT, "src/b.kt", "b.kt", 2)
@@ -212,6 +270,7 @@ class ScriptedNodeTest {
         val src = node.ask(Query.Files("c", FileRoot.PROJECT, "src")) as QueryResult.Files
         assertEquals(listOf(nested), src.entries.map { it.ref })
         assertTrue(src.entries.none { it.isDirectory })
+        assertEquals(listOf(77L), src.entries.map { it.modifiedAt })
         val root = node.ask(Query.Files("c", FileRoot.PROJECT)) as QueryResult.Files
         assertEquals(listOf(top), root.entries.map { it.ref })
         assertEquals(File("unused-b.kt"), node.localFile(nested))

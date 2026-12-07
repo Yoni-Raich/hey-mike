@@ -106,6 +106,7 @@ object SampleNodes {
     /**
      * One chat in every [ChatStatus], each with the run, cards and queue its status implies.
      * Two chats work in project folders, one is pinned, and two are in Hebrew.
+     * The chat waiting for a reset has no live run (`canStop = false`): its way out is `CancelLimitWait`.
      */
     fun busy(): ScriptedNode {
         val state = readyState().copy(
@@ -296,7 +297,7 @@ object SampleNodes {
     private fun at(minutesAgo: Long): Long = NOW - minutesAgo * MINUTE
 
     private fun live(phase: RunPhase, status: String, minutesAgo: Long) =
-        RunView(phase = phase, runId = "run-" + status.lowercase().replace(' ', '-'), status = status, startedAt = at(minutesAgo + 1))
+        RunView(phase = phase, runId = "run-" + status.lowercase().replace(' ', '-'), status = status, startedAt = at(minutesAgo))
 
     private fun ended(outcome: RunOutcome, status: String) = RunView(phase = RunPhase.IDLE, status = status, outcome = outcome)
 
