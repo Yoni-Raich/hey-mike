@@ -1,0 +1,371 @@
+/*
+ * Hey Mike - an on-device Android AI agent.
+ * Copyright (C) 2025-2026 Yoni Raich
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ *
+ * This file is part of Hey Mike, which is dual-licensed. You may use it under
+ * the terms of the GNU Affero General Public License, version 3, as published
+ * by the Free Software Foundation, or under a commercial license from the
+ * copyright holder. See LICENSE, LICENSE-COMMERCIAL.md and NOTICE.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License
+ * for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+
+package dev.androidagent.store
+
+import dev.androidagent.core.ChatMessage
+import dev.androidagent.core.ChatMeta
+import dev.androidagent.core.ChatMetaStore
+import dev.androidagent.core.ChatSession
+import dev.androidagent.core.ChatTitles
+import dev.androidagent.core.EngineKind
+import dev.androidagent.core.EngineSwitch
+import dev.androidagent.core.ParkedThread
+import dev.androidagent.core.QueuedTurn
+import dev.androidagent.core.SessionAgentTask
+import dev.androidagent.core.SessionStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import java.io.File
+import java.nio.channels.FileChannel
+import java.nio.channels.FileLock
+import java.nio.channels.OverlappingFileLockException
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.Path
+import java.nio.file.StandardOpenOption
+import java.sql.Connection
+import java.sql.DriverManager
+import java.sql.ResultSet
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * The desktop node's chats, in one SQLite file. It keeps the phone's
+ * `LocalSessionStore` tables (schema version 9) and its behaviour, so the
+ * same tests run against both, and adds `chat_meta` for [ChatMeta].
+ *
+ * Under [root]: the database `mike.db`, its lock `mike.lock`, and one
+ * private folder per chat, `chats/<id>/workspace`. A chat with a project
+ * folder works there, but the store never writes into or deletes anything
+ * in a project folder.
+ *
+ * Only one store may use a [root] at a time: a second one, in this process
+ * or another, is refused until the first is closed.
+ */
+class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable {
+    private val base = File(root, "chats")
+    private val lockChannel: FileChannel
+    private val fileLock: FileLock
+    private val db: Connection
+    private val lock = Mutex()
+    private var closed = false
+    private val streams = ConcurrentHashMap<String, MutableStateFlow<List<ChatMessage>>>()
+    private val sessionStream: MutableStateFlow<List<ChatSession>>
+    private val metaStream: MutableStateFlow<Map<String, ChatMeta>>
+    override val sessions: StateFlow<List<ChatSession>>
+    override val meta: StateFlow<Map<String, ChatMeta>>
+
+    init {
+        base.mkdirs()
+        lockChannel = FileChannel.open(File(root, "mike.lock").toPath(), StandardOpenOption.CREATE, StandardOpenOption.WRITE)
+        val held = try { lockChannel.tryLock() } catch (_: OverlappingFileLockException) { null }
+        if (held == null) {
+            lockChannel.close()
+            throw IllegalStateException("The database in $root is in use by another store.")
+        }
+        fileLock = held
+        db = try { openDatabase(File(root, "mike.db")) } catch (t: Throwable) { fileLock.release(); lockChannel.close(); throw t }
+        sessionStream = MutableStateFlow(loadSessions())
+        sessions = sessionStream.asStateFlow()
+        metaStream = MutableStateFlow(loadMeta())
+        meta = metaStream.asStateFlow()
+    }
+
+    private fun openDatabase(file: File): Connection {
+        val connection = DriverManager.getConnection("jdbc:sqlite:" + file.path)
+        try {
+            connection.createStatement().use { s ->
+                s.execute("PRAGMA foreign_keys=ON")
+                s.execute("PRAGMA journal_mode=WAL")
+                s.execute("PRAGMA busy_timeout=5000")
+                val version = s.executeQuery("PRAGMA user_version").use { it.next(); it.getInt(1) }
+                // A version above 9 was written by a newer build. Its extra
+                // columns are harmless here, so the file is left as it is.
+                if (version == 0) {
+                    connection.autoCommit = false
+                    try {
+                        // The tables of LocalSessionStore.Database.onCreate, version 9.
+                        s.execute("CREATE TABLE sessions(id TEXT PRIMARY KEY,title TEXT NOT NULL,created INTEGER NOT NULL,updated INTEGER NOT NULL,thread TEXT,engine TEXT NOT NULL DEFAULT 'CODEX',parked TEXT,catch_up INTEGER,title_pending INTEGER NOT NULL DEFAULT 0,parent_session TEXT REFERENCES sessions(id) ON DELETE SET NULL,model TEXT,reasoning_effort TEXT)")
+                        s.execute("CREATE TABLE messages(id TEXT PRIMARY KEY,session TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,role TEXT NOT NULL,text TEXT NOT NULL,created INTEGER NOT NULL,state TEXT NOT NULL,attachments TEXT NOT NULL)")
+                        s.execute("CREATE INDEX message_session ON messages(session,created)")
+                        s.execute("CREATE TABLE run_queue(position INTEGER PRIMARY KEY,payload TEXT NOT NULL)")
+                        s.execute("CREATE TABLE composer_drafts(session TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,text TEXT NOT NULL)")
+                        s.execute("CREATE TABLE agent_tasks(id TEXT PRIMARY KEY,payload TEXT NOT NULL)")
+                        s.execute("PRAGMA user_version=$SCHEMA_VERSION")
+                        connection.commit()
+                    } catch (t: Throwable) {
+                        connection.rollback(); throw t
+                    } finally {
+                        connection.autoCommit = true
+                    }
+                }
+                s.execute("CREATE TABLE IF NOT EXISTS chat_meta(session TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,payload TEXT NOT NULL)")
+                s.executeUpdate("UPDATE messages SET state='interrupted' WHERE state='streaming'")
+            }
+        } catch (t: Throwable) {
+            connection.close(); throw t
+        }
+        return connection
+    }
+
+    override suspend fun createSession(engine: EngineKind): ChatSession = mutate { create(engine) }
+    override suspend fun createChildSession(parentSessionId: String, engine: EngineKind, title: String): ChatSession = mutate {
+        check(loadSessions().any { it.id == parentSessionId }) { "Parent chat no longer exists." }
+        create(engine, parentSessionId, title)
+    }
+    private fun create(engine: EngineKind, parent: String? = null, title: String = "New chat"): ChatSession {
+        val now = System.currentTimeMillis()
+        val session = ChatSession(UUID.randomUUID().toString(), title, now, now, hasMessages = false, engine = engine, titlePending = parent == null, parentSessionId = parent)
+        exec("INSERT INTO sessions(id,title,created,updated,engine,title_pending,parent_session) VALUES(?,?,?,?,?,?,?)",
+            session.id, session.title, now, now, engine.name, if (session.titlePending) 1 else 0, parent)
+        privateFolder(session.id)
+        refresh()
+        return session
+    }
+    override suspend fun setParent(sessionId: String, parentSessionId: String) = mutate {
+        val chats = loadSessions().associateBy { it.id }
+        val child = chats[sessionId] ?: error("Child chat no longer exists.")
+        require(parentSessionId in chats && sessionId != parentSessionId)
+        require(child.parentSessionId == null || child.parentSessionId == parentSessionId) { "Child already belongs to another chat." }
+        var ancestor: String? = parentSessionId
+        val seen = mutableSetOf<String>()
+        while (ancestor != null) {
+            require(ancestor != sessionId && seen.add(ancestor)) { "Child link would form a cycle." }
+            ancestor = chats[ancestor]?.parentSessionId
+        }
+        exec("UPDATE sessions SET parent_session=? WHERE id=?", parentSessionId, sessionId)
+        refresh()
+    }
+    override suspend fun loadAgentTasks(): List<SessionAgentTask> = mutate {
+        query("SELECT payload FROM agent_tasks ORDER BY rowid") { rows ->
+            buildList { while (rows.next()) add(Json.decodeFromString<SessionAgentTask>(rows.getString(1))) }
+        }
+    }
+    override suspend fun setModelChoice(sessionId: String, model: String?, reasoningEffort: String?) = mutate {
+        exec("UPDATE sessions SET model=?,reasoning_effort=? WHERE id=?", model, reasoningEffort, sessionId)
+        refresh()
+    }
+    override suspend fun saveAgentTask(task: SessionAgentTask) = mutate {
+        exec("INSERT OR REPLACE INTO agent_tasks(id,payload) VALUES(?,?)", task.id, Json.encodeToString(task))
+        Unit
+    }
+    override suspend fun getSession(id: String): ChatSession? = mutate { loadSessions().firstOrNull { it.id == id } }
+    override fun messages(sessionId: String): Flow<List<ChatMessage>> =
+        streams.getOrPut(sessionId) { MutableStateFlow(synchronized(db) { loadMessages(sessionId) }) }.asStateFlow()
+    override suspend fun append(message: ChatMessage) = mutate {
+        exec("INSERT INTO messages(id,session,role,text,created,state,attachments) VALUES(?,?,?,?,?,?,?)",
+            message.id, message.sessionId, message.role, message.text, message.createdAt, message.state, Json.encodeToString(message.attachmentPaths))
+        exec("UPDATE sessions SET updated=? WHERE id=?", message.createdAt, message.sessionId)
+        refresh(message.sessionId)
+    }
+    override suspend fun updateMessage(id: String, text: String, state: String) = mutate {
+        val session = query("SELECT session FROM messages WHERE id=?", id) { if (it.next()) it.getString(1) else null }
+        exec("UPDATE messages SET text=?,state=? WHERE id=?", text, state, id)
+        // Streaming does not reorder sessions. Avoid reloading every chat and
+        // the whole message history on each text flush.
+        session?.let { sessionId -> streams[sessionId]?.let { stream ->
+            stream.value = stream.value.map { if (it.id == id) it.copy(text = text, state = state) else it }
+        } }
+        Unit
+    }
+    override suspend fun setThread(sessionId: String, threadId: String) = mutate { exec("UPDATE sessions SET thread=? WHERE id=?", threadId, sessionId); refresh() }
+    override suspend fun setEngine(sessionId: String, engine: EngineKind) = mutate {
+        val session = loadSessions().firstOrNull { it.id == sessionId } ?: return@mutate
+        val next = EngineSwitch.switch(session, engine, System.currentTimeMillis())
+        if (next == session) return@mutate
+        exec("UPDATE sessions SET engine=?,model=NULL,reasoning_effort=NULL,thread=?,parked=?,catch_up=? WHERE id=?",
+            next.engine.name, next.engineThreadId, Json.encodeToString(next.parked), next.catchUpFrom, sessionId)
+        refresh()
+    }
+    override suspend fun markCaughtUp(sessionId: String) = mutate {
+        exec("UPDATE sessions SET catch_up=NULL WHERE id=?", sessionId)
+        refresh()
+    }
+    override suspend fun loadQueuedTurns(): List<QueuedTurn> = mutate {
+        query("SELECT payload FROM run_queue ORDER BY position") { rows ->
+            buildList { while (rows.next()) add(Json.decodeFromString<QueuedTurn>(rows.getString(1))) }
+        }
+    }
+    override suspend fun saveQueuedTurns(turns: List<QueuedTurn>) = mutate {
+        transaction {
+            exec("DELETE FROM run_queue")
+            turns.forEachIndexed { index, turn -> exec("INSERT INTO run_queue(position,payload) VALUES(?,?)", index, Json.encodeToString(turn)) }
+        }
+    }
+    override suspend fun rename(sessionId: String, title: String) = mutate {
+        exec("UPDATE sessions SET title=?,title_pending=0 WHERE id=?", ChatTitles.normalize(title).take(ChatTitles.MAX_LENGTH).ifBlank { "New chat" }, sessionId)
+        refresh()
+    }
+    override suspend fun setAutomaticTitle(sessionId: String, title: String, complete: Boolean): Boolean = mutate {
+        val normalized = ChatTitles.normalize(title).take(ChatTitles.MAX_LENGTH)
+        val changed = if (complete) {
+            exec("UPDATE sessions SET title=?,title_pending=0 WHERE id=? AND title_pending=1", normalized, sessionId)
+        } else {
+            exec("UPDATE sessions SET title=? WHERE id=? AND title_pending=1", normalized, sessionId)
+        } > 0
+        if (changed) refresh()
+        changed
+    }
+    override suspend fun deleteSession(sessionId: String) = mutate {
+        val folder = privateDirectory(sessionId).parentFile!!
+        require(folder.canonicalFile.parentFile == base.canonicalFile)
+        transaction {
+            exec("DELETE FROM messages WHERE session=?", sessionId)
+            exec("DELETE FROM sessions WHERE id=?", sessionId)
+        }
+        // Only the chat's own folder, never its project folder.
+        runCatching { removeTree(folder.toPath(), base.toPath().toRealPath()) }
+        streams.remove(sessionId)?.value = emptyList()
+        refresh()
+        metaStream.value = loadMeta()
+    }
+
+    /**
+     * Delete [path], whose parent's real path is [parentReal]. A link is
+     * removed, never followed, so what it points to stays. That includes a
+     * Windows junction, which Java reports as a plain folder: a folder whose
+     * real path is not where it sits is treated as a link.
+     */
+    private fun removeTree(path: Path, parentReal: Path) {
+        val folder = Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS) &&
+            runCatching { path.toRealPath() == parentReal.resolve(path.fileName.toString()) }.getOrDefault(false)
+        if (folder) {
+            val real = path.toRealPath()
+            Files.newDirectoryStream(path).use { entries -> entries.forEach { removeTree(it, real) } }
+        }
+        Files.deleteIfExists(path)
+    }
+
+    /** The folder the engine works in: the chat's project folder when it has one, its private folder otherwise. */
+    override fun workspace(sessionId: String): File {
+        val private = privateDirectory(sessionId)
+        // A project folder is used as it is: the store creates nothing there,
+        // even when it has gone, so the node can tell the user.
+        metaStream.value[sessionId]?.folder?.let { return File(it) }
+        return private.apply { mkdirs() }
+    }
+
+    /** The chat's own folder, which Mike owns: attachments, the trace, files of a general chat. Never the project folder. */
+    fun privateFolder(sessionId: String): File = privateDirectory(sessionId).apply { mkdirs() }
+
+    private fun privateDirectory(sessionId: String): File {
+        require(runCatching { UUID.fromString(sessionId).toString() == sessionId }.getOrDefault(false)) { "Invalid session ID" }
+        return File(base, "$sessionId/workspace")
+    }
+    override suspend fun appendTrace(sessionId: String, entry: JsonObject) = mutate {
+        // Always the private folder, also for a chat that works in a project:
+        // the trace is Mike's record, not a file of the user's project.
+        File(privateFolder(sessionId), "session-trace.jsonl").appendText(entry.toString() + "\n", Charsets.UTF_8)
+    }
+    override suspend fun saveComposerDraft(sessionId: String, text: String) = mutate {
+        if (text.isEmpty()) {
+            exec("DELETE FROM composer_drafts WHERE session=?", sessionId)
+        } else {
+            exec("INSERT OR REPLACE INTO composer_drafts(session,text) VALUES(?,?)", sessionId, text)
+        }
+        Unit
+    }
+    override suspend fun composerDraft(sessionId: String): String? = mutate {
+        query("SELECT text FROM composer_drafts WHERE session=?", sessionId) { if (it.next()) it.getString(1) else null }
+    }
+
+    /** [change] runs while the store is locked, so it must not call the store. */
+    override suspend fun update(sessionId: String, change: (ChatMeta) -> ChatMeta): ChatMeta = mutate {
+        check(query("SELECT 1 FROM sessions WHERE id=?", sessionId) { it.next() }) { "Chat no longer exists." }
+        val next = change(metaStream.value[sessionId] ?: ChatMeta())
+        exec("INSERT OR REPLACE INTO chat_meta(session,payload) VALUES(?,?)", sessionId, Json.encodeToString(next))
+        metaStream.value = metaStream.value + (sessionId to next)
+        next
+    }
+
+    /** Close the database and release [root]. Calling it again does nothing. */
+    override fun close() = synchronized(db) {
+        if (closed) return
+        closed = true
+        try { db.close() } finally { runCatching { fileLock.release() }; lockChannel.close() }
+    }
+
+    /** A setting of the store's own connection, for tests. */
+    internal fun pragma(name: String): String? {
+        require(name.matches(Regex("[a-z_]+")))
+        return synchronized(db) { query("PRAGMA $name") { if (it.next()) it.getString(1) else null } }
+    }
+
+    // One connection, used by one caller at a time: the mutex orders the
+    // store's operations and the monitor covers the first read of a chat's
+    // messages, which is not a suspend call.
+    private suspend fun <T> mutate(block: () -> T): T = withContext(Dispatchers.IO) { lock.withLock { synchronized(db) { block() } } }
+
+    private fun exec(sql: String, vararg args: Any?): Int = db.prepareStatement(sql).use { statement ->
+        args.forEachIndexed { index, value -> statement.setObject(index + 1, value) }
+        statement.executeUpdate()
+    }
+
+    private fun <T> query(sql: String, vararg args: Any?, read: (ResultSet) -> T): T = db.prepareStatement(sql).use { statement ->
+        args.forEachIndexed { index, value -> statement.setObject(index + 1, value) }
+        statement.executeQuery().use(read)
+    }
+
+    private fun <T> transaction(block: () -> T): T {
+        db.autoCommit = false
+        try {
+            return block().also { db.commit() }
+        } catch (t: Throwable) {
+            db.rollback(); throw t
+        } finally {
+            db.autoCommit = true
+        }
+    }
+
+    private fun refresh(sessionId: String? = null) { sessionStream.value = loadSessions(); sessionId?.let { streams[it]?.value = loadMessages(it) } }
+    private fun loadSessions(): List<ChatSession> = query("SELECT id,title,created,updated,thread,EXISTS(SELECT 1 FROM messages WHERE session=sessions.id),engine,parked,catch_up,title_pending,parent_session,model,reasoning_effort FROM sessions ORDER BY updated DESC") { c ->
+        buildList { while (c.next()) add(ChatSession(c.getString(1), c.getString(2), c.getLong(3), c.getLong(4), c.getString(5), c.getInt(6) == 1, engineOf(c.getString(7)), parkedOf(c.getString(8)), c.getLong(9).takeUnless { c.wasNull() }, c.getInt(10) == 1, c.getString(11), c.getString(12), c.getString(13))) }
+    }
+    // An unreadable value only loses the thread waiting on the other engine;
+    // the chat still opens and that engine is given its text again.
+    private fun parkedOf(stored: String?): Map<EngineKind, ParkedThread> =
+        stored?.let { runCatching { Json.decodeFromString<Map<EngineKind, ParkedThread>>(it) }.getOrNull() }.orEmpty()
+    // A value this release does not know (a newer app, a bad write) must not
+    // lose the chat, so it reads as the engine every chat had before.
+    private fun engineOf(stored: String?): EngineKind = EngineKind.entries.firstOrNull { it.name == stored } ?: EngineKind.CODEX
+    private fun loadMessages(sessionId: String): List<ChatMessage> = query("SELECT id,role,text,created,state,attachments FROM messages WHERE session=? ORDER BY created,rowid", sessionId) { c ->
+        buildList { while (c.next()) add(ChatMessage(c.getString(1), sessionId, c.getString(2), c.getString(3), c.getLong(4), c.getString(5), runCatching { Json.decodeFromString<List<String>>(c.getString(6)) }.getOrDefault(emptyList()))) }
+    }
+    // An unreadable payload loses only the chat's extra data, never the chat.
+    private fun loadMeta(): Map<String, ChatMeta> = query("SELECT session,payload FROM chat_meta") { c ->
+        buildMap { while (c.next()) put(c.getString(1), runCatching { metaJson.decodeFromString<ChatMeta>(c.getString(2)) }.getOrDefault(ChatMeta())) }
+    }
+
+    private companion object {
+        const val SCHEMA_VERSION = 9
+        // A newer build may add fields; the ones this build knows still read.
+        val metaJson = Json { ignoreUnknownKeys = true }
+    }
+}
