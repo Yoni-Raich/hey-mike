@@ -365,7 +365,9 @@ private fun ScriptedNode.helperNeed(chat: ChatState): Pair<ChatStatus, String?>?
 
 /**
  * The status of the chat's own run, its limit stop and the result of its last run, before
- * cards, a held queue and helpers have their say.
+ * cards, a held queue and helpers have their say. The one place that says it: a run that a
+ * usage limit ended is FAILED at stage IDLE (a failure ends at stage ERROR), so once its limit
+ * stop is dismissed or continued past, the chat's own status is IDLE.
  */
 internal fun ownStatus(chat: ChatState): ChatStatus {
     val run = chat.run
@@ -378,7 +380,7 @@ internal fun ownStatus(chat: ChatState): ChatStatus {
         else -> when (run.result) {
             RunResult.COMPLETED -> ChatStatus.DONE
             RunResult.STOPPED, RunResult.UNCERTAIN -> ChatStatus.STOPPED
-            RunResult.FAILED -> ChatStatus.FAILED
+            RunResult.FAILED -> if (run.stage == RunStage.ERROR) ChatStatus.FAILED else ChatStatus.IDLE
             RunResult.UNKNOWN, null -> ChatStatus.IDLE
         }
     }

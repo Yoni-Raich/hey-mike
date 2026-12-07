@@ -56,7 +56,8 @@ private val RUN_STATUSES = setOf(ChatStatus.STARTING, ChatStatus.WORKING, ChatSt
  * [ScriptedNode]. The rules that compare [node] with [chats] hold only for values read at the
  * same instant: a caller that reads them apart checks once the node has gone quiet. A chat
  * with `fromHelper` is not asked to hold the card its status names, since that card is a
- * helper's; a chat that is `loading` and has no summary yet is checked only for what it has.
+ * helper's. A chat that is `loading` has not filled its other fields yet: only the rules about
+ * its summary alone apply to it, and its queue is not compared with `NodeState.queue`.
  */
 fun nodeViolations(node: NodeState, chats: Collection<ChatState>): List<String> {
     val out = mutableListOf<String>()
@@ -72,8 +73,11 @@ fun nodeViolations(node: NodeState, chats: Collection<ChatState>): List<String> 
         val entry = node.chats.firstOrNull { it.id == chat.chatId }
         if (entry != null && entry != summary) out += "NodeState.chats holds a summary of ${chat.chatId} that differs from the chat's own."
     }
-    val queued = present.flatMap { it.queued }
-    if (node.queue.size != queued.size || node.queue.toSet() != queued.toSet()) out += "NodeState.queue is not exactly the queued items of the chats."
+    // A loading chat has not filled its queue yet, so only the loaded chats are compared.
+    val loaded = present.filterNot { it.loading }
+    val queued = loaded.flatMap { it.queued }
+    val listedQueue = node.queue.filter { item -> loaded.any { it.chatId == item.chatId } || present.none { it.chatId == item.chatId } }
+    if (listedQueue.size != queued.size || listedQueue.toSet() != queued.toSet()) out += "NodeState.queue is not exactly the queued items of the chats."
     node.chats.filter { it.pinned }.groupBy { it.pinOrder }.filterValues { it.size > 1 }.forEach { (order, same) ->
         out += "The pinned chats ${same.joinToString { it.id }} share the pin position $order."
     }
@@ -102,9 +106,11 @@ private fun chatViolations(chat: ChatState): List<String> {
     val summary = chat.summary ?: return out
     val status = summary.status
     if (summary.id != id) out += "The chat $id has a summary with the id ${summary.id}."
-    if (summary.queuedCount != chat.queued.size) out += "The chat $id counts ${summary.queuedCount} queued items but holds ${chat.queued.size}."
     if (summary.needsYou != status.needsYou(summary.unread)) out += "The chat $id has needsYou ${summary.needsYou}, which its status $status does not give."
     if (summary.inProgress != status.inProgress) out += "The chat $id has inProgress ${summary.inProgress}, which its status $status does not give."
+    // While the chat loads its other fields are not filled yet: the summary is not compared with them.
+    if (chat.loading) return out
+    if (summary.queuedCount != chat.queued.size) out += "The chat $id counts ${summary.queuedCount} queued items but holds ${chat.queued.size}."
     if ((status == ChatStatus.LIMIT_REACHED || status == ChatStatus.WAITING_FOR_RESET) && chat.limit?.stop == null) {
         out += "The chat $id is $status without a limit stop."
     }

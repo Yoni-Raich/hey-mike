@@ -297,6 +297,18 @@ class NodeInvariantsTest {
     }
 
     @Test
+    fun aLoadingChatIsNotComparedWithContentItDoesNotHaveYet() {
+        val summary = summary("c").copy(helperCount = 2, queuedCount = 1)
+        val loading = ChatState(chatId = "c", summary = summary, loading = true)
+        assertEquals(emptyList<String>(), violationsOf(loading))
+        val loaded = violationsOf(loading.copy(loading = false))
+        assertFinds("counts 2 helpers", loaded)
+        assertFinds("counts 1 queued items", loaded)
+        // A rule about the summary alone still holds while it loads.
+        assertFinds("needsYou", violationsOf(loading.copy(summary = summary.copy(status = ChatStatus.NEEDS_ANSWER))))
+    }
+
+    @Test
     fun theHelpersOfAChatAreChecked() {
         val helper = dev.androidagent.node.HelperView(id = "h", chatId = null, title = "h", task = "t", status = dev.androidagent.node.HelperStatus.RUNNING)
         val needs = summary("c", ChatStatus.NEEDS_ANSWER).copy(needsYou = true, fromHelper = true, helperCount = 1)

@@ -430,10 +430,11 @@ private fun ScriptedNode.offers(chatId: String, targets: List<SwitchTarget>): Bo
     return targets.all { it in options }
 }
 
-/** The limit's stop is over: the plan and the options stay, the chat is idle. */
+/** The limit's stop is over: the plan and the options stay, and [ownStatus] makes the chat idle. */
 private fun ScriptedNode.clearLimit(chat: ChatState): ChatState {
     val limit = chat.limit?.let { old -> old.plan?.let { LimitView(plan = it, options = old.options) } }
-    return withStatus(chat.copy(limit = limit), ChatStatus.IDLE).summarized { it.copy(resumesAt = null) }
+    val cleared = chat.copy(limit = limit)
+    return withStatus(cleared, ownStatus(cleared)).summarized { it.copy(resumesAt = null) }
 }
 
 // ---- Helpers ----

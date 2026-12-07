@@ -20,8 +20,11 @@
 
 package dev.androidagent.node.testkit
 
+import dev.androidagent.node.CancelQueued
 import dev.androidagent.node.ChatStatus
 import dev.androidagent.node.Compact
+import dev.androidagent.node.ComposerBlock
+import dev.androidagent.node.DismissLimit
 import dev.androidagent.node.IntentResult
 import dev.androidagent.node.QueueHoldReason
 import dev.androidagent.node.QueuedItem
@@ -108,19 +111,34 @@ class SettleAndHelperTest {
     }
 
     @Test
-    fun deleteChatCancelsItsSettle() = runTest {
+    fun removeChatCancelsItsSettle() = runTest {
         val node = ScriptedNode(clock = { testScheduler.currentTime }, scope = this, settleMillis = 200).watched()
         node.setChat("c") { it }
         node.perform(Compact("i1", "c"))
         node.removeChat("c")
-        node.setChat("c") { it }
-        node.setLive("c")
-        node.perform(StopChat("i2", "c"))
-        advanceTimeBy(150)
-        // Only the new stop's settle, at 350, may end it.
-        assertEquals(RunStage.STOPPING, node.c("c").run.stage)
-        advanceUntilIdle()
-        assertEquals(RunResult.STOPPED, node.c("c").run.result)
+        // A new chat with the same id, compacting by itself: no Compact, so no settle of its own.
+        node.setChat("c") { it.copy(compactingSince = 5, composer = it.composer.blockedBy(ComposerBlock.COMPACTING)) }
+        // The removed chat's settle would have come at 200.
+        advanceTimeBy(300)
+        assertNotNull(node.c("c").compactingSince)
+        assertEquals(ComposerBlock.COMPACTING, node.c("c").composer.blocked)
+    }
+
+    /** A limit that was dismissed leaves the chat IDLE, however its status is worked out again later. */
+    @Test
+    fun aDismissedLimitStaysIdleWhenTheQueueIsHeldAndFreed() = runTest {
+        for (free in listOf("cancel", "resume")) {
+            val node = ScriptedNode(clock = { testScheduler.currentTime }).watched()
+            node.setChat("c") { it.copy(queued = listOf(QueuedItem("q1", "c", "later"))) }
+            node.play("c", ScriptedRun.build { limitReached(resetsAt = 10_000) })
+            assertEquals(ChatStatus.LIMIT_REACHED, node.c("c").summary!!.status)
+            node.perform(DismissLimit("i1", "c"))
+            assertEquals(ChatStatus.IDLE, node.c("c").summary!!.status)
+            node.perform(StopAll("i2"))
+            assertEquals(free, ChatStatus.QUEUE_HELD, node.c("c").summary!!.status)
+            if (free == "resume") node.perform(ResumeQueue("i3", "c")) else node.perform(CancelQueued("i3", "c", "q1"))
+            assertEquals(free, ChatStatus.IDLE, node.c("c").summary!!.status)
+        }
     }
 
     @Test
