@@ -20,7 +20,6 @@
 
 package dev.androidagent.core
 
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -36,7 +35,6 @@ import java.io.File
  * [options] may be empty: then the answer is whatever the user types. With
  * options the user can still type something else.
  */
-@Serializable
 data class UserQuestion(val id: String, val question: String, val options: List<String> = emptyList()) {
     /**
      * What a typed reply means. A reply that is only an option's number, as

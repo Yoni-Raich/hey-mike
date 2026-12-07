@@ -31,6 +31,25 @@ sealed interface UiRequest {
     @Serializable @SerialName("openChat") data class OpenChat(override val id: String, val chatId: String) : UiRequest
     /** Put [text] in the chat's composer. The node has already raised the draft's version. */
     @Serializable @SerialName("seedDraft") data class SeedDraft(override val id: String, val chatId: String, val text: String) : UiRequest
-    /** Show the settings page named [page]. */
+    /** Show the settings page named [page], one of [SettingsPage] today. */
     @Serializable @SerialName("openSettings") data class OpenSettings(override val id: String, val page: String) : UiRequest
+    /**
+     * Something the node tells the user once, for example why an accepted intent failed later;
+     * [intentId] names that intent. [message] is English text from the node, a fallback; a UI
+     * builds its own sentence from the other fields where it can.
+     */
+    @Serializable @SerialName("notice")
+    data class Notice(override val id: String, val message: String, val chatId: String? = null, val intentId: String? = null) : UiRequest
+    /** A kind this reader does not know. A UI acknowledges it by its [id]. */
+    @Serializable @SerialName("unrecognized") data class Unrecognized(override val id: String) : UiRequest
+}
+
+/** The values of [UiRequest.OpenSettings.page] the app writes today. A newer node may send another value. */
+object SettingsPage {
+    const val GENERAL = "general"
+    const val ENGINES = "engines"
+    const val ACCOUNTS = "accounts"
+    const val MEMORY = "memory"
+    const val DEVICES = "devices"
+    const val ABOUT = "about"
 }

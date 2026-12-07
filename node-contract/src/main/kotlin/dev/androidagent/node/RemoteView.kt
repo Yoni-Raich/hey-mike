@@ -22,7 +22,8 @@ package dev.androidagent.node
 
 /**
  * This state as a UI on another machine may see it: every sign-in in progress
- * loses its [SignIn.InProgress.loginUrl] and [SignIn.InProgress.userCode].
+ * loses its [SignIn.InProgress.loginUrl] and [SignIn.InProgress.userCode]. The other kinds of
+ * [SignIn] hold nothing to strip.
  */
 fun NodeState.forRemote(): NodeState = copy(
     engines = engines.map { engine ->

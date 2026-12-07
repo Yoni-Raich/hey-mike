@@ -20,49 +20,59 @@
 
 package dev.androidagent.node
 
-import dev.androidagent.core.EngineKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The sections of the chat list, from section 4.1 of the product design. */
 class ChatSummaryTest {
-    private fun summary(status: ChatStatus, unread: Boolean = false) = ChatSummary(
-        id = "c", title = "t", homeNodeId = "n", engine = EngineKind.CODEX, createdAt = 0, lastActivityAt = 0,
-        status = status, unread = unread,
-    )
-
     private val needsYou = setOf(
         ChatStatus.NEEDS_APPROVAL, ChatStatus.NEEDS_ANSWER, ChatStatus.NEEDS_PANEL,
         ChatStatus.LIMIT_REACHED, ChatStatus.STOP_UNCONFIRMED, ChatStatus.QUEUE_HELD,
     )
-    private val working = setOf(ChatStatus.STARTING, ChatStatus.WORKING, ChatStatus.STOPPING, ChatStatus.WAITING_FOR_RESET)
+    private val inProgress = setOf(ChatStatus.STARTING, ChatStatus.WORKING, ChatStatus.STOPPING, ChatStatus.WAITING_FOR_RESET)
 
     @Test fun needsYou() {
         for (status in ChatStatus.entries) {
             for (unread in listOf(false, true)) {
                 val expected = status in needsYou || (status == ChatStatus.FAILED && unread)
-                assertEquals("$status unread=$unread", expected, summary(status, unread).needsYou)
+                assertEquals("$status unread=$unread", expected, status.needsYou(unread))
             }
         }
-        assertEquals(true, summary(ChatStatus.FAILED, unread = true).needsYou)
-        assertEquals(false, summary(ChatStatus.FAILED, unread = false).needsYou)
+        assertEquals(true, ChatStatus.FAILED.needsYou(unread = true))
+        assertEquals(false, ChatStatus.FAILED.needsYou(unread = false))
+        assertEquals(false, ChatStatus.UNKNOWN.needsYou(unread = true))
     }
 
-    @Test fun working() {
+    @Test fun inProgress() {
         for (status in ChatStatus.entries) {
-            for (unread in listOf(false, true)) {
-                assertEquals("$status unread=$unread", status in working, summary(status, unread).working)
-            }
+            assertEquals("$status", status in inProgress, status.inProgress)
         }
+        assertEquals(false, ChatStatus.UNKNOWN.inProgress)
     }
 
     @Test fun noStatusIsBoth() {
         for (status in ChatStatus.entries) {
             for (unread in listOf(false, true)) {
-                val chat = summary(status, unread)
-                assertFalse("$status unread=$unread", chat.needsYou && chat.working)
+                assertFalse("$status unread=$unread", status.needsYou(unread) && status.inProgress)
             }
         }
+    }
+
+    /** The reader takes the sections from the node, so a status it does not know keeps the chat in "Needs you". */
+    @Test fun theSectionsAreStoredAndTravel() {
+        val text = """{"id":"c","title":"t","homeNodeId":"n","engine":"CODEX","createdAt":0,"lastActivityAt":0,
+            |"status":"SOME_NEW_STATUS","needsYou":true,"inProgress":false}""".trimMargin()
+        val summary = ContractJson.decodeFromString(ChatSummary.serializer(), text)
+        assertEquals(ChatStatus.UNKNOWN, summary.status)
+        assertTrue(summary.needsYou)
+        assertFalse(summary.inProgress)
+
+        val working = ChatSummary(
+            id = "c", title = "t", homeNodeId = "n", engine = Engine.CODEX, createdAt = 0, lastActivityAt = 0,
+            status = ChatStatus.WORKING, inProgress = true,
+        )
+        assertEquals(working, ContractJson.decodeFromString(ChatSummary.serializer(), ContractJson.encodeToString(ChatSummary.serializer(), working)))
     }
 }

@@ -39,11 +39,20 @@ class RelativePathTest {
 
     @Test fun aLeadingSlashIsRefused() = assertRefused("/etc/passwd")
 
-    @Test fun aBackslashIsRefused() = assertRefused("src\\a.txt")
+    /** `\` and `:` are legal in file names on a phone, macOS and Linux; the node resolves the path itself. */
+    @Test fun aBackslashAColonAndADriveLikeSegmentAreAllowed() {
+        assertEquals("Screenshot 12:30.png", fileRef("Screenshot 12:30.png").path)
+        assertEquals("src/a:b.txt", fileRef("src/a:b.txt").path)
+        assertEquals("src\\a.txt", fileRef("src\\a.txt").path)
+        assertEquals("C:/Windows/win.ini", fileRef("C:/Windows/win.ini").path)
+        assertEquals("a:b/c", files("a:b/c").folder)
+    }
 
-    @Test fun aDrivePrefixIsRefused() = assertRefused("C:/Windows/win.ini")
-
-    @Test fun aColonIsRefused() = assertRefused("src/a:b.txt")
+    @Test fun aChatStateWithAColonInAFileNameIsReadable() {
+        val file = fileRef("shots/Screenshot 12:30.png")
+        val state = ChatState(chatId = "c", staged = listOf(file))
+        assertEquals(state, ContractJson.decodeFromString<ChatState>(ContractJson.encodeToString(ChatState.serializer(), state)))
+    }
 
     @Test fun aNulIsRefused() = assertRefused("src/a\u0000.txt")
 

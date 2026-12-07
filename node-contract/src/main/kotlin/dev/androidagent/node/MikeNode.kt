@@ -44,13 +44,25 @@ const val CONTRACT_VERSION = 1
 interface MikeNode {
     val info: NodeInfo
     val state: StateFlow<NodeState>
-    /** One chat in full, while collected. A chat that is deleted or unknown gives one value with `gone = true`. */
+    /**
+     * One chat in full, while collected. A chat that is deleted or unknown gives one value with
+     * `gone = true`, and the flow ends after it. A collector may miss values in between; a
+     * message is known by its id.
+     */
     fun chat(chatId: String): Flow<ChatState>
     /**
      * What the node asks a UI to do. The UI that handles one performs [AcknowledgeRequest].
-     * Each UI holds its own `MikeNode`; the node decides which of them gets a request.
+     * Each UI holds its own `MikeNode`; the node decides which of them gets a request. A
+     * request stays pending until it is acknowledged, and a UI that starts collecting gets the
+     * pending ones first.
      */
     val requests: Flow<UiRequest>
+    /**
+     * The node remembers an intent's result for at least ten minutes and at least its latest
+     * 1,000 intents. A caller repeats an id only to learn the fate of an intent it sent within
+     * that time. Cancelling the caller does not cancel an intent the node took on. The intents
+     * of one UI take effect in the order it performs them, so a UI performs them one after another.
+     */
     suspend fun perform(intent: Intent): IntentResult
     /** A read with no side effect. */
     suspend fun ask(query: Query): QueryResult
@@ -63,15 +75,28 @@ interface LocalNode : MikeNode {
 }
 
 /** What kind of machine a node runs on. */
-@Serializable enum class NodeKind { PHONE, DESKTOP, SERVER }
+@Serializable(with = NodeKindSerializer::class)
+enum class NodeKind {
+    PHONE,
+    DESKTOP,
+    SERVER,
 
-/** Who a node is. [capabilities] holds [NodeCapability] names. */
+    /** A value this reader does not know. A UI never sends it; the node refuses an intent that holds it with `INVALID`. A UI draws it as the neutral case of its `when`. */
+    UNKNOWN,
+}
+
+internal object NodeKindSerializer : LenientEnumSerializer<NodeKind>("dev.androidagent.node.NodeKind", NodeKind.entries, NodeKind.UNKNOWN)
+
+/**
+ * Who a node is. [capabilities] holds [NodeCapability] names. [contractVersion] has no default,
+ * so it is always on the wire: a node passes [CONTRACT_VERSION].
+ */
 @Serializable
 data class NodeInfo(
     val id: String,
     val kind: NodeKind,
     val appVersion: String,
-    val contractVersion: Int = CONTRACT_VERSION,
+    val contractVersion: Int,
     val capabilities: Set<String> = emptySet(),
 )
 

@@ -61,4 +61,6 @@ sealed interface QueryResult {
     @Serializable @SerialName("chats") data class Chats(val hits: List<ChatHit>) : QueryResult
     /** The query could not be answered. [message] is a sentence for the user, in English. */
     @Serializable @SerialName("failed") data class Failed(val code: RefusalCode, val message: String) : QueryResult
+    /** A kind this reader does not know. */
+    @Serializable @SerialName("unrecognized") data object Unrecognized : QueryResult
 }

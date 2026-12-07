@@ -21,6 +21,31 @@
 package dev.androidagent.node
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.modules.SerializersModule
 
-/** The JSON of the contract: unknown fields are ignored and defaults are left out. */
-val ContractJson: Json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
+/**
+ * Reads an unknown kind of the sealed types of the state, and of [UiRequest], as their
+ * `Unrecognized`. Unknown fields of that kind are skipped.
+ */
+private val contractModule = SerializersModule {
+    polymorphicDefaultDeserializer(SignIn::class) { SignIn.Unrecognized.serializer() }
+    polymorphicDefaultDeserializer(UiRequest::class) { UiRequest.Unrecognized.serializer() }
+    polymorphicDefaultDeserializer(QueryResult::class) { QueryResult.Unrecognized.serializer() }
+}
+
+/**
+ * The JSON of the contract: unknown fields are ignored, defaults are left out, and an unknown
+ * value of an enum or of a sealed type in the state reads as its `UNKNOWN` or `Unrecognized`.
+ *
+ * The rules of the wire, so that two versions of the app can read each other:
+ * - a field's type never changes;
+ * - a new field always has a default;
+ * - a default never changes once shipped;
+ * - a new enum value is added before `UNKNOWN`;
+ * - a sealed type that is part of the state has an `Unrecognized`.
+ */
+val ContractJson: Json = Json {
+    ignoreUnknownKeys = true
+    encodeDefaults = false
+    serializersModule = contractModule
+}

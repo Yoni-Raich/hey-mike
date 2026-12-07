@@ -23,23 +23,31 @@ package dev.androidagent.node
 import kotlinx.serialization.Serializable
 
 /** Where a [FileRef]'s path starts: the chat's own files, or its project folder. */
-@Serializable enum class FileRoot { CHAT, PROJECT }
+@Serializable(with = FileRootSerializer::class)
+enum class FileRoot {
+    CHAT,
+    PROJECT,
 
-private val DRIVE = Regex("^[A-Za-z]:")
+    /** A value this reader does not know. A UI never sends it; the node refuses an intent that holds it with `INVALID`. A UI draws it as the neutral case of its `when`. */
+    UNKNOWN,
+}
+
+internal object FileRootSerializer : LenientEnumSerializer<FileRoot>("dev.androidagent.node.FileRoot", FileRoot.entries, FileRoot.UNKNOWN)
 
 /**
- * Checks a path relative to a chat's root, as [FileRef.path] and [Query.Files.folder] hold it:
- * forward slashes, no leading `/`, no `\`, no drive prefix, no `:`, no NUL, and no segment that
- * is empty, `.` or `..`. The empty string is allowed and means the root itself.
+ * Checks the shape of a path relative to a chat's root, as [FileRef.path] and
+ * [Query.Files.folder] hold it: segments split by `/`, no leading `/`, no NUL, and no segment
+ * that is empty, `.` or `..`. The empty string is allowed and means the root itself. `\` and
+ * `:` are legal in file names on a phone, macOS and Linux, so they are allowed.
+ *
+ * This is a shape check, not a security check: the node resolves the path on its own file
+ * system and refuses anything outside the chat's root.
  *
  * @throws IllegalArgumentException when [path] breaks the rule.
  */
 fun requireRelativePath(path: String) {
     if (path.isEmpty()) return
     require(!path.startsWith("/")) { "A relative path must not start with /" }
-    require('\\' !in path) { "A relative path uses forward slashes only" }
-    require(!DRIVE.containsMatchIn(path)) { "A relative path must not start with a drive" }
-    require(':' !in path) { "A relative path must not hold :" }
     require('\u0000' !in path) { "A relative path must not hold a NUL character" }
     require(path.split('/').none { it.isEmpty() || it == "." || it == ".." }) {
         "A relative path must not hold an empty, . or .. segment"
@@ -64,9 +72,25 @@ data class FileRef(
     }
 }
 
-/** How a file changed in the chat's latest turn. */
-@Serializable enum class FileChange { ADDED, MODIFIED, DELETED }
+/** How this chat changed a file. */
+@Serializable(with = FileChangeSerializer::class)
+enum class FileChange {
+    ADDED,
+    MODIFIED,
+    DELETED,
 
-/** One entry of a folder listing. [modifiedAt] is epoch milliseconds; [change] is null when the file did not change. */
+    /** A value this reader does not know. A UI never sends it; the node refuses an intent that holds it with `INVALID`. A UI draws it as the neutral case of its `when`. */
+    UNKNOWN,
+}
+
+internal object FileChangeSerializer : LenientEnumSerializer<FileChange>("dev.androidagent.node.FileChange", FileChange.entries, FileChange.UNKNOWN)
+
+/** One entry of a folder listing. [modifiedAt] is epoch milliseconds. */
 @Serializable
-data class FileEntry(val ref: FileRef, val isDirectory: Boolean, val modifiedAt: Long, val change: FileChange? = null)
+data class FileEntry(
+    val ref: FileRef,
+    val isDirectory: Boolean,
+    val modifiedAt: Long,
+    /** How this chat changed the file; null when the node does not know. */
+    val change: FileChange? = null,
+)

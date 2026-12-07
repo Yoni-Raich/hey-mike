@@ -20,15 +20,6 @@
 
 package dev.androidagent.node
 
-import dev.androidagent.core.AgentModel
-import dev.androidagent.core.AgentSkill
-import dev.androidagent.core.EngineKind
-import dev.androidagent.core.LimitPlan
-import dev.androidagent.core.LimitStop
-import dev.androidagent.core.RunOutcome
-import dev.androidagent.core.RunPhase
-import dev.androidagent.core.TokenUsage
-import dev.androidagent.core.UserQuestion
 import kotlinx.serialization.Serializable
 
 /** One chat in full, as [MikeNode.chat] gives it. */
@@ -44,17 +35,22 @@ data class ChatState(
     val messages: List<ChatMessageView> = emptyList(),
     val run: RunView = RunView(),
     val composer: ComposerState = ComposerState(),
-    val models: ModelSelection = ModelSelection(),
+    val selection: ModelSelection = ModelSelection(),
     val planMode: Boolean = false,
     val permission: PermissionLevel = PermissionLevel.ASK,
-    val usage: TokenUsage? = null,
-    /** Set while the chat is stopped at, or recovering from, a usage limit. */
+    val usage: TokenUsageView? = null,
+    /**
+     * Set while the chat has a plan or is stopped at a limit. Its `options` always lists what
+     * the chat could switch to.
+     */
     val limit: LimitView? = null,
     /** Files that go with the next message. */
     val staged: List<FileRef> = emptyList(),
     val queued: List<QueuedItem> = emptyList(),
     /** A Stop holds this chat's queue. */
     val queueHeld: Boolean = false,
+    /** Why the queue is held, while [queueHeld] is true. */
+    val queueHoldReason: QueueHoldReason? = null,
     val draft: Draft = Draft(),
     /** Set while the chat's history is being compacted: when it began, epoch milliseconds. */
     val compactingSince: Long? = null,
@@ -66,6 +62,22 @@ data class ChatState(
     /** The engine's own id for this chat's thread. */
     val engineThreadId: String? = null,
 )
+
+/** Why a chat's queue is held. */
+@Serializable(with = QueueHoldReasonSerializer::class)
+enum class QueueHoldReason {
+    /** A Stop held it. */
+    STOPPED,
+
+    /** The node restarted with turns in the queue. */
+    RESTARTED,
+
+    /** A value this reader does not know. A UI never sends it; the node refuses an intent that holds it with `INVALID`. A UI draws it as the neutral case of its `when`. */
+    UNKNOWN,
+}
+
+internal object QueueHoldReasonSerializer :
+    LenientEnumSerializer<QueueHoldReason>("dev.androidagent.node.QueueHoldReason", QueueHoldReason.entries, QueueHoldReason.UNKNOWN)
 
 /** A skill the chat can use. The skill's file stays on the node. */
 @Serializable
@@ -80,16 +92,6 @@ data class SkillView(
     val defaultPrompt: String? = null,
 )
 
-/** This skill as a UI may see it: no file path, no scope. */
-fun AgentSkill.toView(): SkillView = SkillView(
-    name = name,
-    label = label,
-    summary = summary,
-    enabled = enabled,
-    brandColor = brandColor,
-    defaultPrompt = defaultPrompt,
-)
-
 /** A message as stored. Folding messages into rows is presentation logic and stays with the UI. */
 @Serializable
 data class ChatMessageView(
@@ -102,6 +104,8 @@ data class ChatMessageView(
     /** The message's state as stored; one of [MessageState] today. A newer node may send another value. */
     val state: String = MessageState.COMPLETE,
     val attachments: List<FileRef> = emptyList(),
+    /** A user message that joined a running turn. */
+    val steered: Boolean = false,
 )
 
 /** The values of [ChatMessageView.role] the app writes today. */
@@ -140,21 +144,61 @@ object MessageState {
 }
 
 /** How the user answers an approval. ALLOW_FOR_CHAT allows the same for the rest of the chat. */
-@Serializable enum class ApprovalChoice { ALLOW, ALLOW_FOR_CHAT, DENY }
+@Serializable(with = ApprovalChoiceSerializer::class)
+enum class ApprovalChoice {
+    ALLOW,
+    ALLOW_FOR_CHAT,
+    DENY,
+
+    /** A value this reader does not know. A UI never sends it; the node refuses an intent that holds it with `INVALID`. A UI draws it as the neutral case of its `when`. */
+    UNKNOWN,
+}
+
+internal object ApprovalChoiceSerializer :
+    LenientEnumSerializer<ApprovalChoice>("dev.androidagent.node.ApprovalChoice", ApprovalChoice.entries, ApprovalChoice.UNKNOWN)
+
+/** What an approval is for. */
+@Serializable(with = ApprovalKindSerializer::class)
+enum class ApprovalKind {
+    COMMAND,
+    FILE_CHANGE,
+    NETWORK,
+    TOOL,
+    OTHER,
+
+    /** A value this reader does not know. A UI never sends it; the node refuses an intent that holds it with `INVALID`. A UI draws it as the neutral case of its `when`. */
+    UNKNOWN,
+}
+
+internal object ApprovalKindSerializer : LenientEnumSerializer<ApprovalKind>("dev.androidagent.node.ApprovalKind", ApprovalKind.entries, ApprovalKind.UNKNOWN)
 
 /** An approval in the node's words. The engine's own request never reaches a UI. */
 @Serializable
 data class ApprovalCard(
-    val requestId: String,
+    /** What [AnswerApproval.approvalId] names. */
+    val id: String,
+    val kind: ApprovalKind = ApprovalKind.OTHER,
+    /** English text from the node, a fallback; a UI builds its own sentence from the other fields where it can. */
     val title: String,
+    /** English text from the node, a fallback; a UI builds its own sentence from the other fields where it can. */
     val summary: String,
     /** The command to run, when the approval is for one. */
     val command: String? = null,
+    /** The folder the command runs in, when the engine said. */
+    val workingFolder: String? = null,
+    /** The files the approval is about. */
+    val files: List<String> = emptyList(),
+    /** Why the engine asks, in its own words. */
+    val reason: String? = null,
     /** What the engine offered. ALLOW_FOR_CHAT is present only when the engine has it. */
     val choices: Set<ApprovalChoice> = setOf(ApprovalChoice.ALLOW, ApprovalChoice.DENY),
     /** Epoch milliseconds. */
     val waitingSince: Long? = null,
 )
+
+/** A question the agent asks the user. With [options] the user may still type something else. */
+@Serializable
+data class QuestionCard(val id: String, val question: String, val options: List<String> = emptyList())
 
 /** A button of a [PanelCard]. */
 @Serializable data class PanelButtonView(val id: String, val label: String, val primary: Boolean = false)
@@ -163,12 +207,45 @@ data class ApprovalCard(
 @Serializable
 data class PanelCard(val id: String, val title: String, val text: String, val buttons: List<PanelButtonView> = emptyList())
 
+/** What a chat's run is doing. */
+@Serializable(with = RunStageSerializer::class)
+enum class RunStage {
+    IDLE,
+    STARTING,
+    THINKING,
+    TOOL,
+    CONTROLLING,
+    STOPPING,
+    ERROR,
+
+    /** A value this reader does not know. A UI never sends it; the node refuses an intent that holds it with `INVALID`. A UI draws it as the neutral case of its `when`. */
+    UNKNOWN,
+}
+
+internal object RunStageSerializer : LenientEnumSerializer<RunStage>("dev.androidagent.node.RunStage", RunStage.entries, RunStage.UNKNOWN)
+
+/** How a run ended. */
+@Serializable(with = RunResultSerializer::class)
+enum class RunResult {
+    COMPLETED,
+    FAILED,
+    STOPPED,
+
+    /** The work may have happened: inspect, never replay. */
+    UNCERTAIN,
+
+    /** A value this reader does not know. A UI never sends it; the node refuses an intent that holds it with `INVALID`. A UI draws it as the neutral case of its `when`. */
+    UNKNOWN,
+}
+
+internal object RunResultSerializer : LenientEnumSerializer<RunResult>("dev.androidagent.node.RunResult", RunResult.entries, RunResult.UNKNOWN)
+
 /** The chat's run, and what it waits on. */
 @Serializable
 data class RunView(
-    val phase: RunPhase = RunPhase.IDLE,
+    val stage: RunStage = RunStage.IDLE,
     val runId: String? = null,
-    /** The node's own short English line, as the phone shows it. */
+    /** English text from the node, a fallback; a UI builds its own sentence from the other fields where it can. */
     val status: String = "",
     /** The tool running now. */
     val tool: String? = null,
@@ -177,26 +254,79 @@ data class RunView(
     /** This chat shows a helper's run; its own composer can still start a turn. */
     val delegated: Boolean = false,
     val approval: ApprovalCard? = null,
-    val question: UserQuestion? = null,
+    val question: QuestionCard? = null,
     val panel: PanelCard? = null,
     /** Null while the run is live and for a chat that has not run. */
-    val outcome: RunOutcome? = null,
+    val result: RunResult? = null,
     /** False when a Stop could not be confirmed. */
     val stopConfirmed: Boolean? = null,
     /** Why the run failed, in words for the user. */
     val failure: String? = null,
 ) {
-    val active: Boolean get() = phase != RunPhase.IDLE && phase != RunPhase.ERROR
+    val active: Boolean get() = stage != RunStage.IDLE && stage != RunStage.ERROR
 }
 
+/** A chat's token counts. [context] is how many tokens the model read on its latest call, out of [contextWindow]. */
+@Serializable
+data class TokenUsageView(
+    val total: Long,
+    val input: Long,
+    val output: Long,
+    val cachedInput: Long = 0,
+    val contextWindow: Long? = null,
+    val context: Long? = null,
+)
+
 /** AUTO is valid only in [Submit]: the node chooses. */
-@Serializable enum class Delivery { AUTO, SEND, STEER, QUEUE }
+@Serializable(with = DeliverySerializer::class)
+enum class Delivery {
+    AUTO,
+    SEND,
+    STEER,
+    QUEUE,
+
+    /** A value this reader does not know. A UI never sends it; the node refuses an intent that holds it with `INVALID`. A UI draws it as the neutral case of its `when`. */
+    UNKNOWN,
+}
+
+internal object DeliverySerializer : LenientEnumSerializer<Delivery>("dev.androidagent.node.Delivery", Delivery.entries, Delivery.UNKNOWN)
 
 /** Why a running chat offers only one delivery. */
-@Serializable enum class DeliveryForce { ATTACHMENTS, RUN_STARTING, ENGINE_CANNOT_STEER }
+@Serializable(with = DeliveryForceSerializer::class)
+enum class DeliveryForce {
+    ATTACHMENTS,
+    RUN_STARTING,
+    ENGINE_CANNOT_STEER,
+
+    /** The run is being stopped. */
+    STOPPING,
+
+    /** A value this reader does not know. A UI never sends it; the node refuses an intent that holds it with `INVALID`. A UI draws it as the neutral case of its `when`. */
+    UNKNOWN,
+}
+
+internal object DeliveryForceSerializer :
+    LenientEnumSerializer<DeliveryForce>("dev.androidagent.node.DeliveryForce", DeliveryForce.entries, DeliveryForce.UNKNOWN)
 
 /** Why the composer cannot submit now. */
-@Serializable enum class ComposerBlock { LOADING, COMPACTING, NO_ENGINE_READY, HOME_NOT_REACHABLE }
+@Serializable(with = ComposerBlockSerializer::class)
+enum class ComposerBlock {
+    LOADING,
+    COMPACTING,
+
+    /** This chat's engine is not ready. */
+    NO_ENGINE_READY,
+    HOME_NOT_REACHABLE,
+
+    /** The chat's project folder is missing; see `ChatFolder.missing`. */
+    FOLDER_MISSING,
+
+    /** A value this reader does not know. A UI never sends it; the node refuses an intent that holds it with `INVALID`. A UI draws it as the neutral case of its `when`. */
+    UNKNOWN,
+}
+
+internal object ComposerBlockSerializer :
+    LenientEnumSerializer<ComposerBlock>("dev.androidagent.node.ComposerBlock", ComposerBlock.entries, ComposerBlock.UNKNOWN)
 
 /** What the composer may do now, decided by the node so that no UI decides it again. */
 @Serializable
@@ -222,7 +352,7 @@ data class ComposerState(
 /** A model pick that has not taken effect yet. */
 @Serializable
 data class PendingPickView(
-    val engine: EngineKind,
+    val engine: Engine,
     val model: String? = null,
     val effort: String? = null,
     /** True when the pick waits for the chat to be free and its queue empty; false when it applies to the next message. */
@@ -232,14 +362,51 @@ data class PendingPickView(
 /** The chat's engine, model and effort, and what it can pick. Null model or effort is the default. */
 @Serializable
 data class ModelSelection(
-    val engine: EngineKind = EngineKind.CODEX,
+    val engine: Engine = Engine.CODEX,
     val model: String? = null,
     val effort: String? = null,
     val pending: PendingPickView? = null,
     /** Every model this chat can pick, of every engine that can run it. */
-    val catalog: List<AgentModel> = emptyList(),
+    val catalog: List<ModelView> = emptyList(),
     /** The catalog is being read. */
     val loading: Boolean = false,
+)
+
+/** Where a chat stopped at a usage limit stands. */
+@Serializable(with = LimitStageSerializer::class)
+enum class LimitStage {
+    STOPPED,
+    SWITCHING,
+    WAITING,
+    CONTINUING,
+
+    /** A value this reader does not know. A UI never sends it; the node refuses an intent that holds it with `INVALID`. A UI draws it as the neutral case of its `when`. */
+    UNKNOWN,
+}
+
+internal object LimitStageSerializer : LenientEnumSerializer<LimitStage>("dev.androidagent.node.LimitStage", LimitStage.entries, LimitStage.UNKNOWN)
+
+/** Somewhere a chat can go on after a usage limit: an engine and, for Codex, a saved account. Null [accountId] is the active one. */
+@Serializable
+data class SwitchTarget(val engine: Engine, val accountId: String? = null)
+
+/** What a chat does when it reaches a usage limit: wait for the reset, or switch to the first of [switchTo] that is free. */
+@Serializable
+data class LimitPlanView(val continueAtReset: Boolean = false, val switchTo: List<SwitchTarget> = emptyList())
+
+/**
+ * The usage limit a chat is stopped at. [stoppedAt], [resetsAt] and [continueAt] are epoch
+ * milliseconds. [reason] is English text from the node, a fallback; a UI builds its own
+ * sentence from the other fields where it can.
+ */
+@Serializable
+data class LimitStopView(
+    val target: SwitchTarget,
+    val stoppedAt: Long,
+    val resetsAt: Long? = null,
+    val stage: LimitStage = LimitStage.STOPPED,
+    val continueAt: Long? = null,
+    val reason: String? = null,
 )
 
 /**
@@ -247,21 +414,24 @@ data class ModelSelection(
  * [account] is the Codex account's label; [freeAt] is when it frees up, epoch milliseconds.
  */
 @Serializable
-data class LimitOptionView(val target: String, val engine: EngineKind, val account: String? = null, val freeAt: Long? = null, val current: Boolean = false)
+data class LimitOptionView(val target: SwitchTarget, val account: String? = null, val freeAt: Long? = null, val current: Boolean = false)
 
 /** The chat's usage-limit plan, the stop it is in, and the ways to go on. */
 @Serializable
-data class LimitView(val plan: LimitPlan? = null, val stop: LimitStop? = null, val options: List<LimitOptionView> = emptyList())
+data class LimitView(val plan: LimitPlanView? = null, val stop: LimitStopView? = null, val options: List<LimitOptionView> = emptyList())
 
 /** The chat's unsent text, as the node keeps it. */
 @Serializable
 data class Draft(
     val text: String = "",
-    /** Goes up only when the node itself sets the text. */
+    /**
+     * Goes up only when the node itself sets the text. Compare it for inequality only: it
+     * starts again when the node restarts.
+     */
     val version: Long = 0,
 )
 
-/** A helper agent a chat started. [chatId] is the helper's own chat, when it has one. */
+/** A helper agent a chat started. [chatId] is the helper's own chat, when it has one. [status] is one of [HelperStatus] today. */
 @Serializable
 data class HelperView(
     val id: String,
@@ -275,6 +445,19 @@ data class HelperView(
     val effort: String? = null,
     val active: Boolean = false,
 )
+
+/** The values of [HelperView.status] the app writes today. A newer node may send another value. */
+object HelperStatus {
+    const val QUEUED = "queued"
+    const val STARTING = "starting"
+    const val RUNNING = "running"
+    const val WAITING_FOR_USER = "waiting_for_user"
+    const val STOPPING = "stopping"
+    const val COMPLETED = "completed"
+    const val FAILED = "failed"
+    const val CANCELLED = "cancelled"
+    const val UNKNOWN = "unknown"
+}
 
 /** A `/` command. [builtIn] is true for Mike's own, false for the engine's. */
 @Serializable

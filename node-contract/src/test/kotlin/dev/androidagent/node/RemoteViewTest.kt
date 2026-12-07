@@ -20,7 +20,6 @@
 
 package dev.androidagent.node
 
-import dev.androidagent.core.EngineKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -33,7 +32,7 @@ import kotlin.reflect.full.memberProperties
 class RemoteViewTest {
     @Test fun signInMaterialDoesNotLeaveTheNode() {
         val codex = EngineState(
-            kind = EngineKind.CODEX,
+            kind = Engine.CODEX,
             signIn = SignIn.InProgress(loginUrl = "https://x", userCode = "ABCD-1234", needsPastedCode = false),
             busy = true,
         )

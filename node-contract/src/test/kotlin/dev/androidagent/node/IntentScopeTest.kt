@@ -67,6 +67,9 @@ class IntentScopeTest {
             "RemoveCodexAccount", "RefreshAccount", "AcceptConsent", "WithdrawConsent", "DownloadUpdate", "InstallUpdate",
         )
         assertEquals(finalSubclasses(Intent::class), allIntents.map { it::class }.toSet())
+        assertEquals(66, allIntents.size)
+        assertEquals(IntentScope.ANY_UI, CheckStop(id = "i", chatId = "c").scope)
+        assertEquals(IntentScope.ANY_UI, ForceStop(id = "i", chatId = "c").scope)
         val local = allIntents.filter { it.scope == IntentScope.LOCAL_ONLY }.map { it::class.simpleName!! }.toSet()
         assertEquals(expected, local)
     }
