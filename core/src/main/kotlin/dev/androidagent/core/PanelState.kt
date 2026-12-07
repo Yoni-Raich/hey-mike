@@ -294,7 +294,7 @@ sealed interface PanelOpen {
         private fun where(query: String?, lat: Double?, lng: Double?, label: String?): String =
             label?.let { "\"$it\" ($lat, $lng)" } ?: if (lat != null && lng != null) "$lat, $lng" else "\"$query\""
 
-        internal fun enc(text: String): String = URLEncoder.encode(text, Charsets.UTF_8).replace("+", "%20")
+        internal fun enc(text: String): String = URLEncoder.encode(text, "UTF-8").replace("+", "%20")
     }
 }
 
