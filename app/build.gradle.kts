@@ -44,6 +44,9 @@ android {
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true; buildConfig = true }
+    // Lint the Android library modules this app uses too, so NewApi checks
+    // them against this app's minSdk. JVM modules: see animalsniffer.
+    lint { checkDependencies = true }
     sourceSets.getByName("main") {
         jniLibs.srcDir(layout.buildDirectory.dir("generated/runtime/jniLibs"))
         assets.srcDir(layout.buildDirectory.dir("generated/runtime/assets"))

@@ -225,7 +225,10 @@ class AdbServiceDiscovery(context: Context) {
                 stopped = true
                 finishJob?.cancel()
                 finishJob = null
-                infoCallbacks.values.forEach { runCatching { nsd.unregisterServiceInfoCallback(it) } }
+                // The map is only filled on 34+; the check is for lint's NewApi.
+                if (Build.VERSION.SDK_INT >= 34) {
+                    infoCallbacks.values.forEach { runCatching { nsd.unregisterServiceInfoCallback(it) } }
+                }
                 infoCallbacks.clear()
                 tokens.clear()
                 if (listenerRegistered) {

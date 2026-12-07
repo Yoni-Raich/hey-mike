@@ -74,8 +74,12 @@ data class SendGrant(
         /** Case, spacing and direction marks differ between screens that show the same chat. */
         fun sameRecipient(a: String, b: String): Boolean = normalize(a) == normalize(b)
 
+        /** LRM, RLM, LRE, RLE, PDF, LRO, RLO, LRI, RLI, FSI, PDI. Escaped, so no reader sees reordered text. */
+        internal const val DIRECTION_MARKS =
+            "‎‏‪‫‬‭‮⁦⁧⁨⁩"
+
         private fun normalize(value: String): String =
-            value.filterNot { it in "‎‏‪‫‬‭‮⁦⁧⁨⁩" }
+            value.filterNot { it in DIRECTION_MARKS }
                 .trim().replace(Regex("\\s+"), " ").lowercase(Locale.ROOT)
     }
 }
