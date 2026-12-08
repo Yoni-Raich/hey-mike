@@ -28,10 +28,8 @@ import dev.androidagent.node.QueueHoldReason
 import dev.androidagent.node.RefusalCode
 import dev.androidagent.node.ResumeQueue
 import dev.androidagent.node.SendQueuedNow
-import dev.androidagent.node.StopChat
 import dev.androidagent.node.Submit
 import dev.androidagent.node.testkit.ScriptedRun
-import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -43,8 +41,7 @@ import org.junit.Test
 /** Queued turns and their holds. Spec: "Stop", "Queued turns"; contract: `QueuedItem`, `ChatState.queueHeld`. */
 abstract class QueueConformance : NodeConformance() {
     @Test
-    fun `QUEUE during a run waits and starts when the run ends`() = runTest {
-        val h = open()
+    fun `QUEUE during a run waits and starts when the run ends`() = nodeTest { h ->
         val chatId = h.newChat()
         h.start(chatId, text = "First")
         val item = h.queue(chatId, "Second")
@@ -59,12 +56,10 @@ abstract class QueueConformance : NodeConformance() {
         assertTrue(h.node.state.value.queue.none { it.chatId == chatId })
         assertEquals(listOf("First", "Second"), after.userTexts())
         assertEquals(ChatStatus.DONE, after.status())
-        h.quietAndConsistent()
     }
 
     @Test
-    fun `EditQueued changes the text of a waiting turn - of a started one it is NOT_FOUND`() = runTest {
-        val h = open()
+    fun `EditQueued changes the text of a waiting turn - of a started one it is NOT_FOUND`() = nodeTest { h ->
         val chatId = h.newChat()
         h.start(chatId)
         val item = h.queue(chatId, "Write the summary")
@@ -79,12 +74,10 @@ abstract class QueueConformance : NodeConformance() {
         assertEquals("Write a short summary", h.chat(chatId).userTexts().last())
         assertEquals(RefusalCode.NOT_FOUND, h.refusal(EditQueued(id(), chatId, item.id, "Too late")))
         assertTrue(h.chat(chatId).messages.none { it.text == "Too late" })
-        h.quietAndConsistent()
     }
 
     @Test
-    fun `CancelQueued removes it`() = runTest {
-        val h = open()
+    fun `CancelQueued removes it`() = nodeTest { h ->
         val chatId = h.newChat()
         h.start(chatId)
         val item = h.queue(chatId, "Never mind")
@@ -94,12 +87,10 @@ abstract class QueueConformance : NodeConformance() {
         assertEquals(0, h.listed(chatId)!!.queuedCount)
         h.quiet()
         assertNull(h.chat(chatId).user("Never mind"))
-        h.quietAndConsistent()
     }
 
     @Test
-    fun `SendQueuedNow during a run that can take a steer steers it - on an idle chat it starts it`() = runTest {
-        val h = open()
+    fun `SendQueuedNow during a run that can take a steer steers it - on an idle chat it starts it`() = nodeTest { h ->
         val running = h.newChat()
         h.start(running)
         val item = h.queue(running, "Now please")
@@ -124,12 +115,40 @@ abstract class QueueConformance : NodeConformance() {
         assertTrue(done.replied("Started now"))
         assertFalse(done.queueHeld)
         assertEquals(ChatStatus.DONE, done.status())
-        h.quietAndConsistent()
     }
 
     @Test
-    fun `after a stop the chat's queue is held with STOPPED, shows QUEUE_HELD, and QueuedItem held equals queueHeld`() = runTest {
-        val h = open()
+    fun `SendQueuedNow on a held idle chat starts that turn, ends the hold, and the rest runs after it`() = nodeTest { h ->
+        // Plan ruling 9: a hold ends on ResumeQueue, on SendQueuedNow, or when the queue empties.
+        val chatId = h.heldChat("One", "Two")
+        val second = h.chat(chatId).queued.single { it.text == "Two" }
+        h.script(chatId, slow())
+        h.accepted(SendQueuedNow(id(), chatId, second.id))
+        val sent = h.chat(chatId)
+        assertFalse(sent.queueHeld)
+        assertNull(sent.queueHoldReason)
+        assertEquals(listOf("One"), sent.queued.map { it.text })
+        assertTrue(sent.queued.none { it.held })
+        assertTrue(h.node.state.value.queue.filter { it.chatId == chatId }.none { it.held })
+        assertNotEquals(ChatStatus.QUEUE_HELD, sent.status())
+
+        h.advance(1_000)
+        val running = h.chat(chatId)
+        assertTrue(running.run.active)
+        assertEquals("Two", running.userTexts().last())
+        assertNull(running.user("One"))
+        assertEquals(listOf("One"), running.queued.map { it.text })
+
+        h.quiet()
+        val after = h.chat(chatId)
+        assertEquals(listOf("Go", "Two", "One"), after.userTexts())
+        assertTrue(after.queued.isEmpty())
+        assertFalse(after.queueHeld)
+        assertEquals(ChatStatus.DONE, after.status())
+    }
+
+    @Test
+    fun `after a stop the chat's queue is held with STOPPED, shows QUEUE_HELD, and QueuedItem held equals queueHeld`() = nodeTest { h ->
         val chatId = h.heldChat("One", "Two")
         val chat = h.chat(chatId)
         assertTrue(chat.queueHeld)
@@ -140,12 +159,10 @@ abstract class QueueConformance : NodeConformance() {
         assertTrue(chat.queued.all { it.held == chat.queueHeld })
         assertTrue(h.node.state.value.queue.filter { it.chatId == chatId }.all { it.held })
         assertNull(chat.user("One"))
-        h.quietAndConsistent()
     }
 
     @Test
-    fun `a held chat that is idle still takes a SEND at once`() = runTest {
-        val h = open()
+    fun `a held chat that is idle still takes a SEND at once`() = nodeTest { h ->
         val chatId = h.heldChat("Waiting turn")
         assertEquals(Delivery.SEND, h.chat(chatId).composer.delivery)
         h.script(chatId, ScriptedRun.build { reply("Fresh answer") })
@@ -161,16 +178,14 @@ abstract class QueueConformance : NodeConformance() {
         assertTrue(after.queueHeld)
         assertTrue(after.queued.single().held)
         assertEquals(ChatStatus.QUEUE_HELD, after.status())
-        h.quietAndConsistent()
     }
 
     @Test
-    fun `ResumeQueue starts the first held turn`() = runTest {
-        val h = open()
+    fun `ResumeQueue starts the first held turn`() = nodeTest { h ->
         val chatId = h.heldChat("One", "Two")
         h.script(chatId, slow())
         h.accepted(ResumeQueue(id(), chatId))
-        h.advance(10)
+        h.advance(1_000)
         val resumed = h.chat(chatId)
         assertTrue(resumed.run.active)
         assertEquals("One", resumed.userTexts().last())
@@ -182,12 +197,10 @@ abstract class QueueConformance : NodeConformance() {
         assertTrue(after.queued.isEmpty())
         assertFalse(after.queueHeld)
         assertNull(after.queueHoldReason)
-        h.quietAndConsistent()
     }
 
     @Test
-    fun `the hold ends when the queue empties`() = runTest {
-        val h = open()
+    fun `the hold ends when the queue empties`() = nodeTest { h ->
         val chatId = h.heldChat("Only one")
         val item = h.chat(chatId).queued.single()
         h.accepted(CancelQueued(id(), chatId, item.id))
@@ -197,12 +210,10 @@ abstract class QueueConformance : NodeConformance() {
         assertNull(after.queueHoldReason)
         assertNotEquals(ChatStatus.QUEUE_HELD, after.status())
         assertFalse(after.summary!!.needsYou)
-        h.quietAndConsistent()
     }
 
     @Test
-    fun `after a restart every chat with turns is held with RESTARTED`() = runTest {
-        val h = open()
+    fun `after a restart every chat with turns is held with RESTARTED`() = nodeTest { h ->
         val empty = h.newChat()
         h.accepted(Submit(id(), empty, "Hello"))
         h.quiet()
@@ -226,6 +237,5 @@ abstract class QueueConformance : NodeConformance() {
         h.quiet()
         assertNull(h.chat(stopped).user("After the stop"))
         assertNull(h.chat(running).user("After the run"))
-        h.quietAndConsistent()
     }
 }

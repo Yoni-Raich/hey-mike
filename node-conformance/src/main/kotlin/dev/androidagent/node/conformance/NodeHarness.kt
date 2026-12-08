@@ -27,6 +27,15 @@ import dev.androidagent.node.testkit.ScriptedRun
  * What a conformance test needs from a node, whichever node it is. A suite makes one per test,
  * under `runTest`, and closes it after the test.
  *
+ * What a harness may assume:
+ * - It is made inside the test's scope. The first call after that is [quiet], and the node must
+ *   be READY when it returns: a node that starts its engines or loads its store does that
+ *   there.
+ * - [quiet], [advance], [restart], [script] and every read of [node] happen inside the test's
+ *   scope, while the work of the node can still run, the end check included.
+ * - [close] is called from an `@After`, once the test's scope has ended and its work is
+ *   cancelled. It must not need the scheduler or wait for the node's work.
+ *
  * The suites call [script] for a chat just before the `Submit` (or the queue or resume) that
  * starts that turn, and let one chat's turn start before they script the next chat's. A node
  * that cannot tell chats apart before their first turn, such as one driven by
@@ -50,7 +59,8 @@ interface NodeHarness : AutoCloseable {
 
     /**
      * Nothing is in flight; values read now were true at one instant. A turn that waits for the
-     * user stays waiting. Callable after the test's body has ended, from an `@After`.
+     * user stays waiting. Called only inside the test's scope: first right after the harness is
+     * made, last for the end check of every test, also of one whose body failed.
      */
     suspend fun quiet()
 

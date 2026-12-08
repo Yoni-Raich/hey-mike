@@ -20,6 +20,7 @@
 
 package dev.androidagent.node.conformance
 
+import dev.androidagent.core.EngineKind
 import dev.androidagent.node.EffortOption
 import dev.androidagent.node.Engine
 import dev.androidagent.node.EngineState
@@ -41,7 +42,8 @@ import kotlinx.coroutines.test.TestScope
  * and [quiet] runs the test's scheduler until it is idle. It cannot restart.
  *
  * The node starts READY with Codex and Claude ready and signed in, each with the two models a
- * [FakeAgentEngine] of that kind lists, so the suites see the same choices on every node.
+ * [FakeAgentEngine] of that kind lists ([FakeAgentEngine.defaultModels]), so the suites see the
+ * same choices on every node. [close] only cancels the fake's work scope; it needs no scheduler.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ScriptedNodeHarness(private val test: TestScope) : NodeHarness {
@@ -85,19 +87,20 @@ class ScriptedNodeHarness(private val test: TestScope) : NodeHarness {
 
     private companion object {
         fun engine(kind: Engine): EngineState {
-            val prefix = kind.name.lowercase()
-            val models = listOf("large", "small").map { size ->
+            val models = FakeAgentEngine.defaultModels(EngineKind.valueOf(kind.name)).map { model ->
                 ModelView(
-                    id = "$prefix-$size",
+                    id = model.id,
                     engine = kind,
-                    efforts = listOf("low", "medium", "high").map { EffortOption(it) },
-                    defaultEffort = "medium",
+                    displayName = model.displayName,
+                    efforts = model.reasoningEfforts.map { EffortOption(it.value, it.description) },
+                    defaultEffort = model.defaultReasoningEffort,
+                    description = model.description,
                 )
             }
             return EngineState(
                 kind = kind,
                 runtime = RuntimeView(stage = RuntimeStage.READY),
-                signIn = SignIn.SignedIn("$prefix-test-account"),
+                signIn = SignIn.SignedIn("${kind.name.lowercase()}-test-account"),
                 models = models,
             )
         }

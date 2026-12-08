@@ -36,7 +36,6 @@ import dev.androidagent.node.StopChat
 import dev.androidagent.node.Submit
 import dev.androidagent.node.testkit.ScriptedRun
 import dev.androidagent.node.testkit.chatViolations
-import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -47,8 +46,7 @@ import org.junit.Test
 /** Sending: delivery, the composer, capture at submit, steering, skills and commands. Spec: "Delivery", "Capture at submit", "Built-in commands". */
 abstract class SubmitConformance : NodeConformance() {
     @Test
-    fun `SEND on an idle chat appends the user message, clears the draft and the staged files, and the chat goes STARTING then WORKING then DONE`() = runTest {
-        val h = open()
+    fun `SEND on an idle chat appends the user message, clears the draft and the staged files, and the chat goes STARTING then WORKING then DONE`() = nodeTest { h ->
         val chatId = h.newChat()
         val file = temp.newFolder("הקבצים שלי").resolve("notes one.txt").apply { writeText("Buy milk") }
         h.accepted(SaveDraft(id(), chatId, "Read my notes"))
@@ -71,12 +69,10 @@ abstract class SubmitConformance : NodeConformance() {
         assertEquals(RunResult.COMPLETED, chat.run.result)
         assertEquals(ChatStatus.DONE, chat.status())
         assertInOrder(listOf(ChatStatus.STARTING, ChatStatus.WORKING, ChatStatus.DONE), statuses(seen))
-        h.quietAndConsistent()
     }
 
     @Test
-    fun `the composer in each stage has no violations and the choices the spec lists`() = runTest {
-        val h = open()
+    fun `the composer in each stage has no violations and the choices the spec lists`() = nodeTest { h ->
         val chatId = h.newChat()
         val idle = h.chat(chatId).composer
         assertEquals(setOf(Delivery.SEND), idle.choices)
@@ -85,9 +81,9 @@ abstract class SubmitConformance : NodeConformance() {
         assertFalse(idle.canStop)
         val seen = record(h, chatId)
 
-        h.script(chatId, ScriptedRun.build { thinking(1_000); reply("Never") })
+        h.script(chatId, slow())
         h.accepted(Submit(id(), chatId, "Go"))
-        h.advance(100)
+        h.advance(1_000)
         h.accepted(StopChat(id(), chatId))
         h.quiet()
 
@@ -118,17 +114,15 @@ abstract class SubmitConformance : NodeConformance() {
         assertEquals(setOf(Delivery.SEND), after.choices)
         assertNull(after.forced)
         assertFalse(after.canStop)
-        h.quietAndConsistent()
     }
 
     @Test
-    fun `AUTO takes the composer's delivery`() = runTest {
-        val h = open()
+    fun `AUTO takes the composer's delivery`() = nodeTest { h ->
         val chatId = h.newChat()
         assertEquals(Delivery.SEND, h.chat(chatId).composer.delivery)
         h.script(chatId, slow())
         h.accepted(Submit(id(), chatId, "First", Delivery.AUTO))
-        h.advance(10)
+        h.advance(1_000)
         assertNotNull(h.chat(chatId).user("First"))
         assertTrue(h.chat(chatId).queued.isEmpty())
         assertTrue(h.chat(chatId).run.active)
@@ -144,12 +138,10 @@ abstract class SubmitConformance : NodeConformance() {
             }
             else -> throw AssertionError("A running chat delivers $delivery")
         }
-        h.quietAndConsistent()
     }
 
     @Test
-    fun `a delivery the composer does not offer is INVALID`() = runTest {
-        val h = open()
+    fun `a delivery the composer does not offer is INVALID`() = nodeTest { h ->
         val chatId = h.newChat()
         assertEquals(RefusalCode.INVALID, h.refusal(Submit(id(), chatId, "Steer nothing", Delivery.STEER)))
         assertEquals(RefusalCode.INVALID, h.refusal(Submit(id(), chatId, "Queue behind nothing", Delivery.QUEUE)))
@@ -164,12 +156,10 @@ abstract class SubmitConformance : NodeConformance() {
         val running = h.chat(chatId)
         assertNull(running.user("A second turn at once"))
         assertTrue(running.queued.none { it.text == "A second turn at once" })
-        h.quietAndConsistent()
     }
 
     @Test
-    fun `a queued turn keeps the model, effort and plan mode of the moment it was sent, after the pick changes`() = runTest {
-        val h = open()
+    fun `a queued turn keeps the model, effort and plan mode of the moment it was sent, after the pick changes`() = nodeTest { h ->
         val chatId = h.newChat()
         val engine = h.chat(chatId).selection.engine
         val models = h.modelsOf(engine)
@@ -189,12 +179,10 @@ abstract class SubmitConformance : NodeConformance() {
         assertEquals("high", kept.effort)
         assertTrue(kept.planMode)
         assertEquals(kept, h.node.state.value.queue.single { it.id == item.id })
-        h.quietAndConsistent()
     }
 
     @Test
-    fun `a steer during a run appends a steered message`() = runTest {
-        val h = open()
+    fun `a steer during a run appends a steered message`() = nodeTest { h ->
         val chatId = h.newChat()
         h.start(chatId, text = "Fix the build")
         h.accepted(Submit(id(), chatId, "Also run the tests", Delivery.STEER))
@@ -205,24 +193,20 @@ abstract class SubmitConformance : NodeConformance() {
         assertTrue(chat.queued.isEmpty())
         h.quiet()
         assertTrue(h.chat(chatId).user("Also run the tests")!!.steered)
-        h.quietAndConsistent()
     }
 
     @Test
-    fun `a skill the chat does not have is INVALID`() = runTest {
-        val h = open()
+    fun `a skill the chat does not have is INVALID`() = nodeTest { h ->
         val chatId = h.newChat()
         assertTrue(h.chat(chatId).skills.none { it.name == "no-such-skill" })
         assertEquals(RefusalCode.INVALID, h.refusal(Submit(id(), chatId, "Use it", skill = "no-such-skill")))
         val chat = h.chat(chatId)
         assertTrue(chat.userTexts().isEmpty())
         assertFalse(chat.run.active)
-        h.quietAndConsistent()
     }
 
     @Test
-    fun `slash compact on an idle chat compacts, and is BUSY on a running one`() = runTest {
-        val h = open()
+    fun `slash compact on an idle chat compacts, and is BUSY on a running one`() = nodeTest { h ->
         val chatId = h.newChat()
         h.accepted(Submit(id(), chatId, "Hello"))
         h.quiet()
@@ -243,6 +227,5 @@ abstract class SubmitConformance : NodeConformance() {
         assertNull(running.compactingSince)
         assertTrue(running.messages.none { it.role == MessageRole.USER && it.text == "/compact" })
         assertTrue(running.queued.none { it.text == "/compact" })
-        h.quietAndConsistent()
     }
 }

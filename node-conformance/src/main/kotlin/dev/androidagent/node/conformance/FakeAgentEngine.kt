@@ -144,17 +144,9 @@ class FakeAgentEngine(val kind: EngineKind, private val scope: CoroutineScope) :
     @Volatile
     var canSteer: Boolean = true
 
-    /** What [modelCatalog] answers: two models of [kind] with low, medium and high effort. */
+    /** What [modelCatalog] answers: at first [defaultModels] of [kind]. */
     @Volatile
-    var models: List<AgentModel> = listOf("large", "small").map { size ->
-        AgentModel(
-            id = "$prefix-$size",
-            displayName = "${prefix.replaceFirstChar { it.uppercase() }} ${size.replaceFirstChar { it.uppercase() }}",
-            reasoningEfforts = listOf("low", "medium", "high").map { ReasoningEffortOption(it) },
-            defaultReasoningEffort = "medium",
-            engine = kind,
-        )
-    }
+    var models: List<AgentModel> = defaultModels(kind)
 
     /** What [skillCatalog] answers. */
     @Volatile
@@ -445,4 +437,24 @@ class FakeAgentEngine(val kind: EngineKind, private val scope: CoroutineScope) :
     private fun itemId(): String = synchronized(lock) { "$prefix-item-${++sequence}" }
 
     private fun requestId(): String = synchronized(lock) { "$prefix-request-${++sequence}" }
+
+    companion object {
+        /**
+         * The models a new engine of [kind] lists: `<kind>-large` and `<kind>-small`, each with
+         * low, medium and high effort, medium the default. A harness that shows models without
+         * an engine shows these, so the suites see the same choices on every node.
+         */
+        fun defaultModels(kind: EngineKind): List<AgentModel> {
+            val prefix = kind.name.lowercase()
+            return listOf("large", "small").map { size ->
+                AgentModel(
+                    id = "$prefix-$size",
+                    displayName = "${prefix.replaceFirstChar { it.uppercase() }} ${size.replaceFirstChar { it.uppercase() }}",
+                    reasoningEfforts = listOf("low", "medium", "high").map { ReasoningEffortOption(it) },
+                    defaultReasoningEffort = "medium",
+                    engine = kind,
+                )
+            }
+        }
+    }
 }

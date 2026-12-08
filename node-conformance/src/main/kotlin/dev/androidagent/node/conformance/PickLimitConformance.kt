@@ -31,7 +31,6 @@ import dev.androidagent.node.Submit
 import dev.androidagent.node.SwitchAfterLimit
 import dev.androidagent.node.SwitchTarget
 import dev.androidagent.node.testkit.ScriptedRun
-import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -53,8 +52,7 @@ abstract class PickLimitConformance : NodeConformance() {
     }
 
     @Test
-    fun `a pick for the same engine applies to the next message`() = runTest {
-        val h = open()
+    fun `a pick for the same engine applies to the next message`() = nodeTest { h ->
         val chatId = h.newChat()
         val engine = h.chat(chatId).selection.engine
         val models = h.modelsOf(engine)
@@ -78,12 +76,10 @@ abstract class PickLimitConformance : NodeConformance() {
         val after = h.chat(chatId).selection
         assertEquals(models[0].id, after.model)
         assertNull(after.pending)
-        h.quietAndConsistent()
     }
 
     @Test
-    fun `a pick for another engine on a running chat waits (pendingPick, waitsForIdle) and applies when the run ends and the queue is empty`() = runTest {
-        val h = open()
+    fun `a pick for another engine on a running chat waits (pendingPick, waitsForIdle) and applies when the run ends and the queue is empty`() = nodeTest { h ->
         val chatId = h.newChat()
         val engine = h.chat(chatId).selection.engine
         val other = h.node.state.value.engines.firstOrNull { it.kind != engine && it.ready && it.models.isNotEmpty() }
@@ -103,8 +99,8 @@ abstract class PickLimitConformance : NodeConformance() {
         assertTrue(pending.waitsForIdle)
         assertEquals(engine, queued.engine)
 
-        // The first run ends, but a queued turn still runs: the pick waits on.
-        h.advance(60_000)
+        // The first run ends, but a queued turn still runs: the pick waits on. Half way through the second minute-long run.
+        h.advance(90_000)
         val between = h.chat(chatId)
         assertTrue(between.run.active)
         assertTrue(between.user("On the first engine") != null)
@@ -118,12 +114,10 @@ abstract class PickLimitConformance : NodeConformance() {
         assertEquals(otherModel, after.selection.model)
         assertNull(after.selection.pending)
         assertEquals(other.kind, after.summary!!.engine)
-        h.quietAndConsistent()
     }
 
     @Test
-    fun `a limit stop shows LIMIT_REACHED and its options - SwitchAfterLimit to a target that was not offered is INVALID`() = runTest {
-        val h = open()
+    fun `a limit stop shows LIMIT_REACHED and its options - SwitchAfterLimit to a target that was not offered is INVALID`() = nodeTest { h ->
         val (chatId, resetsAt) = h.limited()
         val chat = h.chat(chatId)
         val stop = chat.limit!!.stop!!
@@ -143,12 +137,10 @@ abstract class PickLimitConformance : NodeConformance() {
         val still = h.chat(chatId)
         assertEquals(ChatStatus.LIMIT_REACHED, still.status())
         assertEquals(stop, still.limit!!.stop)
-        h.quietAndConsistent()
     }
 
     @Test
-    fun `ContinueAtReset shows WAITING_FOR_RESET, CancelLimitWait goes back`() = runTest {
-        val h = open()
+    fun `ContinueAtReset shows WAITING_FOR_RESET, CancelLimitWait goes back`() = nodeTest { h ->
         val (chatId, resetsAt) = h.limited()
         h.accepted(ContinueAtReset(id(), chatId))
         val waiting = h.chat(chatId)
@@ -164,12 +156,10 @@ abstract class PickLimitConformance : NodeConformance() {
         assertNull(back.limit!!.stop!!.continueAt)
         h.quiet()
         assertEquals(ChatStatus.LIMIT_REACHED, h.chat(chatId).status())
-        h.quietAndConsistent()
     }
 
     @Test
-    fun `DismissLimit clears it`() = runTest {
-        val h = open()
+    fun `DismissLimit clears it`() = nodeTest { h ->
         val (chatId, _) = h.limited()
         h.accepted(DismissLimit(id(), chatId))
         val after = h.chat(chatId)
@@ -178,6 +168,5 @@ abstract class PickLimitConformance : NodeConformance() {
         assertNotEquals(ChatStatus.WAITING_FOR_RESET, after.status())
         assertNull(after.summary!!.resumesAt)
         assertFalse(after.summary!!.needsYou)
-        h.quietAndConsistent()
     }
 }

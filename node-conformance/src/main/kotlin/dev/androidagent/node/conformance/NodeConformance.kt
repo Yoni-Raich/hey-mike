@@ -30,6 +30,7 @@ import dev.androidagent.node.Intent
 import dev.androidagent.node.IntentResult
 import dev.androidagent.node.MessageRole
 import dev.androidagent.node.ModelView
+import dev.androidagent.node.NodePhase
 import dev.androidagent.node.QueuedItem
 import dev.androidagent.node.RefusalCode
 import dev.androidagent.node.StopChat
@@ -39,9 +40,10 @@ import dev.androidagent.node.testkit.nodeViolations
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.TestResult
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -54,8 +56,10 @@ import java.util.UUID
  * written with. A suite is written from the specs, never from one node's code; a node passes it
  * by extending the suite and giving [harness].
  *
- * Every test ends with [quietAndConsistent], and the `@After` checks the same again and closes
- * the harness, so a test that fails half way still leaves nothing running.
+ * Every test runs through [nodeTest]: the harness is made and goes quiet, the node must be
+ * READY, the body runs, and then, inside the test's scope while the node's work can still run,
+ * the node goes quiet again and its states must be consistent, also when the body failed. The
+ * `@After` only closes the harness.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 abstract class NodeConformance {
@@ -67,24 +71,37 @@ abstract class NodeConformance {
     private var opened: NodeHarness? = null
     private val chatsOfTheTest = LinkedHashSet<String>()
 
-    /** The harness of this test. */
-    protected fun TestScope.open(): NodeHarness {
+    /**
+     * One test: open the harness, wait until it is quiet and check the node is READY, run
+     * [body], then check [quietAndConsistent] in the same scope. When the body fails, its failure
+     * is the one reported, and a failed end check is added to it as suppressed.
+     */
+    protected fun nodeTest(body: suspend TestScope.(NodeHarness) -> Unit): TestResult = runTest {
         check(opened == null) { "A test opens one harness" }
-        return harness(this).also { opened = it }
+        val h = harness(this).also { opened = it }
+        h.quiet()
+        assertEquals("The node is READY before the test", NodePhase.READY, h.node.state.value.phase)
+        var failure: Throwable? = null
+        try {
+            body(h)
+        } catch (t: Throwable) {
+            failure = t
+            throw t
+        } finally {
+            try {
+                h.quietAndConsistent()
+            } catch (t: Throwable) {
+                if (failure != null) failure.addSuppressed(t) else throw t
+            }
+        }
     }
 
+    /** Close the harness of the test, after its scope has ended. */
     @After
-    fun consistentAndClosed() {
+    fun closeHarness() {
         val h = opened ?: return
-        try {
-            runBlocking {
-                h.quiet()
-                assertEquals(emptyList<String>(), nodeViolations(h.node.state.value, h.everyChat()))
-            }
-        } finally {
-            opened = null
-            h.close()
-        }
+        opened = null
+        h.close()
     }
 
     // ---- Helpers ----
@@ -120,7 +137,7 @@ abstract class NodeConformance {
     protected suspend fun NodeHarness.start(chatId: String, run: ScriptedRun = slow(), text: String = "Go") {
         script(chatId, run)
         accepted(Submit(id(), chatId, text, Delivery.SEND))
-        advance(10)
+        advance(1_000)
     }
 
     /** Queue [text] in a chat that runs, and answer the queued item. */
@@ -148,7 +165,7 @@ abstract class NodeConformance {
         (node.state.value.chats.map { it.id } + chatsOfTheTest).distinct().map { chat(it) }
 
     /** The end of every test: nothing in flight, and the node's states consistent. */
-    protected suspend fun NodeHarness.quietAndConsistent() {
+    private suspend fun NodeHarness.quietAndConsistent() {
         quiet()
         assertEquals(emptyList<String>(), nodeViolations(node.state.value, everyChat()))
     }

@@ -20,6 +20,7 @@
 
 package dev.androidagent.node.conformance
 
+import dev.androidagent.core.DeviceCapabilities
 import dev.androidagent.core.EngineEvent
 import dev.androidagent.core.EngineKind
 import dev.androidagent.core.ToolDefinition
@@ -53,7 +54,7 @@ class FakeAgentEngineTest {
     /** A chat folder whose name has a space and Hebrew letters. */
     private val folder: File by lazy { temp.newFolder("צ'אט ראשון") }
 
-    /** An engine on the test's background scope, and every event it sends, in order. */
+    /** An engine on the test's [workScope], and every event it sends, in order. */
     private fun TestScope.engine(kind: EngineKind = EngineKind.CODEX): Pair<FakeAgentEngine, List<EngineEvent>> {
         val engine = FakeAgentEngine(kind, workScope())
         val events = mutableListOf<EngineEvent>()
@@ -335,7 +336,7 @@ class FakeAgentEngineTest {
         val thread = engine.openSession(folder, null, "codex-small", emptyList())
         engine.startTurn(
             thread, "plan it", emptyList(), "low", null,
-            dev.androidagent.core.DeviceCapabilities(), planModel = "codex-large",
+            DeviceCapabilities(), planModel = "codex-large",
         )
         advanceUntilIdle()
         val turn = engine.turns.single()

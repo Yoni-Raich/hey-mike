@@ -36,7 +36,6 @@ import dev.androidagent.node.RunStage
 import dev.androidagent.node.SaveDraft
 import dev.androidagent.node.SetPlanMode
 import dev.androidagent.node.Submit
-import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -48,8 +47,7 @@ import org.junit.Test
 /** The chat list: making, closing, naming, pinning, reading and deleting chats. Spec: "State", "Rules that move from the UI into the node". */
 abstract class ChatListConformance : NodeConformance() {
     @Test
-    fun `a new chat is blank, idle and first in the list`() = runTest {
-        val h = open()
+    fun `a new chat is blank, idle and first in the list`() = nodeTest { h ->
         val older = h.newChat()
         h.advance(5)
         val newer = h.newChat()
@@ -68,12 +66,10 @@ abstract class ChatListConformance : NodeConformance() {
         assertTrue(chat.composer.canSubmit)
         assertTrue(chat.composer.canChangeFolder)
         assertEquals(setOf(Delivery.SEND), chat.composer.choices)
-        h.quietAndConsistent()
     }
 
     @Test
-    fun `CreateChat answers the new chat's id, and the same intent id sent twice makes one chat`() = runTest {
-        val h = open()
+    fun `CreateChat answers the new chat's id, and the same intent id sent twice makes one chat`() = nodeTest { h ->
         val intent = CreateChat(id())
         val first = h.accepted(intent).value
         val again = h.node.perform(intent)
@@ -82,32 +78,32 @@ abstract class ChatListConformance : NodeConformance() {
         assertEquals(IntentResult.Accepted(intent.id, first), again)
         assertEquals(listOf(first), h.node.state.value.chats.map { it.id })
         assertFalse(h.chat(first!!).gone)
-        h.quietAndConsistent()
     }
 
     @Test
-    fun `closing a blank chat removes it, closing a started chat keeps it`() = runTest {
-        val h = open()
+    fun `closing a blank chat removes it, closing a started chat keeps it`() = nodeTest { h ->
         val blank = h.newChat()
         h.accepted(CloseBlankChat(id(), blank))
         assertTrue(h.chat(blank).gone)
         assertNull(h.listed(blank))
 
+        // A UI sends this when it leaves a chat; for a chat that is no longer blank it is accepted and changes nothing.
         val started = h.newChat()
         h.accepted(Submit(id(), started, "Hello"))
         h.quiet()
-        h.node.perform(CloseBlankChat(id(), started))
+        val before = h.chat(started)
+        val listBefore = h.node.state.value.chats
+        h.accepted(CloseBlankChat(id(), started))
         h.quiet()
         val kept = h.chat(started)
         assertFalse(kept.gone)
-        assertNotNull(h.listed(started))
+        assertEquals(before, kept)
+        assertEquals(listBefore, h.node.state.value.chats)
         assertEquals(listOf("Hello"), kept.userTexts())
-        h.quietAndConsistent()
     }
 
     @Test
-    fun `rename shows at once and clears titlePending`() = runTest {
-        val h = open()
+    fun `rename shows at once and clears titlePending`() = nodeTest { h ->
         val chatId = h.newChat()
         // The first message is what a node makes a title from; the user's name must win over it.
         h.accepted(Submit(id(), chatId, "Plan a weekend in Haifa"))
@@ -119,12 +115,10 @@ abstract class ChatListConformance : NodeConformance() {
         h.quiet()
         assertEquals("Haifa trip", h.listed(chatId)!!.title)
         assertFalse(h.listed(chatId)!!.titlePending)
-        h.quietAndConsistent()
     }
 
     @Test
-    fun `pin orders are unique and MovePin puts a chat before another or last`() = runTest {
-        val h = open()
+    fun `pin orders are unique and MovePin puts a chat before another or last`() = nodeTest { h ->
         val a = h.newChat()
         val b = h.newChat()
         val c = h.newChat()
@@ -144,12 +138,10 @@ abstract class ChatListConformance : NodeConformance() {
         assertTrue(ordersAreUnique())
         h.accepted(PinChat(id(), b, pinned = false))
         assertEquals(listOf(a, c), pinned())
-        h.quietAndConsistent()
     }
 
     @Test
-    fun `a finished run makes the chat unread, MarkSeen clears it, MarkUnread sets it`() = runTest {
-        val h = open()
+    fun `a finished run makes the chat unread, MarkSeen clears it, MarkUnread sets it`() = nodeTest { h ->
         val chatId = h.newChat()
         h.accepted(Submit(id(), chatId, "What time is it?"))
         h.quiet()
@@ -162,12 +154,10 @@ abstract class ChatListConformance : NodeConformance() {
         h.accepted(MarkUnread(id(), chatId))
         assertTrue(h.listed(chatId)!!.unread)
         assertTrue(h.chat(chatId).summary!!.unread)
-        h.quietAndConsistent()
     }
 
     @Test
-    fun `delete is BUSY while the chat runs and works after`() = runTest {
-        val h = open()
+    fun `delete is BUSY while the chat runs and works after`() = nodeTest { h ->
         val chatId = h.newChat()
         h.start(chatId)
         assertEquals(RefusalCode.BUSY, h.refusal(DeleteChat(id(), chatId)))
@@ -179,12 +169,10 @@ abstract class ChatListConformance : NodeConformance() {
         h.accepted(DeleteChat(id(), chatId))
         assertTrue(h.chat(chatId).gone)
         assertNull(h.listed(chatId))
-        h.quietAndConsistent()
     }
 
     @Test
-    fun `plan mode is per chat`() = runTest {
-        val h = open()
+    fun `plan mode is per chat`() = nodeTest { h ->
         val a = h.newChat()
         val b = h.newChat()
         h.accepted(SetPlanMode(id(), a, on = true))
@@ -194,12 +182,10 @@ abstract class ChatListConformance : NodeConformance() {
         h.accepted(SetPlanMode(id(), a, on = false))
         assertFalse(h.chat(a).planMode)
         assertTrue(h.chat(b).planMode)
-        h.quietAndConsistent()
     }
 
     @Test
-    fun `a draft comes back with a new version`() = runTest {
-        val h = open()
+    fun `a draft comes back with a new version`() = nodeTest { h ->
         val chatId = h.newChat()
         val before = h.chat(chatId).draft
 
@@ -216,6 +202,13 @@ abstract class ChatListConformance : NodeConformance() {
         assertEquals(restored.version, typed.version)
         assertEquals(RefusalCode.INVALID, h.refusal(Submit(id(), chatId, "Another text", Delivery.STEER)))
         assertEquals(typed, h.chat(chatId).draft)
-        h.quietAndConsistent()
+
+        // The common flow: the UI saved the text, then sent it. That is not something new, so it comes back with a new version.
+        h.accepted(SaveDraft(id(), chatId, "Send this"))
+        val saved = h.chat(chatId).draft
+        assertEquals(RefusalCode.INVALID, h.refusal(Submit(id(), chatId, "Send this", Delivery.STEER)))
+        val back = h.chat(chatId).draft
+        assertEquals("Send this", back.text)
+        assertNotEquals(saved.version, back.version)
     }
 }

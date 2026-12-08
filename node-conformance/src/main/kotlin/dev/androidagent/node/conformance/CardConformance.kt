@@ -27,7 +27,6 @@ import dev.androidagent.node.ChatStatus
 import dev.androidagent.node.RefusalCode
 import dev.androidagent.node.Submit
 import dev.androidagent.node.testkit.ScriptedRun
-import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -61,8 +60,7 @@ abstract class CardConformance : NodeConformance() {
     }
 
     @Test
-    fun `an approval shows NEEDS_APPROVAL and the card - ALLOW clears it and the run goes on`() = runTest {
-        val h = open()
+    fun `an approval shows NEEDS_APPROVAL and the card - ALLOW clears it and the run goes on`() = nodeTest { h ->
         val chatId = h.waitingForApproval()
         val waiting = h.chat(chatId)
         val card = waiting.run.approval!!
@@ -81,12 +79,10 @@ abstract class CardConformance : NodeConformance() {
         val done = h.chat(chatId)
         assertTrue(done.replied("All green"))
         assertEquals(ChatStatus.DONE, done.status())
-        h.quietAndConsistent()
     }
 
     @Test
-    fun `DENY clears it`() = runTest {
-        val h = open()
+    fun `DENY clears it`() = nodeTest { h ->
         val chatId = h.waitingForApproval()
         val card = h.chat(chatId).run.approval!!
         h.accepted(AnswerApproval(id(), chatId, card.id, ApprovalChoice.DENY))
@@ -97,26 +93,23 @@ abstract class CardConformance : NodeConformance() {
         assertFalse(after.run.active)
         assertNotEquals(ChatStatus.NEEDS_APPROVAL, after.status())
         assertFalse(after.replied("All green"))
-        h.quietAndConsistent()
     }
 
     @Test
-    fun `a choice that was not offered is INVALID`() = runTest {
-        val h = open()
+    fun `a choice that was not offered is INVALID`() = nodeTest { h ->
         val chatId = h.waitingForApproval()
         val card = h.chat(chatId).run.approval!!
         val missing = listOf(ApprovalChoice.ALLOW_FOR_CHAT, ApprovalChoice.ALLOW, ApprovalChoice.DENY).firstOrNull { it !in card.choices }
+        // Which choices a card offers is the node's mapping of each engine kind (task 6); a card that offers every choice cannot show this.
         assumeTrue("The card offers every choice", missing != null)
         assertEquals(RefusalCode.INVALID, h.refusal(AnswerApproval(id(), chatId, card.id, missing!!)))
         val still = h.chat(chatId)
         assertEquals(card, still.run.approval)
         assertEquals(ChatStatus.NEEDS_APPROVAL, still.status())
-        h.quietAndConsistent()
     }
 
     @Test
-    fun `an answer to a card that is gone is NOT_FOUND`() = runTest {
-        val h = open()
+    fun `an answer to a card that is gone is NOT_FOUND`() = nodeTest { h ->
         val chatId = h.waitingForApproval()
         val card = h.chat(chatId).run.approval!!
         h.accepted(AnswerApproval(id(), chatId, card.id, ApprovalChoice.ALLOW))
@@ -125,12 +118,10 @@ abstract class CardConformance : NodeConformance() {
         h.quiet()
         assertEquals(RefusalCode.NOT_FOUND, h.refusal(AnswerApproval(id(), chatId, card.id, ApprovalChoice.DENY)))
         assertTrue(h.chat(chatId).replied("All green"))
-        h.quietAndConsistent()
     }
 
     @Test
-    fun `a question shows NEEDS_ANSWER, composer answersRequest is true, and typed text answers it`() = runTest {
-        val h = open()
+    fun `a question shows NEEDS_ANSWER, composer answersRequest is true, and typed text answers it`() = nodeTest { h ->
         val chatId = h.waitingForAnswer()
         val waiting = h.chat(chatId)
         val question = waiting.run.question!!
@@ -150,12 +141,10 @@ abstract class CardConformance : NodeConformance() {
         val done = h.chat(chatId)
         assertTrue(done.replied("June it is"))
         assertEquals(ChatStatus.DONE, done.status())
-        h.quietAndConsistent()
     }
 
     @Test
-    fun `a skipped question (answer = null) clears the card`() = runTest {
-        val h = open()
+    fun `a skipped question (answer = null) clears the card`() = nodeTest { h ->
         val chatId = h.waitingForAnswer()
         val question = h.chat(chatId).run.question!!
         h.accepted(AnswerQuestion(id(), chatId, question.id, answer = null))
@@ -166,12 +155,10 @@ abstract class CardConformance : NodeConformance() {
         h.quiet()
         assertNull(h.chat(chatId).run.question)
         assertNotEquals(ChatStatus.NEEDS_ANSWER, h.chat(chatId).status())
-        h.quietAndConsistent()
     }
 
     @Test
-    fun `a card wins over WORKING in the status`() = runTest {
-        val h = open()
+    fun `a card wins over WORKING in the status`() = nodeTest { h ->
         val chatId = h.waitingForApproval()
         val chat = h.chat(chatId)
         assertNotNull(chat.run.approval)
@@ -180,6 +167,5 @@ abstract class CardConformance : NodeConformance() {
         assertTrue(chat.summary!!.needsYou)
         assertFalse(chat.summary!!.inProgress)
         assertEquals(chat.summary, h.listed(chatId))
-        h.quietAndConsistent()
     }
 }
