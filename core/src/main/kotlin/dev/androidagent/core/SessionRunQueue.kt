@@ -250,8 +250,9 @@ class SessionRunQueue(
     /**
      * Replace the text of a waiting turn. Its id, place, model, effort,
      * engine, skill and plan mode stay; the shown text is the new text.
-     * False when it is gone or has started. Blank text is refused, as by
-     * [enqueue], unless the turn carries images.
+     * False when it is gone or has started. Throws [IllegalStateException]
+     * ("Type a message to queue."), as [enqueue] does, when [prompt] is blank
+     * and the turn carries no images; the turn is then left unchanged.
      */
     suspend fun edit(id: String, prompt: String): Boolean {
         loaded.join()
@@ -345,7 +346,8 @@ class SessionRunQueue(
     }
 
     /**
-     * The start of the turn in flight is decided and it did not go back. Its
+     * The start of the turn in flight is decided (started, refused and put
+     * back, or failed). When it did not go back, its
      * chat's hold, if any, was placed after the turn was chosen (a held chat's
      * turn is never chosen), so it stays, as a hold on a chat with no turns.
      */
@@ -377,19 +379,19 @@ class SessionRunQueue(
             // Dequeue durably before starting, so a process crash cannot replay side effects.
             val at = pending.value.indexOf(next)
             save(pending.value - next, starting = next)
-            if (!next.dispatchAllowed()) { settled(); submittedNow -= next.id; continue }
-            val started = try {
-                coordinator.start(next)
-            } catch (e: Throwable) {
+            // Whatever happens from here (a guard or a write that throws), the
+            // turn is no longer in flight once this pass over it ends.
+            try {
+                if (!next.dispatchAllowed()) { submittedNow -= next.id; continue }
+                if (coordinator.start(next)) { submittedNow -= next.id; continue }
+                // Its chat started some other way since it was chosen (a child's
+                // update, a recovery). The turn goes back where it was and waits
+                // for that run, instead of joining it as an instruction.
+                save(pending.value.toMutableList().apply { add(at.coerceIn(0, size), next) })
+                refused += next.sessionId
+            } finally {
                 settled()
-                throw e
             }
-            if (started) { settled(); submittedNow -= next.id; continue }
-            // Its chat started some other way since it was chosen (a child's
-            // update, a recovery). The turn goes back where it was and waits
-            // for that run, instead of joining it as an instruction.
-            save(pending.value.toMutableList().apply { add(at.coerceIn(0, size), next) })
-            refused += next.sessionId
         }
     }
 

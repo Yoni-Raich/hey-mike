@@ -471,6 +471,29 @@ class SessionRunQueueHoldTest {
         rig.close()
     }
 
+    @Test fun aPutBackWhoseWriteFailsLeavesNoTurnInFlight() = runTest {
+        val rig = Rig(this)
+        advanceUntilIdle()
+        rig.runner.onStart = {
+            // The start is refused, and the write that puts the turn back fails once.
+            rig.store.onSave = { rig.store.onSave = null; throw PutBackFailed() }
+            false
+        }
+        try {
+            rig.queue.enqueue(QueuedTurn(sessionId = "A", prompt = "a1"))
+            fail("The failed write must reach the caller")
+        } catch (expected: PutBackFailed) {
+        }
+        advanceUntilIdle()
+        rig.queue.holdAll(QueueHold.STOPPED)
+        assertTrue(rig.queue.holds.value.isEmpty())
+        rig.queue.hold("A", QueueHold.STOPPED)
+        assertTrue(rig.queue.releaseIfEmpty("A"))
+        rig.close()
+    }
+
+    private class PutBackFailed : RuntimeException("put-back failed")
+
     private fun savedTurns() = listOf(
         QueuedTurn(sessionId = "A", prompt = "a1"),
         QueuedTurn(sessionId = "B", prompt = "b1"),
