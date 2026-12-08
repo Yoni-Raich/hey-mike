@@ -28,6 +28,8 @@ object ClaudeEnvScrub {
     /**
      * Exact keys removed from the child env (compliance rule 5, plus header and entrypoint spoofing). The refresh
      * token and its scopes make `claude auth login` sign in with a token instead of the user's own browser sign-in.
+     * `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST` makes `claude` ignore the user's provider and sign-in settings, as an
+     * embedding host would. `CLAUDE_CODE_SIMPLE` stops it reading the user's OAuth sign-in.
      */
     val SCRUBBED_KEYS: Set<String> = setOf(
         "ANTHROPIC_API_KEY",
@@ -38,6 +40,8 @@ object ClaudeEnvScrub {
         "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
         "CLAUDE_CODE_OAUTH_SCOPES",
         "CLAUDE_CODE_ENTRYPOINT",
+        "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST",
+        "CLAUDE_CODE_SIMPLE",
     )
 
     /** Every `ANTHROPIC_*` and `CLAUDE_CODE_USE_*` (Bedrock, Vertex, ...) key is removed too. */

@@ -44,6 +44,8 @@ class ClaudeEnvScrubTest {
         assertTrue(ClaudeEnvScrub.isScrubbed("CLAUDE_CODE_OAUTH_REFRESH_TOKEN"))
         assertTrue(ClaudeEnvScrub.isScrubbed("CLAUDE_CODE_OAUTH_SCOPES"))
         assertTrue(ClaudeEnvScrub.isScrubbed("claude_code_oauth_refresh_token"))
+        assertTrue(ClaudeEnvScrub.isScrubbed("CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST"))
+        assertTrue(ClaudeEnvScrub.isScrubbed("Claude_Code_Simple"))
         listOf("PATH", "HOME", "MCP_TIMEOUT", "ENABLE_TOOL_SEARCH", "CLAUDE_CONFIG_DIR").forEach {
             assertFalse(it, ClaudeEnvScrub.isScrubbed(it))
         }
@@ -61,6 +63,8 @@ class ClaudeEnvScrubTest {
                 "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
                 "CLAUDE_CODE_OAUTH_SCOPES",
                 "CLAUDE_CODE_ENTRYPOINT",
+                "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST",
+                "CLAUDE_CODE_SIMPLE",
             ),
             ClaudeEnvScrub.SCRUBBED_KEYS,
         )
