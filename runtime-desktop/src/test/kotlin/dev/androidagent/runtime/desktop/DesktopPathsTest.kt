@@ -103,4 +103,20 @@ class DesktopPathsTest {
         for (good in listOf("con1", "nul-chat", "com10", "console")) assertEquals(good, DesktopPaths.requireChatId(good))
         assertThrows(IllegalArgumentException::class.java) { DesktopPaths(temp.root).claudeChat("..") }
     }
+
+    @Test
+    fun `file names Windows would rewrite or treat as a device are refused`() {
+        val refused = listOf("...", "x.", "x ", "NUL", "nul.txt", "COM1.json", "Com1.json", "", ".", "..", "a/b", "a\\b", "x".repeat(65))
+        for (bad in refused) {
+            val error = assertThrows(bad, IllegalArgumentException::class.java) { DesktopPaths.requireFileName(bad) }
+            assertEquals("Unexpected file name", error.message)
+        }
+    }
+
+    @Test
+    fun `plain file names are kept`() {
+        for (good in listOf("settings.json", "a.b.c", "nullable.txt", "com10.json", ".mcp.json", "mcp.json", "x".repeat(64))) {
+            assertEquals(good, DesktopPaths.requireFileName(good))
+        }
+    }
 }

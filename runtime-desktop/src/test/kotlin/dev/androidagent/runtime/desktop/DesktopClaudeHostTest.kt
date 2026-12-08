@@ -292,7 +292,8 @@ class DesktopClaudeHostTest {
         }
         refused("..", "mcp.json")
         refused("a/b", "mcp.json")
-        for (name in listOf("..\\x", "a/b", "", ".", "..", "x".repeat(65))) refused("chat-1", name)
+        val rewrittenByWindows = listOf("...", "x.", "x ", "NUL", "nul.txt", "COM1.json")
+        for (name in listOf("..\\x", "a/b", "", ".", "..", "x".repeat(65)) + rewrittenByWindows) refused("chat-1", name)
         assertTrue(started.isEmpty())
         assertFalse(paths.claudeChat("chat-1").exists())
     }
