@@ -24,6 +24,7 @@ import dev.androidagent.node.AccountView
 import dev.androidagent.node.CancelQueued
 import dev.androidagent.node.ChatState
 import dev.androidagent.node.ChatStatus
+import dev.androidagent.node.CheckStop
 import dev.androidagent.node.CodexAccounts
 import dev.androidagent.node.CreateChat
 import dev.androidagent.node.Delivery
@@ -239,6 +240,24 @@ class SpecCorrectionsTest {
         assertEquals(false, chat.run.stopConfirmed)
         assertFalse(chat.run.active)
         assertEquals(ChatStatus.STOPPED, chat.summary!!.status)
+    }
+
+    /** Spec, amendment 9: `CheckStop` and `ForceStop` are for a stop that could not be confirmed; inside the grace both are CONFLICT. */
+    @Test
+    fun forceStopAndCheckStopInsideTheGraceAreConflict() = runTest {
+        val node = ScriptedNode(clock = { testScheduler.currentTime }).watched()
+        node.stopConfirms = false
+        node.setLive("c")
+        node.perform(StopChat("i1", "c"))
+        val stopping = node.c("c")
+        assertEquals(RunStage.STOPPING, stopping.run.stage)
+        assertEquals(RefusalCode.CONFLICT, node.perform(ForceStop("i2", "c")).code())
+        assertEquals(RefusalCode.CONFLICT, node.perform(CheckStop("i3", "c")).code())
+        assertEquals(stopping, node.c("c"))
+        node.settle("c")
+        assertEquals(ChatStatus.STOP_UNCONFIRMED, node.c("c").summary!!.status)
+        assertTrue(node.perform(ForceStop("i4", "c")) is IntentResult.Accepted)
+        assertEquals(RunResult.UNCERTAIN, node.c("c").run.result)
     }
 
     /** Plan ruling 9: a hold ends on `ResumeQueue`, on `SendQueuedNow`, or when the queue empties. */

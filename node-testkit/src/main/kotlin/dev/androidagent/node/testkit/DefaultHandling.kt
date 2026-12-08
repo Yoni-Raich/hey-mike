@@ -190,8 +190,10 @@ internal fun ScriptedNode.handleIntent(intent: Intent): IntentResult {
             if (stopConfirms) endStop(intent.chatId, RunResult.STOPPED, by = null)
             accepted(intent)
         }
+        // Spec, amendment 9: CheckStop and ForceStop are for a stop that could not be confirmed, not one inside its grace.
         is ForceStop -> {
-            if (current(intent.chatId).run.stage != RunStage.STOPPING) return noStop(intent)
+            val run = current(intent.chatId).run
+            if (run.stage != RunStage.STOPPING || run.stopConfirmed != false) return noStop(intent)
             endStop(intent.chatId, RunResult.UNCERTAIN, by = null)
             accepted(intent)
         }

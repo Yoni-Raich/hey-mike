@@ -88,7 +88,8 @@ import java.io.File
  *   does not start. When the stop finishes the run ends `STOPPED` with its queue held
  *   (`QUEUE_HELD` while it holds items), or, with [stopConfirms] false, the chat is left
  *   `STOP_UNCONFIRMED`. `CheckStop` ends an unconfirmed stop once [stopConfirms] is true;
- *   `ForceStop` ends a stopping run as `UNCERTAIN` with `stopConfirmed` false. A stop is
+ *   `ForceStop` ends it as `UNCERTAIN` with `stopConfirmed` false. Both are
+ *   `Refused(CONFLICT)` unless a stop could not be confirmed. A stop is
  *   found by the run's stage and its `stopConfirmed` mark, never by the status, which an
  *   earlier status can hide. A stop of a chat with no live run changes nothing; `StopAll`
  *   stops every live run and holds the queue of every chat that has queued items, idle ones

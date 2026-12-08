@@ -183,6 +183,20 @@ abstract class StopConformance : NodeConformance() {
         val after = h.chat(chatId)
         assertTrue(after.replied("Finished"))
         assertEquals(RunResult.COMPLETED, after.run.result)
+
+        // Spec, amendment 9: both are for a stop that could not be confirmed, not for one still inside its grace.
+        val stopping = h.newChat()
+        h.start(stopping)
+        h.accepted(StopChat(id(), stopping))
+        assertEquals(RunStage.STOPPING, h.chat(stopping).run.stage)
+        assertNotEquals(false, h.chat(stopping).run.stopConfirmed)
+        assertEquals(RefusalCode.CONFLICT, h.refusal(CheckStop(id(), stopping)))
+        assertEquals(RefusalCode.CONFLICT, h.refusal(ForceStop(id(), stopping)))
+        h.quiet()
+        val stopped = h.chat(stopping)
+        assertEquals(RunResult.STOPPED, stopped.run.result)
+        assertEquals(true, stopped.run.stopConfirmed)
+        assertEquals(ChatStatus.STOPPED, stopped.status())
     }
 
     @Test
