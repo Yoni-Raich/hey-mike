@@ -36,10 +36,40 @@ class StringsTest {
     private val english = texts(MikeStrings.of(Language.ENGLISH))
     private val hebrew = texts(MikeStrings.of(Language.HEBREW))
 
-    /** Product and model names, and key names: the same in both languages, and Latin in Hebrew. */
-    private val latinAllowed = Regex(
-        "\\b(Mike|Codex|Claude|Ctrl|Shift|Alt|Esc|Enter|Tab|Space|Backspace|Delete|Home|End|PgUp|PgDn|F[0-9]{1,2}|[A-Z])\\b",
-    )
+    /**
+     * The product and key names the Hebrew strings really use, one by one: the same in both
+     * languages, and Latin in Hebrew. A group whose Hebrew needs another name adds it here;
+     * anything else in Latin letters goes through `Bidi.ltr`.
+     */
+    private val latinNames = listOf("Mike")
+    private val latinAllowed = Regex("\\b(" + latinNames.joinToString("|") { Regex.escape(it) } + ")\\b")
+
+    @Test
+    fun `the Latin allow-list lets through its names and nothing else`() {
+        assertEquals("", latinAllowed.replace("Mike", ""))
+        assertEquals(" A", latinAllowed.replace("Mike A", ""))
+        assertEquals("X", latinAllowed.replace("X", ""))
+        assertEquals("Mikes", latinAllowed.replace("Mikes", ""))
+    }
+
+    @Test
+    fun `Hebrew counts say one, the pair and the plural`() {
+        val he = CoreStringsHe
+        assertEquals("צ'אט אחד", he.chats(1))
+        assertEquals("שני צ'אטים", he.chats(2))
+        assertEquals("3 צ'אטים", he.chats(3))
+        assertEquals("שלב אחד", he.steps(1))
+        assertEquals("שני שלבים", he.steps(2))
+        assertEquals("3 שלבים", he.steps(3))
+        assertEquals("11 שלבים", he.steps(11))
+        assertEquals("הודעה אחת", he.messages(1))
+        assertEquals("שתי הודעות", he.messages(2))
+        assertEquals("3 הודעות", he.messages(3))
+        assertEquals("אחד צריך אותך", he.needYou(1))
+        assertEquals("2 צריכים אותך", he.needYou(2))
+        assertEquals("מה שכבר רץ נשאר כפי שהוא.", he.stepsAlreadyRanStay)
+        assertTrue(hebrew.values.none { "צעד" in it })
+    }
 
     @Test
     fun `both languages have the same members`() {

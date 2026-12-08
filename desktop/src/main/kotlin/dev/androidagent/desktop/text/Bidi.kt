@@ -40,11 +40,13 @@ object Bidi {
     /**
      * [text] shortened in the middle to at most [max] characters, with one `…`, keeping both
      * ends (a path keeps its drive and its file name). Never splits a surrogate pair. Text that
-     * fits is returned as it is.
+     * fits is returned as it is. Never throws: a [max] of 0 or less gives an empty string, and
+     * a [max] of 1 gives the text if it is one character long and `…` otherwise.
      */
     fun middle(text: String, max: Int): String {
-        require(max >= 2) { "max must leave room for one character and the ellipsis: $max" }
+        if (max <= 0) return ""
         if (text.length <= max) return text
+        if (max == 1) return ELLIPSIS.toString()
         val room = max - 1
         var headEnd = (room + 1) / 2
         var tailStart = text.length - room / 2

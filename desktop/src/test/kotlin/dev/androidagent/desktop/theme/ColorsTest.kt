@@ -47,7 +47,7 @@ class ColorsTest {
         Triple("line-focus", "#9A9A9A", "#6B6B6B"),
         Triple("text", "#F2F2F2", "#141414"),
         Triple("text-2", "#AAAAAA", "#4F4F4F"),
-        Triple("text-3", "#969696", "#6B6B6B"),
+        Triple("text-3", "#969696", "#616161"),
         Triple("text-faint", "#6C6A64", "#9A9891"),
         Triple("accent", "#83D9CA", "#0F7A6C"),
         Triple("on-accent", "#003731", "#FFFFFF"),
@@ -136,6 +136,22 @@ class ColorsTest {
                 assertTrue("${colors.mode} $fore on $ground is $ratio", ratio >= 3.0)
             }
         }
+    }
+
+    @Test
+    fun `text, text-2 and text-3 reach 4,5 to 1 on every ground a row or a panel can have`() {
+        val grounds = listOf("canvas", "sidebar", "chrome", "surface", "raised", "hover", "selected")
+        val failures = mutableListOf<String>()
+        for (colors in listOf(MikeColors.Dark, MikeColors.Light)) {
+            val t = colors.tokens()
+            for (fore in listOf("text", "text-2", "text-3")) {
+                for (ground in grounds) {
+                    val ratio = contrast(t.getValue(fore), t.getValue(ground))
+                    if (ratio < 4.5) failures += "${colors.mode} $fore on $ground is ${"%.2f".format(ratio)}"
+                }
+            }
+        }
+        assertEquals(emptyList<String>(), failures)
     }
 
     @Test

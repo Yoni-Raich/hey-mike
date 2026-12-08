@@ -851,7 +851,7 @@ used on `raised` menus), and light `line-strong` is dark enough to bound a field
 | `line-focus` | `#9A9A9A` | `#6B6B6B` | Focused field border | 5.8 / 5.3 on field |
 | `text` | `#F2F2F2` | `#141414` | Main text | 18.8 / 18.4 |
 | `text-2` | `#AAAAAA` | `#4F4F4F` | Secondary text | 9.0 / 8.2 |
-| `text-3` | `#969696` | `#6B6B6B` | Hints, times, previews | 6.2 on sidebar, 4.8 on raised / 4.8 on sidebar and surface |
+| `text-3` | `#969696` | `#616161` | Hints, times, previews | 6.2 on sidebar, 4.8 on raised / 5.6 on sidebar and surface, 4.7 on selected |
 | `text-faint` | `#6C6A64` | `#9A9891` | Decoration only, never sole carrier | — |
 | `accent` | `#83D9CA` | `#0F7A6C` | Brand teal: links, focus line of pane, Plan, Done | 12.7 / 5.2 (4.7 on sidebar) |
 | `on-accent` | `#003731` | `#FFFFFF` | Text on accent | |

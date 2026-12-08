@@ -100,6 +100,46 @@ class BidiTest {
     }
 
     @Test
+    fun `a full stop after code at the end of a Hebrew line sits at the line's left end`() {
+        val text = "את השינויים שלחתי עם " + Bidi.ltr("git push") + "."
+        val layout = measure(text, LayoutDirection.Rtl)
+
+        val hebrew = layout.box(text.indexOf("עם"), 2)
+        val git = layout.box(text.indexOf("git"), 3)
+        val push = layout.box(text.indexOf("push"), 4)
+        val stop = layout.box(text.lastIndexOf('.'), 1)
+
+        assertTrue("the code reads left to right: git $git, push $push", git.right <= push.left)
+        assertTrue("the code $push is not left of the Hebrew $hebrew", push.right <= hebrew.left)
+        assertTrue("the full stop $stop is not left of the code $git", stop.right <= git.left)
+        val leftmost = (0 until text.length).map { layout.getBoundingBox(it) }.filter { it.width > 0f }.minOf { it.left }
+        assertEquals("the full stop is not at the line's left end", leftmost, stop.left, 0.5f)
+    }
+
+    @Test
+    fun `a percentage and a number in a Hebrew line keep the Hebrew word order`() {
+        val text = "הורדו 42% מתוך 3 קבצים"
+        val layout = measure(text, LayoutDirection.Rtl)
+
+        val downloaded = layout.box(text.indexOf("הורדו"), 5)
+        val four = layout.box(text.indexOf("4"), 1)
+        val two = layout.box(text.indexOf("2"), 1)
+        val percent = layout.box(text.indexOf("%"), 1)
+        val outOf = layout.box(text.indexOf("מתוך"), 4)
+        val three = layout.box(text.indexOf("3"), 1)
+        val files = layout.box(text.indexOf("קבצים"), 5)
+
+        // `42%` is one unit: the digits left to right, the sign on the number's right.
+        assertTrue("4 $four is not left of 2 $two", four.right <= two.left)
+        assertTrue("% $percent is not right of 42 $two", two.right <= percent.left)
+        // The words in the Hebrew order, from the right.
+        assertTrue("42% is not left of the first word", percent.right <= downloaded.left)
+        assertTrue("מתוך is not left of 42%", outOf.right <= four.left)
+        assertTrue("3 is not left of מתוך", three.right <= outOf.left)
+        assertTrue("קבצים is not left of 3", files.right <= three.left)
+    }
+
+    @Test
     fun `an English title in a Hebrew window starts at the right edge but reads left to right`() {
         val title = Bidi.auto("Release v0.9.0")
 
@@ -175,6 +215,17 @@ class BidiTest {
 
         assertEquals("C:\\short", Bidi.middle("C:\\short", 24))
         assertEquals(path, Bidi.middle(path, path.length))
+    }
+
+    @Test
+    fun `middle never throws on a small max`() {
+        assertEquals("", Bidi.middle("abc", 0))
+        assertEquals("", Bidi.middle("abc", -3))
+        assertEquals("", Bidi.middle("", 0))
+        assertEquals("a", Bidi.middle("a", 1))
+        assertEquals("…", Bidi.middle("ab", 1))
+        assertEquals("…", Bidi.middle("😀", 1))
+        assertEquals("", Bidi.middle("", 1))
     }
 
     @Test

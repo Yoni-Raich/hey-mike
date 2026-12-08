@@ -207,7 +207,7 @@ class MikeColors(
             lineFocus = rgb(0x6B6B6B),
             text = rgb(0x141414),
             text2 = rgb(0x4F4F4F),
-            text3 = rgb(0x6B6B6B),
+            text3 = rgb(0x616161),
             textFaint = rgb(0x9A9891),
             accent = rgb(0x0F7A6C),
             onAccent = rgb(0xFFFFFF),

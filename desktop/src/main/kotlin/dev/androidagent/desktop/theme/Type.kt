@@ -52,7 +52,10 @@ object MikeType {
     /** 14/20, 400: interface text. */
     val body = style(14.sp, 20.sp, FontWeight.W400)
 
-    /** 14/20, 500: list titles (the body row's own note). */
+    /**
+     * 14/20, 500: list titles (the body row's own note).
+     * An addition, not a row of DESIGN §10.2: the weight-500 title of a chat-list row.
+     */
     val listTitle = style(14.sp, 20.sp, FontWeight.W500)
 
     /** 13/18, 500: buttons, chips, tabs. */
@@ -70,7 +73,10 @@ object MikeType {
     /** 12/18 mono: output, diffs. */
     val codeSm = style(12.sp, 18.sp, FontWeight.W400, MikeFonts.mono)
 
-    /** The smallest and largest message text size the settings offer (DESIGN §4.6). */
+    /**
+     * The smallest and largest message text size the settings offer (DESIGN §4.6).
+     * An addition, not a row of DESIGN §10.2: the range of the message-size setting, in sp.
+     */
     val messageSizes = 14..17
 
     /** An overline is upper case in Latin script, and not in Hebrew (DESIGN §10.2). */

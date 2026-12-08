@@ -265,7 +265,7 @@ object CoreStringsHe : CoreStrings {
     override val waitingForYourAnswer = "ממתין לתשובה שלך"
     override val stopNotConfirmed = "העצירה לא אושרה"
     override val stoppedByYou = "נעצר לבקשתך."
-    override val stepsAlreadyRanStay = "צעדים שכבר רצו נשארים כמו שהם."
+    override val stepsAlreadyRanStay = "מה שכבר רץ נשאר כפי שהוא."
 
     override val now = "עכשיו"
     override val dayNames = listOf("יום ב׳", "יום ג׳", "יום ד׳", "יום ה׳", "יום ו׳", "שבת", "יום א׳")
@@ -281,8 +281,9 @@ object CoreStringsHe : CoreStrings {
     override fun thousands(amount: String) = "$amount אלף"
     override fun millions(amount: String) = "$amount מיליון"
 
-    override fun chats(n: Int) = if (n == 1) "צ'אט אחד" else "$n צ'אטים"
-    override fun steps(n: Int) = if (n == 1) "צעד אחד" else "$n צעדים"
-    override fun messages(n: Int) = if (n == 1) "הודעה אחת" else "$n הודעות"
-    override fun needYou(n: Int) = if (n == 1) "1 צריך אותך" else "$n צריכים אותך"
+    // One and two in words, by the noun's gender (שני for masculine, שתי for feminine).
+    override fun chats(n: Int) = when (n) { 1 -> "צ'אט אחד"; 2 -> "שני צ'אטים"; else -> "$n צ'אטים" }
+    override fun steps(n: Int) = when (n) { 1 -> "שלב אחד"; 2 -> "שני שלבים"; else -> "$n שלבים" }
+    override fun messages(n: Int) = when (n) { 1 -> "הודעה אחת"; 2 -> "שתי הודעות"; else -> "$n הודעות" }
+    override fun needYou(n: Int) = if (n == 1) "אחד צריך אותך" else "$n צריכים אותך"
 }
