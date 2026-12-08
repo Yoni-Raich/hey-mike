@@ -83,14 +83,16 @@ class ChatContextTest {
         for ((chat, full) in listOf("a" to true, "b" to false)) {
             val store = Store(work())
             val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
-            val coordinator = AgentCoordinator(scope, ChatEngine(), store, Tools(), Overlay(), fullAccess = { it == "a" })
+            val engine = ChatEngine()
+            val coordinator = AgentCoordinator(scope, engine, store, Tools(), Overlay(), fullAccess = { it == "a" })
             coordinator.send(chat, "Work")
             runCurrent()
             scope.cancel()
-            val opened = store.traces.single { it["type"]?.jsonPrimitive?.content == "thread_opened" }
-            assertEquals("thread-$chat", opened["threadId"]?.jsonPrimitive?.content)
-            assertEquals(if (chat == "a") "CODEX" else "CLAUDE", opened["engine"]?.jsonPrimitive?.content)
-            assertEquals(full, opened["fullAccess"]?.jsonPrimitive?.boolean)
+            // On the turn's first entry: the value the engine was given.
+            val turn = store.traces.single { it["type"]?.jsonPrimitive?.content == "user" }
+            assertEquals("Work", turn["text"]?.jsonPrimitive?.content)
+            assertEquals(full, turn["fullAccess"]?.jsonPrimitive?.boolean)
+            assertEquals(full, engine.chats.single().fullAccess)
         }
     }
 
