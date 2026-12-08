@@ -289,6 +289,9 @@ class AgentRuns(
 
     override fun steer(sessionId: String, prompt: String) { slotFor(sessionId)?.steer(prompt) }
 
+    /** That chat's run's [AgentCoordinator.trySteer]; false for a chat with no run. */
+    override suspend fun trySteer(sessionId: String, prompt: String): Boolean = slotFor(sessionId)?.trySteer(sessionId, prompt) ?: false
+
     /** Delegated steering is not a human answer to a child's pending gate. */
     fun canMessageChild(sessionId: String): Boolean = synchronized(this) {
         slotFor(sessionId)?.acceptsAgentMessage() ?: true

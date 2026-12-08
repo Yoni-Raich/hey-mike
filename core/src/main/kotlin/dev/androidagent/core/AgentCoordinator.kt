@@ -218,6 +218,8 @@ class AgentCoordinator(
     override fun canStart(): Boolean = availableState.value && !state.value.active
     override fun phaseOf(sessionId: String): RunPhase? = state.value.takeIf { it.active && it.sessionId == sessionId }?.phase
     override fun steer(sessionId: String, prompt: String) { if (phaseOf(sessionId) != null) steer(prompt) }
+    /** [trySteer] for [sessionId]'s run only: false when this coordinator runs another chat or none. */
+    override suspend fun trySteer(sessionId: String, prompt: String): Boolean = trySteerRun(prompt, sessionId)
 
     override fun send(
         sessionId: String,
@@ -860,6 +862,81 @@ class AgentCoordinator(
 
     fun steer(prompt: String) = steer(prompt, userReply = true)
 
+    /**
+     * Steer the current run and say whether the engine took it. True only when
+     * the run was current and could take a steer, `engine.steer` returned, and
+     * the steered user message was appended to the chat ([onSteered] has then
+     * been called with its id). False, with nothing written to the chat, when
+     * there is no run, it is starting, stopping or ended, the turn changed, or
+     * the engine threw.
+     *
+     * Unlike [steer], typed text is never taken as the answer to a waiting
+     * approval or question: the caller decides that before steering.
+     *
+     * Answers within [TRY_STEER_BOUND_MS] of waiting for the engine, false when
+     * that passes. The engine may still take the text after that; nothing is
+     * then written to the chat, so a caller that tries again may deliver it
+     * twice, never lose it. Once the engine has taken it, the answer waits for
+     * the message to be written to the store.
+     */
+    suspend fun trySteer(prompt: String): Boolean = trySteerRun(prompt, onlyFor = null)
+
+    /** [trySteer]; with [onlyFor], false unless the run is that chat's, checked in the same lock that reads the turn. */
+    private suspend fun trySteerRun(prompt: String, onlyFor: String?): Boolean {
+        if (prompt.isBlank()) return false
+        val request = synchronized(lifecycleLock) {
+            val current = state.value
+            val currentThread = thread
+            val currentTurn = turn
+            if (!current.active || current.phase == RunPhase.STARTING || current.phase == RunPhase.STOPPING ||
+                currentThread.isNullOrBlank() || currentTurn.isNullOrBlank()) return false
+            if (onlyFor != null && current.sessionId != onlyFor) return false
+            SteerRequest(epoch.get(), current.sessionId ?: return false, currentThread, currentTurn, prompt)
+        }
+        val sessionId = request.sessionId!!
+        // Whoever sets it first decides: the steer, to write its message, or the
+        // caller, to answer false. A steer that loses writes nothing.
+        val decided = AtomicBoolean(false)
+        val answer = CompletableDeferred<Boolean>()
+        val job = launchControl {
+            try {
+                if (!isCurrentTurn(request.token, request.threadId, request.turnId)) return@launchControl
+                engine.steer(request.threadId, request.turnId, request.prompt)
+                val write = synchronized(lifecycleLock) {
+                    isCurrentTurnLocked(request.token, request.threadId, request.turnId) && decided.compareAndSet(false, true)
+                }
+                if (!write) return@launchControl
+                // Taken: the message is written even if a stop comes now.
+                withContext(NonCancellable) {
+                    val steered = message(sessionId, "user", request.prompt)
+                    val written = runCatching { sessions.append(steered) }.isSuccess
+                    if (written) {
+                        runCatching { onSteered(sessionId, steered.id) }
+                        trace(sessionId, "user", buildJsonObject { put("text", request.prompt); put("source", "steer") })
+                    }
+                    answer.complete(written)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // The engine refused it: nothing is written, not even a system line.
+            }
+        }
+        job.invokeOnCompletion { answer.complete(false) }
+        val inTime = try {
+            withTimeoutOrNull(TRY_STEER_BOUND_MS) { answer.await() }
+        } catch (cancelled: CancellationException) {
+            // The caller gave up: unless the steer already won, it now never writes.
+            decided.compareAndSet(false, true)
+            throw cancelled
+        }
+        if (inTime != null) return inTime
+        // The bound passed. Unless the steer won just now, it never writes.
+        if (decided.compareAndSet(false, true)) return false
+        // It won: the engine took the text and its message is being written.
+        return answer.await()
+    }
+
     internal fun steerAgentMessage(prompt: String) = steer(prompt, userReply = false)
 
     private fun steer(prompt: String, userReply: Boolean) {
@@ -888,8 +965,9 @@ class AgentCoordinator(
                     request.sessionId?.let {
                         val steered = message(it, "user", request.prompt)
                         sessions.append(steered)
+                        // The message is in the store: report it even if a stop comes now.
+                        withContext(NonCancellable) { runCatching { onSteered(it, steered.id) } }
                         trace(it, "user", buildJsonObject { put("text", request.prompt); put("source", "steer") })
-                        runCatching { onSteered(it, steered.id) }.onFailure { failure -> if (failure is CancellationException) throw failure }
                     }
                 }
             } catch (error: Exception) {
@@ -2780,6 +2858,8 @@ class AgentCoordinator(
         const val STOP_FORCED = "Stopped; what the last step did is not known"
         /** How long [forceStop] waits for the engine to end its process. */
         const val FORCE_WAIT_MS = 2_000L
+        /** The longest [trySteer] waits for the engine before it answers false. */
+        const val TRY_STEER_BOUND_MS = 5_000L
 
         /** Reads of the screen that do not count as control, but whose handles the next tap uses. */
         private val SCREEN_READS = setOf("read_ui", "screenshot")
