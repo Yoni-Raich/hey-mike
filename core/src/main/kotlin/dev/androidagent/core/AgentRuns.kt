@@ -43,6 +43,8 @@ interface TurnRunner {
     /** The phase of [sessionId]'s run, or null when that chat is not running. */
     fun phaseOf(sessionId: String): RunPhase?
     fun steer(sessionId: String, prompt: String)
+    /** Steer and say whether the engine took it. False: nothing was delivered and nothing was written to the chat. */
+    suspend fun trySteer(sessionId: String, prompt: String): Boolean { steer(sessionId, prompt); return true }
     /**
      * Start [turn] as a new run of its chat, never as steering input. False
      * when that chat is already running or no run can start, so the caller can

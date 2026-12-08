@@ -34,6 +34,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 /** Per-chat holds, editing a waiting turn and sending one now. */
@@ -148,11 +149,16 @@ class SessionRunQueueHoldTest {
         rig.runner.busy = true
         rig.queue.enqueue(QueuedTurn(sessionId = "A", prompt = "a1"))
         rig.queue.enqueue(QueuedTurn(sessionId = "B", prompt = "b1"))
+        // C has no queued turn: holdAll leaves it free.
         rig.queue.holdAll(QueueHold.STOPPED)
         assertEquals(mapOf("A" to QueueHold.STOPPED, "B" to QueueHold.STOPPED), rig.queue.holds.value)
         rig.runner.busy = false
         rig.runner.freed.emit(Unit); advanceUntilIdle()
         assertTrue(rig.runner.started.isEmpty())
+        rig.queue.enqueue(QueuedTurn(sessionId = "C", prompt = "c1"))
+        advanceUntilIdle()
+        assertEquals(listOf("c1"), rig.runner.started)
+        assertTrue("C" !in rig.queue.holds.value)
         rig.close()
     }
 
@@ -246,13 +252,222 @@ class SessionRunQueueHoldTest {
 
     @Test fun aNewTurnForAHeldChatJoinsTheHold() = runTest {
         val rig = Rig(this)
+        rig.runner.busy = true
+        rig.queue.enqueue(QueuedTurn(sessionId = "A", prompt = "a1"))
+        rig.queue.hold("A", QueueHold.STOPPED)
+        rig.runner.busy = false
+        rig.queue.enqueue(QueuedTurn(sessionId = "A", prompt = "a2"))
+        rig.runner.freed.emit(Unit); advanceUntilIdle()
+        assertTrue(rig.runner.started.isEmpty())
+        assertEquals(listOf("a1", "a2"), rig.queue.turns.value.map { it.prompt })
+        assertEquals(mapOf("A" to QueueHold.STOPPED), rig.queue.holds.value)
+        rig.close()
+    }
+
+    @Test fun editToBlankTextIsRefusedUnlessTheTurnHasImages() = runTest {
+        val rig = Rig(this)
+        rig.runner.running += "A"
+        val text = QueuedTurn(sessionId = "A", prompt = "old")
+        val image = QueuedTurn(sessionId = "A", prompt = "look", imagePaths = listOf("/tmp/a.png"))
+        rig.queue.enqueue(text)
+        rig.queue.enqueue(image)
+        advanceUntilIdle()
+        try {
+            rig.queue.edit(text.id, "  ")
+            fail("Blank text must be refused")
+        } catch (expected: IllegalStateException) {
+            assertEquals("Type a message to queue.", expected.message)
+        }
+        assertEquals(text, rig.queue.turns.value[0])
+        assertTrue(rig.queue.edit(image.id, ""))
+        assertEquals("", rig.queue.turns.value[1].prompt)
+        rig.close()
+    }
+
+    @Test fun anUnconfirmedSteerLeavesTheTurnQueuedInPlace() = runTest {
+        val runner = SteerRunner(takes = false)
+        val rig = Rig(this, runner = runner)
+        runner.running += "A"
+        rig.queue.hold("A", QueueHold.STOPPED)
+        val turns = listOf("1", "2", "3").map { QueuedTurn(sessionId = "A", prompt = it) }
+        turns.forEach { rig.queue.enqueue(it) }
+        advanceUntilIdle()
+        assertEquals(SessionRunQueue.SentNow.CANNOT_NOW, rig.queue.sendNow(turns[2].id))
+        assertEquals(listOf("3"), runner.tried)
+        assertEquals(turns, rig.queue.turns.value)
+        assertEquals(mapOf("A" to QueueHold.STOPPED), rig.queue.holds.value)
+        rig.close()
+    }
+
+    @Test fun aConfirmedSteerRemovesTheTurn() = runTest {
+        val runner = SteerRunner(takes = true)
+        val rig = Rig(this, runner = runner)
+        runner.running += "A"
+        val turn = QueuedTurn(sessionId = "A", prompt = "steer me")
+        rig.queue.enqueue(turn)
+        advanceUntilIdle()
+        assertEquals(SessionRunQueue.SentNow.STEERED, rig.queue.sendNow(turn.id))
+        assertEquals(listOf("steer me"), runner.tried)
+        assertTrue(rig.queue.turns.value.isEmpty())
+        rig.close()
+    }
+
+    @Test fun sendNowNeverSteersAppContextOrALiveGuardedTurn() = runTest {
+        val rig = Rig(this)
+        rig.runner.running += "A"
+        val context = QueuedTurn(sessionId = "A", prompt = "context", agentContext = true)
+        val guarded = QueuedTurn(sessionId = "A", prompt = "guarded", requiresLiveGuard = true, dispatchGuard = { true })
+        rig.queue.enqueue(context)
+        rig.queue.enqueue(guarded)
+        advanceUntilIdle()
+        assertEquals(SessionRunQueue.SentNow.CANNOT_NOW, rig.queue.sendNow(context.id))
+        assertEquals(SessionRunQueue.SentNow.CANNOT_NOW, rig.queue.sendNow(guarded.id))
+        assertTrue(rig.runner.steered.isEmpty())
+        assertEquals(listOf("context", "guarded"), rig.queue.turns.value.map { it.prompt })
+        rig.close()
+    }
+
+    @Test fun holdDoesNothingWithoutTheSwitch() = runTest {
+        val rig = Rig(this, holdPerChat = false)
         advanceUntilIdle()
         rig.queue.hold("A", QueueHold.STOPPED)
+        rig.queue.holdAll(QueueHold.STOPPED)
         rig.queue.enqueue(QueuedTurn(sessionId = "A", prompt = "a1"))
+        advanceUntilIdle()
+        assertEquals(listOf("a1"), rig.runner.started)
+        assertTrue(rig.queue.holds.value.isEmpty())
+        rig.close()
+    }
+
+    @Test fun aHoldPlacedBeforeTheLoadFinishesKeepsItsReason() = runTest {
+        val rig = Rig(this, saved = savedTurns())
+        rig.queue.hold("A", QueueHold.STOPPED)
+        advanceUntilIdle()
+        assertEquals(mapOf("A" to QueueHold.STOPPED, "B" to QueueHold.RESTARTED), rig.queue.holds.value)
+        assertTrue(rig.runner.started.isEmpty())
+        rig.close()
+    }
+
+    @Test fun theHoldEndsWhenTheLastTurnExpires() = runTest {
+        var now = 0L
+        val rig = Rig(this, clock = { now })
+        rig.runner.busy = true
+        rig.queue.enqueue(QueuedTurn(sessionId = "A", prompt = "a1", validUntil = 100))
+        rig.queue.hold("A", QueueHold.STOPPED)
+        advanceUntilIdle()
+        now = 200
+        rig.runner.busy = false
         rig.runner.freed.emit(Unit); advanceUntilIdle()
+        assertTrue(rig.queue.turns.value.isEmpty())
+        assertTrue(rig.queue.holds.value.isEmpty())
+        assertTrue(rig.runner.started.isEmpty())
+        rig.close()
+    }
+
+    @Test fun theHoldEndsOnCancelSession() = runTest {
+        val rig = Rig(this)
+        advanceUntilIdle()
+        rig.queue.hold("A", QueueHold.STOPPED)
+        rig.queue.hold("B", QueueHold.STOPPED)
+        rig.queue.enqueue(QueuedTurn(sessionId = "A", prompt = "a1"))
+        rig.queue.enqueue(QueuedTurn(sessionId = "A", prompt = "a2"))
+        rig.queue.enqueue(QueuedTurn(sessionId = "B", prompt = "b1"))
+        advanceUntilIdle()
+        rig.queue.cancelSession("A")
+        assertEquals(mapOf("B" to QueueHold.STOPPED), rig.queue.holds.value)
+        rig.close()
+    }
+
+    @Test fun sendNowStartsATurnUnderTheGlobalPause() = runTest {
+        val rig = Rig(this, holdPerChat = false)
+        rig.runner.busy = true
+        rig.queue.enqueue(QueuedTurn(sessionId = "A", prompt = "a1"))
+        val b = QueuedTurn(sessionId = "B", prompt = "b1")
+        rig.queue.enqueue(b)
+        rig.queue.pause()
+        rig.runner.busy = false
+        rig.runner.freed.emit(Unit); advanceUntilIdle()
+        assertTrue(rig.runner.started.isEmpty())
+        assertEquals(SessionRunQueue.SentNow.STARTED, rig.queue.sendNow(b.id))
+        advanceUntilIdle()
+        assertEquals(listOf("b1"), rig.runner.started)
+        assertEquals(listOf("a1"), rig.queue.turns.value.map { it.prompt })
+        assertTrue(rig.queue.paused.value)
+        rig.close()
+    }
+
+    @Test fun sendNowWithNoFreeRunStartsTheTurnWhenOneFrees() = runTest {
+        val rig = Rig(this)
+        rig.runner.busy = true
+        val first = QueuedTurn(sessionId = "A", prompt = "a1")
+        val second = QueuedTurn(sessionId = "A", prompt = "a2")
+        rig.queue.enqueue(first)
+        rig.queue.enqueue(second)
+        rig.queue.hold("A", QueueHold.STOPPED)
+        advanceUntilIdle()
+        assertEquals(SessionRunQueue.SentNow.STARTED, rig.queue.sendNow(second.id))
+        advanceUntilIdle()
+        assertTrue(rig.runner.started.isEmpty())
+        assertEquals(listOf("a2", "a1"), rig.queue.turns.value.map { it.prompt })
+        assertTrue(rig.queue.holds.value.isEmpty())
+        rig.runner.busy = false
+        rig.runner.freed.emit(Unit); advanceUntilIdle()
+        assertEquals(listOf("a2"), rig.runner.started)
+        rig.close()
+    }
+
+    @Test fun aHoldPlacedWhileDispatchChoosesTheTurnIsKept() = runTest {
+        val rig = Rig(this)
+        advanceUntilIdle()
+        // Lands after dispatch read the holds and before it takes the turn out.
+        rig.runner.onPhase = { id -> if (id == "A") rig.queue.hold("A", QueueHold.STOPPED) }
+        rig.queue.enqueue(QueuedTurn(sessionId = "A", prompt = "a1"))
+        advanceUntilIdle()
+        assertEquals(listOf("a1"), rig.runner.started)
+        assertEquals(mapOf("A" to QueueHold.STOPPED), rig.queue.holds.value)
+        rig.close()
+    }
+
+    @Test fun aHoldPlacedWhileTheStoreWritesTheDequeueIsKept() = runTest {
+        val rig = Rig(this)
+        advanceUntilIdle()
+        // The turn is out on disk but not yet in memory: holdAll still sees it.
+        rig.store.onSave = { turns -> if (turns.isEmpty()) rig.queue.holdAll(QueueHold.STOPPED) }
+        rig.queue.enqueue(QueuedTurn(sessionId = "A", prompt = "a1"))
+        advanceUntilIdle()
+        assertEquals(listOf("a1"), rig.runner.started)
+        assertEquals(mapOf("A" to QueueHold.STOPPED), rig.queue.holds.value)
+        rig.close()
+    }
+
+    @Test fun aTurnOutForAStartStillCountsAsQueuedAndAFailedStartStaysHeld() = runTest {
+        val rig = Rig(this)
+        advanceUntilIdle()
+        var releasedInFlight: Boolean? = null
+        rig.runner.onStart = { turn ->
+            rig.queue.hold(turn.sessionId, QueueHold.STOPPED)
+            releasedInFlight = rig.queue.releaseIfEmpty(turn.sessionId)
+            false
+        }
+        rig.queue.enqueue(QueuedTurn(sessionId = "A", prompt = "a1"))
+        advanceUntilIdle()
+        assertEquals(false, releasedInFlight)
         assertTrue(rig.runner.started.isEmpty())
         assertEquals(listOf("a1"), rig.queue.turns.value.map { it.prompt })
         assertEquals(mapOf("A" to QueueHold.STOPPED), rig.queue.holds.value)
+        rig.runner.freed.emit(Unit); advanceUntilIdle()
+        assertTrue(rig.runner.started.isEmpty())
+        rig.close()
+    }
+
+    @Test fun holdAllDuringAStartHoldsTheTurnInFlight() = runTest {
+        val rig = Rig(this)
+        advanceUntilIdle()
+        rig.runner.onStart = { rig.queue.holdAll(QueueHold.STOPPED); false }
+        rig.queue.enqueue(QueuedTurn(sessionId = "A", prompt = "a1"))
+        advanceUntilIdle()
+        assertEquals(mapOf("A" to QueueHold.STOPPED), rig.queue.holds.value)
+        assertEquals(listOf("a1"), rig.queue.turns.value.map { it.prompt })
         rig.close()
     }
 
@@ -262,31 +477,49 @@ class SessionRunQueueHoldTest {
         QueuedTurn(sessionId = "A", prompt = "a2"),
     )
 
-    private class Rig(test: TestScope, saved: List<QueuedTurn> = emptyList(), holdPerChat: Boolean = true) {
+    private class Rig(
+        test: TestScope,
+        saved: List<QueuedTurn> = emptyList(),
+        holdPerChat: Boolean = true,
+        val runner: Runner = Runner(),
+        clock: () -> Long = { 0L },
+    ) {
         val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(test.testScheduler))
-        val runner = Runner()
         val store = Store(saved)
         val queue = if (holdPerChat) {
-            SessionRunQueue(scope, runner, store, holdPerChat = true)
+            SessionRunQueue(scope, runner, store, clock = clock, holdPerChat = true)
         } else {
-            SessionRunQueue(scope, runner, store)
+            SessionRunQueue(scope, runner, store, clock = clock)
         }
         fun close() = scope.cancel()
     }
 
-    /** Runs any number of chats at once; [busy] makes every run slot taken. */
-    private class Runner : TurnRunner {
+    /**
+     * Runs any number of chats at once; [busy] makes every run slot taken.
+     * Does not override [TurnRunner.trySteer], so it steers as every runner
+     * does today. [onPhase] and [onStart] act at those moments of a dispatch;
+     * [onStart] answering false refuses the start. Each hook acts once.
+     */
+    private open class Runner : TurnRunner {
         override val freed = MutableSharedFlow<Unit>()
         val running = mutableSetOf<String>()
         var busy = false
         var phase = RunPhase.THINKING
+        var onPhase: ((String) -> Unit)? = null
+        var onStart: ((QueuedTurn) -> Boolean)? = null
         val started = mutableListOf<String>()
         val turns = mutableListOf<QueuedTurn>()
         val steered = mutableListOf<String>()
         override fun canStart() = !busy
-        override fun phaseOf(sessionId: String): RunPhase? = if (sessionId in running) phase else null
+        override fun phaseOf(sessionId: String): RunPhase? {
+            onPhase?.let { onPhase = null; it(sessionId) }
+            return if (sessionId in running) phase else null
+        }
         override fun steer(sessionId: String, prompt: String) { steered += prompt }
         override fun start(turn: QueuedTurn): Boolean {
+            val hook = onStart
+            onStart = null
+            if (hook?.invoke(turn) == false) return false
             if (busy || turn.sessionId in running) return false
             started += turn.prompt
             turns += turn
@@ -299,11 +532,26 @@ class SessionRunQueueHoldTest {
         ) { started += prompt }
     }
 
+    /** A runner that says whether the engine took a steer. */
+    private class SteerRunner(private val takes: Boolean) : Runner() {
+        val tried = mutableListOf<String>()
+        override suspend fun trySteer(sessionId: String, prompt: String): Boolean {
+            tried += prompt
+            return takes
+        }
+    }
+
     private class Store(saved: List<QueuedTurn>) : SessionStore {
         private var queued = saved
+        var onSave: ((List<QueuedTurn>) -> Unit)? = null
         override suspend fun loadQueuedTurns() = queued
-        override suspend fun saveQueuedTurns(turns: List<QueuedTurn>) { queued = turns }
-        override val sessions = MutableStateFlow(listOf(ChatSession("A", "A", 0, 0), ChatSession("B", "B", 0, 0)))
+        override suspend fun saveQueuedTurns(turns: List<QueuedTurn>) {
+            onSave?.invoke(turns)
+            queued = turns
+        }
+        override val sessions = MutableStateFlow(
+            listOf(ChatSession("A", "A", 0, 0), ChatSession("B", "B", 0, 0), ChatSession("C", "C", 0, 0)),
+        )
         override suspend fun createSession(engine: EngineKind) = sessions.value.first()
         override suspend fun getSession(id: String) = sessions.value.firstOrNull { it.id == id }
         override fun messages(sessionId: String) = flowOf(emptyList<ChatMessage>())
