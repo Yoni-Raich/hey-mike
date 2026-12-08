@@ -355,6 +355,18 @@ Not proven by documentation, to be proven in task E1 or by QA, and written in th
 - That the jpackage launcher sets the system property `jpackage.app-path` to the launcher `.exe`.
 - That clicking a balloon of `TrayIcon.displayMessage` on Windows 11 fires the icon's `ActionListener`.
 
+Settled by task E1 (2026-12-08, packaging JDK `C:\Program Files\Java\jdk-26`, commit `f424ea47`):
+- **WiX comes by itself.** The plugin's root-project tasks `downloadWix` and `unzipWix` put WiX 3.11 into
+  `<checkout>\build\wix311` (104 MB, under the ignored `build/`); nothing is installed. `createDistributable`
+  took 40 s (first run, WiX included), `packageMsi` 82 s, `releaseMsi` after it 17 s.
+- **A per-user MSI installs into `%LOCALAPPDATA%\Mike`** (MSI `Directory` table: `INSTALLDIR` = `Mike` under
+  `LocalAppDataFolder`; no `ALLUSERS`; summary Word Count 10 = compressed, no elevation). The Start-menu entry
+  goes into `Programs\<menuGroup>`; with no `menuGroup` jpackage names that folder `Unknown`, so the build sets
+  `menuGroup = "Hey Mike"`. A desktop shortcut `Mike` is made.
+- **`jpackage.app-path` is set** to the launcher: `…\app\Mike\Mike.exe`. The launcher `Mike.exe` starts a
+  second `Mike.exe` that holds the JVM and the window; the first stays as a small parent while the app runs.
+- Sizes: the distributable folder 192,392,865 bytes in 229 files; the MSI 120,595,020 bytes.
+
 ## §7 Windows APIs and values
 
 All registry access is `HKEY_CURRENT_USER` only. jna-platform: `com.sun.jna.platform.win32.Advapi32Util`
@@ -398,7 +410,9 @@ The runtime must hold the module `jdk.accessibility`. Proven only by a screen-re
 - `C:\Program Files\Android\Android Studio\jbr`: JetBrains Runtime **21.0.10**, has `jlink.exe`, **no
   `jpackage.exe`**. It is the `JAVA_HOME` every build uses.
 - `C:\Program Files\Java\jdk-26` (Oracle JDK 26, `C:\Program Files\Java\latest` points to it): has `jlink.exe`
-  and **`jpackage.exe`**. The default `java` on `PATH` is 26.
+  and **`jpackage.exe`**. The default `java` on `PATH` is 26. It is Oracle's build: its `LICENSE` and
+  `legal\java.base\LICENSE` are the **Oracle No-Fee Terms and Conditions**, not GPL v2 with the Classpath
+  Exception, so a runtime image jlinked from it carries Oracle's terms (task E1; see §12).
 - No WiX toolset under `C:\Program Files (x86)`.
 - Gradle 8.9 (wrapper). The main checkout is under a Hebrew path: never build or package there.
 - CI (`.github/workflows/android.yml`): one job `check`, `ubuntu-latest`, Temurin 17, one Gradle line (copied
@@ -480,7 +494,7 @@ gaps):
 | JSch (`com.github.mwiede:jsch` 2.28.7, through `:remote`) | BSD-style (JSch licence) | `third_party/licenses/jsch-BSD.txt` (new) |
 | Bouncy Castle (if on the runtime classpath) | MIT | `third_party/licenses/bouncy-castle-1.86-MIT.txt` (exists) |
 | Heebo, JetBrains Mono | SIL OFL 1.1 | `desktop/src/main/resources/fonts/OFL-*.txt` (exist) |
-| The Java runtime jpackage bundles | GPL v2 with the Classpath Exception | the runtime's own `legal\` folder |
+| The Java runtime jpackage bundles | GPL v2 with the Classpath Exception for an OpenJDK build; the Oracle No-Fee Terms for an Oracle JDK build such as this machine's JDK 26 (§8) | the runtime's own `legal\` folder |
 | Codex app-server | Apache 2.0, downloaded at run time, not bundled | `third_party/licenses/openai-codex-app-server-0.159.2-Apache-2.0.txt` (exists) |
 | Claude Code | not bundled, not downloaded | — |
 
