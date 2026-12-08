@@ -8,5 +8,6 @@ dependencies {
     signature("com.toasttab.android:gummy-bears-api-30:0.16.0@signature")
     api(project(":core"))
     api(project(":remote"))
+    api(project(":text-rules"))
     testImplementation("junit:junit:4.13.2")
 }
