@@ -61,6 +61,34 @@ object MikeType {
     /** 13/18, 500: buttons, chips, tabs. */
     val label = style(13.sp, 18.sp, FontWeight.W500)
 
+    /**
+     * 12.5/18, 500: chips, small buttons, segments (mockup `.chip`, `.btn.sm`, `.seg span`).
+     * An addition, not a row of DESIGN §10.2 (facts §3.5: font 12.5 is not in the type scale).
+     */
+    val labelSm = style(12.5.sp, 18.sp, FontWeight.W500)
+
+    /**
+     * 13.5/18, 400: menu items (mockup `.mi`).
+     * An addition, not a row of DESIGN §10.2.
+     */
+    val menuItem = style(13.5.sp, 18.sp, FontWeight.W400)
+
+    /**
+     * 12.5/18, 400: the note under a setting (mockup settings rows).
+     * An addition, not a row of DESIGN §10.2.
+     */
+    val note = style(12.5.sp, 18.sp, FontWeight.W400)
+
+    /**
+     * 11/16, 500: a key cap (mockup `kbd`). An addition, not a row of DESIGN §10.2.
+     */
+    val keyCap = style(11.sp, 16.sp, FontWeight.W500)
+
+    /**
+     * 10.5/14, 600: a key cap inside a button (mockup `.k`). An addition, not a row of DESIGN §10.2.
+     */
+    val keyCapSm = style(10.5.sp, 14.sp, FontWeight.W600)
+
     /** 12/16, 400: a row's second line, times, notes. */
     val caption = style(12.sp, 16.sp, FontWeight.W400)
 

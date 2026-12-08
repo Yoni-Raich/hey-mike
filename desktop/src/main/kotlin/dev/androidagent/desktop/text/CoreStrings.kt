@@ -91,6 +91,16 @@ interface CoreStrings {
     /** The design's own sentence after a stop; the only place the word "undone" may appear. */
     val stepsAlreadyRanStay: String
 
+    // The names of the status glyphs (DESIGN §4.1, §12), for screen readers.
+    val glyphNeedsApproval: String
+    val glyphQuestionWaiting: String
+    val glyphPanelWaiting: String
+    val glyphLimitReached: String
+    val glyphQueueHeld: String
+    val glyphWaitingForReset: String
+    val glyphDoneUnread: String
+    val glyphUnknown: String
+
     // Times, for `Formats`.
     val now: String
 
@@ -185,6 +195,15 @@ object CoreStringsEn : CoreStrings {
     override val stoppedByYou = "Stopped by you."
     override val stepsAlreadyRanStay = "Steps that already ran are not undone."
 
+    override val glyphNeedsApproval = "Needs approval"
+    override val glyphQuestionWaiting = "Question waiting"
+    override val glyphPanelWaiting = "Panel waiting"
+    override val glyphLimitReached = "Usage limit reached"
+    override val glyphQueueHeld = "Queue held"
+    override val glyphWaitingForReset = "Waiting for the limit to reset"
+    override val glyphDoneUnread = "Done, not read yet"
+    override val glyphUnknown = "Unknown status"
+
     override val now = "now"
     override val dayNames = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
     override val monthNames = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -266,6 +285,15 @@ object CoreStringsHe : CoreStrings {
     override val stopNotConfirmed = "העצירה לא אושרה"
     override val stoppedByYou = "נעצר לבקשתך."
     override val stepsAlreadyRanStay = "מה שכבר רץ נשאר כפי שהוא."
+
+    override val glyphNeedsApproval = "ממתין לאישור"
+    override val glyphQuestionWaiting = "שאלה ממתינה"
+    override val glyphPanelWaiting = "חלונית ממתינה"
+    override val glyphLimitReached = "הגיע למגבלת השימוש"
+    override val glyphQueueHeld = "התור בהמתנה"
+    override val glyphWaitingForReset = "ממתין לאיפוס המגבלה"
+    override val glyphDoneUnread = "הושלם, עדיין לא נקרא"
+    override val glyphUnknown = "מצב לא ידוע"
 
     override val now = "עכשיו"
     override val dayNames = listOf("יום ב׳", "יום ג׳", "יום ד׳", "יום ה׳", "יום ו׳", "שבת", "יום א׳")

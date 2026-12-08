@@ -144,6 +144,15 @@ class MikeColors(
     override fun toString(): String = "MikeColors($mode)"
 
     companion object {
+        /** Mockup `.btn.dis`: a disabled control is drawn at this opacity. */
+        const val disabledAlpha = 0.45f
+
+        /** Mockup glyphs: the faint full ring under a working or stopping arc. */
+        const val arcTrackAlpha = 0.25f
+
+        /** Mockup `.k`: a key cap inside a button. */
+        const val keyCapInButtonAlpha = 0.75f
+
         val Dark = MikeColors(
             mode = ThemeMode.DARK,
             canvas = rgb(0x000000),

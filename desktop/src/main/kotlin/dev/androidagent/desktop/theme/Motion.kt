@@ -65,6 +65,12 @@ object MikeMotion {
     /** The orb settles after this long idle. */
     const val orbSettle = 1500
 
+    /** In-app toasts stay this long (DESIGN §4.8). */
+    const val toast = 5000
+
+    /** The pointer rests this long on a control before its tooltip shows. Not in the design. */
+    const val tooltipDelay = 600
+
     val standard: Easing = FastOutSlowInEasing
     val decelerate: Easing = LinearOutSlowInEasing
     val accelerate: Easing = FastOutLinearInEasing
