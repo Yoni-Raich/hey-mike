@@ -82,6 +82,8 @@ class DesktopEnvironmentTest {
         "ANTHROPIC_BASE_URL" to "secret",
         "ANTHROPIC_MODEL" to "secret",
         "CLAUDE_CODE_OAUTH_TOKEN" to "secret",
+        "CLAUDE_CODE_OAUTH_REFRESH_TOKEN" to "secret",
+        "CLAUDE_CODE_OAUTH_SCOPES" to "secret",
         "CLAUDE_CODE_USE_BEDROCK" to "secret",
         "CLAUDE_CODE_ENTRYPOINT" to "secret",
     )

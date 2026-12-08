@@ -41,6 +41,9 @@ class ClaudeEnvScrubTest {
         assertTrue(ClaudeEnvScrub.isScrubbed("anthropic_api_key"))
         assertTrue(ClaudeEnvScrub.isScrubbed("ANTHROPIC_CUSTOM_HEADERS"))
         assertTrue(ClaudeEnvScrub.isScrubbed("CLAUDE_CODE_ENTRYPOINT"))
+        assertTrue(ClaudeEnvScrub.isScrubbed("CLAUDE_CODE_OAUTH_REFRESH_TOKEN"))
+        assertTrue(ClaudeEnvScrub.isScrubbed("CLAUDE_CODE_OAUTH_SCOPES"))
+        assertTrue(ClaudeEnvScrub.isScrubbed("claude_code_oauth_refresh_token"))
         listOf("PATH", "HOME", "MCP_TIMEOUT", "ENABLE_TOOL_SEARCH", "CLAUDE_CONFIG_DIR").forEach {
             assertFalse(it, ClaudeEnvScrub.isScrubbed(it))
         }
@@ -55,6 +58,8 @@ class ClaudeEnvScrubTest {
                 "ANTHROPIC_BASE_URL",
                 "ANTHROPIC_CUSTOM_HEADERS",
                 "CLAUDE_CODE_OAUTH_TOKEN",
+                "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
+                "CLAUDE_CODE_OAUTH_SCOPES",
                 "CLAUDE_CODE_ENTRYPOINT",
             ),
             ClaudeEnvScrub.SCRUBBED_KEYS,

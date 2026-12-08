@@ -25,13 +25,18 @@ package dev.androidagent.core
  * `claude`. Sign-in is only ever the user's own, inside `claude`.
  */
 object ClaudeEnvScrub {
-    /** Exact keys removed from the child env (compliance rule 5, plus header and entrypoint spoofing). */
+    /**
+     * Exact keys removed from the child env (compliance rule 5, plus header and entrypoint spoofing). The refresh
+     * token and its scopes make `claude auth login` sign in with a token instead of the user's own browser sign-in.
+     */
     val SCRUBBED_KEYS: Set<String> = setOf(
         "ANTHROPIC_API_KEY",
         "ANTHROPIC_AUTH_TOKEN",
         "ANTHROPIC_BASE_URL",
         "ANTHROPIC_CUSTOM_HEADERS",
         "CLAUDE_CODE_OAUTH_TOKEN",
+        "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
+        "CLAUDE_CODE_OAUTH_SCOPES",
         "CLAUDE_CODE_ENTRYPOINT",
     )
 
