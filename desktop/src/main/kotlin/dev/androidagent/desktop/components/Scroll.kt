@@ -60,11 +60,14 @@ fun ScrollArea(
 ) {
     Box(modifier) {
         Column(Modifier.verticalScroll(state), content = content)
-        VerticalScrollbar(
-            rememberScrollbarAdapter(state),
-            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(MikeDimens.scrollbarInset),
-            style = mikeScrollbarStyle(),
-        )
+        // In a box of the area's own size, so the bar never makes the area taller than its content.
+        Box(Modifier.matchParentSize()) {
+            VerticalScrollbar(
+                rememberScrollbarAdapter(state),
+                modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(MikeDimens.scrollbarInset),
+                style = mikeScrollbarStyle(),
+            )
+        }
     }
 }
 
@@ -79,12 +82,14 @@ fun LazyScrollArea(
 ) {
     Box(modifier) {
         LazyColumn(state = state, contentPadding = contentPadding, reverseLayout = reverseLayout, content = content)
-        VerticalScrollbar(
-            rememberScrollbarAdapter(state),
-            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(MikeDimens.scrollbarInset),
-            reverseLayout = reverseLayout,
-            style = mikeScrollbarStyle(),
-        )
+        Box(Modifier.matchParentSize()) {
+            VerticalScrollbar(
+                rememberScrollbarAdapter(state),
+                modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(MikeDimens.scrollbarInset),
+                reverseLayout = reverseLayout,
+                style = mikeScrollbarStyle(),
+            )
+        }
     }
 }
 
