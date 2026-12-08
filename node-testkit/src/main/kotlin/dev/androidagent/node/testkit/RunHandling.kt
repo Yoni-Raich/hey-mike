@@ -75,12 +75,17 @@ internal fun ScriptedNode.submit(intent: Submit): IntentResult {
     }
     when (if (intent.delivery == Delivery.AUTO) chat.composer.delivery else intent.delivery) {
         Delivery.QUEUE -> {
+            // A turn queued while a stop is under way joins the hold that stop puts on the queue.
+            val holds = chat.queueHeld || chat.run.stage == RunStage.STOPPING
             val item = QueuedItem(
                 id = nextId("queued"), chatId = intent.chatId, text = intent.text, attachments = chat.staged,
                 engine = chat.selection.engine, model = chat.selection.model, effort = chat.selection.effort,
-                planMode = chat.planMode, held = chat.queueHeld,
+                planMode = chat.planMode, held = holds,
             )
-            updateChat(intent.chatId, create = false) { it.copy(queued = it.queued + item, staged = emptyList(), draft = it.draft.copy(text = "")) }
+            updateChat(intent.chatId, create = false) { current ->
+                val next = current.copy(queued = current.queued + item, staged = emptyList(), draft = current.draft.copy(text = ""))
+                if (holds && !current.queueHeld) held(next) else next
+            }
         }
         Delivery.STEER -> sendMessage(intent.chatId, intent.text, steered = true)
         Delivery.SEND -> {
@@ -152,12 +157,23 @@ internal fun ScriptedNode.sendNextQueued(chatId: String) {
     val item = chat.queued.firstOrNull() ?: return
     sendItem(chatId, item, steered = false)
     startAutoReply(chatId, item.text)
+    applyPickIfFree(chatId)
+}
+
+/**
+ * A pick that waits for the chat to be free applies once it is: no live run and an empty
+ * queue. For when the queue empties with no run left to end, so no run's end applies it.
+ * Runs under the lock.
+ */
+private fun ScriptedNode.applyPickIfFree(chatId: String) {
+    val chat = chatFlows[chatId]?.value ?: return
+    if (applyWaitingPick(chat) != chat) updateChat(chatId, create = false) { applyWaitingPick(it) }
 }
 
 private fun ScriptedNode.sendItem(chatId: String, item: QueuedItem, steered: Boolean) {
     updateChat(chatId, create = false) { chat ->
         val message = message(MessageRole.USER, item.text, item.attachments, steered)
-        unheldIfEmpty(chat.copy(queued = chat.queued - item, messages = chat.messages + message))
+        unheldIfEmpty(chat.copy(queued = chat.queued.filterNot { it.id == item.id }, messages = chat.messages + message))
             .summarized { it.copy(blank = false, lastActivityAt = message.createdAt) }
     }
 }
@@ -165,14 +181,13 @@ private fun ScriptedNode.sendItem(chatId: String, item: QueuedItem, steered: Boo
 internal fun ScriptedNode.sendQueuedNow(intent: SendQueuedNow): IntentResult {
     val chat = current(intent.chatId)
     val item = chat.queued.firstOrNull { it.id == intent.itemId } ?: return noSuchTurn(intent)
-    when {
-        chat.run.live && Delivery.STEER in chat.composer.choices -> sendItem(intent.chatId, item, steered = true)
-        !chat.run.live -> {
-            sendItem(intent.chatId, item, steered = false)
-            startAutoReply(intent.chatId, item.text)
-        }
-        else -> return refused(intent, RefusalCode.CONFLICT, "This run cannot take that turn now.")
-    }
+    val steer = chat.run.live && Delivery.STEER in chat.composer.choices
+    if (chat.run.live && !steer) return refused(intent, RefusalCode.CONFLICT, "This run cannot take that turn now.")
+    // Sending a turn now ends the chat's hold: the user has decided.
+    updateChat(intent.chatId, create = false) { unheld(it) }
+    sendItem(intent.chatId, item, steered = steer)
+    if (!steer) startAutoReply(intent.chatId, item.text)
+    applyPickIfFree(intent.chatId)
     return accepted(intent)
 }
 
@@ -243,14 +258,17 @@ internal fun ScriptedNode.settleChat(chatId: String, by: PlayingRun?) {
     }
 }
 
-/** End the stopping run of [chatId] with [result] and hold its queue. Runs under the lock. */
+/**
+ * End the stopping run of [chatId] with [result] and hold its queue. A stop that ends
+ * `UNCERTAIN` (a force stop) was not confirmed, so `stopConfirmed` is false. Runs under the lock.
+ */
 internal fun ScriptedNode.endStop(chatId: String, result: RunResult, by: PlayingRun?) {
     val run = playing.remove(chatId)
     updateChat(chatId, create = false) { chat ->
         val ended = runEnded(chat, RunStage.IDLE, result, "Stopped")
         val held = ended.queued.isNotEmpty()
         val next = ended.copy(
-            run = ended.run.copy(stopConfirmed = true),
+            run = ended.run.copy(stopConfirmed = result == RunResult.STOPPED),
             queued = ended.queued.map { it.copy(held = held) },
             queueHeld = held,
             queueHoldReason = QueueHoldReason.STOPPED.takeIf { held },
@@ -260,9 +278,15 @@ internal fun ScriptedNode.endStop(chatId: String, result: RunResult, by: Playing
     if (run != null && run !== by) run.job.cancel()
 }
 
+/** The chat stopping. A stop holds the queued turns from the moment it is asked for, not only when it ends. */
 private fun ScriptedNode.stopping(chat: ChatState): ChatState {
     val run = chat.run.copy(stage = RunStage.STOPPING, status = "Stopping", tool = null, approval = null, question = null, panel = null)
-    return withStatus(chat.copy(run = run, composer = chat.composer.stopping()), ChatStatus.STOPPING)
+    val holding = if (chat.queued.isEmpty()) {
+        chat
+    } else {
+        chat.copy(queued = chat.queued.map { it.copy(held = true) }, queueHeld = true, queueHoldReason = QueueHoldReason.STOPPED)
+    }
+    return withStatus(holding.copy(run = run, composer = chat.composer.stopping()), ChatStatus.STOPPING)
 }
 
 // ---- Cards ----

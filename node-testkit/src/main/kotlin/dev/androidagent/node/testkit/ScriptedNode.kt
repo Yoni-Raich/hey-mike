@@ -83,15 +83,18 @@ import java.io.File
  *   value is `Refused(INVALID)`; an intent about a chat that does not exist
  *   `Refused(NOT_FOUND)`.
  * - Runs. A run starts as `STARTING`, offering `QUEUE` only; the script's first step makes it
- *   `WORKING`. `StopChat` makes a live run `STOPPING`; new tool work of its script does not
- *   start. When the stop finishes the run ends `STOPPED`, the queue is held (`QUEUE_HELD`
- *   while it holds items), or, with [stopConfirms] false, the chat is left
+ *   `WORKING`. `StopChat` makes a live run `STOPPING` and holds its queued turns at once
+ *   (`STOPPED`; a turn queued while it stops joins the hold); new tool work of its script
+ *   does not start. When the stop finishes the run ends `STOPPED` with its queue held
+ *   (`QUEUE_HELD` while it holds items), or, with [stopConfirms] false, the chat is left
  *   `STOP_UNCONFIRMED`. `CheckStop` ends an unconfirmed stop once [stopConfirms] is true;
- *   `ForceStop` ends a stopping run as `UNCERTAIN`. A stop is found by the run's stage and
- *   its `stopConfirmed` mark, never by the status, which an earlier status can hide. A stop
- *   of a chat with no live run changes nothing; `StopAll` stops every live run and holds the
- *   queue of every chat that has queued items, idle ones included. When any run ends, a
- *   pending model pick becomes the current one.
+ *   `ForceStop` ends a stopping run as `UNCERTAIN` with `stopConfirmed` false. A stop is
+ *   found by the run's stage and its `stopConfirmed` mark, never by the status, which an
+ *   earlier status can hide. A stop of a chat with no live run changes nothing; `StopAll`
+ *   stops every live run and holds the queue of every chat that has queued items, idle ones
+ *   included. A hold ends on `ResumeQueue`, on `SendQueuedNow`, or when the queue empties.
+ *   When a run ends, a pending model pick becomes the current one, unless it waits for a
+ *   queue that is not empty; such a pick applies once the chat is free and its queue empty.
  * - Statuses follow the contract's precedence: a card, a held queue, or a helper in
  *   `helpers` that waits for the user can hide the run's own status; `fromHelper` is true
  *   when a helper's need is what shows. A chat has at most one pending settle; [settle],
@@ -102,20 +105,20 @@ import java.io.File
  *   renames (`Refused(INVALID)` with no name). Otherwise it follows `composer.delivery`
  *   for AUTO: SEND appends a user message, STEER one marked `steered`, QUEUE adds a queued
  *   item. A refused `Submit` puts its text in the draft, raising `draft.version`, when the
- *   draft is empty. With [autoReply] and an active [scope], a SEND, and the first queued item
- *   when a run completes or `ResumeQueue` frees an idle chat's queue, start the script
- *   [autoReply] returns.
+ *   draft is empty or still holds that text. With [autoReply] and an active [scope], a SEND,
+ *   and the first queued item when a run completes or `ResumeQueue` frees an idle chat's
+ *   queue, start the script [autoReply] returns.
  * - `AnswerApproval`, `AnswerQuestion` and `AnswerPanel` clear the card. With a playing
  *   script, the script goes on, and a DENY appends a note and ends the run as `DONE`: a deny
  *   also ends a waiting script. Without one, the run ends: `DONE` with `unread = false`, or
  *   `STOPPED` after a DENY.
  * - Chats: `CreateChat` adds a blank chat with the node's default permission and answers its
  *   id; `DeleteChat` removes it (`Refused(BUSY)` with a live run); `CloseBlankChat` removes
- *   a blank chat only. `SetChatFolder` works before the first message, or when the folder is
- *   missing. `PickModel` and `PickEffort` for the chat's engine apply at once; for another
- *   engine, while the chat runs or has queued turns, they set the pending pick with
- *   `waitsForIdle`, which applies when the chat is free and its queue empty. `Compact`
- *   marks the chat compacting until it settles (`Refused(BUSY)` with a live run). The other
+ *   a blank chat and is accepted with no change for any other. `SetChatFolder` works before
+ *   the first message, or when the folder is missing. `PickModel` and `PickEffort` for the
+ *   chat's engine apply at once; for another engine, while the chat runs or has queued
+ *   turns, they set the pending pick with `waitsForIdle`, which applies when the chat is
+ *   free and its queue empty. `Compact` marks the chat compacting until it settles (`Refused(BUSY)` with a live run). The other
  *   chat intents change the matching field; `StageFiles` stages each path as
  *   `attachments/<name>` and makes [localFile] answer it; `PostStatusNote` appends a note.
  * - Limits need a `limit.stop` (else `Refused(CONFLICT)`) and a target in `limit.options`

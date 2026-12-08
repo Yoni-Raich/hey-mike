@@ -385,9 +385,14 @@ private fun ScriptedNode.pick(intent: ChatIntent, change: (PendingPickView) -> P
     }
 }
 
-/** A refused Submit gives its text back as the draft, a text the node sets, unless the user has typed something since. Runs under the lock. */
+/**
+ * A refused Submit gives its text back as the draft, a text the node sets, so its version goes
+ * up: when the draft is empty, and when it still holds the text that was sent (the UI saved it,
+ * then sent it). Something else the user typed since is theirs and stays. Runs under the lock.
+ */
 private fun ScriptedNode.restoreDraft(intent: Submit) {
-    if (intent.text.isBlank() || current(intent.chatId).draft.text.isNotBlank()) return
+    val draft = current(intent.chatId).draft.text
+    if (intent.text.isBlank() || (draft.isNotBlank() && draft != intent.text)) return
     updateChat(intent.chatId, create = false) { it.copy(draft = Draft(text = intent.text, version = it.draft.version + 1)) }
 }
 
