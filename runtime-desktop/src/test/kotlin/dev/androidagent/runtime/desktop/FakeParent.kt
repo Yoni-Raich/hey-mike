@@ -26,7 +26,7 @@ import kotlin.system.exitProcess
  * A stand-in for Mike itself: a JVM that starts a [FakeChild] through [EngineProcesses].
  *
  * Modes, by first argument:
- * - `hold <file>`: start `FakeChild tree <file>` and sleep forever.
+ * - `hold <file>`: start `FakeChild tree <file>`, sleep for [FakeChild.LIFE_MILLIS], exit.
  * - `window <file>`: start `FakeChild window <file>`, wait for it, exit.
  */
 object FakeParent {
@@ -36,7 +36,7 @@ object FakeParent {
         when (args[0]) {
             "hold" -> {
                 EngineProcesses.start(FakeChild.command("tree", args[1]), here, System.getenv())
-                Thread.sleep(Long.MAX_VALUE)
+                Thread.sleep(FakeChild.LIFE_MILLIS)
             }
             "window" -> {
                 val child = EngineProcesses.start(FakeChild.command("window", args[1]), here, System.getenv())

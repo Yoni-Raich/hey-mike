@@ -93,11 +93,14 @@ class DesktopPathsTest {
     fun `chat ids`() {
         assertEquals("0f8fad5b-d9cb-469f-a165-70867728950e", DesktopPaths.requireChatId("0f8fad5b-d9cb-469f-a165-70867728950e"))
         assertEquals("a_b-1", DesktopPaths.requireChatId("a_b-1"))
-        for (bad in listOf("", "..", "a/b", "a\\b", "a b", "-a", "a".repeat(65), "con:")) {
+        val deviceNames = listOf("con", "NUL", "com1", "Lpt9", "PRN", "aux", "aux.txt")
+        for (bad in listOf("", "..", "a/b", "a\\b", "a b", "-a", "a".repeat(65), "con:") + deviceNames) {
             val error = assertThrows(IllegalArgumentException::class.java) { DesktopPaths.requireChatId(bad) }
             assertEquals("Unexpected chat id", error.message)
         }
         assertEquals("a".repeat(64), DesktopPaths.requireChatId("a".repeat(64)))
+        // Only the exact device names: longer ids that start with one are fine.
+        for (good in listOf("con1", "nul-chat", "com10", "console")) assertEquals(good, DesktopPaths.requireChatId(good))
         assertThrows(IllegalArgumentException::class.java) { DesktopPaths(temp.root).claudeChat("..") }
     }
 }

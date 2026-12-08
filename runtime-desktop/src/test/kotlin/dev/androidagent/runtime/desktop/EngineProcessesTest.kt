@@ -37,12 +37,12 @@ class EngineProcessesTest {
 
     /** Everything a test started; [cleanUp] ends it even when the test failed. */
     private val started = mutableListOf<Process>()
-    private val pids = mutableListOf<Long>()
+    private val trees = TreeFiles()
 
     @After
     fun cleanUp() {
         for (process in started) runCatching { process.destroyForcibly() }
-        for (pid in pids) ProcessHandle.of(pid).ifPresent { runCatching { it.destroyForcibly() } }
+        trees.forceAll()
         for (process in started) runCatching { process.waitFor(5, TimeUnit.SECONDS) }
     }
 
@@ -51,18 +51,8 @@ class EngineProcessesTest {
     private fun start(vararg args: String, directory: File = temp.root, environment: Map<String, String> = env): Process =
         EngineProcesses.start(FakeChild.command(*args), directory, environment).also { started += it }
 
-    /** Waits for the two pids a `tree` child writes, and remembers them for [cleanUp]. */
-    private fun treePids(file: File): List<Long> {
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
-        while (System.nanoTime() < deadline) {
-            if (file.isFile) {
-                val read = file.readLines().filter { it.isNotBlank() }.map { it.trim().toLong() }
-                if (read.size == 2) return read.also { pids += it }
-            }
-            Thread.sleep(50)
-        }
-        throw AssertionError("No pids in $file")
-    }
+    /** Waits for the two processes a `tree` child writes, and remembers them for [cleanUp]. */
+    private fun treePids(file: File): List<ProcessHandle> = trees.read(file)
 
     private fun waitForFile(file: File): String {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
@@ -73,13 +63,7 @@ class EngineProcessesTest {
         throw AssertionError("No file $file")
     }
 
-    private fun alive(pid: Long): Boolean = ProcessHandle.of(pid).map { it.isAlive }.orElse(false)
-
-    private fun assertAllGone(pids: List<Long>) {
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
-        while (System.nanoTime() < deadline && pids.any(::alive)) Thread.sleep(50)
-        assertEquals("still alive", emptyList<Long>(), pids.filter(::alive))
-    }
+    private fun assertAllGone(handles: List<ProcessHandle>) = TreeFiles.assertAllGone(handles)
 
     @Test(timeout = 60_000)
     fun `a child talks over its pipes`() {
@@ -95,7 +79,10 @@ class EngineProcessesTest {
 
     @Test(timeout = 60_000)
     fun `arguments arrive exactly`() {
-        val arguments = listOf("a b", "שלום עולם", "quote\"inside", "back\\slash\\", "", "%PATH%", "a&b|c")
+        val arguments = listOf(
+            "a b", "שלום עולם", "quote\"inside", "back\\slash\\", "", "%PATH%", "a&b|c",
+            "a b\\", "tab\there", "x\\\"y", "\"q\"", """{"a":"b c","d":"e\\f"}""",
+        )
         val out = File(temp.root, "args.txt")
         val child = start("args", out.path, *arguments.toTypedArray())
         assertTrue(child.waitFor(30, TimeUnit.SECONDS))
@@ -208,6 +195,17 @@ class EngineProcessesTest {
         assertTrue(parent.waitFor(30, TimeUnit.SECONDS))
         assertEquals(0, parent.exitValue())
         assertEquals("false", out.readText())
+    }
+
+    @Test(timeout = 60_000)
+    fun `a script is refused`() {
+        for (name in listOf("claude.cmd", "run.BAT", "x.Cmd", "y.bat.", "z.cmd ")) {
+            val script = File(temp.root, name)
+            val error = assertThrows(IllegalArgumentException::class.java) {
+                EngineProcesses.start(listOf(script.path, "x"), temp.root, env)
+            }
+            assertEquals("Mike starts only real programs, never a script: ${script.name}", error.message)
+        }
     }
 
     @Test(timeout = 60_000)

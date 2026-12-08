@@ -75,11 +75,18 @@ internal class TreeProcess(private val root: Process, private val tree: ProcessT
 
 /**
  * A tree known only from `ProcessHandle.descendants()`: used where there is no Job Object. A watcher remembers
- * the root's descendants while the root runs, so that what is left when the root exits by itself can be ended;
- * a process started and orphaned between two looks, or started after [end] took its snapshot, escapes.
+ * the root's descendants while the root runs, so that what is left when the root exits by itself can be ended.
  *
- * With [taskkill] (Windows, when a job could not be used), [end] also runs `taskkill /PID <root> /T /F` while
- * the root is alive.
+ * A look is one scan of the process table (`root.descendants()`): measured at 25 to 60 ms of CPU with 400 to
+ * 500 processes on Windows, less on Linux. The watcher looks, then pauses 50 ms during the root's first 5 s and
+ * 500 ms after that: on Windows about 9 looks a second early and 2 a second later, that is about half a core for
+ * the first 5 s and about a tenth of a core after. So a process escapes when it is started and orphaned (its
+ * parent exits) within one look plus one pause: up to about 110 ms early and about 560 ms later. A process
+ * remembered once is kept after its parent exits, but the children it starts after that are not seen. [end]
+ * takes one more look first; a process started after that look escapes.
+ *
+ * With [taskkill] (Windows, when a job could not be used), [end] also starts `taskkill /PID <root> /T /F` while
+ * the root is alive. [runTool] must only start the tool, not wait for it, so that [end] returns promptly.
  */
 internal class SnapshotTree(
     private val root: Process,
@@ -87,6 +94,11 @@ internal class SnapshotTree(
     private val runTool: (List<String>) -> Unit,
 ) : ProcessTree {
     private val known: MutableSet<ProcessHandle> = ConcurrentHashMap.newKeySet()
+
+    /** Process-table scans so far, one per look: for tests of the watcher's cost. */
+    @Volatile
+    internal var looks: Int = 0
+        private set
 
     init {
         remember()
@@ -98,9 +110,9 @@ internal class SnapshotTree(
         try {
             while (root.isAlive) {
                 remember()
-                // A process starts its own children mostly right after it starts: look often then.
+                // A process starts its own children mostly right after it starts: look more often then.
                 val early = System.nanoTime() - started < TimeUnit.SECONDS.toNanos(EARLY_SECONDS)
-                root.waitFor(if (early) EARLY_WATCH_MILLIS else WATCH_MILLIS, TimeUnit.MILLISECONDS)
+                root.waitFor(if (early) EARLY_PAUSE_MILLIS else PAUSE_MILLIS, TimeUnit.MILLISECONDS)
             }
         } catch (_: InterruptedException) {
             return
@@ -108,10 +120,12 @@ internal class SnapshotTree(
         endKnown(force = true)
     }
 
+    /** One look: one scan of the process table. */
+    @Synchronized
     private fun remember() {
+        looks++
         runCatching {
             root.descendants().forEach { known.add(it) }
-            known.toList().forEach { handle -> handle.descendants().forEach { known.add(it) } }
             known.removeIf { !it.isAlive }
         }
     }
@@ -133,7 +147,7 @@ internal class SnapshotTree(
 
     private companion object {
         const val EARLY_SECONDS = 5L
-        const val EARLY_WATCH_MILLIS = 10L
-        const val WATCH_MILLIS = 50L
+        const val EARLY_PAUSE_MILLIS = 50L
+        const val PAUSE_MILLIS = 500L
     }
 }

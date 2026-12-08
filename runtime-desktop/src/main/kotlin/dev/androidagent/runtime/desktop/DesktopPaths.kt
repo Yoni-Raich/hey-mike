@@ -72,9 +72,18 @@ class DesktopPaths(val root: File) {
             return DesktopPaths(root)
         }
 
-        /** Returns [chatId] when it matches `[A-Za-z0-9][A-Za-z0-9_-]{0,63}`, else throws IllegalArgumentException("Unexpected chat id"). */
+        /** Names Windows reserves for devices, in any letter case and with any extension: no folder can have them. */
+        private val DEVICE_NAMES: Set<String> =
+            setOf("CON", "PRN", "AUX", "NUL") + (1..9).flatMap { listOf("COM$it", "LPT$it") }
+
+        /**
+         * Returns [chatId] when it matches `[A-Za-z0-9][A-Za-z0-9_-]{0,63}` and is not a Windows device name
+         * (`CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9`, `LPT1` to `LPT9`, any letter case), else throws
+         * IllegalArgumentException("Unexpected chat id").
+         */
         fun requireChatId(chatId: String): String {
             require(CHAT_ID.matches(chatId)) { "Unexpected chat id" }
+            require(chatId.substringBefore('.').uppercase(Locale.ROOT) !in DEVICE_NAMES) { "Unexpected chat id" }
             return chatId
         }
 

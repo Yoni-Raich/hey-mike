@@ -50,7 +50,6 @@ internal object WindowsJobs {
      * when JNA is loaded for the first time. Never throws.
      */
     fun newJob(): NewJob = try {
-        Kernel32.INSTANCE // Loaded now, not in the gap after the start.
         val job = api.CreateJobObjectW(null, null)
         if (job == null) {
             NewJob(null, "CreateJobObject failed with error ${Native.getLastError()}")
@@ -59,6 +58,7 @@ internal object WindowsJobs {
             limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
             limits.write()
             if (api.SetInformationJobObject(job, JOB_OBJECT_EXTENDED_LIMIT_INFORMATION, limits.pointer, limits.size())) {
+                warmUp(job)
                 NewJob(job, null)
             } else {
                 val error = Native.getLastError()
@@ -68,7 +68,20 @@ internal object WindowsJobs {
         }
     } catch (e: Throwable) {
         if (e is VirtualMachineError) throw e
-        NewJob(null, "Job Objects are not available: ${e.javaClass.simpleName}")
+        NewJob(null, "Job Objects are not available: ${e.javaClass.simpleName}: ${e.message}")
+    }
+
+    /**
+     * One harmless call of each function [attach] uses after the start, so that JNA's first-call setup of each is
+     * paid now, before the child exists: this JVM's own process is opened and closed, and a null process is
+     * offered to [job], which Windows refuses.
+     */
+    private fun warmUp(job: WinNT.HANDLE) {
+        val kernel32 = Kernel32.INSTANCE
+        kernel32.OpenProcess(WinNT.PROCESS_QUERY_LIMITED_INFORMATION, false, kernel32.GetCurrentProcessId())
+            ?.let { kernel32.CloseHandle(it) }
+        api.AssignProcessToJobObject(job, WinNT.HANDLE())
+        Native.getLastError()
     }
 
     /** Closes a job whose process did not start. */
@@ -112,7 +125,7 @@ internal object WindowsJobs {
     }
 
     /** `%SystemRoot%\System32\taskkill.exe`, from the system folder Windows reports rather than the environment. */
-    private fun taskkill(): File? {
+    internal fun taskkill(): File? {
         val buffer = CharArray(MAX_PATH)
         val length = runCatching { api.GetSystemDirectoryW(buffer, buffer.size) }.getOrDefault(0)
         if (length <= 0 || length >= buffer.size) return null

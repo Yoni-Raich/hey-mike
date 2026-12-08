@@ -22,6 +22,7 @@ package dev.androidagent.runtime.desktop
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 /**
  * Starts and ends every engine process Mike runs on a computer.
@@ -38,16 +39,18 @@ import java.util.concurrent.TimeUnit
  * `ProcessBuilder.start()` and the assignment is not in the job and may escape it. When the job cannot be used
  * (it is logged), the tree is ended from a descendants snapshot plus `taskkill /PID <pid> /T /F`.
  *
- * On other systems the tree is ended from `ProcessHandle.descendants()` snapshots, taken when the tree is ended
- * and every 10 ms (50 ms after the first 5 s) while the root runs: a process orphaned between two snapshots
- * escapes, and the last promise does not hold: when this JVM dies, the tree lives on.
+ * On other systems the tree is ended from `ProcessHandle.descendants()` snapshots (see [SnapshotTree] for the
+ * real bound: one process-table scan per look, a look every 50 ms plus the scan's own time during the root's
+ * first 5 s and every 500 ms plus the scan after that): a process started and orphaned between two looks escapes,
+ * and the last promise does not hold: when this JVM dies, the tree lives on.
+ *
+ * Arguments arrive exactly as given, each one, on every system: also empty ones, ones with spaces, tabs, quotes,
+ * trailing backslashes, or an argument that starts and ends with a quote. The one exception is a JVM started with
+ * `-Djdk.lang.Process.allowAmbiguousCommands=false` on Windows, where an argument that starts and ends with a
+ * quote is refused (see [WindowsCommandLine]).
  */
 object EngineProcesses {
     val isWindows: Boolean = System.getProperty("os.name").orEmpty().startsWith("Windows")
-
-    /** True when the JDK quotes Windows arguments itself (see [WindowsCommandLine]). */
-    private val jdkQuotes: Boolean =
-        System.getProperty("jdk.lang.Process.allowAmbiguousCommands", "true").equals("false", ignoreCase = true)
 
     /** Windows pipe handles are inherited by any child started at the same moment: one start at a time. */
     private val startLock = Any()
@@ -56,16 +59,23 @@ object EngineProcesses {
      * Starts [command] in [directory] with exactly [environment]: nothing is inherited beside it.
      * stdin, stdout and stderr are three pipes. No console window appears. Blocking; call it from Dispatchers.IO.
      *
-     * Throws IllegalArgumentException when [environment] holds two names that differ only in letter case (one
-     * name on Windows), and IOException naming the program when it cannot be started.
+     * Throws IllegalArgumentException when the program is a `.cmd` or `.bat` script (this quoting is not safe for
+     * `cmd.exe`) or when [environment] holds two names that differ only in letter case (one name on Windows), and
+     * IOException naming the program when it cannot be started.
      */
     fun start(command: List<String>, directory: File, environment: Map<String, String>): Process {
         require(command.isNotEmpty()) { "No program to start" }
+        val program = File(command.first()).name
+        // Windows ignores trailing dots and spaces in a file name: "x.cmd." is x.cmd.
+        val extension = program.trimEnd('.', ' ').substringAfterLast('.', "").lowercase(Locale.ROOT)
+        require(extension != "cmd" && extension != "bat") {
+            "Mike starts only real programs, never a script: $program"
+        }
         val clashes = environment.keys.groupBy { it.uppercase(Locale.ROOT) }.values.filter { it.size > 1 }
         require(clashes.isEmpty()) {
             "Environment names differ only in letter case: " + clashes.joinToString { it.sorted().joinToString("/") }
         }
-        val builder = ProcessBuilder(if (isWindows) WindowsCommandLine.arguments(command, jdkQuotes) else command)
+        val builder = ProcessBuilder(if (isWindows) WindowsCommandLine.arguments(command, jdkQuotes()) else command)
             .directory(directory)
         builder.environment().apply {
             clear()
@@ -109,14 +119,30 @@ object EngineProcesses {
         if (interrupted) Thread.currentThread().interrupt()
     }
 
-    /** Runs a short system tool (taskkill) to its end, under the start lock, with its output discarded. */
-    private fun runTool(command: List<String>) {
+    /**
+     * True when the JDK quotes Windows arguments itself (see [WindowsCommandLine]). Read on every start, as the
+     * JDK reads it on every start.
+     */
+    private fun jdkQuotes(): Boolean =
+        System.getProperty("jdk.lang.Process.allowAmbiguousCommands", "true").equals("false", ignoreCase = true)
+
+    /**
+     * Starts a short system tool (taskkill) under the start lock, with its output discarded, and returns without
+     * waiting for it: a daemon thread waits and forces it after [TOOL_SECONDS].
+     */
+    internal fun runTool(command: List<String>) {
         val builder = ProcessBuilder(command)
             .redirectOutput(ProcessBuilder.Redirect.DISCARD)
             .redirectError(ProcessBuilder.Redirect.DISCARD)
         val tool = synchronized(startLock) { builder.start() }
         tool.outputStream.close()
-        if (!tool.waitFor(TOOL_SECONDS, TimeUnit.SECONDS)) tool.destroyForcibly()
+        thread(isDaemon = true, name = "engine-tool-${tool.pid()}") {
+            try {
+                if (!tool.waitFor(TOOL_SECONDS, TimeUnit.SECONDS)) tool.destroyForcibly()
+            } catch (_: InterruptedException) {
+                tool.destroyForcibly()
+            }
+        }
     }
 
     private const val TOOL_SECONDS = 10L
