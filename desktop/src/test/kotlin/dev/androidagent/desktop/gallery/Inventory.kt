@@ -91,10 +91,11 @@ object Inventory {
     )
 
     /**
-     * Groups that may have cases but own no id: `theme` (the tokens) and `markdown` (B3, which
-     * draws the reply body of P09 and P14 for `messages`).
+     * Groups that may have cases but own no id: `theme` (the tokens), `markdown` (B3, which
+     * draws the reply body of P09 and P14 for `messages`) and `components` (A5, the shared
+     * components and the overlay layer).
      */
-    val groupsWithoutIds: Set<String> = setOf("theme", "markdown")
+    val groupsWithoutIds: Set<String> = setOf("theme", "markdown", "components")
 
     /** Id to the reason it is not drawn by this plan, from its section "Left for later plans". */
     val leftOut: Map<String, String> = linkedMapOf(

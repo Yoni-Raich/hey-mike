@@ -35,6 +35,8 @@ import dev.androidagent.desktop.gallery.cases.ThemeCases
 object Gallery {
     private val groups: List<List<ScreenCase>> = listOf(
         ThemeCases.all,
+        // components (A5)
+        dev.androidagent.desktop.gallery.cases.ComponentCases.all,
         // shell (A7)
         // list (B1)
         // status (B2)
