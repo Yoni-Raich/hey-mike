@@ -129,6 +129,33 @@ object EngineProcesses {
     }
 
     /**
+     * Waits up to [limitMillis] for [process] (one that [start] returned), reading its output; returns its exit code
+     * and stdout (UTF-8), or null when it did not end in time. stdin is closed first; stderr is read and dropped. A
+     * process that has not ended, also when the wait is interrupted, is ended with its tree before this returns, so
+     * the files it held can be deleted. Blocking.
+     */
+    internal fun runToEnd(process: Process, limitMillis: Long): ToolRun? {
+        val output = ByteArrayOutputStream() // Its methods are synchronized: written by the reader, read here.
+        try {
+            runCatching { process.outputStream.close() }
+            val reader = thread(isDaemon = true, name = "engine-run-output-${process.pid()}") {
+                runCatching { process.inputStream.use { it.copyTo(output) } }
+            }
+            thread(isDaemon = true, name = "engine-run-errors-${process.pid()}") {
+                runCatching { process.errorStream.use { it.copyTo(ByteArrayOutputStream()) } }
+            }
+            if (!process.waitFor(limitMillis, TimeUnit.MILLISECONDS)) return null
+            reader.join(2_000)
+            return ToolRun(process.exitValue(), output.toString(Charsets.UTF_8))
+        } finally {
+            if (process.isAlive) {
+                stop(listOf(process), 0)
+                runCatching { process.waitFor(5, TimeUnit.SECONDS) }
+            }
+        }
+    }
+
+    /**
      * True when the JDK quotes Windows arguments itself (see [WindowsCommandLine]). Read on every start, as the
      * JDK reads it on every start.
      */

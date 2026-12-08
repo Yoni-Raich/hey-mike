@@ -19,6 +19,7 @@
  */
 package dev.androidagent.runtime.desktop
 
+import dev.androidagent.engineclaude.ClaudeCodeVersion
 import dev.androidagent.enginecodex.CodexEngine
 import java.io.File
 import java.util.Locale
@@ -124,5 +125,20 @@ class LiveBinariesTest {
         val left = alive()
         say("app-server processes alive after close: $left")
         assertEquals(emptyList<Long>(), left)
+    }
+
+    /**
+     * Finds the user's own Claude Code and runs `claude.exe --version`, once, and nothing else: no `auth` command,
+     * no chat, no prompt, no update. Nothing of the user's Claude configuration is read.
+     */
+    @Test(timeout = 120_000)
+    fun `the user's claude is found and answers its version`() {
+        assumeTrue(System.getProperty("mike.live") == "true")
+        assumeTrue(EngineProcesses.isWindows)
+        val install = ClaudeLocator().locate()
+        say("claude: ${install?.executable?.path}, version ${install?.version}")
+        assertTrue("no Claude Code found on this computer", install != null)
+        assertTrue(install!!.executable.path, install.executable.name.lowercase(Locale.ROOT).endsWith(".exe"))
+        assertTrue(install.version, ClaudeCodeVersion.isAtLeast(install.version))
     }
 }

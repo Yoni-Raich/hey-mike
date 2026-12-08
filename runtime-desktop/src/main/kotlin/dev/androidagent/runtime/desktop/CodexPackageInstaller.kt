@@ -20,7 +20,6 @@
 package dev.androidagent.runtime.desktop
 
 import dev.androidagent.remote.WindowsHost
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -55,7 +54,6 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
-import kotlin.concurrent.thread
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -504,7 +502,7 @@ class CodexPackageInstaller internal constructor(
                 folder,
                 mapOf("SystemRoot" to systemRoot),
             )
-            val run = finish(process, UNPACK_LIMIT_MILLIS)
+            val run = EngineProcesses.runToEnd(process, UNPACK_LIMIT_MILLIS)
                 ?: throw CodexInstallException("Unpacking Codex failed (tar did not finish).")
             if (run.exitCode != 0) throw CodexInstallException("Unpacking Codex failed (tar exit ${run.exitCode}).")
         }
@@ -523,36 +521,10 @@ class CodexPackageInstaller internal constructor(
             } catch (failure: IOException) {
                 throw CodexInstallException("The downloaded Codex did not start.", failure)
             }
-            val run = finish(process, CHECK_LIMIT_MILLIS)
+            val run = EngineProcesses.runToEnd(process, CHECK_LIMIT_MILLIS)
                 ?: throw CodexInstallException("The downloaded Codex did not start (no answer).")
             if (run.exitCode != 0) throw CodexInstallException("The downloaded Codex did not start (exit ${run.exitCode}).")
             return run.output.trim()
-        }
-
-        /**
-         * Waits up to [limitMillis] for [process], reading its output; returns its exit code and stdout, or null when
-         * it did not end in time. A process that has not ended, also when the wait is interrupted, is ended before
-         * this returns, so the files it held can be deleted.
-         */
-        private fun finish(process: Process, limitMillis: Long): ToolRun? {
-            val output = ByteArrayOutputStream() // Its methods are synchronized: written by the reader, read here.
-            try {
-                runCatching { process.outputStream.close() }
-                val reader = thread(isDaemon = true, name = "codex-install-output") {
-                    runCatching { process.inputStream.use { it.copyTo(output) } }
-                }
-                thread(isDaemon = true, name = "codex-install-errors") {
-                    runCatching { process.errorStream.use { it.copyTo(ByteArrayOutputStream()) } }
-                }
-                if (!process.waitFor(limitMillis, TimeUnit.MILLISECONDS)) return null
-                reader.join(2_000)
-                return ToolRun(process.exitValue(), output.toString(Charsets.UTF_8))
-            } finally {
-                if (process.isAlive) {
-                    EngineProcesses.stop(listOf(process), 0)
-                    runCatching { process.waitFor(5, TimeUnit.SECONDS) }
-                }
-            }
         }
 
         /** The names in [folder]; empty when it cannot be listed. */
@@ -560,7 +532,7 @@ class CodexPackageInstaller internal constructor(
             runCatching { folder.list()?.toList().orEmpty() }.getOrDefault(emptyList())
 
         /** True when [path] is a folder and not a link or junction to one. */
-        private fun isRealFolder(path: Path): Boolean {
+        internal fun isRealFolder(path: Path): Boolean {
             val attributes = try {
                 Files.readAttributes(path, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
             } catch (_: NoSuchFileException) {
