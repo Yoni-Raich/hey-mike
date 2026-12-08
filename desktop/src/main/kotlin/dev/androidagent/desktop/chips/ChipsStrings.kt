@@ -18,24 +18,16 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-package dev.androidagent.desktop
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+package dev.androidagent.desktop.chips
 
-/** Proves the module draws: a Material 3 text on a coloured box. Deleted again in task A7. */
-@Composable
-fun Probe() {
-    MaterialTheme {
-        Box(Modifier.fillMaxSize().background(Color(0xFF2E5AAC)), contentAlignment = Alignment.Center) {
-            Text("Mike שלום", color = Color.White, style = MaterialTheme.typography.headlineMedium)
-        }
-    }
-}
+/**
+ * The texts of the composer chips and their menus (task B8), read through `LocalStrings.current.chips`. A member is
+ * added to the interface and to both objects at once; `StringsTest` checks them. A text with a
+ * number in it is a function. Product names in Latin letters are listed in `text/LatinNames.kt`.
+ */
+interface ChipsStrings
+
+object ChipsStringsEn : ChipsStrings
+
+object ChipsStringsHe : ChipsStrings

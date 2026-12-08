@@ -63,7 +63,6 @@ object Inventory {
      */
     val pending: Set<String> = setOf(
         // shell (A7)
-        "shell",
         // list (B1)
         "list",
         // status (B2)

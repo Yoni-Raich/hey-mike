@@ -37,12 +37,12 @@ class StringsTest {
     private val hebrew = texts(MikeStrings.of(Language.HEBREW))
 
     /**
-     * The product and key names the Hebrew strings really use, one by one: the same in both
-     * languages, and Latin in Hebrew. A group whose Hebrew needs another name adds it here;
-     * anything else in Latin letters goes through `Bidi.ltr`.
+     * The product and technical names written in Latin letters in both languages: the one list
+     * in main code, [LatinNames]. A group whose Hebrew needs another name adds a line there;
+     * anything else in Latin letters goes through `Bidi.ltr`. The longest names come first, so
+     * `Claude Code` is taken whole.
      */
-    private val latinNames = listOf("Mike")
-    private val latinAllowed = Regex("\\b(" + latinNames.joinToString("|") { Regex.escape(it) } + ")\\b")
+    private val latinAllowed = Regex("\\b(" + LatinNames.all.sortedByDescending { it.length }.joinToString("|") { Regex.escape(it) } + ")\\b")
 
     @Test
     fun `the Latin allow-list lets through its names and nothing else`() {
@@ -50,6 +50,19 @@ class StringsTest {
         assertEquals(" A", latinAllowed.replace("Mike A", ""))
         assertEquals("X", latinAllowed.replace("X", ""))
         assertEquals("Mikes", latinAllowed.replace("Mikes", ""))
+        assertEquals(" ו ", latinAllowed.replace("Claude Code ו GitHub", ""))
+        assertEquals("Codes", latinAllowed.replace("Codes", ""))
+        assertEquals(LatinNames.all.size, LatinNames.all.distinct().size)
+    }
+
+    @Test
+    fun `every group of MikeStrings is walked`() {
+        val groups = texts(MikeStrings.of(Language.ENGLISH)).keys.map { it.substringBefore('.') }.toSet()
+        assertTrue("core", "core" in groups)
+        assertTrue("shell", "shell" in groups)
+        // Every group is a member, even while it has no text yet: language, core, shell and the thirteen screen groups.
+        val members = MikeStrings::class.java.methods.filter { it.name.startsWith("get") && it.parameterCount == 0 && it.declaringClass == MikeStrings::class.java }
+        assertEquals(16, members.size)
     }
 
     @Test

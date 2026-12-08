@@ -150,13 +150,18 @@ private class Harness(private val test: DesktopComposeUiTest) : UiTest {
         }
     }
 
-    /** With autoAdvance off, `waitUntil` renders one frame at the current time per failed check. */
+    /**
+     * With autoAdvance off, `waitUntil` renders one frame at the current time per failed check.
+     * Its limit is real time: the first frame of a whole window in a cold JVM can take more than
+     * the default second, so it gets [FRAME_LIMIT_MILLIS].
+     */
     private fun renderFrame() {
         var checked = false
-        test.waitUntil { checked.also { checked = true } }
+        test.waitUntil(timeoutMillis = FRAME_LIMIT_MILLIS) { checked.also { checked = true } }
     }
 
     private companion object {
         const val MAX_FRAMES = 10
+        const val FRAME_LIMIT_MILLIS = 20_000L
     }
 }

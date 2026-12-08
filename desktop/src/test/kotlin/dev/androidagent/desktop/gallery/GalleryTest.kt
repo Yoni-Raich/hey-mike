@@ -95,7 +95,7 @@ class GalleryTest {
     }
 
     @Test
-    fun `every cases object of the gallery is in Gallery all`() {
+    fun `every cases object of the gallery is in Gallery groups`() {
         val root = File(ThemeCases::class.java.protectionDomain.codeSource.location.toURI())
         val dir = File(root, ThemeCases::class.java.packageName.replace('.', '/'))
         assertTrue("the compiled cases are not in a folder: $dir", dir.isDirectory)
@@ -108,8 +108,7 @@ class GalleryTest {
                 ?: return@mapNotNull "$name is not an object"
             val cases = runCatching { type.getMethod("getAll").invoke(instance) as List<*> }.getOrNull()
                 ?: return@mapNotNull "$name has no `val all: List<ScreenCase>`"
-            val missing = cases.filter { case -> Gallery.all.none { it === case } }
-            if (cases.isEmpty() || missing.isNotEmpty()) "$name.all is not in Gallery.all: add its line to Gallery.kt" else null
+            if (Gallery.groups.none { it === instance }) "$name is not in Gallery.groups: add its line to Gallery.kt" else null
         }
         assertEquals(emptyList<String>(), problems)
     }

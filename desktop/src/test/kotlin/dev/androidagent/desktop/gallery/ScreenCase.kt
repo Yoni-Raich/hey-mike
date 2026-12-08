@@ -40,6 +40,9 @@ sealed interface Frame {
 
     /** A region or a card drawn alone, at its own wide and narrow size. */
     data class Part(val wide: DpSize, val narrow: DpSize) : Frame
+
+    /** The whole window at another wide size (`1100x800`, `1600x900`); narrow is 640x900 as for [Window]. */
+    data class SizedWindow(val wide: DpSize, val narrow: DpSize = ScreenCase.WINDOW_NARROW) : Frame
 }
 
 /** What a case's content may ask while it is drawn. */
@@ -78,10 +81,12 @@ class ScreenCase(
     val wideSize: DpSize get() = when (frame) {
         Frame.Window -> WINDOW_WIDE
         is Frame.Part -> frame.wide
+        is Frame.SizedWindow -> frame.wide
     }
     val narrowSize: DpSize get() = when (frame) {
         Frame.Window -> WINDOW_NARROW
         is Frame.Part -> frame.narrow
+        is Frame.SizedWindow -> frame.narrow
     }
 
     /** The wide or narrow picture in one theme and language. */

@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.androidagent.desktop.gallery.CaseList
 import dev.androidagent.desktop.gallery.CaseScope
 import dev.androidagent.desktop.gallery.ScreenCase
 import dev.androidagent.desktop.text.Bidi
@@ -49,8 +50,8 @@ import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
 
 /** The tokens themselves: colours, type and icons. They name no state of the inventory. */
-object ThemeCases {
-    val all: List<ScreenCase> = listOf(
+object ThemeCases : CaseList {
+    override val all: List<ScreenCase> = listOf(
         ScreenCase(
             id = "theme/colours",
             states = emptyList(),

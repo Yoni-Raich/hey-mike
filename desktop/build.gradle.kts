@@ -47,3 +47,18 @@ tasks.register<JavaExec>("renderScreens") {
     // The pictures are for people to look at; draw them every time it is asked.
     outputs.upToDateWhen { false }
 }
+// Opens the app in a real window on a sample node (test source set, ruling 2), for people to
+// try it: -Psample=live|busy|empty|firstRun|starting|failed|edge|signedOut, -Plang=en|he,
+// -Ptheme=dark|light. Never part of a test run.
+tasks.register<JavaExec>("runSample") {
+    group = "application"
+    description = "Opens the Mike window on a sample node. -Psample=live|busy|empty|firstRun|starting|failed|edge|signedOut " +
+        "(default live), -Plang=en|he, -Ptheme=dark|light."
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("dev.androidagent.desktop.sample.SampleMainKt")
+    maxHeapSize = "1g"
+    val sample = providers.gradleProperty("sample").orElse("live")
+    val lang = providers.gradleProperty("lang").orElse("en")
+    val theme = providers.gradleProperty("theme").orElse("dark")
+    argumentProviders.add(CommandLineArgumentProvider { listOf(sample.get(), lang.get(), theme.get()) })
+}

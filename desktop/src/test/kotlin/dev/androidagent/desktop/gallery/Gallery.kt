@@ -20,39 +20,58 @@
 
 package dev.androidagent.desktop.gallery
 
+import dev.androidagent.desktop.gallery.cases.AttentionCases
+import dev.androidagent.desktop.gallery.cases.ChipsCases
+import dev.androidagent.desktop.gallery.cases.ComponentCases
+import dev.androidagent.desktop.gallery.cases.ComposerCases
+import dev.androidagent.desktop.gallery.cases.DockCases
+import dev.androidagent.desktop.gallery.cases.FirstRunCases
+import dev.androidagent.desktop.gallery.cases.ListCases
+import dev.androidagent.desktop.gallery.cases.MarkdownCases
+import dev.androidagent.desktop.gallery.cases.MessagesCases
+import dev.androidagent.desktop.gallery.cases.OverlaysCases
+import dev.androidagent.desktop.gallery.cases.PaneCases
+import dev.androidagent.desktop.gallery.cases.SettingsCases
+import dev.androidagent.desktop.gallery.cases.ShellCases
+import dev.androidagent.desktop.gallery.cases.SideCases
+import dev.androidagent.desktop.gallery.cases.StatusCases
 import dev.androidagent.desktop.gallery.cases.ThemeCases
 
 /**
  * Every screen case, group by group.
  *
- * To add a group: write `gallery/cases/<G>Cases.kt` with `object <G>Cases { val all: List<ScreenCase> }`,
- * then add exactly one line, `dev.androidagent.desktop.gallery.cases.<G>Cases.all,`, right under
- * the comment that names your group, and change no other line: no import, the full name is in the
- * line. Then delete your group's line (not its comment) from `Inventory.pending`. Each group has
- * its own place in both files, so the groups merge in any order with no conflict. `GalleryTest`
- * fails when a `<G>Cases` object is not in [all], or when a group's cases and `pending` disagree.
+ * Every group's `gallery/cases/<G>Cases.kt` is already listed here (task A7), so a screen task
+ * never edits this file: it fills its own `<G>Cases.all` and deletes its own line from
+ * `Inventory.pending` (only that line; the comments keep each line apart, so the deletions merge
+ * with no conflict). `GalleryTest` fails when a `<G>Cases` object is not in [groups], when a
+ * pending group has cases, or when a group out of `pending` has none.
  */
 object Gallery {
-    private val groups: List<List<ScreenCase>> = listOf(
-        ThemeCases.all,
-        // components (A5)
-        dev.androidagent.desktop.gallery.cases.ComponentCases.all,
-        // shell (A7)
-        // list (B1)
-        // status (B2)
-        // markdown (B3)
-        // pane (B4)
-        // messages (B5)
-        // dock (B6)
-        // composer (B7)
-        // chips (B8)
-        // side (B9)
-        // firstrun (B10)
-        // settings (B11)
-        // overlays (B12)
-        // attention (B13)
+    /** Each group's cases object, in this order. Its list may be empty while its group is pending. */
+    val groups: List<CaseList> = listOf(
+        ThemeCases,
+        ComponentCases,
+        ShellCases,
+        ListCases,
+        StatusCases,
+        MarkdownCases,
+        PaneCases,
+        MessagesCases,
+        DockCases,
+        ComposerCases,
+        ChipsCases,
+        SideCases,
+        FirstRunCases,
+        SettingsCases,
+        OverlaysCases,
+        AttentionCases,
     )
 
     /** The sum of every group's list, in the order above. */
-    val all: List<ScreenCase> = groups.flatten()
+    val all: List<ScreenCase> = groups.flatMap { it.all }
+}
+
+/** A group's picture cases: `object <G>Cases : CaseList` in `gallery/cases/<G>Cases.kt`. */
+interface CaseList {
+    val all: List<ScreenCase>
 }
