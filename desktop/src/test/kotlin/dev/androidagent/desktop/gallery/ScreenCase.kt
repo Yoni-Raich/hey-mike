@@ -66,6 +66,12 @@ class ScreenCase(
     val extraSizes: List<DpSize> = emptyList(),
     val content: @Composable CaseScope.() -> Unit,
 ) {
+    init {
+        val names = extraSizes.map { sizeName(it) }
+        val twice = names.groupBy { it }.filterValues { it.size > 1 }.keys
+        require(twice.isEmpty()) { "$id: extra sizes of the same pixel size give one file name twice: $twice" }
+    }
+
     val group: String get() = id.substringBefore('/')
     val name: String get() = id.substringAfter('/')
 
@@ -87,7 +93,7 @@ class ScreenCase(
         Language.entries.flatMap { language ->
             listOf(shot(mode, language, wide = true), shot(mode, language, wide = false)) +
                 extraSizes.map { size ->
-                    Shot(mode, language, size, size.width > narrowSize.width, "${px(size.width.value)}x${px(size.height.value)}")
+                    Shot(mode, language, size, size.width > narrowSize.width, sizeName(size))
                 }
         }
     }
@@ -116,6 +122,9 @@ data class Shot(
 }
 
 private fun px(dp: Float): Int = Math.round(dp)
+
+/** `1600x900`: the file-name part of an extra size, in pixels at density 1. */
+private fun sizeName(size: DpSize): String = "${px(size.width.value)}x${px(size.height.value)}"
 
 /**
  * The PNG of one picture of [case]: its content inside [MikeTheme], on the canvas colour of the

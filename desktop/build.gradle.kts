@@ -27,11 +27,14 @@ tasks.test {
     maxHeapSize = "2g"
 }
 // Draws every screen case of the gallery (test source set, ruling 2) to build/screens, with an
-// index.html per group, a top index.html and manifest.json. -Pscreens=<prefix> draws only the
-// cases whose id starts with the prefix. Fails, naming the case, when a case throws or draws nothing.
+// index.html and manifest.json per group, a top index.html and manifest.json. Fails, naming the
+// case, when a case throws or draws nothing.
 tasks.register<JavaExec>("renderScreens") {
     group = "verification"
-    description = "Renders every screen case to PNG files under build/screens."
+    description = "Renders every screen case to PNG files under build/screens. With no property the " +
+        "folder is emptied first. -Pscreens=<prefix> draws only the cases whose id starts with the " +
+        "prefix: it empties and redraws only their groups' folders, keeps the other groups, and " +
+        "rebuilds the top index.html and manifest.json from every group on disk."
     classpath = sourceSets["test"].runtimeClasspath
     mainClass.set("dev.androidagent.desktop.gallery.RenderScreensKt")
     systemProperty("java.awt.headless", "true")

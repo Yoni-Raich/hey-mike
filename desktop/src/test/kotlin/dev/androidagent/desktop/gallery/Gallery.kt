@@ -28,7 +28,9 @@ import dev.androidagent.desktop.gallery.cases.ThemeCases
  * To add a group: write `gallery/cases/<G>Cases.kt` with `object <G>Cases { val all: List<ScreenCase> }`,
  * then add exactly one line, `dev.androidagent.desktop.gallery.cases.<G>Cases.all,`, right under
  * the comment that names your group, and change no other line: no import, the full name is in the
- * line. Each group has its own place, so the groups merge in any order with no conflict.
+ * line. Then delete your group's line (not its comment) from `Inventory.pending`. Each group has
+ * its own place in both files, so the groups merge in any order with no conflict. `GalleryTest`
+ * fails when a `<G>Cases` object is not in [all], or when a group's cases and `pending` disagree.
  */
 object Gallery {
     private val groups: List<List<ScreenCase>> = listOf(

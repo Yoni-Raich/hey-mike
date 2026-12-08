@@ -20,6 +20,8 @@
 
 package dev.androidagent.desktop.gallery
 
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import dev.androidagent.desktop.gallery.cases.ThemeCases
 import dev.androidagent.desktop.testing.picture
 import dev.androidagent.desktop.text.Language
@@ -74,6 +76,45 @@ class GalleryTest {
     }
 
     @Test
+    fun `every case belongs to an owner of the inventory, theme or markdown`() {
+        // A mistyped group (chip/ for chips/) would otherwise leave its owner with no case.
+        val groups = Inventory.owner.values.toSet() + Inventory.groupsWithoutIds
+        val stray = Gallery.all.filterNot { it.group in groups }.map { it.id }
+        assertEquals("cases of no known group", emptyList<String>(), stray)
+    }
+
+    @Test
+    fun `an owner has cases exactly when it is out of pending`() {
+        val owners = Inventory.owner.values.toSet()
+        assertEquals("pending names that are not owners", emptySet<String>(), Inventory.pending - owners)
+        val withCases = Gallery.all.map { it.group }.toSet()
+        val pendingWithCases = Inventory.pending.filter { it in withCases }
+        assertEquals("groups with cases still in Inventory.pending: delete their line there", emptyList<String>(), pendingWithCases)
+        val doneWithout = (owners - Inventory.pending).filterNot { it in withCases }.sorted()
+        assertEquals("owners out of Inventory.pending with no case in Gallery.all", emptyList<String>(), doneWithout)
+    }
+
+    @Test
+    fun `every cases object of the gallery is in Gallery all`() {
+        val root = File(ThemeCases::class.java.protectionDomain.codeSource.location.toURI())
+        val dir = File(root, ThemeCases::class.java.packageName.replace('.', '/'))
+        assertTrue("the compiled cases are not in a folder: $dir", dir.isDirectory)
+        val names = dir.listFiles().orEmpty().map { it.name }
+            .filter { it.endsWith("Cases.class") && '$' !in it }.map { it.removeSuffix(".class") }.sorted()
+        assertTrue("the scan found no cases object, not even ThemeCases: $names", "ThemeCases" in names)
+        val problems = names.mapNotNull { name ->
+            val type = Class.forName("${ThemeCases::class.java.packageName}.$name")
+            val instance = runCatching { type.getField("INSTANCE").get(null) }.getOrNull()
+                ?: return@mapNotNull "$name is not an object"
+            val cases = runCatching { type.getMethod("getAll").invoke(instance) as List<*> }.getOrNull()
+                ?: return@mapNotNull "$name has no `val all: List<ScreenCase>`"
+            val missing = cases.filter { case -> Gallery.all.none { it === case } }
+            if (cases.isEmpty() || missing.isNotEmpty()) "$name.all is not in Gallery.all: add its line to Gallery.kt" else null
+        }
+        assertEquals(emptyList<String>(), problems)
+    }
+
+    @Test
     fun `a group that has cases covers every id it owns`() {
         val byGroup = Gallery.all.groupBy { it.group }
         val missing = byGroup.flatMap { (group, cases) ->
@@ -88,7 +129,12 @@ class GalleryTest {
         val failures = mutableListOf<String>()
         for (case in Gallery.all) {
             for (shot in listOf(case.shot(ThemeMode.DARK, Language.ENGLISH, wide = true), case.shot(ThemeMode.LIGHT, Language.HEBREW, wide = false))) {
-                val image = picture(renderShot(case, shot))
+                val image = try {
+                    picture(renderShot(case, shot))
+                } catch (e: Throwable) {
+                    failures += "${case.id} ${shot.file}: ${e.javaClass.simpleName}: ${e.message}"
+                    continue
+                }
                 if (image.width != shot.widthPx || image.height != shot.heightPx) {
                     failures += "${case.id} ${shot.file}: ${image.width}x${image.height}, asked ${shot.widthPx}x${shot.heightPx}"
                 }
@@ -104,6 +150,36 @@ class GalleryTest {
         for (case in ThemeCases.all) {
             val shot = case.shot(ThemeMode.LIGHT, Language.HEBREW, wide = true)
             assertArrayEquals(case.id, renderShot(case, shot), renderShot(case, shot))
+        }
+    }
+
+    @Test
+    fun `two extra sizes of the same pixel size are refused`() {
+        val error = runCatching {
+            ScreenCase("test/twice", emptyList(), listOf("x"), extraSizes = listOf(DpSize(800.dp, 600.dp), DpSize(800.dp, 600.dp))) {}
+        }.exceptionOrNull()
+        assertTrue("no error", error is IllegalArgumentException)
+        assertTrue(error!!.message, "test/twice" in error.message!! && "800x600" in error.message!!)
+    }
+
+    @Test
+    fun `a render of some groups keeps the other groups on disk`() {
+        val out = Files.createTempDirectory("screens").toFile()
+        try {
+            val stray = File(out, "other/old-case").apply { mkdirs() }
+            File(stray, "dark-en-wide.png").writeBytes(byteArrayOf(1))
+            File(out, "theme/gone/dark-en-wide.png").apply { parentFile.mkdirs() }.writeBytes(byteArrayOf(1))
+            val result = renderAll(listOf(ThemeCases.all.first()), out, whole = false)
+            assertEquals(8, result.pictures)
+            assertTrue("the other group was removed", File(stray, "dark-en-wide.png").isFile)
+            assertTrue("the rendered group was not emptied first", !File(out, "theme/gone").exists())
+            val top = File(out, "index.html").readText()
+            assertTrue(top, "other" in top && "theme/index.html" in top)
+
+            renderAll(listOf(ThemeCases.all.first()), out, whole = true)
+            assertTrue("a whole render keeps an old group", !File(out, "other").exists())
+        } finally {
+            out.deleteRecursively()
         }
     }
 

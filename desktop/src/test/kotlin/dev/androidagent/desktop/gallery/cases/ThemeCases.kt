@@ -44,6 +44,7 @@ import dev.androidagent.desktop.gallery.CaseScope
 import dev.androidagent.desktop.gallery.ScreenCase
 import dev.androidagent.desktop.text.Bidi
 import dev.androidagent.desktop.theme.LocalMikeColors
+import dev.androidagent.desktop.theme.MikeColors
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
 
@@ -54,7 +55,7 @@ object ThemeCases {
             id = "theme/colours",
             states = emptyList(),
             look = listOf(
-                "Every colour token is a swatch with its design name, 41 in all.",
+                "Every colour token is a swatch with its design name, ${MikeColors.Dark.tokens().size} in all.",
                 "Dark and light swatches differ; text and line tokens are visible on the canvas.",
                 "Names are in Latin letters, left to right, also in the Hebrew pictures.",
             ),

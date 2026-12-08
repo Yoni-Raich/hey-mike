@@ -54,6 +54,48 @@ object Inventory {
         // markdown (B3) owns no id: it draws the reply body of P09 and P14, which `messages` owns.
     }
 
+    /**
+     * The owners that have no cases yet. An owner here must have no case in `Gallery.all`; an
+     * owner not here must have cases that show every id it owns. A group is done when its line is
+     * gone: the task that adds `<G>Cases.all,` to `Gallery.kt` deletes its own line here, and only
+     * that line (the comments keep each line apart, so the deletions merge with no conflict).
+     * Phase C checks that this set is empty.
+     */
+    val pending: Set<String> = setOf(
+        // shell (A7)
+        "shell",
+        // list (B1)
+        "list",
+        // status (B2)
+        "status",
+        // pane (B4)
+        "pane",
+        // messages (B5)
+        "messages",
+        // dock (B6)
+        "dock",
+        // composer (B7)
+        "composer",
+        // chips (B8)
+        "chips",
+        // side (B9)
+        "side",
+        // firstrun (B10)
+        "firstrun",
+        // settings (B11)
+        "settings",
+        // overlays (B12)
+        "overlays",
+        // attention (B13)
+        "attention",
+    )
+
+    /**
+     * Groups that may have cases but own no id: `theme` (the tokens) and `markdown` (B3, which
+     * draws the reply body of P09 and P14 for `messages`).
+     */
+    val groupsWithoutIds: Set<String> = setOf("theme", "markdown")
+
     /** Id to the reason it is not drawn by this plan, from its section "Left for later plans". */
     val leftOut: Map<String, String> = linkedMapOf(
         "L36" to "Undo after deleting a chat: needs an undelete intent, or a delete that the node holds back for some seconds.",

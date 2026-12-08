@@ -25,48 +25,68 @@ import java.io.File
 import kotlin.system.exitProcess
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 
 /**
- * The `renderScreens` task: `main(<output folder>, [<id prefix>])`. Empties the folder, draws
- * every case of [Gallery.all] whose id starts with the prefix, prints the number of pictures, and
- * exits with 1, naming each failing case and picture, when a case throws or draws nothing.
+ * The `renderScreens` task: `main(<output folder>, [<id prefix>])`. Draws every case of
+ * [Gallery.all] whose id starts with the prefix, prints the number of pictures, and exits with 1,
+ * naming each failing case and picture, when a case throws or draws nothing, or with the reason
+ * when the folder cannot be written.
+ *
+ * With no prefix the folder is emptied first. With a prefix only the folders of the groups
+ * drawn now are emptied and redrawn; other groups stay as earlier runs left them, and the top
+ * page and `manifest.json` list them too.
  */
 fun main(args: Array<String>) {
+    val code = try {
+        renderScreens(args)
+    } catch (e: Throwable) {
+        System.err.println("renderScreens: failed: ${e.javaClass.simpleName}: ${e.message}")
+        1
+    }
+    // Compose and AWT leave threads behind; end the process instead of waiting for them.
+    exitProcess(code)
+}
+
+private fun renderScreens(args: Array<String>): Int {
     require(args.isNotEmpty()) { "usage: RenderScreens <output folder> [<id prefix>]" }
     val out = File(args[0])
     val prefix = args.getOrElse(1) { "" }
     val cases = Gallery.all.filter { it.id.startsWith(prefix) }
     if (cases.isEmpty()) {
         System.err.println("renderScreens: no case id starts with \"$prefix\"")
-        exitProcess(1)
+        return 1
     }
-    out.deleteRecursively()
     val started = System.nanoTime()
-    val result = renderAll(cases, out)
+    val result = renderAll(cases, out, whole = prefix.isEmpty())
     val seconds = (System.nanoTime() - started) / 1_000_000_000.0
     println("renderScreens: ${result.pictures} pictures of ${cases.size} cases in %.1f s, in $out".format(seconds))
     if (result.failures.isNotEmpty()) {
         System.err.println("renderScreens: ${result.failures.size} pictures failed:")
         result.failures.forEach { System.err.println("  $it") }
-        exitProcess(1)
+        return 1
     }
-    // Compose and AWT leave threads behind; end the process instead of waiting for them.
-    exitProcess(0)
+    return 0
 }
 
 /** How many pictures were written, and one line per picture that failed: `<case id> <file>: <why>`. */
 class RenderResult(val pictures: Int, val failures: List<String>)
 
 /**
- * Draws every picture of [cases] into [out] (`<group>/<name>/<file>.png`) and writes one
- * `index.html` per group, a top `index.html` and `manifest.json`. A case that throws or draws
- * nothing does not stop the others: it is a failure in the result.
+ * Draws every picture of [cases] into [out] (`<group>/<name>/<file>.png`), with an `index.html`
+ * and a `manifest.json` per group, then rebuilds the top `index.html` and `manifest.json` from
+ * every group folder on disk. [whole] empties [out] first; otherwise only the folders of the
+ * groups of [cases] are emptied. A case that throws or draws nothing does not stop the others:
+ * it is a failure in the result.
  */
-fun renderAll(cases: List<ScreenCase>, out: File): RenderResult {
-    out.mkdirs()
+fun renderAll(cases: List<ScreenCase>, out: File, whole: Boolean = true): RenderResult {
+    if (whole) emptyFolder(out) else cases.map { it.group }.distinct().forEach { emptyFolder(File(out, it)) }
+    makeFolder(out)
     val failures = mutableListOf<String>()
     val written = linkedMapOf<ScreenCase, List<String>>()
     for (case in cases) {
@@ -83,30 +103,38 @@ fun renderAll(cases: List<ScreenCase>, out: File): RenderResult {
                 failures += "${case.id} ${shot.file}: draws nothing (two colours or fewer)"
                 continue
             }
-            File(out, path).apply { parentFile.mkdirs() }.writeBytes(png)
+            val file = File(out, path)
+            makeFolder(file.parentFile)
+            file.writeBytes(png)
             files += path
         }
         written[case] = files
     }
-    writePages(written, out)
+    for ((group, groupCases) in written.keys.groupBy { it.group }) {
+        makeFolder(File(out, group))
+        File(out, "$group/index.html").writeText(groupPage(group, groupCases, written))
+        File(out, "$group/$MANIFEST").writeText(manifest(groupCases.map { it to written.getValue(it) }) + "\n")
+    }
+    writeTop(out)
     return RenderResult(written.values.sumOf { it.size }, failures)
 }
 
-private fun writePages(written: Map<ScreenCase, List<String>>, out: File) {
-    val byGroup = written.keys.groupBy { it.group }
-    for ((group, cases) in byGroup) {
-        File(out, "$group/index.html").apply { parentFile.mkdirs() }.writeText(groupPage(group, cases, written))
-    }
-    File(out, "index.html").writeText(topPage(byGroup, written))
-    File(out, "manifest.json").writeText(manifest(written) + "\n")
+private const val MANIFEST = "manifest.json"
+
+private fun emptyFolder(folder: File) {
+    if (folder.exists() && !folder.deleteRecursively()) throw java.io.IOException("cannot empty $folder")
+}
+
+private fun makeFolder(folder: File) {
+    if (!folder.isDirectory && !folder.mkdirs()) throw java.io.IOException("cannot make the folder $folder")
 }
 
 private val json = Json { prettyPrint = true }
 
-private fun manifest(written: Map<ScreenCase, List<String>>): String = json.encodeToString(
+private fun manifest(entries: List<Pair<ScreenCase, List<String>>>): String = json.encodeToString(
     JsonArray.serializer(),
     JsonArray(
-        written.map { (case, files) ->
+        entries.map { (case, files) ->
             buildJsonObject {
                 put("id", case.id)
                 put("states", JsonArray(case.states.map(::JsonPrimitive)))
@@ -117,13 +145,29 @@ private fun manifest(written: Map<ScreenCase, List<String>>): String = json.enco
     ),
 )
 
-private fun topPage(byGroup: Map<String, List<ScreenCase>>, written: Map<ScreenCase, List<String>>): String = page("Mike Desktop screens") {
-    val total = written.values.sumOf { it.size }
+/** One group folder as found on disk: its cases from its manifest, or none when it has no manifest. */
+private class GroupOnDisk(val name: String, val cases: List<JsonObject>, val pictures: Int, val hasPage: Boolean)
+
+/** The top `index.html` and `manifest.json`, from every group folder on disk, in name order. */
+private fun writeTop(out: File) {
+    val groups = out.listFiles().orEmpty().filter { it.isDirectory }.sortedBy { it.name }.map { dir ->
+        val manifest = File(dir, MANIFEST)
+        val cases = if (manifest.isFile) json.parseToJsonElement(manifest.readText()).jsonArray.map { it.jsonObject } else emptyList()
+        val pictures = dir.walkTopDown().count { it.isFile && it.name.endsWith(".png") }
+        GroupOnDisk(dir.name, cases, pictures, File(dir, "index.html").isFile)
+    }
+    File(out, "index.html").writeText(topPage(groups))
+    File(out, MANIFEST).writeText(json.encodeToString(JsonArray.serializer(), JsonArray(groups.flatMap { it.cases })) + "\n")
+}
+
+private fun topPage(groups: List<GroupOnDisk>): String = page("Mike Desktop screens") {
     append("<h1>Mike Desktop screens</h1>\n")
-    append("<p>${written.size} cases, $total pictures. Each group page shows every case in dark and light, English and Hebrew, wide and narrow.</p>\n<ul>\n")
-    for ((group, cases) in byGroup) {
-        val pictures = cases.sumOf { written.getValue(it).size }
-        append("<li><a href=\"${esc(group)}/index.html\">${esc(group)}</a>: ${cases.size} cases, $pictures pictures</li>\n")
+    append("<p>${groups.sumOf { it.cases.size }} cases, ${groups.sumOf { it.pictures }} pictures. Each group page shows every case in dark and light, English and Hebrew, wide and narrow.</p>\n<ul>\n")
+    for (group in groups) {
+        val name = esc(group.name)
+        val title = if (group.hasPage) "<a href=\"$name/index.html\">$name</a>" else name
+        val note = if (group.cases.isEmpty()) " (no manifest: not drawn by this gallery)" else ""
+        append("<li>$title: ${group.cases.size} cases, ${group.pictures} pictures$note</li>\n")
     }
     append("</ul>\n")
 }
