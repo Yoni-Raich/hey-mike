@@ -21,12 +21,14 @@
 package dev.androidagent.core
 
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -358,7 +360,9 @@ class UnconfirmedStopTest {
 
     // ---- fix round 1 ---------------------------------------------------------------
 
-    @Test fun `a threadless failure ends an unconfirmed stop as confirmed`() = runTest {
+    // Ruling (c) of task 3: a failure that names no thread and no turn does not
+    // say the turn stopped, so it ends the stop as not confirmed.
+    @Test fun `a threadless failure ends an unconfirmed stop as not confirmed`() = runTest {
         val rig = Rig(this)
         rig.startRun()
         rig.coordinator.stop()
@@ -368,9 +372,11 @@ class UnconfirmedStopTest {
         val state = rig.coordinator.state.value
         assertEquals(RunPhase.IDLE, state.phase)
         assertTrue(state.stopped)
-        assertEquals(true, state.stopConfirmed)
-        assertEquals(RunOutcome.STOPPED, state.outcome)
+        assertEquals(false, state.stopConfirmed)
+        assertEquals("Stopped; what the last step did is not known", state.status)
+        assertEquals(RunOutcome.UNKNOWN, state.outcome)
         assertTrue(rig.engine.ended.isEmpty())
+        assertFalse(rig.engine.closed)
         rig.close()
     }
 
@@ -536,6 +542,84 @@ class UnconfirmedStopTest {
         rig.close()
     }
 
+    // ---- task 3: a bounded force, and failures that name no thread ------------------
+
+    @Test fun `a sign-in failure during the stop's own wait ends it as not confirmed`() = runTest {
+        val rig = Rig(this)
+        rig.engine.interruptHangs = true
+        rig.startRun()
+        rig.coordinator.stop()
+        runCurrent()
+        rig.engine.emit(EngineEvent.Failure("Sign-in failed"))
+        advanceUntilIdle()
+        val state = rig.coordinator.state.value
+        assertEquals(RunPhase.IDLE, state.phase)
+        assertEquals(false, state.stopConfirmed)
+        assertEquals("Stopped; what the last step did is not known", state.status)
+        assertEquals(RunOutcome.UNKNOWN, state.outcome)
+        assertTrue(rig.engine.ended.isEmpty())
+        rig.close()
+    }
+
+    @Test fun `a certain failure of the stop's own thread still confirms it`() = runTest {
+        val rig = Rig(this)
+        rig.startRun()
+        rig.coordinator.stop()
+        advanceUntilIdle()
+        rig.engine.emit(EngineEvent.Failure("Turn failed", threadId = "thread", turnId = "turn"))
+        advanceUntilIdle()
+        val state = rig.coordinator.state.value
+        assertEquals(RunPhase.IDLE, state.phase)
+        assertEquals(true, state.stopConfirmed)
+        assertEquals(RunOutcome.STOPPED, state.outcome)
+        rig.close()
+    }
+
+    @Test fun `a slow endProcess is cancelled when the force stops waiting`() = runTest {
+        val rig = RunsRig(this)
+        rig.startRun()
+        rig.runs.stop("one")
+        advanceUntilIdle()
+        rig.engine.endSlowMs = 10_000
+        assertTrue(rig.runs.forceStop("one"))
+        assertEquals(RunOutcome.UNKNOWN, rig.coordinator.state.value.outcome)
+        advanceUntilIdle()
+        assertEquals(listOf("thread"), rig.engine.ended)
+        assertTrue(rig.engine.endCancelled)
+        // It never lands after the run has ended, where a new turn may be.
+        assertTrue(rig.engine.endedLate.isEmpty())
+        rig.close()
+    }
+
+    @Test fun `forceStop on a cancelled scope still ends the process`() = runTest {
+        val rig = Rig(this)
+        rig.startRun()
+        rig.coordinator.stop()
+        advanceUntilIdle()
+        rig.scope.cancel()
+        rig.coordinator.forceStop()
+        advanceUntilIdle()
+        assertEquals(listOf("thread"), rig.engine.ended)
+        val state = rig.coordinator.state.value
+        assertEquals(RunPhase.IDLE, state.phase)
+        assertEquals(RunOutcome.UNKNOWN, state.outcome)
+    }
+
+    @Test fun `on a cancelled scope a slow endProcess is still cancelled after the wait`() = runTest {
+        val rig = Rig(this)
+        rig.startRun()
+        rig.coordinator.stop()
+        advanceUntilIdle()
+        rig.scope.cancel()
+        rig.engine.endSlowMs = 10_000
+        rig.coordinator.forceStop()
+        assertEquals(RunOutcome.UNKNOWN, rig.coordinator.state.value.outcome)
+        advanceUntilIdle()
+        assertEquals(listOf("thread"), rig.engine.ended)
+        assertTrue(rig.engine.endCancelled)
+        assertTrue(rig.engine.endedLate.isEmpty())
+    }
+
     // ---- rigs and fakes, after AgentCoordinatorTest's ------------------------------
 
     private class Rig(test: TestScope, keep: Boolean = true) {
@@ -632,8 +716,21 @@ class UnconfirmedStopTest {
         override suspend fun endProcess(threadId: String) {
             ended += threadId
             onEndProcess?.invoke()
-            endGate?.await()
+            try {
+                endGate?.await()
+                if (endSlowMs > 0) {
+                    delay(endSlowMs)
+                    endedLate += threadId
+                }
+            } catch (cancelled: CancellationException) {
+                endCancelled = true
+                throw cancelled
+            }
         }
+        /** endProcess takes this long, then lands in [endedLate]. */
+        var endSlowMs = 0L
+        val endedLate = mutableListOf<String>()
+        var endCancelled = false
     }
 
     private class FakeStore : SessionStore {

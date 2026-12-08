@@ -1097,19 +1097,26 @@ class AgentCoordinator(
     /**
      * For a stop that is not confirmed: end the engine's process and end the
      * run with an unknown outcome. Always carried out once begun, even when the
-     * engine does not answer or blocks; does nothing when there is no
-     * unconfirmed stop or its turn has already ended.
+     * engine does not answer or blocks, and also after this coordinator's scope
+     * was cancelled; does nothing when there is no unconfirmed stop or its turn
+     * has already ended. The engine is given [FORCE_WAIT_MS] to end the
+     * process; after that its call is cancelled, so a late `close()` cannot
+     * close a connection a new turn has opened meanwhile.
      */
     suspend fun forceStop() {
         val pending = synchronized(lifecycleLock) {
             pendingStop?.takeIf { it.unconfirmed && !it.forcing && !it.turnEnded }?.also { it.forcing = true }
         } ?: return
         withContext(NonCancellable) {
-            // Its own job, so an engine that blocks a thread cannot hold the end back.
-            val end = scope.launch {
+            // Its own job, so an engine that blocks a thread cannot hold the end
+            // back. A cancelled scope would never run it: then a scope of its own
+            // on the same dispatcher, so the process is still ended.
+            val host = if (scope.isActive) scope else CoroutineScope(scope.coroutineContext.minusKey(Job) + Job())
+            val end = host.launch {
                 runCatching { pending.threadId?.let { engine.endProcess(it) } ?: engine.close() }
             }
-            withTimeoutOrNull(2_000) { end.join() }
+            withTimeoutOrNull(FORCE_WAIT_MS) { end.join() }
+            end.cancel()
             endUnconfirmed(pending, confirmed = false)
         }
     }
@@ -1135,7 +1142,8 @@ class AgentCoordinator(
      * What [event] tells a stop of this run: the id of a turn that started
      * after it, or that turn's end. A `Failure` of that turn, of its thread, or
      * of no thread at all (the engine's connection died) is an end too; an
-     * uncertain one ends it as [forceStop] does. An unconfirmed stop ends here,
+     * uncertain one, and any one that names no thread and no turn, ends it as
+     * [forceStop] does, without ending the process. An unconfirmed stop ends here,
      * in the same lock block that saw the end.
      */
     private fun noteStopEvent(event: EngineEvent) {
@@ -1159,7 +1167,9 @@ class AgentCoordinator(
                 is EngineEvent.TurnFinished, is EngineEvent.Failure ->
                     if (!pending.turnEnded && (engineWide || pending.turnId == null || eventTurn.isNullOrBlank() || eventTurn == pending.turnId)) {
                         pending.turnEnded = true
-                        pending.endUncertain = event is EngineEvent.Failure && event.uncertain
+                        // A failure that names no thread ("Sign-in failed") does not
+                        // say the turn stopped: never claimed as a confirmed stop.
+                        pending.endUncertain = engineWide || (event is EngineEvent.Failure && event.uncertain)
                     }
                 else -> Unit
             }
@@ -2726,7 +2736,7 @@ class AgentCoordinator(
     private class PendingStop(val sessionId: String?, val runId: String?, val threadId: String?, var turnId: String?) {
         /** The turn's own end (TurnFinished or Failure) was seen. */
         var turnEnded = false
-        /** That end was an uncertain Failure: what the turn did is not known. */
+        /** That end was an uncertain Failure, or one that named no thread: what the turn did is not known. */
         var endUncertain = false
         /** The turn id the stop's own interrupt was sent for, if any. */
         var interruptedTurn: String? = null
@@ -2753,6 +2763,8 @@ class AgentCoordinator(
         const val LOCAL_APPROVAL_TIMEOUT_MS = 120_000L
         const val STOP_NOT_CONFIRMED = "Stop not confirmed"
         const val STOP_FORCED = "Stopped; what the last step did is not known"
+        /** How long [forceStop] waits for the engine to end its process. */
+        const val FORCE_WAIT_MS = 2_000L
 
         /** Reads of the screen that do not count as control, but whose handles the next tap uses. */
         private val SCREEN_READS = setOf("read_ui", "screenshot")
