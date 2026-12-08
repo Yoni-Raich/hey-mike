@@ -91,7 +91,12 @@ fun nodeViolations(node: NodeState, chats: Collection<ChatState>): List<String> 
 /** [nodeViolations] of this fake's current state. */
 fun ScriptedNode.violations(): List<String> = synchronized(lock) { nodeViolations(state.value, chatFlows.values.map { it.value }) }
 
-private fun chatViolations(chat: ChatState): List<String> {
+/**
+ * What is wrong with one chat on its own, one English sentence each; empty when nothing is. The
+ * part of [nodeViolations] that needs no `NodeState`, so it holds for any value of a chat's flow,
+ * read at any time.
+ */
+fun chatViolations(chat: ChatState): List<String> {
     val id = chat.chatId
     val out = mutableListOf<String>()
     out += unknownValues(ChatState.serializer(), chat).map { "The chat $id holds an unknown value at $it." }
@@ -102,6 +107,10 @@ private fun chatViolations(chat: ChatState): List<String> {
     if (chat.composer.blocked == ComposerBlock.COMPACTING && chat.compactingSince == null) out += "The composer of $id is blocked by COMPACTING with no compact under way."
     if (chat.compactingSince != null && chat.composer.blocked == null) out += "The chat $id is compacting but its composer is not blocked."
     if (chat.run.live && chat.run.result != null) out += "The chat $id has a live run with a result."
+    val pick = chat.selection.pending
+    if (pick != null && pick.engine != chat.selection.engine && !pick.waitsForIdle && (chat.run.live || chat.queued.isNotEmpty())) {
+        out += "The chat $id has a pending pick for ${pick.engine} that does not wait, while it runs or has queued turns."
+    }
     out += composerViolations(chat)
     val summary = chat.summary ?: return out
     val status = summary.status

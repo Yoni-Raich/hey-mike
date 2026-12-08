@@ -189,10 +189,11 @@ class StopTest {
     fun forceStopEndsAStoppingRunAsUncertain() = runTest {
         for (confirms in listOf(true, false)) {
             val node = node()
-            node.stopConfirms = confirms
+            node.stopConfirms = false
             node.setChat("c") { it.copy(queued = listOf(QueuedItem("q1", "c", "one"))) }
             node.perform(StopChat("i1", "c"))
-            if (!confirms) node.settle("c")
+            node.settle("c")
+            node.stopConfirms = confirms
             assertTrue(node.perform(ForceStop("i2", "c")) is IntentResult.Accepted)
             val chat = node.c("c")
             assertEquals(RunResult.UNCERTAIN, chat.run.result)
@@ -214,13 +215,15 @@ class StopTest {
     @Test
     fun forceStopEndsAPlayingScript() = runTest {
         val node = ScriptedNode(clock = { testScheduler.currentTime }, settleMillis = 1_000).also { watched += it.watchViolations() }
+        node.stopConfirms = false
         val play = launch { node.play("c", ScriptedRun.build { thinking(5_000); reply("Never") }) }
         runCurrent()
         node.perform(StopChat("i1", "c"))
+        advanceTimeBy(1_001)
         node.perform(ForceStop("i2", "c"))
         play.join()
         assertEquals(RunResult.UNCERTAIN, node.c("c").run.result)
-        assertTrue(testScheduler.currentTime < 1_000)
+        assertTrue(testScheduler.currentTime < 5_000)
     }
 
     @Test
@@ -307,8 +310,10 @@ class StopTest {
     @Test
     fun forceStopAndCheckStopWorkInAChatWhoseQueueIsHeld() = runTest {
         val forced = heldNode()
+        forced.stopConfirms = false
         forced.perform(StopChat("i1", "c"))
         assertEquals(RefusalCode.CONFLICT, forced.perform(CheckStop("i2", "c")).code())
+        forced.settle("c")
         assertTrue(forced.perform(ForceStop("i3", "c")) is IntentResult.Accepted)
         assertStoppedWithHeldQueue(forced.c("c"), RunResult.UNCERTAIN)
 

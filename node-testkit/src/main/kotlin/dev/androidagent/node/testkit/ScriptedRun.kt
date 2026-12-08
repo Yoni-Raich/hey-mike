@@ -26,8 +26,12 @@ import dev.androidagent.node.ApprovalChoice
  * A run of one chat, step by step, for [ScriptedNode.play]. A run that does not end with
  * [Builder.fail] or [Builder.limitReached] ends as completed.
  */
-class ScriptedRun private constructor(internal val steps: List<Step>) {
-    internal sealed interface Step {
+class ScriptedRun private constructor(
+    /** The steps in the order they play. A node other than [ScriptedNode], such as a fake engine, plays them itself. */
+    val steps: List<Step>,
+) {
+    /** One step of a run; [Builder] says what each one means. Times are milliseconds. */
+    sealed interface Step {
         data class Thinking(val millis: Long) : Step
         data class Activity(val text: String, val millis: Long) : Step
         data class Approval(val title: String, val command: String?, val choices: Set<ApprovalChoice>) : Step

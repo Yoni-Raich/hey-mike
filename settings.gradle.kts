@@ -11,3 +11,4 @@ include(":app", ":core", ":a11y", ":engine-codex", ":engine-claude", ":runtime",
 include(":store-jvm", ":store-testkit")
 include(":desktop")
 include(":text-rules")
+include(":node", ":node-conformance")
