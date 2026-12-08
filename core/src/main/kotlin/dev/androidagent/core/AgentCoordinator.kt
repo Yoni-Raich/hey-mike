@@ -102,8 +102,11 @@ class AgentCoordinator(
     private val keepUnconfirmedStop: Boolean = false,
     /**
      * Called with the chat and the id of the user message a steer appended,
-     * after it is in the store; never when nothing was appended. Declared
-     * before [adbStatus] so that stays the trailing parameter.
+     * after it is in the store and, for [trySteer], after it has answered;
+     * never when nothing was appended. It may run while the queue still holds
+     * its lock for a moment longer, so it must not wait on the queue. A
+     * failure of it does not undo the steer; it is written to the trace.
+     * Declared before [adbStatus] so that stays the trailing parameter.
      */
     private val onSteered: suspend (sessionId: String, messageId: String) -> Unit = { _, _ -> },
     private val adbStatus: () -> AdbStatus = { AdbStatus() },
@@ -865,8 +868,8 @@ class AgentCoordinator(
     /**
      * Steer the current run and say whether the engine took it. True only when
      * the run was current and could take a steer, `engine.steer` returned, and
-     * the steered user message was appended to the chat ([onSteered] has then
-     * been called with its id). False, with nothing written to the chat, when
+     * the steered user message was appended to the chat ([onSteered] is called
+     * with its id after the answer). False, with nothing written to the chat, when
      * there is no run, it is starting, stopping or ended, the turn changed, or
      * the engine threw.
      *
@@ -877,7 +880,8 @@ class AgentCoordinator(
      * that passes. The engine may still take the text after that; nothing is
      * then written to the chat, so a caller that tries again may deliver it
      * twice, never lose it. Once the engine has taken it, the answer waits for
-     * the message to be written to the store.
+     * the message to be written to the store, and for nothing else; that write
+     * is the one wait that can outlast the bound.
      */
     suspend fun trySteer(prompt: String): Boolean = trySteerRun(prompt, onlyFor = null)
 
@@ -910,11 +914,13 @@ class AgentCoordinator(
                 withContext(NonCancellable) {
                     val steered = message(sessionId, "user", request.prompt)
                     val written = runCatching { sessions.append(steered) }.isSuccess
+                    // Answered first: the report and the trace below can
+                    // neither change nor delay it.
+                    answer.complete(written)
                     if (written) {
-                        runCatching { onSteered(sessionId, steered.id) }
+                        reportSteered(sessionId, steered.id)
                         trace(sessionId, "user", buildJsonObject { put("text", request.prompt); put("source", "steer") })
                     }
-                    answer.complete(written)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -935,6 +941,23 @@ class AgentCoordinator(
         if (decided.compareAndSet(false, true)) return false
         // It won: the engine took the text and its message is being written.
         return answer.await()
+    }
+
+    /**
+     * Tell [onSteered] about a steered message already in the store. A handler
+     * that fails does not undo the steer: the failure is written to the trace.
+     */
+    private suspend fun reportSteered(sessionId: String, messageId: String) {
+        val failure = try {
+            onSteered(sessionId, messageId)
+            null
+        } catch (failed: Throwable) {
+            failed
+        } ?: return
+        trace(sessionId, "steer_report_failed", buildJsonObject {
+            put("messageId", messageId)
+            put("error", failure.message ?: failure::class.java.simpleName)
+        })
     }
 
     internal fun steerAgentMessage(prompt: String) = steer(prompt, userReply = false)
@@ -966,7 +989,7 @@ class AgentCoordinator(
                         val steered = message(it, "user", request.prompt)
                         sessions.append(steered)
                         // The message is in the store: report it even if a stop comes now.
-                        withContext(NonCancellable) { runCatching { onSteered(it, steered.id) } }
+                        withContext(NonCancellable) { reportSteered(it, steered.id) }
                         trace(it, "user", buildJsonObject { put("text", request.prompt); put("source", "steer") })
                     }
                 }
@@ -1199,10 +1222,9 @@ class AgentCoordinator(
         } ?: return
         withContext(NonCancellable) {
             // Its own job, so an engine that blocks a thread cannot hold the end
-            // back. A cancelled scope would never run it: then a scope of its own
-            // on the same dispatcher, so the process is still ended.
-            val host = if (scope.isActive) scope else CoroutineScope(scope.coroutineContext.minusKey(Job) + Job())
-            val end = host.launch {
+            // back, in a scope of its own on the same dispatcher: the
+            // coordinator's scope may be cancelled, and then would never run it.
+            val end = CoroutineScope(scope.coroutineContext.minusKey(Job) + Job()).launch {
                 runCatching { pending.threadId?.let { engine.endProcess(it) } ?: engine.close() }
             }
             withTimeoutOrNull(FORCE_WAIT_MS) { end.join() }
@@ -1263,7 +1285,10 @@ class AgentCoordinator(
                     }
                 else -> Unit
             }
-            if (pending.turnEnded && pending.unconfirmed) ended = endUnconfirmedLocked(pending, confirmed = !pending.endUncertain)
+            // While a force is under way only the force ends the run: the end is noted, nothing more.
+            if (pending.turnEnded && pending.unconfirmed && !pending.forcing) {
+                ended = endUnconfirmedLocked(pending, confirmed = !pending.endUncertain)
+            }
         }
         if (ended) afterUnconfirmedEnd()
         if (recheck) scope.launch { checkStop() }
@@ -1741,7 +1766,7 @@ class AgentCoordinator(
                 val image = try { withContext(Dispatchers.IO) {
                     val workspace = sessions.workspace(sessionId).canonicalFile
                     // Mike's own copy goes to the chat's private folder, never into a project.
-                    val private = sessions.privateFolder(sessionId).canonicalFile
+                    val private = privateFolderOf(sessionId, workspace).canonicalFile
                     val saved = event.savedPath?.let(::File)?.canonicalFile?.takeIf { file ->
                         listOf(workspace, private).any { file.toPath().startsWith(it.toPath()) } &&
                             file.isFile && file.length() <= 20L * 1024 * 1024
@@ -2437,6 +2462,14 @@ class AgentCoordinator(
         }
     }
 
+    /**
+     * The chat's private folder. A store that does not tell it apart from the
+     * working folder is asked for one folder only ([workspace] when the caller
+     * has it already), so the phone does the file work it did before.
+     */
+    private fun privateFolderOf(sessionId: String, workspace: File? = null): File =
+        if (sessions.separatesPrivateFolder) sessions.privateFolder(sessionId) else workspace ?: sessions.workspace(sessionId)
+
     private suspend fun persistTraceImage(sessionId: String, encoded: String): String? = try {
         withContext(Dispatchers.IO) {
             require(encoded.length <= 28 * 1024 * 1024) { "Image exceeds the trace limit" }
@@ -2444,7 +2477,7 @@ class AgentCoordinator(
             require(bytes.isNotEmpty()) { "Image is empty" }
             val extension = if (bytes.size > 2 && bytes[0] == 0xff.toByte() && bytes[1] == 0xd8.toByte()) "jpg" else "png"
             val relative = "trace-artifacts/${UUID.randomUUID()}.$extension"
-            File(sessions.privateFolder(sessionId), relative).apply {
+            File(privateFolderOf(sessionId), relative).apply {
                 parentFile!!.mkdirs()
                 writeBytes(bytes)
             }

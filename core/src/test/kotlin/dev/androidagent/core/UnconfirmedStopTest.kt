@@ -620,6 +620,31 @@ class UnconfirmedStopTest {
         assertTrue(rig.engine.endedLate.isEmpty())
     }
 
+    @Test fun `a failure during a force is noted and only the force ends the run`() = runTest {
+        val rig = RunsRig(this)
+        rig.startRun()
+        rig.runs.stop("one")
+        advanceUntilIdle()
+        val ended = CompletableDeferred<Unit>()
+        rig.engine.endGate = ended
+        rig.scope.launch { rig.runs.forceStop("one") }
+        runCurrent()
+        rig.engine.emit(EngineEvent.Failure("The connection to Codex was lost", uncertain = true))
+        runCurrent()
+        // The process is still being ended: the run and its slot stay.
+        assertEquals(RunPhase.STOPPING, rig.coordinator.state.value.phase)
+        assertEquals(RunPhase.STOPPING, rig.runs.phaseOf("one"))
+        assertFalse(rig.coordinator.canStart())
+        ended.complete(Unit)
+        advanceUntilIdle()
+        val state = rig.coordinator.state.value
+        assertEquals(RunPhase.IDLE, state.phase)
+        assertEquals(RunOutcome.UNKNOWN, state.outcome)
+        assertEquals("Stopped; what the last step did is not known", state.status)
+        assertEquals(1, rig.overlay.finished.size)
+        rig.close()
+    }
+
     // ---- rigs and fakes, after AgentCoordinatorTest's ------------------------------
 
     private class Rig(test: TestScope, keep: Boolean = true) {

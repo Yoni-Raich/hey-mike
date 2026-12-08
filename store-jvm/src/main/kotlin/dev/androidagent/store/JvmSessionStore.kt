@@ -159,13 +159,16 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable {
     /**
      * A new chat with the id the node chose. The id must be a plain id (see
      * [isPlainId]); one taken already, also in another case (the folders of
-     * "Ab" and "ab" are one folder on Windows), fails. Both fail with
-     * [IllegalArgumentException] and change nothing.
+     * "Ab" and "ab" are one folder on Windows), fails, and so does an id
+     * whose folder is still there with files in it (left by a delete that
+     * could not remove everything): the new chat would adopt them. All fail
+     * with [IllegalArgumentException] and change nothing.
      */
     override suspend fun createSession(engine: EngineKind, id: String): ChatSession {
         require(isPlainId(id)) { "A chat id must be 1 to 64 letters, digits, '-' or '_', starting with a letter or digit." }
         return mutate {
             require(!query("SELECT 1 FROM sessions WHERE lower(id)=lower(?)", id) { it.next() }) { "A chat with this id exists." }
+            require(!holdsFiles(File(base, id).toPath())) { "A chat with this id was deleted and its files are still there." }
             create(engine, id = id)
         }
     }
@@ -173,12 +176,17 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable {
         check(loadSessions().any { it.id == parentSessionId }) { "Parent chat no longer exists." }
         create(engine, parentSessionId, title)
     }
+    /** [folder] has anything in it but empty folders: a file, or a link, which is never followed. */
+    private fun holdsFiles(folder: Path): Boolean =
+        Files.exists(folder, LinkOption.NOFOLLOW_LINKS) &&
+            Files.walk(folder).use { entries -> entries.anyMatch { !Files.isDirectory(it, LinkOption.NOFOLLOW_LINKS) } }
+
     private fun create(engine: EngineKind, parent: String? = null, title: String = "New chat", id: String = UUID.randomUUID().toString()): ChatSession {
         val now = System.currentTimeMillis()
         val session = ChatSession(id, title, now, now, hasMessages = false, engine = engine, titlePending = parent == null, parentSessionId = parent)
         exec("INSERT INTO sessions(id,title,created,updated,engine,title_pending,parent_session) VALUES(?,?,?,?,?,?,?)",
             session.id, session.title, now, now, engine.name, if (session.titlePending) 1 else 0, parent)
-        privateFolder(session.id)
+        privateDirectory(session.id).mkdirs()
         refresh()
         return session
     }
@@ -275,11 +283,12 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable {
         var rowsGone = false
         try {
             mutate {
-                transaction {
+                // Only a chat whose id is exactly this one: "AB" must never
+                // reach the folder of "ab", which is one folder on Windows.
+                rowsGone = transaction {
                     exec("DELETE FROM messages WHERE session=?", sessionId)
-                    exec("DELETE FROM sessions WHERE id=?", sessionId)
+                    exec("DELETE FROM sessions WHERE id=?", sessionId) > 0
                 }
-                rowsGone = true
                 streams.remove(sessionId)?.value = emptyList()
                 refresh()
                 metaStream.value = loadMeta()
@@ -314,20 +323,38 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable {
         runCatching { Files.deleteIfExists(path) }
     }
 
-    /** The folder the engine works in: the chat's project folder when it has one, its private folder otherwise. */
+    /**
+     * The folder the engine works in: the chat's project folder when it has
+     * one, its private folder otherwise. Only for an existing chat: any other
+     * id, also one that differs only in case, is refused with
+     * [IllegalArgumentException] and no folder is touched.
+     */
     override fun workspace(sessionId: String): File {
         checkOpen()
-        val private = privateDirectory(sessionId)
+        val private = chatDirectory(sessionId)
         // A project folder is used as it is: the store creates nothing there,
         // even when it has gone, so the node can tell the user.
         metaStream.value[sessionId]?.folder?.let { return File(it) }
         return private.apply { mkdirs() }
     }
 
-    /** The chat's own folder, which Mike owns: attachments, the trace, files of a general chat. Never the project folder. */
+    /**
+     * The chat's own folder, which Mike owns: attachments, the trace, files of
+     * a general chat. Never the project folder. Only for an existing chat, as
+     * [workspace].
+     */
     override fun privateFolder(sessionId: String): File {
         checkOpen()
-        return privateDirectory(sessionId).apply { mkdirs() }
+        return chatDirectory(sessionId).apply { mkdirs() }
+    }
+
+    override val separatesPrivateFolder: Boolean get() = true
+
+    /** The private folder of the chat whose id is exactly [sessionId]. */
+    private fun chatDirectory(sessionId: String): File {
+        val folder = privateDirectory(sessionId)
+        require(sessionStream.value.any { it.id == sessionId }) { "No chat has this id." }
+        return folder
     }
 
     private fun privateDirectory(sessionId: String): File {

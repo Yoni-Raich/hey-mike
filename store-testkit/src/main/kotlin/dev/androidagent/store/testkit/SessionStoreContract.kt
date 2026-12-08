@@ -90,15 +90,12 @@ abstract class SessionStoreContract {
         assertEquals(chat, store.getSession(chat.id))
     }
 
-    @Test fun `the private folder of a general chat exists and is inside the store`() = runBlocking {
+    @Test fun `the private folder of a general chat is its workspace`() = runBlocking {
         val store = store()
         val chat = store.createSession()
         val private = store.privateFolder(chat.id)
         assertEquals(store.workspace(chat.id).canonicalFile, private.canonicalFile)
         assertTrue(private.isDirectory)
-        // In the chat's own folder of the store. Not checked against [root]: the
-        // phone's store keeps its chats in the app's own folders.
-        assertEquals(chat.id, private.canonicalFile.parentFile.name)
     }
 
     @Test fun sessionsAreListedByLatestActivity() = runBlocking {

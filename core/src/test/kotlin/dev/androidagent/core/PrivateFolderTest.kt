@@ -98,6 +98,22 @@ class PrivateFolderTest {
         rig.close()
     }
 
+    @Test fun `a store that does not separate them is asked for one folder per file`() = runTest {
+        val (project, _) = folders()
+        val store = FakeStore(project)
+        val rig = Rig(this, store)
+        rig.tools.image = png
+        rig.startRun()
+        val before = store.workspaceAsks
+        rig.engine.emit(EngineEvent.GeneratedImage("thread", "turn", "item", png, savedPath = null))
+        rig.store.appended { it.text == "Generated image" }.await()
+        assertEquals(before + 1, store.workspaceAsks)
+        rig.engine.emit(EngineEvent.ToolCall("call-1", "look", buildJsonObject {}, "thread", "turn"))
+        rig.store.traced { it["type"]?.jsonPrimitive?.content == "tool_result" }.await()
+        assertEquals(before + 2, store.workspaceAsks)
+        rig.close()
+    }
+
     // ---- rig and fakes -------------------------------------------------------------
 
     private class Rig(test: TestScope, val store: FakeStore) {
@@ -168,11 +184,14 @@ class PrivateFolderTest {
         }
         override suspend fun rename(sessionId: String, title: String) = Unit
         override suspend fun deleteSession(sessionId: String) = Unit
-        override fun workspace(sessionId: String) = work
+        /** How often the working folder was asked for: on the phone each ask seeds it. */
+        var workspaceAsks = 0
+        override fun workspace(sessionId: String): File { synchronized(this) { workspaceAsks++ }; return work }
     }
 
     /** The engine works in [work], a project; Mike's own files go to [private]. */
     private class SplitStore(work: File, private val private: File) : FakeStore(work) {
+        override val separatesPrivateFolder get() = true
         override fun privateFolder(sessionId: String) = private
     }
 

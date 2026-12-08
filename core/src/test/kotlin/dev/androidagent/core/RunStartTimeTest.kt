@@ -39,6 +39,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -168,7 +169,9 @@ class RunStartTimeTest {
             assertFalse(end.active)
             assertNull(end.startedAt)
             assertEquals(outcome, end.outcome)
-            assertNull(coordinator.outcomes.value["one"]?.startedAt)
+            val kept = coordinator.outcomes.value["one"]
+            assertNotNull(kept)
+            assertNull(kept!!.startedAt)
         }
 
         fun close() = scope.cancel()

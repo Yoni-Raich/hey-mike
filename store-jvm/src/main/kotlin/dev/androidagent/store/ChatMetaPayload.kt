@@ -22,7 +22,7 @@ package dev.androidagent.store
 
 import dev.androidagent.core.ChatMeta
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
@@ -52,10 +52,11 @@ private val writeJson = Json { encodeDefaults = true }
 
 /**
  * The payload to save when [current] (as read from [saved]) becomes [next].
- * It is [saved] with [next]'s fields laid over it, so what this build does
- * not know stays: a key it has no field for, a key inside an object it has a
- * field for, and a value it could not read. A field the change left alone
- * keeps its saved value as it is. A [saved] that is not a JSON object is
+ * Unknown keys are kept at the top level of [saved] only: a key this build
+ * has no field for stays as it is. A field this build knows and the change
+ * set is written whole (a new object replaces the old one entirely, null
+ * removes it). A field the change left alone keeps its saved value as it is,
+ * also one this build could not read. A [saved] that is not a JSON object is
  * replaced.
  */
 internal fun mergeChatMeta(saved: String?, current: ChatMeta, next: ChatMeta): String {
@@ -65,12 +66,7 @@ internal fun mergeChatMeta(saved: String?, current: ChatMeta, next: ChatMeta): S
     val merged = stored.toMutableMap()
     after.forEach { (key, value) ->
         if (key in stored && before[key] == value) return@forEach
-        merged[key] = overlay(stored[key], value)
+        if (value is JsonNull) merged.remove(key) else merged[key] = value
     }
     return JsonObject(merged).toString()
 }
-
-/** [value] over [saved]: inside objects key by key, so a nested key only [saved] has stays. */
-private fun overlay(saved: JsonElement?, value: JsonElement): JsonElement =
-    if (saved is JsonObject && value is JsonObject) JsonObject(saved + value.mapValues { (key, inner) -> overlay(saved[key], inner) })
-    else value

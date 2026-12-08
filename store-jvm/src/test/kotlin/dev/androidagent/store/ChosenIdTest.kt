@@ -92,6 +92,51 @@ class ChosenIdTest {
         assertEquals(private, store.workspace(chat.id).canonicalFile)
     }
 
+    // Ids are compared, not file systems: these hold on every system, and on
+    // Windows they keep "AB" out of the folder of "ab".
+
+    @Test fun `deleting an id that differs only in case leaves the chat and its folder`() = runBlocking {
+        val chat = store.createSession(EngineKind.CODEX, "ab")
+        val note = File(store.privateFolder(chat.id), "note.txt").apply { writeText("keep") }
+        store.appendTrace(chat.id, kotlinx.serialization.json.buildJsonObject { put("event", kotlinx.serialization.json.JsonPrimitive("start")) })
+        store.deleteSession("AB")
+        assertEquals(chat, store.getSession("ab"))
+        assertEquals("keep", note.readText())
+        assertTrue(File(store.privateFolder("ab"), "session-trace.jsonl").isFile)
+    }
+
+    @Test fun `an id that differs only in case reaches no folder`() = runBlocking {
+        val chat = store.createSession(EngineKind.CODEX, "ab")
+        val before = root.walkTopDown().toSet()
+        assertThrows(IllegalArgumentException::class.java) { store.privateFolder("AB") }
+        assertThrows(IllegalArgumentException::class.java) { store.workspace("AB") }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { store.appendTrace("AB", kotlinx.serialization.json.buildJsonObject {}) }
+        }
+        assertEquals(before, root.walkTopDown().toSet())
+        assertEquals(chat, store.getSession("ab"))
+    }
+
+    @Test fun `an id of no chat reaches no folder`() = runBlocking {
+        val before = root.walkTopDown().toSet()
+        assertThrows(IllegalArgumentException::class.java) { store.privateFolder("nobody") }
+        assertThrows(IllegalArgumentException::class.java) { store.workspace("nobody") }
+        store.deleteSession("nobody")
+        assertEquals(before, root.walkTopDown().toSet())
+    }
+
+    @Test fun `an id whose folder still holds files of a deleted chat is taken`() = runBlocking {
+        // As a delete that could not remove a file leaves it.
+        val left = File(root, "chats/reused/workspace").apply { mkdirs() }
+        File(left, "held.txt").writeText("old")
+        assertThrows(IllegalArgumentException::class.java) { runBlocking { store.createSession(EngineKind.CODEX, "reused") } }
+        assertTrue(store.sessions.value.isEmpty())
+        assertEquals("old", File(left, "held.txt").readText())
+        // An empty folder adopts nothing: the id can be used.
+        File(left, "held.txt").delete()
+        assertEquals("reused", store.createSession(EngineKind.CODEX, "reused").id)
+    }
+
     @Test fun `a chosen id survives a restart and is deleted like any chat`() = runBlocking {
         store.createSession(EngineKind.CODEX, "kept")
         store.close()

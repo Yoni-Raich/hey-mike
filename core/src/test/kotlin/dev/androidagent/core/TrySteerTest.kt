@@ -21,6 +21,7 @@
 package dev.androidagent.core
 
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -38,6 +39,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -166,8 +168,14 @@ class TrySteerTest {
     @Test fun `two steers at once both land, each once`() = runTest {
         val rig = Rig(this)
         rig.startRun()
+        val gate = CompletableDeferred<Unit>()
+        rig.engine.steerGate = gate
         val first = async { rig.coordinator.trySteer("First") }
         val second = async { rig.coordinator.trySteer("Second") }
+        runCurrent()
+        // Both are in flight in the engine at once.
+        assertEquals(2, rig.engine.steersInFlight)
+        gate.complete(Unit)
         advanceUntilIdle()
         assertTrue(first.await())
         assertTrue(second.await())
@@ -195,8 +203,97 @@ class TrySteerTest {
         val rig = Rig(this)
         rig.startRun()
         rig.scope.cancel()
+        val before = testScheduler.currentTime
         assertFalse(rig.coordinator.trySteer("More"))
+        // Answered at once, not by the bound.
+        assertEquals(before, testScheduler.currentTime)
         rig.assertNothingWritten()
+    }
+
+    // ---- fix round 1 ---------------------------------------------------------------
+
+    @Test fun `an onSteered that never returns does not hold trySteer`() = runTest {
+        val rig = Rig(this)
+        rig.startRun()
+        rig.onSteeredAlso = { CompletableDeferred<Unit>().await() }
+        val before = testScheduler.currentTime
+        assertTrue(rig.coordinator.trySteer("More"))
+        assertEquals(before, testScheduler.currentTime)
+        assertEquals("More", rig.store.steerMessages().single().text)
+        rig.close()
+    }
+
+    @Test fun `a trace that throws does not turn a true into a false`() = runTest {
+        val rig = Rig(this)
+        rig.startRun()
+        rig.store.traceFails = CancellationException("Trace gone")
+        assertTrue(rig.coordinator.trySteer("More"))
+        assertEquals("More", rig.store.steerMessages().single().text)
+        assertEquals(1, rig.steered.size)
+        rig.close()
+    }
+
+    @Test fun `a failing onSteered does not undo the steer and is traced`() = runTest {
+        val rig = Rig(this)
+        rig.startRun()
+        rig.onSteeredAlso = { error("Meta store gone") }
+        assertTrue(rig.coordinator.trySteer("More"))
+        advanceUntilIdle()
+        val id = rig.store.steerMessages().single().id
+        val failed = rig.store.traces.single { it["type"]?.jsonPrimitive?.content == "steer_report_failed" }
+        assertEquals(id, failed["messageId"]!!.jsonPrimitive.content)
+        // The phone's steer too.
+        rig.coordinator.steer("Again")
+        advanceUntilIdle()
+        assertEquals(2, rig.store.traces.count { it["type"]?.jsonPrimitive?.content == "steer_report_failed" })
+        assertEquals(2, rig.store.steerMessages().size)
+        rig.close()
+    }
+
+    @Test fun `a steer the engine took waits past the bound for its write`() = runTest {
+        val rig = Rig(this)
+        rig.startRun()
+        val write = CompletableDeferred<Unit>()
+        rig.store.appendGate = write
+        val answer = async { rig.coordinator.trySteer("More") }
+        advanceTimeBy(AgentCoordinator.TRY_STEER_BOUND_MS + 1)
+        // The engine took it before the bound: the answer waits for the write, not false.
+        assertFalse(answer.isCompleted)
+        write.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(answer.await())
+        assertEquals("More", rig.store.steerMessages().single().text)
+        assertEquals(1, rig.steered.size)
+        rig.close()
+    }
+
+    @Test fun `an append that fails says false and reports nothing`() = runTest {
+        val rig = Rig(this)
+        rig.startRun()
+        rig.store.appendFails = true
+        assertFalse(rig.coordinator.trySteer("More"))
+        assertEquals(listOf("thread" to "More"), rig.engine.steers)
+        rig.assertNothingWritten()
+        rig.close()
+    }
+
+    @Test fun `a stop after the engine took the steer still writes it`() = runTest {
+        val rig = Rig(this)
+        rig.startRun()
+        val write = CompletableDeferred<Unit>()
+        rig.store.appendGate = write
+        val answer = async { rig.coordinator.trySteer("More") }
+        runCurrent()
+        assertEquals(listOf("thread" to "More"), rig.engine.steers)
+        rig.coordinator.stop()
+        runCurrent()
+        write.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(answer.await())
+        assertEquals("More", rig.store.steerMessages().single().text)
+        assertEquals(1, rig.steered.size)
+        assertFalse(rig.coordinator.state.value.active)
+        rig.close()
     }
 
     @Test fun `the phone's steer also reports what it appended`() = runTest {
@@ -280,10 +377,12 @@ class TrySteerTest {
         val engine = FakeEngine()
         val store = FakeStore()
         val steered = mutableListOf<Pair<String, String>>()
+        /** Runs in the node's handler after the report is recorded. */
+        var onSteeredAlso: suspend () -> Unit = {}
         private fun coordinator(share: PhoneShare) = AgentCoordinator(
             scope, engine, store, FakeTools(), FakeOverlay(), share = share,
             keepUnconfirmedStop = keep,
-            onSteered = { chat, id -> steered += chat to id },
+            onSteered = { chat, id -> steered += chat to id; onSteeredAlso() },
         )
         /** A coordinator of its own, for the tests of one run. */
         val coordinator = coordinator(PhoneShare())
@@ -339,7 +438,9 @@ class TrySteerTest {
             startGate?.await()
             return "turn"
         }
+        var steersInFlight = 0
         override suspend fun steer(threadId: String, turnId: String, prompt: String) {
+            steersInFlight++
             steerGate?.await()
             check(!steerFails) { "Could not steer" }
             steers += threadId to prompt
@@ -356,12 +457,30 @@ class TrySteerTest {
     private class FakeStore : SessionStore {
         override val sessions = MutableStateFlow(listOf(ChatSession("one", "One", 0, 0), ChatSession("two", "Two", 0, 0)))
         val messages = mutableListOf<ChatMessage>()
+        val traces = mutableListOf<JsonObject>()
+        /** The append of a steered message waits for this when set. */
+        var appendGate: CompletableDeferred<Unit>? = null
+        /** The append of a steered message fails. */
+        var appendFails = false
+        /** Every trace write throws this when set. */
+        var traceFails: Throwable? = null
         /** User messages other than each run's own first prompt. */
-        fun steerMessages() = messages.filter { it.role == "user" && it.text !in setOf("Work", "Other work") }
+        fun steerMessages() = messages.filter { isSteer(it) }
+        private fun isSteer(message: ChatMessage) = message.role == "user" && message.text !in setOf("Work", "Other work")
         override suspend fun createSession(engine: EngineKind) = sessions.value.first()
         override suspend fun getSession(id: String) = sessions.value.firstOrNull { it.id == id }
         override fun messages(sessionId: String) = flowOf(messages.filter { it.sessionId == sessionId })
-        override suspend fun append(message: ChatMessage) { messages += message }
+        override suspend fun append(message: ChatMessage) {
+            if (isSteer(message)) {
+                appendGate?.await()
+                check(!appendFails) { "Disk full" }
+            }
+            messages += message
+        }
+        override suspend fun appendTrace(sessionId: String, entry: JsonObject) {
+            traceFails?.let { throw it }
+            traces += entry
+        }
         override suspend fun updateMessage(id: String, text: String, state: String) = Unit
         override suspend fun setThread(sessionId: String, threadId: String) {
             sessions.value = sessions.value.map { if (it.id == sessionId) it.copy(engineThreadId = threadId) else it }

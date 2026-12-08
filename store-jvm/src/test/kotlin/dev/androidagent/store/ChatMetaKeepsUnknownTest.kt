@@ -99,16 +99,28 @@ class ChatMetaKeepsUnknownTest {
         assertEquals(ChatMeta(pinned = true, planMode = true), open().meta.value[chatId])
     }
 
-    @Test fun `a nested key it does not know is kept`() = runBlocking {
+    @Test fun `a field the change leaves alone is kept as saved`() = runBlocking {
         val store = saveRaw("""{"pendingPick":{"engine":"CLAUDE","future":{"x":1}}}""")
         store.update(chatId) { it.copy(pinned = true) }
-        assertEquals(Json.parseToJsonElement("""{"x":1}"""), saved()["pendingPick"]!!.jsonObject["future"])
-        // Also when the object it sits in is changed.
+        assertEquals(Json.parseToJsonElement("""{"engine":"CLAUDE","future":{"x":1}}"""), saved()["pendingPick"])
+    }
+
+    @Test fun `a field the change sets is written whole`() = runBlocking {
+        val store = saveRaw("""{"pendingPick":{"engine":"CLAUDE","future":{"x":1}},"lastResult":{"outcome":"FAILED","at":1,"future":2}}""")
         store.update(chatId) { it.copy(pendingPick = it.pendingPick!!.copy(model = "opus")) }
+        // The changed object does not inherit the old one's unknown keys.
         val pick = saved()["pendingPick"]!!.jsonObject
-        assertEquals(Json.parseToJsonElement("""{"x":1}"""), pick["future"])
+        assertNull(pick["future"])
         assertEquals(JsonPrimitive("opus"), pick["model"])
         assertEquals(PendingPick(EngineKind.CLAUDE, model = "opus"), open().meta.value.getValue(chatId).pendingPick)
+        // A new result replaces the old one entirely; null removes it.
+        val reopened = open()
+        reopened.update(chatId) { it.copy(lastResult = SavedResult(RunOutcome.COMPLETED, at = 5)) }
+        assertEquals(setOf("outcome", "at", "runId", "failure"), saved()["lastResult"]!!.jsonObject.keys)
+        reopened.update(chatId) { it.copy(lastResult = null, pendingPick = null) }
+        assertNull(saved()["lastResult"])
+        assertNull(saved()["pendingPick"])
+        assertEquals(ChatMeta(), open().meta.value[chatId])
     }
 
     @Test fun `a value it cannot read is kept while the change leaves it alone`() = runBlocking {
