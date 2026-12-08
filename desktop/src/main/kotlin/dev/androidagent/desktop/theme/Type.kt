@@ -89,6 +89,12 @@ object MikeType {
      */
     val keyCapSm = style(10.5.sp, 14.sp, FontWeight.W600)
 
+    /** 13/18, 400: a toast's text (mockup `.toastin`). An addition, not a row of DESIGN §10.2. */
+    val toast = style(13.sp, 18.sp, FontWeight.W400)
+
+    /** 13/18, 600: a toast's action word (mockup `.toastin b`). An addition, not a row of DESIGN §10.2. */
+    val toastAction = style(13.sp, 18.sp, FontWeight.W600)
+
     /** 12/16, 400: a row's second line, times, notes. */
     val caption = style(12.sp, 16.sp, FontWeight.W400)
 

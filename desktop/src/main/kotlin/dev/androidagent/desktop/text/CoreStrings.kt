@@ -100,6 +100,7 @@ interface CoreStrings {
     val glyphWaitingForReset: String
     val glyphDoneUnread: String
     val glyphUnknown: String
+    val glyphIdle: String
 
     // Times, for `Formats`.
     val now: String
@@ -203,6 +204,7 @@ object CoreStringsEn : CoreStrings {
     override val glyphWaitingForReset = "Waiting for the limit to reset"
     override val glyphDoneUnread = "Done, not read yet"
     override val glyphUnknown = "Unknown status"
+    override val glyphIdle = "Idle"
 
     override val now = "now"
     override val dayNames = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
@@ -290,10 +292,11 @@ object CoreStringsHe : CoreStrings {
     override val glyphQuestionWaiting = "שאלה ממתינה"
     override val glyphPanelWaiting = "חלונית ממתינה"
     override val glyphLimitReached = "הגיע למגבלת השימוש"
-    override val glyphQueueHeld = "התור בהמתנה"
+    override val glyphQueueHeld = "התור מושהה"
     override val glyphWaitingForReset = "ממתין לאיפוס המגבלה"
     override val glyphDoneUnread = "הושלם, עדיין לא נקרא"
     override val glyphUnknown = "מצב לא ידוע"
+    override val glyphIdle = "במנוחה"
 
     override val now = "עכשיו"
     override val dayNames = listOf("יום ב׳", "יום ג׳", "יום ד׳", "יום ה׳", "יום ו׳", "שבת", "יום א׳")

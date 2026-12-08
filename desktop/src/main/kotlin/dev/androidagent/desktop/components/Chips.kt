@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -43,7 +42,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.MikeColors
 import dev.androidagent.desktop.theme.MikeDimens
@@ -65,7 +63,9 @@ enum class ChipTone { NEUTRAL, ACCENT, FULL, NEEDS }
  * A chip (mockup `.chip`, `.chipf`): 28 high, radius 14, padding 10, 12.5 Medium, `text-2`, a
  * [leading] icon of 12 and a [trailing] one (`MikeIcons.expand` for a chip that opens a menu).
  * [onClick] null makes it a plain label that takes no focus. [selected] is said to a screen
- * reader. Put `Modifier.overlayAnchor(tag)` on it to open a menu below it.
+ * reader. Put `Modifier.overlayAnchor(tag)` on it to open a menu below it. [text] is plain: the
+ * chip isolates it in its own direction. A disabled chip with a [reason] keeps the keyboard
+ * focus and shows the reason as its tooltip (see the buttons).
  */
 @Composable
 fun Chip(
@@ -78,6 +78,7 @@ fun Chip(
     style: ChipStyle = ChipStyle.OUTLINED,
     tone: ChipTone = ChipTone.NEUTRAL,
     enabled: Boolean = true,
+    reason: String? = null,
     interactionSource: MutableInteractionSource? = null,
 ) {
     val colors = LocalMikeColors.current
@@ -103,7 +104,7 @@ fun Chip(
     val ink = toneInk ?: if (selected) colors.text else colors.text2
     val wash by washColor(source, base = Color.Transparent)
     val action = if (onClick != null) {
-        Modifier.control(shape, enabled, Modifier.clickable(source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick))
+        Modifier.control(shape, enabled, Modifier.clickable(source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick), reason = reason)
     } else {
         Modifier
     }
@@ -121,7 +122,7 @@ fun Chip(
         horizontalArrangement = Arrangement.spacedBy(MikeDimens.space4),
     ) {
         if (leading != null) Icon(leading, contentDescription = null, tint = ink, modifier = Modifier.size(MikeDimens.iconChip))
-        Text(text, style = MikeType.labelSm, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Label(text, MikeType.labelSm, ink)
         if (trailing != null) Icon(trailing, contentDescription = null, tint = ink, modifier = Modifier.size(MikeDimens.iconChip))
     }
 }

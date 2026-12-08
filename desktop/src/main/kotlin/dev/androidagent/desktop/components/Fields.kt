@@ -26,6 +26,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,6 +35,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,6 +46,8 @@ import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
@@ -50,12 +56,15 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.MikeColors
 import dev.androidagent.desktop.theme.MikeDimens
@@ -63,16 +72,27 @@ import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.uilogic.containsRtl
 
 /**
- * A text field (DESIGN §10.3: radius 8; 32 high one line): `field` ground, a 1 dp `line-strong`
- * border that turns `line-focus` with the focus, 14/20 text, [placeholder] in `text-3` (aligned
- * with the window). The text sets its own direction with the phone's rule (`containsRtl`): text
- * that holds a Hebrew or Arabic letter reads and aligns right to left, other text left to right,
- * in either window.
+ * A text field. With no options it is the one-line field (DESIGN §10.3: radius 8; 32 high):
+ * `field` ground, a 1 dp `line-strong` border that turns `line-focus` with the focus, 14/20
+ * text, [placeholder] in `text-3` aligned with the window. The same field, by its parameters, is
+ * the composer's (DESIGN §4.2: [shape] radius 20, [contentPadding] 12/16, [minHeight] 56,
+ * `MikeType.bodyLg`, several lines) and the palette's (DESIGN §4.7: [minHeight] 48, no border).
  *
- * [label] is the accessible name (the placeholder when null). [singleLine] false lets it grow
- * with its lines from [minLines]. [leading]: an icon of 16 at the start edge (search).
- * [onSubmit]: Enter in a one-line field. The value is the caller's state, so a picture can show
- * any text and selection.
+ * - Direction: the text sets its own with the phone's rule (`containsRtl`): text that holds a
+ *   Hebrew or Arabic letter reads and aligns right to left, other text left to right, in either
+ *   window; an empty field follows the window.
+ * - [label] is the accessible name (the placeholder when null).
+ * - [singleLine], [minLines], [maxLines]: a one-line field scrolls sideways; a several-line one
+ *   grows from [minLines] to [maxLines], then scrolls.
+ * - [leading], [trailing]: slots at the start and end edges ([FieldIcon] for an icon of 16).
+ * - [readOnly], [visualTransformation] (a masked field), [keyboardOptions], [keyboardActions].
+ * - [onSubmit]: Enter in a one-line field, before any other handler.
+ * - [error]: the sentence the design shows under the field in `failed` 12/16 (DESIGN §5.1, a
+ *   refused send); also said to a screen reader.
+ * - [bordered] false draws no border (the palette's input sits on its own surface); [fill]
+ *   changes the ground.
+ *
+ * The value is the caller's state, so a picture can show any text and selection.
  */
 @Composable
 fun MikeTextField(
@@ -82,24 +102,38 @@ fun MikeTextField(
     modifier: Modifier = Modifier,
     label: String? = null,
     enabled: Boolean = true,
+    readOnly: Boolean = false,
     singleLine: Boolean = true,
     minLines: Int = 1,
-    leading: ImageVector? = null,
+    maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
+    leading: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
     textStyle: TextStyle = MikeType.body,
+    shape: Shape = RoundedCornerShape(MikeDimens.radius8),
+    minHeight: Dp = MikeDimens.button,
+    contentPadding: PaddingValues = PaddingValues(horizontal = MikeDimens.fieldPadding, vertical = MikeDimens.space4),
+    bordered: Boolean = true,
+    fill: Color? = null,
+    error: String? = null,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
     onSubmit: (() -> Unit)? = null,
     interactionSource: MutableInteractionSource? = null,
 ) {
     val colors = LocalMikeColors.current
     val source = interactionSource ?: remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
-    val shape = RoundedCornerShape(MikeDimens.radius8)
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
         modifier = modifier
             .alpha(if (enabled) 1f else MikeColors.disabledAlpha)
             .focusRing(shape)
-            .semantics { contentDescription = label ?: placeholder }
+            .semantics {
+                contentDescription = label ?: placeholder
+                if (error != null) error(error)
+            }
             .onPreviewKeyEvent {
                 val submit = onSubmit
                 if (submit != null && singleLine && it.type == KeyEventType.KeyDown && (it.key == Key.Enter || it.key == Key.NumPadEnter)) {
@@ -110,37 +144,58 @@ fun MikeTextField(
                 }
             },
         enabled = enabled,
+        readOnly = readOnly,
         textStyle = textStyle.merge(contentDirection(value.text)).copy(color = colors.text),
         cursorBrush = SolidColor(colors.text),
         singleLine = singleLine,
         minLines = minLines,
+        maxLines = maxLines,
+        visualTransformation = visualTransformation,
+        keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions,
         interactionSource = source,
         decorationBox = { inner ->
-            Row(
-                Modifier
-                    .defaultMinSize(minHeight = MikeDimens.button)
-                    .background(colors.field, shape)
-                    .border(MikeDimens.border, if (focused) colors.lineFocus else colors.lineStrong, shape)
-                    .padding(horizontal = MikeDimens.fieldPadding, vertical = MikeDimens.space4),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8),
-            ) {
-                if (leading != null) Icon(leading, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconRow))
-                // A one-line field's text is only as wide as itself: place it by its own direction.
-                val side = when {
-                    value.text.isEmpty() -> Alignment.CenterStart
-                    containsRtl(value.text) -> AbsoluteAlignment.CenterRight
-                    else -> AbsoluteAlignment.CenterLeft
-                }
-                Box(Modifier.weight(1f), contentAlignment = side) {
-                    if (value.text.isEmpty()) {
-                        Text(placeholder, style = textStyle, color = colors.text3, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth())
+            Column {
+                Row(
+                    Modifier
+                        .defaultMinSize(minHeight = minHeight)
+                        .background(fill ?: colors.field, shape)
+                        .then(if (bordered) Modifier.border(MikeDimens.border, if (focused) colors.lineFocus else colors.lineStrong, shape) else Modifier)
+                        .padding(contentPadding),
+                    verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8),
+                ) {
+                    leading?.invoke()
+                    // A one-line field's text is only as wide as itself: place it by its own direction.
+                    val side = when {
+                        value.text.isEmpty() -> if (singleLine) Alignment.CenterStart else Alignment.TopStart
+                        containsRtl(value.text) -> if (singleLine) AbsoluteAlignment.CenterRight else AbsoluteAlignment.TopRight
+                        else -> if (singleLine) AbsoluteAlignment.CenterLeft else AbsoluteAlignment.TopLeft
                     }
-                    inner()
+                    Box(Modifier.weight(1f), contentAlignment = side) {
+                        if (value.text.isEmpty()) {
+                            // Two dp in from the caret, so the caret never touches the first letter.
+                            Text(
+                                placeholder, style = textStyle, color = colors.text3, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.fillMaxWidth().padding(start = MikeDimens.space2),
+                            )
+                        }
+                        inner()
+                    }
+                    trailing?.invoke()
+                }
+                if (error != null) {
+                    Text(error, style = MikeType.caption, color = colors.failed, modifier = Modifier.padding(top = MikeDimens.space4))
                 }
             }
         },
     )
+}
+
+/** An icon of 16 in `text-3` for a field's [MikeTextField] `leading` or `trailing` slot (search). */
+@Composable
+fun FieldIcon(icon: ImageVector) {
+    Icon(icon, contentDescription = null, tint = LocalMikeColors.current.text3, modifier = Modifier.size(MikeDimens.iconRow))
 }
 
 /**

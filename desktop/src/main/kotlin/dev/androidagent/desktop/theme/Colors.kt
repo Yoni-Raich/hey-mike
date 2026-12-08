@@ -65,6 +65,8 @@ class MikeColors(
     val lineStrong: Color,
     /** Focused field border. */
     val lineFocus: Color,
+    /** Dividers and borders on raised surfaces (menus, dialogs, toasts, tooltips). */
+    val lineRaised: Color,
     /** Main text. */
     val text: Color,
     /** Secondary text. */
@@ -123,15 +125,15 @@ class MikeColors(
     /** The shadow layers of menus, the palette, dialogs, sheets and toasts (DESIGN §10.3). */
     val shadows: List<MikeShadow>,
 ) {
-    /** The 1 dp border of a raised layer: `line` in dark, none in light (DESIGN §10.3). */
-    val raisedBorder: Color get() = if (mode == ThemeMode.DARK) line else Color.Transparent
+    /** The 1 dp border of a raised layer: `line-raised` in dark, none in light (DESIGN §10.3, §10.1). */
+    val raisedBorder: Color get() = if (mode == ThemeMode.DARK) lineRaised else Color.Transparent
 
     /** Every token by the design's name, in the order of DESIGN §10.1 and then the mockup tokens. */
     fun tokens(): Map<String, Color> = linkedMapOf(
         "canvas" to canvas, "sidebar" to sidebar, "chrome" to chrome, "surface" to surface,
         "field" to field, "raised" to raised, "sunken" to sunken, "bubble" to bubble,
         "hover" to hover, "selected" to selected, "line" to line, "line-strong" to lineStrong,
-        "line-focus" to lineFocus, "text" to text, "text-2" to text2, "text-3" to text3,
+        "line-focus" to lineFocus, "line-raised" to lineRaised, "text" to text, "text-2" to text2, "text-3" to text3,
         "text-faint" to textFaint, "accent" to accent, "on-accent" to onAccent, "warm" to warm,
         "primary" to primary, "on-primary" to onPrimary, "working" to working, "done" to done,
         "needs" to needs, "failed" to failed, "full" to full, "working-bg" to workingBg,
@@ -149,6 +151,12 @@ class MikeColors(
 
         /** Mockup glyphs: the faint full ring under a working or stopping arc. */
         const val arcTrackAlpha = 0.25f
+
+        /** DESIGN §11: a filled primary button blends this much `on-primary` into its fill on hover. */
+        const val primaryHoverBlend = 0.08f
+
+        /** DESIGN §11: and this much while pressed. */
+        const val primaryPressedBlend = 0.16f
 
         /** Mockup `.k`: a key cap inside a button. */
         const val keyCapInButtonAlpha = 0.75f
@@ -168,6 +176,7 @@ class MikeColors(
             line = rgb(0x2A2A2A),
             lineStrong = rgb(0x5C5C5C),
             lineFocus = rgb(0x9A9A9A),
+            lineRaised = rgb(0x3D3D3D),
             text = rgb(0xF2F2F2),
             text2 = rgb(0xAAAAAA),
             text3 = rgb(0x969696),
@@ -214,6 +223,7 @@ class MikeColors(
             line = rgb(0xE2E1DD),
             lineStrong = rgb(0x94938F),
             lineFocus = rgb(0x6B6B6B),
+            lineRaised = rgb(0xE2E1DD),
             text = rgb(0x141414),
             text2 = rgb(0x4F4F4F),
             text3 = rgb(0x616161),

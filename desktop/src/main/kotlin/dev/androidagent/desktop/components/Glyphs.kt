@@ -32,13 +32,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -72,7 +72,7 @@ import dev.androidagent.node.ChatStatus
  * | STOP_UNCONFIRMED | `needs` ring with `?` |
  * | QUEUE_HELD | `needs` pause bars |
  * | FAILED, [unread] | `failed` triangle with `!`; seen: nothing |
- * | STARTING | `working` dashed ring, still |
+ * | STARTING | `working` arc, still (the Working arc, standing) |
  * | WORKING | `working` arc, a turn each 1.2 s |
  * | STOPPING | `needs` arc, turning |
  * | WAITING_FOR_RESET | `working` clock |
@@ -82,7 +82,10 @@ import dev.androidagent.node.ChatStatus
  * | UNKNOWN | a plain `text-3` dot, named "Unknown status" |
  *
  * "Nothing" keeps the 16 square empty, so rows line up, and has no name: the row's second line
- * says it. With reduced motion nothing pulses or turns: the arc stands still.
+ * says it. Every status has a name in both languages ([glyphName]); the drawn ones expose it as
+ * their content description. With reduced motion nothing pulses or turns: the arc stands still.
+ * The turning angle is read only in the draw scope, so a working glyph redraws each frame but
+ * never recomposes.
  */
 @Composable
 fun StatusGlyph(status: ChatStatus, modifier: Modifier = Modifier, unread: Boolean = true, size: Dp = MikeDimens.glyph) {
@@ -96,11 +99,11 @@ fun StatusGlyph(status: ChatStatus, modifier: Modifier = Modifier, unread: Boole
     }
     val name = glyphName(status, strings)
     val turning = (status == ChatStatus.WORKING || status == ChatStatus.STOPPING) && !reduced
-    val angle = if (turning) {
+    val angle: State<Float>? = if (turning) {
         val transition = rememberInfiniteTransition(label = "arc")
-        transition.animateFloat(0f, FULL_TURN, infiniteRepeatable(tween(MikeMotion.arcTurn, easing = LinearEasing), RepeatMode.Restart), label = "arc").value
+        transition.animateFloat(0f, FULL_TURN, infiniteRepeatable(tween(MikeMotion.arcTurn, easing = LinearEasing), RepeatMode.Restart), label = "arc")
     } else {
-        0f
+        null
     }
     val pulse = remember(status) { Animatable(1f) }
     LaunchedEffect(status, reduced) {
@@ -120,11 +123,11 @@ fun StatusGlyph(status: ChatStatus, modifier: Modifier = Modifier, unread: Boole
             },
     ) {
         val unit = this.size.width / VIEW_BOX
-        drawGlyph(shape, colors, unit, angle)
+        drawGlyph(shape, colors, unit, angle?.value ?: 0f)
     }
 }
 
-private enum class GlyphShape { BANG, QUESTION, PANEL, CLOCK_NEEDS, RING_QUESTION, PAUSE, TRIANGLE, DASHED_RING, ARC_WORKING, ARC_NEEDS, CLOCK_WORKING, DOT, SQUARE, PLAIN_DOT }
+private enum class GlyphShape { BANG, QUESTION, PANEL, CLOCK_NEEDS, RING_QUESTION, PAUSE, TRIANGLE, ARC_WORKING, ARC_NEEDS, CLOCK_WORKING, DOT, SQUARE, PLAIN_DOT }
 
 private fun glyphShape(status: ChatStatus, unread: Boolean): GlyphShape? = when (status) {
     ChatStatus.NEEDS_APPROVAL -> GlyphShape.BANG
@@ -134,7 +137,7 @@ private fun glyphShape(status: ChatStatus, unread: Boolean): GlyphShape? = when 
     ChatStatus.STOP_UNCONFIRMED -> GlyphShape.RING_QUESTION
     ChatStatus.QUEUE_HELD -> GlyphShape.PAUSE
     ChatStatus.FAILED -> if (unread) GlyphShape.TRIANGLE else null
-    ChatStatus.STARTING -> GlyphShape.DASHED_RING
+    ChatStatus.STARTING -> GlyphShape.ARC_WORKING
     ChatStatus.WORKING -> GlyphShape.ARC_WORKING
     ChatStatus.STOPPING -> GlyphShape.ARC_NEEDS
     ChatStatus.WAITING_FOR_RESET -> GlyphShape.CLOCK_WORKING
@@ -144,7 +147,8 @@ private fun glyphShape(status: ChatStatus, unread: Boolean): GlyphShape? = when 
     ChatStatus.UNKNOWN -> GlyphShape.PLAIN_DOT
 }
 
-private fun glyphName(status: ChatStatus, s: CoreStrings): String = when (status) {
+/** The name of [status] for a screen reader, in the language of [s]; the neutral one for UNKNOWN. */
+internal fun glyphName(status: ChatStatus, s: CoreStrings): String = when (status) {
     ChatStatus.NEEDS_APPROVAL -> s.glyphNeedsApproval
     ChatStatus.NEEDS_ANSWER -> s.glyphQuestionWaiting
     ChatStatus.NEEDS_PANEL -> s.glyphPanelWaiting
@@ -158,7 +162,8 @@ private fun glyphName(status: ChatStatus, s: CoreStrings): String = when (status
     ChatStatus.WAITING_FOR_RESET -> s.glyphWaitingForReset
     ChatStatus.DONE -> s.glyphDoneUnread
     ChatStatus.STOPPED -> s.stopped
-    ChatStatus.IDLE, ChatStatus.UNKNOWN -> s.glyphUnknown
+    ChatStatus.IDLE -> s.glyphIdle
+    ChatStatus.UNKNOWN -> s.glyphUnknown
 }
 
 // The mockup's drawings are on a 16-unit square; these are in those units.
@@ -226,10 +231,6 @@ private fun DrawScope.drawGlyph(shape: GlyphShape, c: MikeColors, u: Float, angl
             line(mark, p(8f, 6.2f), p(8f, 9.8f), 1.6f)
             drawCircle(mark, 0.95f * u, p(8f, 12f))
         }
-        GlyphShape.DASHED_RING -> drawCircle(
-            c.working, ARC_R * u, centre,
-            style = Stroke(ARC_W * u, pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.5f * u, 3f * u))),
-        )
         GlyphShape.ARC_WORKING, GlyphShape.ARC_NEEDS -> {
             val color = if (shape == GlyphShape.ARC_WORKING) c.working else c.needs
             drawCircle(color.copy(alpha = MikeColors.arcTrackAlpha), ARC_R * u, centre, style = Stroke(ARC_W * u))

@@ -26,15 +26,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -42,7 +43,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.style.TextOverflow
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.MikeDimens
 import dev.androidagent.desktop.theme.MikeMotion
@@ -51,40 +51,60 @@ import kotlinx.coroutines.delay
 
 /**
  * Shows [text] (and [key], as a [KeyCap]) in a tooltip below this node, centred on it and kept
- * inside the window, when the pointer rests on it for `MikeMotion.tooltipDelay`; a press or
- * leaving hides it. [shown] forces it on (`true`) or off (`false`), for a picture or a state of
- * the app; null leaves it to the pointer.
+ * inside the window:
+ * - when the pointer rests on it for `MikeMotion.tooltipDelay`, or when it gets the focus from
+ *   the keyboard and keeps it that long;
+ * - at once, with no delay, when another tooltip shows or left less than `tooltipDelay` ago
+ *   (the pointer moving along a toolbar);
+ * - hidden by a press, by the pointer leaving, by the focus leaving.
+ *
+ * [shown] forces it on (`true`) or off (`false`), for a picture or a state of the app; null
+ * leaves it to the pointer and the keyboard. [text] is plain: it is isolated in its own
+ * direction here.
  *
  * Use it for the full text of a cut title, the reason a control is disabled, a key. The text is
- * not the control's accessible name: give the control its own name. Outside an [OverlayHost]
- * there is no tooltip. The design draws no tooltip; its look is the nearest specified one: a
- * small `raised` surface, radius 6, 12/16 text.
+ * not the control's accessible name: give the control its own name. Put it **before** the
+ * control's focusable modifier, so it sees the control's focus. Outside an [OverlayHost] there
+ * is no tooltip. The design draws no tooltip; its look is the nearest specified one: a small
+ * `raised` surface, radius 6, 12/16 text.
  */
 @Composable
 fun Modifier.tooltip(text: String, key: String? = null, shown: Boolean? = null): Modifier {
-    LocalOverlay.current ?: return this
+    val state = LocalOverlay.current ?: return this
+    val modality = LocalInputModality.current
     var bounds by remember { mutableStateOf<Rect?>(null) }
     var hovered by remember { mutableStateOf(false) }
-    var rested by remember { mutableStateOf(false) }
-    LaunchedEffect(hovered) {
-        rested = false
-        if (hovered) {
-            delay(MikeMotion.tooltipDelay.toLong())
-            rested = true
+    var focused by remember { mutableStateOf(false) }
+    var ready by remember { mutableStateOf(false) }
+    val wanted = hovered || (focused && modality?.keyboard != false)
+    LaunchedEffect(wanted) {
+        if (!wanted) {
+            if (ready) state.tooltipLeftAt = withFrameMillis { it }
+            ready = false
+            return@LaunchedEffect
         }
+        val now = withFrameMillis { it }
+        val warm = state.tooltipShowing || now - state.tooltipLeftAt <= MikeMotion.tooltipDelay
+        if (!warm) delay(MikeMotion.tooltipDelay.toLong())
+        ready = true
     }
-    if (shown ?: (hovered && rested)) {
+    if (shown ?: (wanted && ready)) {
         OverlayEntryEffect(OverlayKind.TOOLTIP, anchor = { bounds }, onDismiss = {}) { TooltipSurface(text, key) }
     }
     return this
         .onGloballyPositioned { bounds = it.boundsInRoot() }
+        .onFocusChanged { focused = it.isFocused || it.hasFocus }
         .pointerInput(Unit) {
             awaitPointerEventScope {
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     when (event.type) {
                         PointerEventType.Enter -> hovered = true
-                        PointerEventType.Exit, PointerEventType.Press -> hovered = false
+                        PointerEventType.Exit -> hovered = false
+                        PointerEventType.Press -> {
+                            hovered = false
+                            focused = false
+                        }
                     }
                 }
             }
@@ -115,7 +135,7 @@ private fun TooltipSurface(text: String, key: String?) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(MikeDimens.gapIconText),
     ) {
-        Text(text, style = MikeType.caption, color = colors.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        Label(text, MikeType.caption, colors.text, maxLines = 3)
         if (key != null) KeyCap(key)
     }
 }

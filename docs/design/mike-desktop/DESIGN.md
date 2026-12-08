@@ -590,8 +590,8 @@ previous.
 
 - **Interface language** decides the layout: Hebrew mirrors the whole window
   (`LayoutDirection.Rtl`): list on the right, side area on the left, chevrons
-  and back arrows mirrored, panes ordered right to left, toasts at the bottom
-  left. The Windows title bar follows Windows, not Mike.
+  and back arrows mirrored, panes ordered right to left. The Windows title bar
+  follows Windows, not Mike.
 - **Text** decides its own direction, per paragraph, with the phone's rule: a
   line that holds any Hebrew or Arabic letter is right to left (`withRtlLines`,
   `RtlLines`, `TextDirection.Content`). User bubbles stay on the end side of
@@ -849,6 +849,7 @@ used on `raised` menus), and light `line-strong` is dark enough to bound a field
 | `line` | `#2A2A2A` | `#E2E1DD` | Dividers | — |
 | `line-strong` | `#5C5C5C` | `#94938F` | Field border, chips | 3.1 / 3.1 against canvas |
 | `line-focus` | `#9A9A9A` | `#6B6B6B` | Focused field border | 5.8 / 5.3 on field |
+| `line-raised` | `#3D3D3D` | `#E2E1DD` | Dividers and borders on raised surfaces | — |
 | `text` | `#F2F2F2` | `#141414` | Main text | 18.8 / 18.4 |
 | `text-2` | `#AAAAAA` | `#4F4F4F` | Secondary text | 9.0 / 8.2 |
 | `text-3` | `#969696` | `#616161` | Hints, times, previews | 6.2 on sidebar, 4.8 on raised / 5.6 on sidebar and surface, 4.7 on selected |
@@ -1003,6 +1004,9 @@ phone composable can be moved with small changes; "New" = no phone twin.
 | `FirstRun` | `OnboardingFlow.kt` | Rewrite (different steps) |
 | `Toast`, `Dialog` | snackbars, `AlertDialog` | |
 | `NodeBadge`, `UnreachableBanner`, `MoveDialog`, `ApartDivider` (later) | `TransferBanner.kt` for file blocks | New |
+
+Buttons: a filled primary button's hover blends 8 % of `on-primary` into its
+fill, pressed 16 %; the round primary button the same.
 
 Every interactive element has a stable test tag (`chatRow:<id>`,
 `composer:<paneIndex>`, `approval:allow`, …) for the QA rule in the spec.

@@ -32,7 +32,10 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import dev.androidagent.desktop.testing.UiTest
 import dev.androidagent.desktop.testing.uiTest
@@ -66,7 +69,7 @@ class DialogFrameTest {
     fun `Enter runs the primary action, Esc the dismiss`() {
         uiTest(800, 600) {
             dialog()
-            assertTrue(compose.onNodeWithTag(ComponentTags.dialogPrimary).isFocused())
+            assertTrue(compose.onNodeWithTag(ComponentTags.dialogPrimary()).isFocused())
             press(Key.Enter)
             assertEquals(1, primary)
             assertEquals(0, secondary)
@@ -79,7 +82,7 @@ class DialogFrameTest {
     fun `a destructive dialog opens with the focus on the secondary action`() {
         uiTest(800, 600) {
             dialog(destructive = true)
-            assertTrue(compose.onNodeWithTag(ComponentTags.dialogSecondary).isFocused())
+            assertTrue(compose.onNodeWithTag(ComponentTags.dialogSecondary()).isFocused())
             press(Key.Enter)
             assertEquals("Enter on the safe button runs the safe button", 1, secondary)
             assertEquals(0, primary)
@@ -90,7 +93,7 @@ class DialogFrameTest {
     fun `Tab stays inside the dialog`() {
         uiTest(800, 600) {
             dialog()
-            val inside = listOf(ComponentTags.dialogPrimary, ComponentTags.dialogSecondary)
+            val inside = listOf(ComponentTags.dialogPrimary(), ComponentTags.dialogSecondary())
             val seen = mutableSetOf<String>()
             repeat(5) {
                 press(Key.Tab)
@@ -118,6 +121,25 @@ class DialogFrameTest {
             compose.onNode(isDialog())
                 .assert(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Delete chat?"))
             compose.onNodeWithTag(ComponentTags.dialog).assert(isDialog())
+        }
+    }
+
+    @Test
+    fun `tall content scrolls between a fixed title and fixed buttons and never leaves a small window`() {
+        uiTest(360, 260) {
+            setShell {
+                DialogFrame("A long dialog", onDismiss = {}, primary = DialogAction("Done", {})) {
+                    repeat(30) { DialogText("Line ${it + 1} of a long explanation.") }
+                }
+            }
+            val dialog = compose.onNodeWithTag(ComponentTags.dialog).getBoundsInRoot()
+            assertTrue("inside the window: $dialog", dialog.top.value >= 0f && dialog.bottom.value <= 260f)
+            for (tag in listOf(ComponentTags.dialogTitle(), ComponentTags.dialogPrimary())) {
+                val part = compose.onNodeWithTag(tag).getBoundsInRoot()
+                assertTrue("$tag inside the dialog: $part in $dialog", part.top >= dialog.top && part.bottom <= dialog.bottom)
+            }
+            val last = compose.onNodeWithText("Line 30 of a long explanation.").getUnclippedBoundsInRoot()
+            assertTrue("the content scrolls: the last line is below the dialog", last.top >= dialog.bottom)
         }
     }
 }

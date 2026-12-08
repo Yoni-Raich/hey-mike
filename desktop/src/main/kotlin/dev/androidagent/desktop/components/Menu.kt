@@ -22,6 +22,7 @@ package dev.androidagent.desktop.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -32,18 +33,18 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -67,15 +68,19 @@ import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.MikeColors
 import dev.androidagent.desktop.theme.MikeDimens
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
 import java.util.Locale
+
+/** One entry of a [Menu]: an item, a divider or a section header. */
+sealed interface MenuEntry
 
 /**
  * One row of a [Menu] (mockup `.mi`).
@@ -84,14 +89,14 @@ import java.util.Locale
  * - [icon]: drawn at the start edge, 16. [checked]: true draws a check there instead, false
  *   leaves the place empty so the texts line up; null is an item that is not a choice. A checked
  *   item says on or off to a screen reader.
- * - [enabled]: false draws it faded; the keyboard skips it and a click does nothing.
+ * - [enabled]: false draws it faded; a click does nothing and the keyboard skips it, unless it
+ *   has a [reason]: then the keyboard stops on it, the reason shows as its tooltip and is its
+ *   state description, and Enter still does nothing.
  * - [danger]: `failed` text, for Delete.
  * - [note]: a short text at the end edge in `text-3` (a count, `62% left`).
  * - [detail]: a second line under the text in `text-3` (the model menu's descriptions).
- * - [section]: items with the same section sit together; a new section starts with a divider
- *   and, when it is not blank, its header (`Engine`, `Model`).
  *
- * Texts are shown as given: pass data (a folder name, a model name) through `Bidi.auto`.
+ * Texts are plain: the menu isolates each in its own direction.
  */
 class MenuItem(
     val text: String,
@@ -103,111 +108,138 @@ class MenuItem(
     val checked: Boolean? = null,
     val note: String? = null,
     val detail: String? = null,
-    val section: String? = null,
-)
+    val reason: String? = null,
+) : MenuEntry {
+    internal val reachable: Boolean get() = enabled || reason != null
+}
+
+/** A 1 dp `line-raised` divider between groups of a [Menu] (mockup `.msep`). */
+data object MenuDivider : MenuEntry
+
+/** A section header inside a [Menu] (mockup `.mh`: `Engine`, `Model`). */
+class MenuHeader(val text: String) : MenuEntry
 
 /**
  * A menu (mockup `.menu`): `raised`, radius 12, padding 6, at least 200 wide, as wide as its
- * longest item. Put it in [Anchored]: `Anchored(tag, close) { Menu(items, close) }`.
+ * longest item. Put it in [Anchored]: `Anchored(anchor, close) { Menu(items, close) }`.
  *
- * Keys: Down and Up move over the enabled items and wrap; Home and End go to the first and the
- * last; a letter goes to the next item that starts with it; Enter or Space runs the focused
- * item; Esc and Tab close it. Running an item calls its `onClick`, then [onDismiss]. It opens
- * with the focus on the first checked enabled item, else the first enabled one. Items carry the
- * tags `ComponentTags.menuItem(index)`.
+ * - **Height:** at most [maxHeight]; unspecified, the window's height less the layer's margins.
+ *   Taller content scrolls, with the thin scrollbar on the end edge, and the focused row is
+ *   always scrolled into view.
+ * - **Keys:** Down and Up move over the reachable items and wrap; Home and End go to the first
+ *   and the last; a letter (Latin or Hebrew) goes to the next item that starts with it; Enter or
+ *   Space runs the focused item; Esc and Tab close the menu. Running an item calls its
+ *   `onClick`, then [onDismiss].
+ * - **One highlight:** the focused row has the `tint`; the pointer moving over a row moves the
+ *   focus, and so the highlight, there, and the keyboard goes on from there.
+ * - It opens with the focus on the first checked enabled item, else the first enabled one.
+ * - **Tags:** the menu is [tag], its items `ComponentTags.menuItem(i, tag)`, counting only items.
  */
 @Composable
-fun Menu(items: List<MenuItem>, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
-    val colors = LocalMikeColors.current
-    val requesters = remember(items.size) { List(items.size) { FocusRequester() } }
+fun Menu(
+    items: List<MenuEntry>,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    maxHeight: Dp = Dp.Unspecified,
+    tag: String = ComponentTags.menu,
+) {
+    val rows = items.filterIsInstance<MenuItem>()
+    val requesters = remember(rows.size) { List(rows.size) { FocusRequester() } }
     var focused by remember { mutableIntStateOf(-1) }
-    val enabled = items.indices.filter { items[it].enabled }
-    val leadingSlot = items.any { it.icon != null || it.checked != null }
+    val reachable = rows.indices.filter { rows[it].reachable }
 
     fun move(to: Int?) {
         if (to != null && to in requesters.indices) requesters[to].requestFocus()
     }
 
     LaunchedEffect(Unit) {
-        move(enabled.firstOrNull { items[it].checked == true } ?: enabled.firstOrNull())
+        move(rows.indices.firstOrNull { rows[it].enabled && rows[it].checked == true } ?: rows.indices.firstOrNull { rows[it].enabled } ?: reachable.firstOrNull())
     }
 
     fun handle(event: KeyEvent): Boolean {
         if (event.type != KeyEventType.KeyDown) return false
-        if (enabled.isEmpty()) return false
-        val at = enabled.indexOf(focused)
+        if (event.key == Key.Escape || event.key == Key.Tab) {
+            onDismiss()
+            return true
+        }
+        if (reachable.isEmpty()) return false
+        val at = reachable.indexOf(focused)
         when (event.key) {
-            Key.DirectionDown -> move(enabled[if (at < 0) 0 else (at + 1) % enabled.size])
-            Key.DirectionUp -> move(enabled[if (at <= 0) enabled.size - 1 else at - 1])
-            Key.MoveHome -> move(enabled.first())
-            Key.MoveEnd -> move(enabled.last())
-            Key.Escape, Key.Tab -> onDismiss()
+            Key.DirectionDown -> move(reachable[if (at < 0) 0 else (at + 1) % reachable.size])
+            Key.DirectionUp -> move(reachable[if (at <= 0) reachable.size - 1 else at - 1])
+            Key.MoveHome -> move(reachable.first())
+            Key.MoveEnd -> move(reachable.last())
             else -> {
                 if (event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) return false
                 val letter = typedLetter(event) ?: return false
-                val order = enabled.drop(at + 1) + enabled.take(at + 1)
-                val next = order.firstOrNull { startsWith(items[it].text, letter) } ?: return true
+                val order = reachable.drop(at + 1) + reachable.take(at + 1)
+                val next = order.firstOrNull { startsWith(rows[it].text, letter) } ?: return true
                 move(next)
             }
         }
         return true
     }
 
-    Column(
+    val leadingSlot = rows.any { it.icon != null || it.checked != null }
+    ScrollArea(
         modifier
-            .testTag(ComponentTags.menu)
+            .testTag(tag)
             .widthIn(min = MikeDimens.menuMinWidth)
             .width(IntrinsicSize.Max)
+            .then(if (maxHeight != Dp.Unspecified) Modifier.heightIn(max = maxHeight) else Modifier)
             .raisedSurface(RoundedCornerShape(MikeDimens.menuRadius))
-            .padding(MikeDimens.menuPadding)
             .onKeyEvent(::handle),
     ) {
-        var section: String? = null
-        items.forEachIndexed { index, item ->
-            if (index > 0 && item.section != section) {
-                Box(
-                    Modifier.fillMaxWidth().padding(vertical = MikeDimens.menuPadding, horizontal = MikeDimens.space4)
-                        .height(MikeDimens.border).background(colors.line),
-                )
+        Column(Modifier.fillMaxWidth().padding(MikeDimens.menuPadding)) {
+            var row = 0
+            for (entry in items) {
+                when (entry) {
+                    is MenuDivider -> Divider(Modifier.padding(vertical = MikeDimens.menuPadding, horizontal = MikeDimens.space4), onRaised = true)
+                    is MenuHeader -> SectionHeader(entry.text, Modifier.padding(horizontal = MikeDimens.menuItemPaddingHorizontal))
+                    is MenuItem -> {
+                        val index = row++
+                        MenuRow(
+                            item = entry,
+                            leadingSlot = leadingSlot,
+                            requester = requesters[index],
+                            modifier = Modifier
+                                .testTag(ComponentTags.menuItem(index, tag))
+                                .onFocusChanged { if (it.isFocused) focused = index },
+                            run = {
+                                entry.onClick()
+                                onDismiss()
+                            },
+                        )
+                    }
+                }
             }
-            if (item.section != section && !item.section.isNullOrBlank()) {
-                SectionHeader(item.section, Modifier.padding(horizontal = MikeDimens.menuItemPaddingHorizontal))
-            }
-            section = item.section
-            MenuRow(
-                item = item,
-                leadingSlot = leadingSlot,
-                modifier = Modifier
-                    .testTag(ComponentTags.menuItem(index))
-                    .focusRequester(requesters[index])
-                    .onFocusChanged { if (it.isFocused) focused = index },
-                run = {
-                    item.onClick()
-                    onDismiss()
-                },
-            )
         }
     }
 }
 
 @Composable
-private fun MenuRow(item: MenuItem, leadingSlot: Boolean, modifier: Modifier, run: () -> Unit) {
+private fun MenuRow(item: MenuItem, leadingSlot: Boolean, requester: FocusRequester, modifier: Modifier, run: () -> Unit) {
     val colors = LocalMikeColors.current
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
-    var focused by remember { mutableIntStateOf(0) }
+    var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(MikeDimens.menuItemRadius)
     val ink = if (item.danger) colors.failed else colors.text
-    val lit = item.enabled && (hovered || focused == 1)
+    val explain = !item.enabled && item.reason != null
+    // The pointer moving over a row moves the focus there: one highlight, which the keyboard moves on from.
+    LaunchedEffect(hovered) { if (hovered && item.reachable) requester.requestFocus() }
     Row(
         modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = MikeDimens.menuItem)
-            .onFocusChanged { focused = if (it.isFocused) 1 else 0 }
+            .then(if (explain) Modifier.tooltip(item.reason!!) else Modifier)
+            .focusRequester(requester)
+            .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .alpha(if (item.enabled) 1f else MikeColors.disabledAlpha)
+            .then(if (explain) Modifier.semantics { stateDescription = item.reason!! }.focusable() else Modifier)
             .clickable(source, indication = null, enabled = item.enabled, role = Role.Button, onClick = run)
             .semantics { item.checked?.let { toggleableState = ToggleableState(it) } }
-            .background(if (lit) colors.tint else Color.Transparent, shape)
+            .background(if (focused) colors.tint else Color.Transparent, shape)
             .padding(horizontal = MikeDimens.menuItemPaddingHorizontal, vertical = MikeDimens.menuItemPaddingVertical),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(MikeDimens.menuItemPaddingHorizontal),
@@ -221,18 +253,16 @@ private fun MenuRow(item: MenuItem, leadingSlot: Boolean, modifier: Modifier, ru
             }
         }
         Column(Modifier.weight(1f)) {
-            Text(item.text, style = MikeType.menuItem, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (item.detail != null) {
-                Text(item.detail, style = MikeType.caption, color = colors.text3, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
+            Label(item.text, MikeType.menuItem, ink)
+            if (item.detail != null) Label(item.detail, MikeType.caption, colors.text3, maxLines = 2)
         }
         if (item.note != null || item.key != null) Spacer(Modifier.width(MikeDimens.space4))
-        if (item.note != null) Text(item.note, style = MikeType.caption, color = colors.text3, maxLines = 1)
+        if (item.note != null) Label(item.note, MikeType.caption, colors.text3)
         if (item.key != null) KeyCap(item.key)
     }
 }
 
-/** The letter a key event types: its character, or the Latin letter or digit of its key. */
+/** The letter a key event types: its character (Latin, Hebrew, any script), or the Latin letter or digit of its key. */
 private fun typedLetter(event: KeyEvent): Char? {
     val code = event.utf16CodePoint
     if (code > 0 && Character.isLetterOrDigit(code)) return code.toChar()
@@ -246,7 +276,11 @@ private val keyLetters: Map<Key, Char> = listOf(
     Key.Zero, Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine,
 ).mapIndexed { i, key -> key to '0' + i }.toMap()
 
-private fun startsWith(text: String, letter: Char): Boolean {
-    val first = text.replace(Regex("[⁦-⁩‎‏]"), "").trimStart().firstOrNull() ?: return false
+/** Direction isolates and marks (LRI, RLI, FSI, PDI, LRM, RLM), which a label may start with. */
+private val directionMarks = Regex("[\u2066-\u2069\u200E\u200F]")
+
+/** True when [text] starts with [letter], ignoring case and direction marks. */
+internal fun startsWith(text: String, letter: Char): Boolean {
+    val first = text.replace(directionMarks, "").trimStart().firstOrNull() ?: return false
     return first.lowercase(Locale.ROOT) == letter.lowercase(Locale.ROOT)
 }

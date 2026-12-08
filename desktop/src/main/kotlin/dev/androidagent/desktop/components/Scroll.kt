@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -46,9 +47,10 @@ import dev.androidagent.desktop.theme.MikeMotion
 
 /**
  * A scrolling column with the thin scrollbar on the end edge (right in English, left in
- * Hebrew), drawn over the content: `line-strong`, `line-focus` under the pointer, 6 wide. The
- * design gives no scrollbar; this is the nearest quiet one. [state] is the caller's (`remember`
- * is fine for a scroll position, ruling 4). The bar shows only when the content is taller.
+ * Hebrew), drawn over the content, 2 in from the edge: `line-strong`, `line-focus` under the
+ * pointer, 6 wide. The design gives no scrollbar; this is the nearest quiet one. [state] is the
+ * caller's (`remember` is fine for a scroll position, ruling 4). The bar shows only when the
+ * content is taller.
  */
 @Composable
 fun ScrollArea(
@@ -60,7 +62,7 @@ fun ScrollArea(
         Column(Modifier.verticalScroll(state), content = content)
         VerticalScrollbar(
             rememberScrollbarAdapter(state),
-            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(MikeDimens.scrollbarInset),
             style = mikeScrollbarStyle(),
         )
     }
@@ -79,7 +81,7 @@ fun LazyScrollArea(
         LazyColumn(state = state, contentPadding = contentPadding, reverseLayout = reverseLayout, content = content)
         VerticalScrollbar(
             rememberScrollbarAdapter(state),
-            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(MikeDimens.scrollbarInset),
             reverseLayout = reverseLayout,
             style = mikeScrollbarStyle(),
         )

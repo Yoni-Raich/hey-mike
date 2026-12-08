@@ -76,6 +76,14 @@ class DialogAction(val text: String, val onClick: () -> Unit, val enabled: Boole
  * - Two at once: a second [DialogFrame] that comes while one shows waits and shows when the
  *   first one leaves the composition. When the last one goes, the focus goes back to where it
  *   was before.
+ * - A menu, a select or a tooltip opened inside [content] is drawn above the dialog and belongs
+ *   to it: it takes the keys first, Esc and an outside click close only it, and it goes with the
+ *   dialog. While it is open the dialog's trap lets the focus into it.
+ * - Tall content: the title and the buttons stay put and [content] scrolls between them; the
+ *   dialog never leaves the window (16 from its edges).
+ * - [title] is plain: the dialog isolates it in its own direction. Tags: [tag] (the Dialog
+ *   node), `ComponentTags.dialogTitle(tag)`, `dialogPrimary(tag)`, `dialogSecondary(tag)`.
+ * - It fades in and out with the layer (`MikeMotion.menuIn`, `menuOut`).
  */
 @Composable
 fun DialogFrame(
@@ -84,10 +92,11 @@ fun DialogFrame(
     primary: DialogAction,
     secondary: DialogAction? = null,
     destructive: Boolean = false,
+    tag: String = ComponentTags.dialog,
     content: @Composable () -> Unit,
 ) {
     OverlayEntryEffect(OverlayKind.DIALOG, anchor = { null }, onDismiss = onDismiss) {
-        DialogSurface(title, onDismiss, primary, secondary, destructive, content)
+        DialogSurface(title, onDismiss, primary, secondary, destructive, tag, content)
     }
 }
 
@@ -109,10 +118,13 @@ private fun DialogSurface(
     primary: DialogAction,
     secondary: DialogAction?,
     destructive: Boolean,
+    tag: String,
     content: @Composable () -> Unit,
 ) {
     val colors = LocalMikeColors.current
     val focusManager = LocalFocusManager.current
+    val state = LocalOverlay.current
+    val entry = LocalOverlayEntry.current
     val primaryFocus = remember { FocusRequester() }
     val secondaryFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
@@ -123,7 +135,7 @@ private fun DialogSurface(
             .padding(MikeDimens.space16)
             .widthIn(max = MikeDimens.dialog)
             .fillMaxWidth()
-            .testTag(ComponentTags.dialog)
+            .testTag(tag)
             .semantics {
                 dialog()
                 paneTitle = title
@@ -142,8 +154,14 @@ private fun DialogSurface(
                     else -> false
                 }
             }
-            // The trap: focus never leaves the dialog, by Tab or by any other way.
-            .focusProperties { onExit = { cancelFocusChange() } }
+            // The trap: focus never leaves the dialog, by Tab or by any other way; only into a
+            // surface opened from inside it, and out when it is leaving.
+            .focusProperties {
+                onExit = {
+                    val open = entry != null && state != null && (entry.leaving || state.hasOpenChild(entry))
+                    if (!open) cancelFocusChange()
+                }
+            }
             .focusGroup()
             .padding(
                 start = MikeDimens.dialogPaddingInline,
@@ -152,26 +170,25 @@ private fun DialogSurface(
                 bottom = MikeDimens.dialogPaddingBottom,
             ),
     ) {
-        Text(
-            title,
-            modifier = Modifier.fillMaxWidth().testTag(ComponentTags.dialogTitle).semantics { heading() },
-            style = MikeType.titleLg,
-            color = colors.text,
+        Label(
+            title, MikeType.titleLg, colors.text,
+            modifier = Modifier.fillMaxWidth().testTag(ComponentTags.dialogTitle(tag)).semantics { heading() },
+            maxLines = Int.MAX_VALUE,
         )
-        Column(Modifier.fillMaxWidth().padding(top = MikeDimens.space8)) { content() }
+        ScrollArea(Modifier.fillMaxWidth().weight(1f, fill = false).padding(top = MikeDimens.space8)) { content() }
         Row(
             Modifier.fillMaxWidth().padding(top = MikeDimens.space16),
             horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8, androidx.compose.ui.Alignment.End),
         ) {
             if (secondary != null) {
-                val m = Modifier.testTag(ComponentTags.dialogSecondary).focusRequester(secondaryFocus)
+                val m = Modifier.testTag(ComponentTags.dialogSecondary(tag)).focusRequester(secondaryFocus)
                 if (destructive) {
                     PrimaryButton(secondary.text, secondary.onClick, m, enabled = secondary.enabled)
                 } else {
                     SecondaryButton(secondary.text, secondary.onClick, m, enabled = secondary.enabled)
                 }
             }
-            val m = Modifier.testTag(ComponentTags.dialogPrimary).focusRequester(primaryFocus)
+            val m = Modifier.testTag(ComponentTags.dialogPrimary(tag)).focusRequester(primaryFocus)
             if (destructive) {
                 DangerButton(primary.text, primary.onClick, m, enabled = primary.enabled)
             } else {

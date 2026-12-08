@@ -45,6 +45,7 @@ class ColorsTest {
         Triple("line", "#2A2A2A", "#E2E1DD"),
         Triple("line-strong", "#5C5C5C", "#94938F"),
         Triple("line-focus", "#9A9A9A", "#6B6B6B"),
+        Triple("line-raised", "#3D3D3D", "#E2E1DD"),
         Triple("text", "#F2F2F2", "#141414"),
         Triple("text-2", "#AAAAAA", "#4F4F4F"),
         Triple("text-3", "#969696", "#616161"),
@@ -99,9 +100,10 @@ class ColorsTest {
 
     @Test
     fun `the shadows are the design's`() {
-        // DESIGN §10.3: dark floats by tone, a 1 dp `line` border and one shadow; light by two shadows.
+        // DESIGN §10.3: dark floats by tone, a 1 dp border and one shadow; light by two shadows.
+        // The border is `line-raised` (DESIGN §10.1), which stands out on `raised` where `line` does not.
         assertEquals(listOf(MikeShadow(0.dp, 12.dp, 32.dp, parse("#000000 55%"))), MikeColors.Dark.shadows)
-        assertEquals(MikeColors.Dark.line, MikeColors.Dark.raisedBorder)
+        assertEquals(MikeColors.Dark.lineRaised, MikeColors.Dark.raisedBorder)
         assertEquals(
             listOf(MikeShadow(0.dp, 1.dp, 2.dp, parse("#000000 8%")), MikeShadow(0.dp, 8.dp, 24.dp, parse("#000000 12%"))),
             MikeColors.Light.shadows,

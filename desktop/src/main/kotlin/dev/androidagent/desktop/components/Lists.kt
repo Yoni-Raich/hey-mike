@@ -35,18 +35,48 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import dev.androidagent.desktop.text.Bidi
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeDimens
 import dev.androidagent.desktop.theme.MikeType
 
 /**
+ * The one-line label of a component: [text] isolated with `Bidi.auto`, so it reads in its own
+ * direction whatever the window's is and whatever its neutral characters are (a Hebrew label in
+ * an English window, `Plan?` in a Hebrew one). The semantics carry [text] as given, without the
+ * isolate marks, so `onNodeWithText("Save")` finds the control and a screen reader reads it.
+ */
+@Composable
+internal fun Label(
+    text: String,
+    style: TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+    maxLines: Int = 1,
+) {
+    Text(
+        Bidi.auto(text),
+        modifier = modifier.clearAndSetSemantics { this.text = AnnotatedString(text) },
+        style = style,
+        color = color,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/**
  * A section header (mockup `.sec`, `.mh`): 28 high, overline 11/16 SemiBold, upper case in
  * English and not in Hebrew, `text-3` or [color] (`needs` for Needs you, `working` for
- * Working); a [count] after it. A heading to a screen reader.
+ * Working); a [count] after it. A heading to a screen reader. [text] is plain: the component
+ * isolates it in its own direction.
  */
 @Composable
 fun SectionHeader(text: String, modifier: Modifier = Modifier, color: Color? = null, count: Int? = null) {
@@ -58,21 +88,23 @@ fun SectionHeader(text: String, modifier: Modifier = Modifier, color: Color? = n
         horizontalArrangement = Arrangement.spacedBy(MikeDimens.gapIconText),
     ) {
         val ink = color ?: colors.text3
-        Text(MikeType.overlineText(text, language), style = MikeType.overline, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Label(MikeType.overlineText(text, language), MikeType.overline, ink)
         if (count != null) Text(count.toString(), style = MikeType.overline, color = ink)
     }
 }
 
-/** A 1 dp `line` across. */
+/** A 1 dp `line` across; [onRaised] uses `line-raised`, for a divider on a menu, dialog or popover. */
 @Composable
-fun Divider(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth().height(MikeDimens.border).background(LocalMikeColors.current.line))
+fun Divider(modifier: Modifier = Modifier, onRaised: Boolean = false) {
+    val colors = LocalMikeColors.current
+    Box(modifier.fillMaxWidth().height(MikeDimens.border).background(if (onRaised) colors.lineRaised else colors.line))
 }
 
 /**
  * A settings row (mockup 12): [title] 14/20, a [note] 12.5/18 `text-3` under it, the [trailing]
  * control at the end edge, 16 apart, padding 12 above and below, a `line` under it. The title
  * is not the control's name by itself: pass it to the control too (`Toggle(label = title)`).
+ * The title and the note are paragraphs: they take their own direction and alignment.
  */
 @Composable
 fun SettingRow(

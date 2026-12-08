@@ -39,7 +39,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -52,7 +51,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextOverflow
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalReducedMotion
 import dev.androidagent.desktop.theme.MikeColors
@@ -106,7 +104,8 @@ fun Toggle(
 /**
  * A checkbox with its [text] (14/20) beside it; the whole row is the target. The box is 18,
  * radius 4: a 2 `line-strong` border when off, `accent` with an `on-accent` check when on. The
- * design draws no checkbox; this follows its radio (mockup 08).
+ * design draws no checkbox; this follows its radio (mockup 08). [text] is plain: the checkbox
+ * isolates it in its own direction.
  */
 @Composable
 fun Checkbox(
@@ -136,7 +135,7 @@ fun Checkbox(
         ) {
             if (checked) Icon(MikeIcons.check, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(MikeDimens.menuCheck))
         }
-        Text(text, style = MikeType.body, color = colors.text)
+        Label(text, MikeType.body, colors.text)
     }
 }
 
@@ -144,7 +143,9 @@ fun Checkbox(
  * One choice of a group (mockup `.opt` and the place picker of mockup 08): min 36 high, radius
  * 10, a `line` border; selected: `accent` border and the `tint` fill. An 18 radio at the start,
  * the [text] (14/20), a [detail] line under it in `text-3`, and a [note] at the end edge in
- * `text-3`. The whole row is the target and says selected or not.
+ * `text-3`. The whole row is the target and says selected or not. Texts are plain: the row
+ * isolates each in its own direction. A disabled row with a [reason] keeps the keyboard focus and
+ * shows the reason as its tooltip and its state description.
  */
 @Composable
 fun RadioRow(
@@ -155,6 +156,7 @@ fun RadioRow(
     detail: String? = null,
     note: String? = null,
     enabled: Boolean = true,
+    reason: String? = null,
 ) {
     val colors = LocalMikeColors.current
     val shape = RoundedCornerShape(MikeDimens.optionRowRadius)
@@ -165,7 +167,7 @@ fun RadioRow(
             .fillMaxWidth()
             .defaultMinSize(minHeight = MikeDimens.optionRow)
             .alpha(if (enabled) 1f else MikeColors.disabledAlpha)
-            .control(shape, enabled, Modifier.selectable(selected, source, null, enabled, Role.RadioButton, onClick))
+            .control(shape, enabled, Modifier.selectable(selected, source, null, enabled, Role.RadioButton, onClick), reason = reason)
             .background(wash, shape)
             .border(MikeDimens.border, if (selected) colors.accent else colors.line, shape)
             .padding(horizontal = MikeDimens.optionRowPaddingHorizontal, vertical = MikeDimens.optionRowPaddingVertical),
@@ -181,10 +183,10 @@ fun RadioRow(
             if (selected) Box(Modifier.size(MikeDimens.radioDot).background(colors.accent, MikeDimens.radiusFull))
         }
         Column(Modifier.weight(1f)) {
-            Text(text, style = MikeType.body, color = colors.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (detail != null) Text(detail, style = MikeType.caption, color = colors.text3, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Label(text, MikeType.body, colors.text, maxLines = 2)
+            if (detail != null) Label(detail, MikeType.caption, colors.text3, maxLines = 2)
         }
-        if (note != null) Text(note, style = MikeType.caption, color = colors.text3, maxLines = 1)
+        if (note != null) Label(note, MikeType.caption, colors.text3)
     }
 }
 
@@ -193,7 +195,8 @@ fun RadioRow(
  * [Chip] with the chosen [options] entry and a down chevron, which opens a [Menu] of the options
  * below it with a check on the chosen one. [open] is the caller's state (ruling 4), changed
  * through [onOpenChange]; [anchorTag] names the chip for [Anchored] and must be unique while
- * open. [label] is its accessible name ("Language"); it says its value too.
+ * open. [label] is its accessible name ("Language"); it says its value too. Its menu is tagged
+ * [menuTag]. Inside a [DialogFrame] its menu opens above the dialog.
  */
 @Composable
 fun Select(
@@ -206,6 +209,7 @@ fun Select(
     anchorTag: String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    menuTag: String = ComponentTags.menu,
 ) {
     val value = options.getOrNull(selected).orEmpty()
     Chip(
@@ -227,6 +231,7 @@ fun Select(
             Menu(
                 items = options.mapIndexed { index, option -> MenuItem(option, { onSelect(index) }, checked = index == selected) },
                 onDismiss = { onOpenChange(false) },
+                tag = menuTag,
             )
         }
     }

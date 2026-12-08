@@ -25,8 +25,14 @@ package dev.androidagent.desktop.components
  * menu, a dialog or a toast the same way. A component never puts a tag on what its caller
  * passes in: give your own controls your own tags (DESIGN §11, `chatRow:<id>`).
  *
- * Only one anchored surface, one dialog and one toast stack are drawn at a time in a window, so
- * these tags are unique while their surface is open.
+ * **The scheme.** A component that tags its parts takes a `tag` parameter, which names the
+ * whole and prefixes every part: `<tag>:<part>`. The default is the constant here, so with no
+ * `tag` a menu is `menu` and its items `menu:item:0`. When two of one kind are on the screen at
+ * once (the tabs of two panes), give each its own `tag` and find its parts with the functions
+ * here: `ComponentTags.tab(0, "pane1:tabs")` is `pane1:tabs:0`.
+ *
+ * The layer's own parts ([anchored], [outside], [scrim], [tooltip]) take no prefix: one of each
+ * is open at a time, except that a surface opened inside a dialog sits above it with its own.
  */
 object ComponentTags {
     /** The surface of [Anchored] (a menu, a popover). */
@@ -38,27 +44,32 @@ object ComponentTags {
     /** The scrim behind a dialog; a click on it reaches nothing. */
     const val scrim = "overlay:scrim"
 
-    /** A [Menu]. */
-    const val menu = "menu"
-
-    /** The [index]th item of a [Menu], counting every item, disabled ones too, from 0. */
-    fun menuItem(index: Int): String = "menu:item:$index"
-
-    /** A [DialogFrame], the node with the Dialog role. */
-    const val dialog = "dialog"
-    const val dialogTitle = "dialog:title"
-    const val dialogPrimary = "dialog:primary"
-    const val dialogSecondary = "dialog:secondary"
-
-    /** A [ToastStack]'s column, and its toasts from the top, from 0. */
-    const val toastStack = "toast:stack"
-    fun toast(index: Int): String = "toast:$index"
-    fun toastAction(index: Int): String = "toast:$index:action"
-
     /** The tooltip that is showing. */
     const val tooltip = "tooltip"
 
-    /** The [index]th tab of [Tabs] and segment of [SegmentedControl], from 0. */
-    fun tab(index: Int): String = "tab:$index"
-    fun segment(index: Int): String = "segment:$index"
+    /** A [Menu]'s default tag. */
+    const val menu = "menu"
+
+    /** The [index]th item of a [Menu] (only items count, disabled ones too), from 0. */
+    fun menuItem(index: Int, menu: String = ComponentTags.menu): String = "$menu:item:$index"
+
+    /** A [DialogFrame]'s default tag: the node with the Dialog role. */
+    const val dialog = "dialog"
+    fun dialogTitle(dialog: String = ComponentTags.dialog): String = "$dialog:title"
+    fun dialogPrimary(dialog: String = ComponentTags.dialog): String = "$dialog:primary"
+    fun dialogSecondary(dialog: String = ComponentTags.dialog): String = "$dialog:secondary"
+
+    /** A [ToastStack]'s default tag. */
+    const val toasts = "toast"
+    fun toastStack(toasts: String = ComponentTags.toasts): String = "$toasts:stack"
+
+    /** The [index]th toast from the top, from 0, and its action. */
+    fun toast(index: Int, toasts: String = ComponentTags.toasts): String = "$toasts:$index"
+    fun toastAction(index: Int, toasts: String = ComponentTags.toasts): String = "$toasts:$index:action"
+
+    /** [Tabs]' and [SegmentedControl]'s default tags, and their [index]th tab or segment from 0. */
+    const val tabs = "tab"
+    const val segments = "segment"
+    fun tab(index: Int, tabs: String = ComponentTags.tabs): String = "$tabs:$index"
+    fun segment(index: Int, segments: String = ComponentTags.segments): String = "$segments:$index"
 }

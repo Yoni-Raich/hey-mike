@@ -209,6 +209,10 @@ object MikeDimens {
     /** The scrollbar: not in the design; a thin bar on the end edge. */
     val scrollbar = 6.dp
     val scrollbarMinThumb = 24.dp
+    /** The scrollbar's gap from the end edge. Not in the design. */
+    val scrollbarInset = 2.dp
+    /** The widest toast before its text is cut. Not in the design. */
+    val toastMaxWidth = 560.dp
     /** Tooltips: not in the design; padding 4/8, radius 6, at most this wide. */
     val tooltipPaddingVertical = 4.dp
     val tooltipPaddingHorizontal = 8.dp
