@@ -813,6 +813,28 @@ class ClaudeCodeEngine(
         runCatching { host.stopAll() }
     }
 
+    /**
+     * End only [threadId]'s `claude` process (SIGKILL, no grace) and its turn as
+     * interrupted; every other chat keeps running. Does not wait for the
+     * process to exit. The chat stays known: its next turn starts a new
+     * process, as after a stop the CLI did not honour.
+     */
+    override suspend fun endProcess(threadId: String) {
+        val chat = chats[threadId] ?: return
+        var turnId: String? = null
+        val signals = synchronized(chat.state) {
+            chat.mapper.active?.let { turn ->
+                turn.interruptRequested = true
+                turnId = turn.turnId
+                chat.mapper.end(turn, "interrupted", null)
+            }.orEmpty()
+        }
+        turnId?.let { failPendingTools(threadId, it) }
+        chat.cancelAuthReplay()
+        chat.kill()
+        chat.dispatch(signals)
+    }
+
     private fun failPendingTools(threadId: String, turnId: String) {
         pendingTools.values.filter { it.threadId == threadId && it.turnId == turnId }.forEach { it.result.complete(STOPPED) }
         // A prompt nobody answered before the turn ended is refused, so the CLI is not left waiting.

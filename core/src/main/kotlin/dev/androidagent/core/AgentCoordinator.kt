@@ -92,6 +92,12 @@ class AgentCoordinator(
     private val fullAccess: (String) -> Boolean = { false },
     /** Runs panels that outlive their turn; without it, show_ui refuses them. */
     private val panelHost: PanelHost? = null,
+    /**
+     * Keep a run in STOPPING with stopConfirmed = false when its interrupt was
+     * not confirmed, instead of ending it; see [checkStop] and [forceStop].
+     * Declared before [adbStatus] so that stays the trailing parameter.
+     */
+    private val keepUnconfirmedStop: Boolean = false,
     private val adbStatus: () -> AdbStatus = { AdbStatus() },
 ) : TurnRunner {
     // The card on the screen belongs to whichever run holds the phone. A chat
@@ -178,6 +184,8 @@ class AgentCoordinator(
      * needs the screen it was planned on.
      */
     private var screenSticky = false
+    /** The stop under way or left unconfirmed; only with [keepUnconfirmedStop]. Changed only under [lifecycleLock]. */
+    private var pendingStop: PendingStop? = null
 
     init { if (!share.routed) scope.launch { engine.events.collect { deliver(it) } } }
 
@@ -920,6 +928,11 @@ class AgentCoordinator(
             endVoice()
             return
         }
+        if (keepUnconfirmedStop && stopUnconfirmed()) {
+            // A second Stop on a stop the engine did not confirm asks it again.
+            scope.launch { checkStop() }
+            return
+        }
         val context = synchronized(lifecycleLock) {
             val snapshot = state.value
             if (!snapshot.active || snapshot.phase == RunPhase.STOPPING || completion?.isCompleted == true) return
@@ -951,6 +964,7 @@ class AgentCoordinator(
             )
             awaitingTurn = false
             startupEvents.clear()
+            if (keepUnconfirmedStop) pendingStop = PendingStop(snapshot.sessionId, snapshot.runId, thread, turn)
             mutableState.value = snapshot.copy(phase = RunPhase.STOPPING, status = "Stopping", controlling = false, approval = null, question = null)
             result
         }
@@ -966,6 +980,8 @@ class AgentCoordinator(
                 // running, a turn that cannot be interrupted is left to finish
                 // instead: no run owns its thread, so its tool calls are refused.
                 val engineStop = async {
+                    // Only an interrupt the engine answered confirms; closing it is forceStop's.
+                    if (keepUnconfirmedStop) return@async interruptAnswered(context.threadId, context.turnId, context.dispatchPending)
                     val interrupted = runCatching {
                         withTimeout(2_000) {
                             when {
@@ -993,7 +1009,24 @@ class AgentCoordinator(
                     }
                 }
                 runCatching { overlay.setCaptureHidden(false) }
-                synchronized(lifecycleLock) {
+                val keptUnconfirmed = synchronized(lifecycleLock) {
+                    // With the switch: the turn's own end seen meanwhile confirms
+                    // too; without either, the run stays STOPPING, its slot taken.
+                    val own = pendingStop.takeIf { keepUnconfirmedStop }
+                    val pending = own.takeIf { epoch.get() == context.stoppingEpoch }
+                    if (pending != null && !stopConfirmed && !pending.turnEnded) {
+                        pending.unconfirmed = true
+                        mutableState.value = RunState(
+                            phase = RunPhase.STOPPING,
+                            sessionId = context.snapshot.sessionId,
+                            status = STOP_NOT_CONFIRMED,
+                            stopConfirmed = false,
+                            runId = context.snapshot.runId,
+                        )
+                        return@synchronized true
+                    }
+                    if (own != null) pendingStop = null
+                    val confirmed = stopConfirmed || pending?.turnEnded == true
                     if (epoch.get() == context.stoppingEpoch) {
                         thread = null
                         turn = null
@@ -1003,19 +1036,116 @@ class AgentCoordinator(
                         completion = null
                         mutableState.value = RunState(
                             sessionId = context.snapshot.sessionId,
-                            status = if (stopConfirmed) "Stopped" else "Stopped locally; computer interruption could not be confirmed",
-                            stopConfirmed = stopConfirmed,
+                            status = if (confirmed) "Stopped" else "Stopped locally; computer interruption could not be confirmed",
+                            stopConfirmed = confirmed,
                             runId = context.snapshot.runId,
                             stopped = true,
                         )
                         context.snapshot.sessionId?.let { id -> mutableOutcomes.value = mutableOutcomes.value + (id to mutableState.value) }
                     }
+                    false
+                }
+                if (keptUnconfirmed) {
+                    // Its tools stay revoked and its calls are refused, so the phone
+                    // goes to whoever needs it; the slot stays taken until the end.
+                    if (context.device) share.lease.release(this@AgentCoordinator)
+                    return@withContext
                 }
                 runCatching { overlay.finish(OverlayState(OverlayPhase.DONE, "Stopped")) }
                 if (context.device) share.lease.release(this@AgentCoordinator)
                 availableState.value = true
             }
         }
+    }
+
+    /**
+     * For a stop that is not confirmed: ask the engine again. True when the run
+     * has now ended. Sends the interrupt again when the thread and turn are
+     * known and waits the same grace as [stop]; otherwise only reports. False,
+     * and nothing is sent, when there is no unconfirmed stop. A [forceStop]
+     * under way wins: an answer that comes during it ends nothing, and this
+     * says false until the force has ended the run.
+     */
+    suspend fun checkStop(): Boolean {
+        val pending = synchronized(lifecycleLock) { pendingStop?.takeIf { it.unconfirmed && !it.forcing } } ?: return false
+        val (threadId, turnId) = synchronized(lifecycleLock) { pending.threadId to pending.turnId }
+        if (threadId != null && turnId != null && interruptAnswered(threadId, turnId, dispatchPending = true)) {
+            endUnconfirmed(pending, confirmed = true)
+        }
+        return synchronized(lifecycleLock) { pendingStop !== pending }
+    }
+
+    /**
+     * For a stop that is not confirmed: end the engine's process and end the
+     * run with an unknown outcome. Always carried out once begun, even when the
+     * engine does not answer; does nothing when there is no unconfirmed stop.
+     */
+    suspend fun forceStop() {
+        val pending = synchronized(lifecycleLock) {
+            pendingStop?.takeIf { it.unconfirmed && !it.forcing }?.also { it.forcing = true }
+        } ?: return
+        withContext(NonCancellable) {
+            runCatching { withTimeout(2_000) { pending.threadId?.let { engine.endProcess(it) } ?: engine.close() } }
+            endUnconfirmed(pending, confirmed = false)
+        }
+    }
+
+    /** A stop of this run was sent and not confirmed, and the run has not ended. */
+    internal fun stopUnconfirmed(): Boolean = synchronized(lifecycleLock) { pendingStop?.unconfirmed == true }
+
+    /** Interrupt and say whether the engine answered within the grace. With no turn, true only when none was sent. */
+    private suspend fun interruptAnswered(threadId: String?, turnId: String?, dispatchPending: Boolean): Boolean = try {
+        withTimeout(2_000) {
+            if (threadId != null && turnId != null) { engine.interrupt(threadId, turnId); true } else !dispatchPending
+        }
+    } catch (late: TimeoutCancellationException) {
+        false
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failed: Exception) {
+        false
+    }
+
+    /**
+     * Notes what [event] tells a stop of this run: the id of a turn that started
+     * after it, or that turn's own end. The stop to end now as confirmed, or null.
+     */
+    private fun stopEndedBy(event: EngineEvent): PendingStop? = synchronized(lifecycleLock) {
+        val pending = pendingStop ?: return@synchronized null
+        if (pending.threadId == null || threadIdOf(event) != pending.threadId) return@synchronized null
+        val eventTurn = turnIdOf(event)
+        when (event) {
+            is EngineEvent.TurnStarted -> if (pending.turnId == null) { pending.turnId = event.turnId; turn = event.turnId }
+            is EngineEvent.TurnFinished, is EngineEvent.Failure ->
+                if (pending.turnId == null || eventTurn.isNullOrBlank() || eventTurn == pending.turnId) pending.turnEnded = true
+            else -> Unit
+        }
+        // A forced stop refuses it in endUnconfirmed.
+        pending.takeIf { it.turnEnded && it.unconfirmed }
+    }
+
+    /** End an unconfirmed stop, once: as confirmed, or forced with an unknown outcome. */
+    private fun endUnconfirmed(pending: PendingStop, confirmed: Boolean) {
+        synchronized(lifecycleLock) {
+            if (pendingStop !== pending || !pending.unconfirmed || (confirmed && pending.forcing)) return
+            pendingStop = null
+            thread = null
+            turn = null
+            assistantId = null
+            assistantText.clear()
+            assistantOutcome = "complete"
+            completion = null
+            mutableState.value = RunState(
+                sessionId = pending.sessionId,
+                status = if (confirmed) "Stopped" else STOP_FORCED,
+                stopConfirmed = confirmed,
+                runId = pending.runId,
+                stopped = true,
+            )
+            pending.sessionId?.let { id -> mutableOutcomes.value = mutableOutcomes.value + (id to mutableState.value) }
+        }
+        runCatching { overlay.finish(OverlayState(OverlayPhase.DONE, "Stopped")) }
+        availableState.value = true
     }
 
     /**
@@ -1426,6 +1556,7 @@ class AgentCoordinator(
     }
 
     private suspend fun handleEvent(event: EngineEvent) {
+        if (keepUnconfirmedStop) stopEndedBy(event)?.let { endUnconfirmed(it, confirmed = true) }
         if (bufferStartupEvent(event)) return
         when (event) {
             is EngineEvent.TurnStarted -> synchronized(lifecycleLock) {
@@ -2536,6 +2667,19 @@ class AgentCoordinator(
         val device: Boolean,
     )
 
+    /**
+     * A stop with [keepUnconfirmedStop], from [stop] to the run's end. Every
+     * `var` is read and written only under the coordinator's lifecycle lock.
+     */
+    private class PendingStop(val sessionId: String?, val runId: String?, val threadId: String?, var turnId: String?) {
+        /** The turn's own end (TurnFinished or Failure) was seen. */
+        var turnEnded = false
+        /** The stop's own steps are done and the engine did not confirm. */
+        var unconfirmed = false
+        /** [forceStop] took it; only [forceStop] ends it now. */
+        var forcing = false
+    }
+
     private data class VoiceStopContext(
         val stoppingEpoch: Long,
         val sessionId: String?,
@@ -2549,6 +2693,8 @@ class AgentCoordinator(
     /** Internal rather than private so tests can advance to the real deadline. */
     internal companion object {
         const val LOCAL_APPROVAL_TIMEOUT_MS = 120_000L
+        const val STOP_NOT_CONFIRMED = "Stop not confirmed"
+        const val STOP_FORCED = "Stopped; what the last step did is not known"
 
         /** Reads of the screen that do not count as control, but whose handles the next tap uses. */
         private val SCREEN_READS = setOf("read_ui", "screenshot")

@@ -328,6 +328,23 @@ class AgentRuns(
         finally { slots.forEach { it.stop() } }
     }
 
+    /**
+     * Ask the engine again about [sessionId]'s unconfirmed stop. True when its
+     * run has now ended; false when that chat has no unconfirmed stop.
+     */
+    suspend fun checkStop(sessionId: String): Boolean =
+        slotFor(sessionId)?.takeIf { it.stopUnconfirmed() }?.checkStop() ?: false
+
+    /**
+     * End the engine process of [sessionId]'s unconfirmed stop and end its run
+     * with an unknown outcome. False when that chat has no unconfirmed stop.
+     */
+    suspend fun forceStop(sessionId: String): Boolean {
+        val slot = slotFor(sessionId)?.takeIf { it.stopUnconfirmed() } ?: return false
+        slot.forceStop()
+        return true
+    }
+
     /** Words typed on the floating card, for the chat it shows: the one on the phone. */
     fun steerPhone(prompt: String) {
         (slots.firstOrNull { lease.isHeldBy(it) } ?: slots.singleOrNull { it.state.value.active })?.steer(prompt)

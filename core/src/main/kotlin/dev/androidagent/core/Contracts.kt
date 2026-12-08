@@ -513,6 +513,8 @@ interface AgentEngine {
     suspend fun answerTool(requestId: String, result: ToolResult)
     suspend fun answerApproval(requestId: String, allow: Boolean)
     suspend fun close()
+    /** End the process that runs [threadId], without waiting for it. The default closes the whole engine. */
+    suspend fun endProcess(threadId: String) { close() }
 }
 
 /** Lifecycle phase for the experimental Codex Realtime voice session. */
