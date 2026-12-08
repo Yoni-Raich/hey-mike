@@ -54,6 +54,7 @@ fun renderToPng(widthPx: Int, heightPx: Int, density: Float = 1f, content: @Comp
  *
  * Nothing moves on its own: not a `delay`, not an animation, not a recomposition. After a
  * `perform…` call or a change made from the test, call `advance(0)` before asserting.
+ * A failure on [UiTest.scope] fails the test, even when it happens after the block's last `advance`.
  */
 fun uiTest(widthPx: Int = 1440, heightPx: Int = 900, density: Float = 1f, block: UiTest.() -> Unit) {
     val test = DesktopComposeUiTest(widthPx, heightPx, density = Density(density))
@@ -62,12 +63,23 @@ fun uiTest(widthPx: Int = 1440, heightPx: Int = 900, density: Float = 1f, block:
         val harness = Harness(test)
         try {
             harness.block()
+            // A failure on the node scope after the block's last advance would otherwise be lost.
+            harness.advance(0)
         } finally {
             harness.scope.cancel()
         }
     }
 }
 
+/**
+ * The rules of a UI test:
+ * - After every click, typed text or state change made from the test, call `advance(0)` before
+ *   asserting. Nothing redraws on its own.
+ * - Inside one [advance], what is due on the node scope runs first; only then does the Compose
+ *   clock move and the frames render.
+ * - Settling renders at most 10 frames at one time. An endless animation stops there, unchanged,
+ *   because the time does not move.
+ */
 interface UiTest {
     /** Sets the content and lets its first effects and frames settle, at the current time. */
     fun setContent(content: @Composable () -> Unit)
@@ -90,7 +102,7 @@ interface UiTest {
  * [advance] moves the node first, then Compose, then renders frames at the new time until nothing
  * is left to do.
  */
-@OptIn(InternalComposeUiApi::class, ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class)
 private class Harness(private val test: DesktopComposeUiTest) : UiTest {
     private val nodeTime = TestCoroutineScheduler()
     private val failures = mutableListOf<Throwable>()
@@ -126,6 +138,9 @@ private class Harness(private val test: DesktopComposeUiTest) : UiTest {
      * endless animation is always pending; [MAX_FRAMES] stops there, with its value unchanged
      * because the time does not move.
      */
+    // `scene.hasInvalidations()` is internal: it is the only way to ask whether a frame is pending.
+    // On a Compose upgrade, check that it still exists and still covers recomposition, layout and draw.
+    @OptIn(InternalComposeUiApi::class)
     private fun settle() {
         repeat(MAX_FRAMES) {
             Snapshot.sendApplyNotifications()
