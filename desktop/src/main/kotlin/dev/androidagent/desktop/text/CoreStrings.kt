@@ -55,6 +55,9 @@ interface CoreStrings {
     val clear: String
     val copy: String
     val copied: String
+
+    /** The toast after a delete (ruling 11: no Undo). */
+    val chatDeleted: String
     val cancel: String
     val done: String
     val failed: String
@@ -163,6 +166,7 @@ object CoreStringsEn : CoreStrings {
     override val clear = "Clear"
     override val copy = "Copy"
     override val copied = "Copied"
+    override val chatDeleted = "Chat deleted"
     override val cancel = "Cancel"
     override val done = "Done"
     override val failed = "Failed"
@@ -255,6 +259,7 @@ object CoreStringsHe : CoreStrings {
     override val clear = "ניקוי"
     override val copy = "העתקה"
     override val copied = "הועתק"
+    override val chatDeleted = "הצ'אט נמחק"
     override val cancel = "ביטול"
     override val done = "הושלם"
     override val failed = "נכשל"
