@@ -28,12 +28,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,6 +51,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import dev.androidagent.desktop.components.Anchored
 import dev.androidagent.desktop.components.Checkbox
+import dev.androidagent.desktop.components.Choice
 import dev.androidagent.desktop.components.Chip
 import dev.androidagent.desktop.components.ChipStyle
 import dev.androidagent.desktop.components.ChipTone
@@ -57,9 +60,12 @@ import dev.androidagent.desktop.components.DialogAction
 import dev.androidagent.desktop.components.DialogFrame
 import dev.androidagent.desktop.components.DialogText
 import dev.androidagent.desktop.components.Divider
+import dev.androidagent.desktop.components.FieldIcon
 import dev.androidagent.desktop.components.IconButton
 import dev.androidagent.desktop.components.KeyCap
 import dev.androidagent.desktop.components.Menu
+import dev.androidagent.desktop.components.MenuDivider
+import dev.androidagent.desktop.components.MenuHeader
 import dev.androidagent.desktop.components.MenuItem
 import dev.androidagent.desktop.components.MikeTextField
 import dev.androidagent.desktop.components.OverlayHost
@@ -71,7 +77,6 @@ import dev.androidagent.desktop.components.RoundButtonStyle
 import dev.androidagent.desktop.components.ScrollArea
 import dev.androidagent.desktop.components.SecondaryButton
 import dev.androidagent.desktop.components.SectionHeader
-import dev.androidagent.desktop.components.SegmentOption
 import dev.androidagent.desktop.components.SegmentedControl
 import dev.androidagent.desktop.components.Select
 import dev.androidagent.desktop.components.SettingRow
@@ -81,6 +86,7 @@ import dev.androidagent.desktop.components.ToastModel
 import dev.androidagent.desktop.components.ToastStack
 import dev.androidagent.desktop.components.Toggle
 import dev.androidagent.desktop.components.Tooltip
+import dev.androidagent.desktop.components.glyphName
 import dev.androidagent.desktop.components.overlayAnchor
 import dev.androidagent.desktop.gallery.CaseScope
 import dev.androidagent.desktop.gallery.Frame
@@ -88,8 +94,8 @@ import dev.androidagent.desktop.gallery.ScreenCase
 import dev.androidagent.desktop.text.Bidi
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
+import dev.androidagent.desktop.theme.MikeDimens
 import dev.androidagent.desktop.theme.MikeIcons
-import dev.androidagent.desktop.theme.MikeTheme
 import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.node.ChatStatus
 
@@ -103,6 +109,8 @@ object ComponentCases {
             "components/buttons", emptyList(),
             listOf(
                 "Primary, secondary, quiet and danger buttons at rest, hovered, pressed, disabled; small ones; one with a key cap.",
+                "Primary hover blends 8 % of on-primary into its fill, pressed 16 %: the three differ.",
+                "A row of labels in the other language: each reads in its own direction; a disabled button with a reason.",
                 "The focused button (second row of primary) has the 2 dp focus ring 2 dp outside it.",
                 "Icon buttons at rest, hovered, selected and disabled; round buttons primary, outlined, disabled.",
                 "In Hebrew the rows start at the right and the forward arrow points left; the key cap reads Ctrl Enter.",
@@ -124,15 +132,17 @@ object ComponentCases {
                 "Empty fields show the placeholder in text-3; the focused field has the line-focus border and the ring.",
                 "English text reads left to right and Hebrew text right to left, each aligned by its own direction, in both windows.",
                 "A disabled field is faded; the search field has its icon at the start edge; a three-line field grows.",
+                "A field with its error under it in failed 12/16; the composer-sized and the palette-sized field.",
+                "The caret of the focused empty field stands 2 dp from the placeholder's first letter.",
             ),
             sheet,
         ) { Fields() },
         ScreenCase(
             "components/glyphs", emptyList(),
             listOf(
-                "Every chat status with its glyph and its screen-reader name: shapes differ, not only colours.",
+                "Every chat status with its glyph and the screen-reader name it exposes, in the picture's language.",
                 "Failed and done draw nothing once seen; idle draws nothing; unknown is a plain dot.",
-                "The working and stopping arcs stand at the top (time stands still in a picture).",
+                "Starting is the Working arc standing still; the working and stopping arcs stand at the top.",
             ),
             sheet,
         ) { Glyphs() },
@@ -158,7 +168,7 @@ object ComponentCases {
             "components/tabs", emptyList(),
             listOf(
                 "Tabs: the selected one in text colour with the accent underline, the others in text-3; a line under the row.",
-                "Segmented controls: the chosen segment in primary; a disabled segment in text-faint; icons in the first.",
+                "Segmented controls: the chosen segment in primary; a disabled segment (with a reason) in text-faint; icons in the first.",
                 "In Hebrew the first tab and segment are at the right.",
             ),
             sheet,
@@ -168,7 +178,7 @@ object ComponentCases {
             listOf(
                 "Section headers: upper case in English, not in Hebrew; Needs you in needs colour with its count.",
                 "Setting rows with a note and a control at the end edge, a line under each.",
-                "A scroll area whose content is taller shows the thin scrollbar on the end edge (left in Hebrew).",
+                "A scroll area whose content is taller shows the thin scrollbar 2 in from the end edge (left in Hebrew).",
             ),
             sheet,
         ) { Lists() },
@@ -178,7 +188,8 @@ object ComponentCases {
                 "A menu open below its chip, start edges aligned (right edges in Hebrew), inside the window.",
                 "A checked item with the check at the start, an unchecked one with the empty slot, a disabled one faded.",
                 "A danger item in failed colour, a noted item with its note and an item with its key at the end edge.",
-                "A section with a divider and a header; the first enabled item has the tint of the focus.",
+                "Dividers in line-raised, seen also on the dark raised ground; a header before the model item.",
+                "One highlight: the first enabled item, which has the focus.",
             ),
             overlay,
         ) { MenuSheet() },
@@ -204,9 +215,18 @@ object ComponentCases {
             overlay,
         ) { Dialog(destructive = true) },
         ScreenCase(
+            "components/dialog-select", emptyList(),
+            listOf(
+                "A select inside a dialog, open: its menu is drawn above the dialog and its scrim, below its chip.",
+                "The dialog's buttons stay under the menu's outside layer: a click there closes only the menu.",
+            ),
+            overlay,
+        ) { DialogWithSelect() },
+        ScreenCase(
             "components/toasts", emptyList(),
             listOf(
-                "Three toasts stacked at the bottom centre, 20 above the bottom edge, the newest lowest.",
+                "Three toasts stacked at the bottom centre, 20 above the bottom edge, the newest lowest; bottom centre in Hebrew too.",
+                "Chat deleted shows its Undo, as DESIGN §4.8 writes it.",
                 "Each is raised, 40 high, radius 12; an action word in accent SemiBold where there is one.",
             ),
             overlay,
@@ -262,16 +282,13 @@ private fun Line(label: String, content: @Composable () -> Unit) {
 }
 
 /**
- * A sheet of states. Time stands still in a picture, so a state forced after the first frame
- * (hover, press) would stay at the start of its 120 ms change: the sheet is drawn with reduced
- * motion, which makes every change instant and changes nothing else in a still picture.
+ * A sheet of states. Pictures are drawn with reduced motion (`renderShot`), so a hover or a press
+ * forced after the first frame shows done, not at the start of its 120 ms change.
  */
 @Composable
-private fun CaseScope.Sheet(content: @Composable () -> Unit) {
-    MikeTheme(mode, language, reducedMotion = true) {
-        OverlayHost {
-            Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) { content() }
-        }
+private fun Sheet(content: @Composable () -> Unit) {
+    OverlayHost {
+        Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) { content() }
     }
 }
 
@@ -314,6 +331,13 @@ private fun CaseScope.Buttons() = Sheet {
         RoundButton(MikeIcons.stop, core.stop, {}, style = RoundButtonStyle.OUTLINED)
         RoundButton(MikeIcons.send, core.send, {}, enabled = false)
     }
+    Line("each label in its own direction: Hebrew in the English window, English in the Hebrew one") {
+        PrimaryButton(t("שמירה", "Save"), {})
+        SecondaryButton(t("ביטול?", "Cancel?"), {})
+        Chip(t("תכנון", "Plan"), {}, tone = ChipTone.ACCENT)
+        QuietButton(t("פתיחה", "Open"), {}, icon = MikeIcons.chevronEnd)
+        SecondaryButton(core.steer, {}, enabled = false, reason = t("The engine cannot steer this run", "המנוע לא יכול לכוון את הריצה הזאת"))
+    }
 }
 
 @Composable
@@ -327,7 +351,7 @@ private fun CaseScope.Chips() = Sheet {
         Chip(core.fullAccess, {}, leading = MikeIcons.permission, tone = ChipTone.FULL)
         Chip(t("Limit", "מגבלה"), {}, leading = MikeIcons.clock, tone = ChipTone.NEEDS)
         Chip(t("Skills", "מיומנויות"), {}, enabled = false)
-        Chip(Bidi.auto("hey-mike"), {}, leading = MikeIcons.folder, trailing = MikeIcons.expand)
+        Chip("hey-mike", {}, leading = MikeIcons.folder, trailing = MikeIcons.expand)
     }
     Line("filter: off, on, focused, hover; label") {
         Chip(t("All", "הכול"), {}, style = ChipStyle.FILTER, selected = true)
@@ -343,7 +367,7 @@ private fun CaseScope.Fields() = Sheet {
     val width = Modifier.width(if (wide) 320.dp else 360.dp)
     Line("empty, focused, English, Hebrew") {
         MikeTextField(TextFieldValue(""), {}, t("Name the chat", "שם הצ'אט"), width)
-        MikeTextField(TextFieldValue(""), {}, t("Search chats and actions", "חיפוש בצ'אטים ובפעולות"), width.then(focusedNow()), leading = MikeIcons.search)
+        MikeTextField(TextFieldValue(""), {}, t("Search chats and actions", "חיפוש בצ'אטים ובפעולות"), width.then(focusedNow()), leading = { FieldIcon(MikeIcons.search) })
         MikeTextField(TextFieldValue("Release v0.9.0"), {}, "", width)
         MikeTextField(TextFieldValue("שחרור גרסה 0.9.0"), {}, "", width)
     }
@@ -353,6 +377,28 @@ private fun CaseScope.Fields() = Sheet {
             TextFieldValue(t("First line\nSecond line\nThird line", "שורה ראשונה\nשורה שנייה\nשורה שלישית")),
             {}, "", width, singleLine = false, minLines = 3,
         )
+        MikeTextField(
+            TextFieldValue("git push"), {}, "", width,
+            error = t("Mike could not send this. Try again.", "Mike לא הצליח לשלוח. אפשר לנסות שוב."),
+        )
+    }
+    Line("composer-sized (radius 20, 56, padding 12/16, body-lg); palette-sized (48, no border)") {
+        MikeTextField(
+            TextFieldValue(""), {}, t("Message, or type / for skills and commands", "הודעה, או / למיומנויות ולפקודות"),
+            Modifier.width(if (wide) 560.dp else 360.dp),
+            singleLine = false, maxLines = 6, textStyle = MikeType.bodyLg,
+            shape = RoundedCornerShape(MikeDimens.composerRadius), minHeight = MikeDimens.composerMinField,
+            contentPadding = PaddingValues(
+                start = MikeDimens.composerPaddingStart, end = MikeDimens.composerPaddingEnd,
+                top = MikeDimens.composerPaddingTop, bottom = MikeDimens.composerPaddingBottom,
+            ),
+        )
+        MikeTextField(
+            TextFieldValue(""), {}, t("Search chats and actions", "חיפוש בצ'אטים ובפעולות"),
+            Modifier.width(if (wide) 560.dp else 360.dp),
+            minHeight = MikeDimens.paletteInput, bordered = false, fill = LocalMikeColors.current.raised,
+            textStyle = MikeType.bodyLg, leading = { FieldIcon(MikeIcons.search) }, trailing = { KeyCap("Esc") },
+        )
     }
 }
 
@@ -360,21 +406,15 @@ private fun CaseScope.Fields() = Sheet {
 @Composable
 private fun CaseScope.Glyphs() = Sheet {
     val core = LocalStrings.current.core
+    Caption("each glyph with the name it gives a screen reader; (seen) and idle draw nothing")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val cases = ChatStatus.entries.map { it to true } + listOf(ChatStatus.FAILED to false, ChatStatus.DONE to false)
         cases.forEach { (status, unread) ->
             Row(Modifier.width(if (wide) 280.dp else 170.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 StatusGlyph(status, unread = unread)
-                Text(Bidi.ltr(status.name + if (unread) "" else " (seen)"), style = MikeType.caption, color = LocalMikeColors.current.text2)
+                Text(glyphName(status, core) + if (unread) "" else " (" + t("seen", "נקרא") + ")", style = MikeType.caption, color = LocalMikeColors.current.text2)
             }
         }
-    }
-    Caption("reduced motion: the working arc stands still")
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        MikeTheme(mode, language, reducedMotion = true) {
-            StatusGlyph(ChatStatus.WORKING)
-        }
-        Text(core.working, style = MikeType.caption, color = LocalMikeColors.current.text2)
     }
 }
 
@@ -416,7 +456,7 @@ private fun CaseScope.Switches() = Sheet {
     }
     Column(Modifier.width(if (wide) 420.dp else 360.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Caption("radio rows: selected, not, disabled")
-        RadioRow(true, {}, Bidi.auto("hey-mike"), detail = Bidi.ltr("C:\\Users\\dev\\hey-mike"), note = "3")
+        RadioRow(true, {}, "hey-mike", detail = Bidi.ltr("C:\\Users\\dev\\hey-mike"), note = "3")
         RadioRow(false, {}, core.generalChat, detail = t("No folder. Ask, plan, write.", "בלי תיקייה. שאלה, תכנון, כתיבה."))
         RadioRow(false, {}, t("Other folder…", "תיקייה אחרת…"), enabled = false)
     }
@@ -430,12 +470,15 @@ private fun CaseScope.TabsSheet() = Sheet {
     val core = LocalStrings.current.core
     Column(Modifier.width(if (wide) 360.dp else 360.dp)) {
         Caption("tabs, the second selected")
-        Tabs(listOf(core.activity, core.files, core.details), 1, {})
+        Tabs(listOf(Choice(core.activity), Choice(core.files), Choice(core.details)), 1, {})
     }
     Line("segmented: steer / queue with icons, theme, a disabled segment") {
-        SegmentedControl(listOf(SegmentOption(core.steer, MikeIcons.steer), SegmentOption(core.queue, MikeIcons.queue)), 0, {})
-        SegmentedControl(listOf(SegmentOption(t("System", "מערכת")), SegmentOption(t("Dark", "כהה")), SegmentOption(t("Light", "בהיר"))), 2, {})
-        SegmentedControl(listOf(SegmentOption(core.steer, MikeIcons.steer, enabled = false), SegmentOption(core.queue, MikeIcons.queue)), 1, {})
+        SegmentedControl(listOf(Choice(core.steer, MikeIcons.steer), Choice(core.queue, MikeIcons.queue)), 0, {}, tag = "seg-a")
+        SegmentedControl(listOf(Choice(t("System", "מערכת")), Choice(t("Dark", "כהה")), Choice(t("Light", "בהיר"))), 2, {}, tag = "seg-b")
+        SegmentedControl(
+            listOf(Choice(core.steer, MikeIcons.steer, enabled = false, reason = t("Codex cannot steer this run", "Codex לא יכול לכוון את הריצה הזאת")), Choice(core.queue, MikeIcons.queue)),
+            1, {}, tag = "seg-c",
+        )
     }
 }
 
@@ -453,7 +496,7 @@ private fun CaseScope.Lists() = Sheet {
             Toggle(true, {}, t("Needs you", "צריך אותך"))
         }
         SettingRow(t("Close button", "כפתור הסגירה"), note = t("Chats keep running while the window is closed.", "הצ'אטים ממשיכים לרוץ כשהחלון סגור.")) {
-            SegmentedControl(listOf(SegmentOption(t("Keep in tray", "השארה במגש")), SegmentOption(core.quit)), 0, {})
+            SegmentedControl(listOf(Choice(t("Keep in tray", "השארה במגש")), Choice(core.quit)), 0, {})
         }
     }
     Divider()
@@ -474,10 +517,14 @@ private fun CaseScope.MenuSheet() = OverlayHost {
                     MenuItem(t("Group by project", "קיבוץ לפי פרויקט"), {}, checked = true),
                     MenuItem(t("Show helpers", "הצגת עוזרים"), {}, checked = false),
                     MenuItem(core.openInNewPane, {}, checked = false, enabled = false),
-                    MenuItem(core.rename, {}, key = "F2", section = ""),
-                    MenuItem(Bidi.auto("hey-mike"), {}, note = "3", section = ""),
-                    MenuItem("GPT-5.5", {}, detail = t("Best for long coding work", "הכי טוב לעבודת קוד ארוכה"), section = t("Model", "מודל")),
-                    MenuItem(core.delete, {}, key = "Del", danger = true, section = " "),
+                    MenuDivider,
+                    MenuItem(core.rename, {}, key = "F2"),
+                    MenuItem("hey-mike", {}, note = "3"),
+                    MenuDivider,
+                    MenuHeader(t("Model", "מודל")),
+                    MenuItem("GPT-5.5", {}, detail = t("Best for long coding work", "הכי טוב לעבודת קוד ארוכה")),
+                    MenuDivider,
+                    MenuItem(core.delete, {}, key = "Del", danger = true),
                 ),
                 onDismiss = {},
             )
@@ -520,6 +567,26 @@ private fun CaseScope.Dialog(destructive: Boolean) = OverlayHost {
 }
 
 @Composable
+private fun CaseScope.DialogWithSelect() = OverlayHost {
+    val core = LocalStrings.current.core
+    Box(Modifier.fillMaxSize().padding(24.dp)) {
+        Text(t("The window under the dialog", "החלון שמתחת לחלון הדו-שיח"), style = MikeType.bodyLg, color = LocalMikeColors.current.text)
+        DialogFrame(
+            title = t("Add a computer", "הוספת מחשב"),
+            onDismiss = {},
+            primary = DialogAction(t("Add", "הוספה"), {}),
+            secondary = DialogAction(core.cancel, {}),
+        ) {
+            DialogText(t("Choose how Mike reaches it.", "בחירת הדרך שבה Mike מגיע אליו."))
+            Select(
+                t("Connection", "חיבור"), listOf("SSH", t("This network", "הרשת הזאת"), t("Paired phone", "טלפון מצומד")), 0, {},
+                open = true, onOpenChange = {}, anchorTag = "dialog-select",
+            )
+        }
+    }
+}
+
+@Composable
 private fun CaseScope.Toasts() = OverlayHost {
     val core = LocalStrings.current.core
     Box(Modifier.fillMaxSize()) {
@@ -527,7 +594,7 @@ private fun CaseScope.Toasts() = OverlayHost {
         ToastStack(
             listOf(
                 ToastModel("1", core.copied),
-                ToastModel("2", t("Chat deleted", "הצ'אט נמחק")),
+                ToastModel("2", t("Chat deleted", "הצ'אט נמחק"), action = t("Undo", "ביטול הפעולה")),
                 ToastModel("3", t("Update ready", "עדכון מוכן"), action = t("Restart", "הפעלה מחדש")),
             ),
             onAction = {},
@@ -538,9 +605,7 @@ private fun CaseScope.Toasts() = OverlayHost {
 
 @Composable
 private fun CaseScope.TooltipSheet() = OverlayHost {
-    val core = LocalStrings.current.core
     Box(Modifier.fillMaxSize().padding(24.dp)) {
-        IconButton(MikeIcons.stop, core.stop, {}, modifier = Modifier.padding(start = 120.dp, top = 40.dp))
         Tooltip(t("Open the side area", "פתיחת אזור הצד"), key = "Ctrl J", shown = true, modifier = Modifier.align(Alignment.TopEnd)) {
             IconButton(MikeIcons.sideArea, t("Side area", "אזור צד"), {})
         }

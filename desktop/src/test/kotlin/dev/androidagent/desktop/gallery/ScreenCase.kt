@@ -128,11 +128,13 @@ private fun sizeName(size: DpSize): String = "${px(size.width.value)}x${px(size.
 
 /**
  * The PNG of one picture of [case]: its content inside [MikeTheme], on the canvas colour of the
- * theme, at the size of [shot].
+ * theme, at the size of [shot]. A picture is drawn with reduced motion: time stands still in it,
+ * so a change that would take time (a menu fading in, a hover wash) is shown done, as reduced
+ * motion shows it; nothing else differs in a still picture.
  */
 fun renderShot(case: ScreenCase, shot: Shot): ByteArray =
     renderToPng(shot.widthPx, shot.heightPx) {
-        MikeTheme(shot.mode, shot.language) {
+        MikeTheme(shot.mode, shot.language, reducedMotion = true) {
             Box(Modifier.fillMaxSize().background(LocalMikeColors.current.canvas)) {
                 case.content(shot)
             }
