@@ -94,7 +94,7 @@ internal object WindowsJobs {
      * [NoTree]. When the job cannot be used for another reason, falls back to a descendants snapshot plus
      * `taskkill /T /F`, and logs it.
      */
-    fun attach(newJob: NewJob, root: Process, runTool: (List<String>) -> Unit): ProcessTree {
+    fun attach(newJob: NewJob, root: Process, runTool: (List<String>) -> ToolRun): ProcessTree {
         val job = newJob.handle ?: return fallback(root, newJob.failure.orEmpty(), runTool)
         val error = try {
             assign(job, root)
@@ -119,7 +119,7 @@ internal object WindowsJobs {
         }
     }
 
-    private fun fallback(root: Process, reason: String, runTool: (List<String>) -> Unit): ProcessTree {
+    private fun fallback(root: Process, reason: String, runTool: (List<String>) -> ToolRun): ProcessTree {
         log.warning("$reason; process ${root.pid()} is ended by taskkill instead of a job")
         return SnapshotTree(root, taskkill(), runTool)
     }

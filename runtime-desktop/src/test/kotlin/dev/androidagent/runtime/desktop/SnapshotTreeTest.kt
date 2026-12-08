@@ -22,6 +22,7 @@ package dev.androidagent.runtime.desktop
 import java.io.File
 import java.util.concurrent.TimeUnit
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -50,20 +51,47 @@ class SnapshotTreeTest {
         ProcessBuilder(FakeChild.command("tree", file.path)).directory(temp.root).start().also { roots += it }
 
     @Test(timeout = 60_000)
-    fun `the fallback ends a tree with a snapshot and taskkill, and returns promptly`() {
+    fun `the fallback runs taskkill while the root is alive, and taskkill ends it`() {
         assumeTrue(EngineProcesses.isWindows)
         val taskkill = WindowsJobs.taskkill()
         assertNotNull(taskkill)
         assertTrue(taskkill!!.isFile)
         val out = File(temp.root, "tree.txt")
         val root = startTree(out)
-        val process = TreeProcess(root, SnapshotTree(root, taskkill, EngineProcesses::runTool))
+        // Every run of the tool, also one that could not start: nothing is swallowed before the asserts. The
+        // tool is waited for to its end here (taskkill takes 0.3 to 2 s on this machine), so that its effect is
+        // asserted reliably; the 2 s bound of the real seam has its own test below.
+        val runs = mutableListOf<Result<ToolRun>>()
+        val tool: (List<String>) -> ToolRun = { command ->
+            runCatching { EngineProcesses.runTool(command, waitMillis = 20_000) }
+                .also { synchronized(runs) { runs += it } }
+                .getOrThrow()
+        }
+        val process = TreeProcess(root, SnapshotTree(root, taskkill, tool))
         val handles = trees.read(out)
-        val began = System.nanoTime()
         process.destroy()
-        val millis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - began)
-        assertTrue("destroy took $millis ms", millis < 2_000)
+        val run = synchronized(runs) { runs.single() }.getOrThrow()
+        // taskkill ran while the root was alive and ended it: exit 0 (128 when the root was already gone), and
+        // the root's pid in its report.
+        assertEquals(run.toString(), 0, run.exitCode)
+        assertTrue(run.toString(), Regex("\\b${root.pid()}\\b").containsMatchIn(run.output))
         TreeFiles.assertAllGone(handles)
+    }
+
+    @Test(timeout = 60_000)
+    fun `a tool is waited for at most 2 s`() {
+        val current = ProcessHandle.current()
+        val before = current.children().toList().toSet()
+        val began = System.nanoTime()
+        try {
+            val run = EngineProcesses.runTool(FakeChild.command("sleep"))
+            val millis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - began)
+            assertEquals(run.toString(), null, run.exitCode)
+            assertTrue("runTool took $millis ms", millis in 1_900..2_900)
+        } finally {
+            // The tool is left to a daemon thread that forces it after 10 s; end it now.
+            current.children().filter { it !in before }.forEach { it.destroyForcibly() }
+        }
     }
 
     @Test(timeout = 60_000)
@@ -71,11 +99,17 @@ class SnapshotTreeTest {
         val out = File(temp.root, "tree.txt")
         val root = startTree(out)
         val began = System.nanoTime()
-        val tree = SnapshotTree(root, null) {}
+        val tree = SnapshotTree(root, null) { error("no tool on this path") }
         val handles = trees.read(out)
-        // The watcher looks at most once per early pause (50 ms) plus the look's own time.
+        // Two more looks end after the pids are known, so at least one whole look began after the grandchild
+        // existed: the watcher knows it by construction, not by timing.
+        val known = tree.counts().first
+        while (tree.counts().first < known + 2) Thread.sleep(10)
+        val (looks, scans) = tree.counts()
         val millis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - began)
-        assertTrue("${tree.looks} looks in $millis ms", tree.looks <= millis / 50 + 2)
+        // One scan per look, and at most one look per early pause (50 ms) plus the look's own time.
+        assertEquals("scans per look", looks, scans)
+        assertTrue("$looks looks in $millis ms", looks <= millis / 50 + 2)
         root.outputStream.close()
         assertTrue(root.waitFor(30, TimeUnit.SECONDS))
         TreeFiles.assertAllGone(handles)

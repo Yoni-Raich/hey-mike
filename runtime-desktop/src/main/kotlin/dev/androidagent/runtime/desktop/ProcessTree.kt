@@ -25,6 +25,7 @@ import java.io.OutputStream
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.logging.Logger
 import java.util.stream.Stream
 import kotlin.concurrent.thread
 
@@ -85,20 +86,28 @@ internal class TreeProcess(private val root: Process, private val tree: ProcessT
  * remembered once is kept after its parent exits, but the children it starts after that are not seen. [end]
  * takes one more look first; a process started after that look escapes.
  *
- * With [taskkill] (Windows, when a job could not be used), [end] also starts `taskkill /PID <root> /T /F` while
- * the root is alive. [runTool] must only start the tool, not wait for it, so that [end] returns promptly.
+ * [end] works in this order: take a snapshot (one look); with [taskkill] (Windows, when a job could not be
+ * used) and while the root is still alive, run `taskkill /PID <root> /T /F` through [runTool], which waits for it
+ * at most 2 s; then end every remembered process that is still alive. The caller ends the root after that. So
+ * [end] returns within about one scan, plus 2 s with [taskkill]. A `taskkill` that fails, does not start or has
+ * not ended in time is logged.
  */
 internal class SnapshotTree(
     private val root: Process,
     private val taskkill: File?,
-    private val runTool: (List<String>) -> Unit,
+    private val runTool: (List<String>) -> ToolRun,
 ) : ProcessTree {
     private val known: MutableSet<ProcessHandle> = ConcurrentHashMap.newKeySet()
 
-    /** Process-table scans so far, one per look: for tests of the watcher's cost. */
-    @Volatile
-    internal var looks: Int = 0
-        private set
+    /** Looks done so far (counted when a look has ended): for tests of the watcher's cost and timing. */
+    private var looks: Int = 0
+
+    /** Process-table scans so far: one per look, for tests of the watcher's cost. */
+    private var scans: Int = 0
+
+    /** Looks and scans, read together. */
+    @Synchronized
+    internal fun counts(): Pair<Int, Int> = looks to scans
 
     init {
         remember()
@@ -123,18 +132,29 @@ internal class SnapshotTree(
     /** One look: one scan of the process table. */
     @Synchronized
     private fun remember() {
-        looks++
         runCatching {
-            root.descendants().forEach { known.add(it) }
+            val descendants = root.descendants()
+            scans++
+            descendants.forEach { known.add(it) }
             known.removeIf { !it.isAlive }
         }
+        looks++
     }
 
     override fun end(force: Boolean) {
         if (root.isAlive) remember()
         val tool = taskkill
         if (tool != null && root.isAlive) {
-            runCatching { runTool(listOf(tool.path, "/PID", root.pid().toString(), "/T", "/F")) }
+            try {
+                val run = runTool(listOf(tool.path, "/PID", root.pid().toString(), "/T", "/F"))
+                when (run.exitCode) {
+                    0 -> Unit
+                    null -> log.warning("taskkill for process ${root.pid()} has not ended within 2 s")
+                    else -> log.warning("taskkill for process ${root.pid()} exited ${run.exitCode}: ${run.output.trim()}")
+                }
+            } catch (e: Exception) {
+                log.warning("taskkill for process ${root.pid()} could not run: ${e.javaClass.simpleName}: ${e.message}")
+            }
         }
         endKnown(force)
     }
@@ -146,6 +166,7 @@ internal class SnapshotTree(
     }
 
     private companion object {
+        val log: Logger = Logger.getLogger("EngineProcesses")
         const val EARLY_SECONDS = 5L
         const val EARLY_PAUSE_MILLIS = 50L
         const val PAUSE_MILLIS = 500L

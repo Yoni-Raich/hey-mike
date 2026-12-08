@@ -19,7 +19,9 @@
  */
 package dev.androidagent.runtime.desktop
 
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.nio.charset.Charset
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -37,7 +39,9 @@ import kotlin.concurrent.thread
  * On Windows the tree is a Job Object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`. The job is made just before the
  * start and the root is assigned to it right after. Known limit: a child the root starts in the gap between
  * `ProcessBuilder.start()` and the assignment is not in the job and may escape it. When the job cannot be used
- * (it is logged), the tree is ended from a descendants snapshot plus `taskkill /PID <pid> /T /F`.
+ * (it is logged), the tree is ended from a descendants snapshot plus `taskkill /PID <pid> /T /F`, run while the
+ * root is still alive and waited for at most 2 s: there `destroy()` and `destroyForcibly()` return within about
+ * 2 s plus one process-table scan. On every other path they return within about one scan.
  *
  * On other systems the tree is ended from `ProcessHandle.descendants()` snapshots (see [SnapshotTree] for the
  * real bound: one process-table scan per look, a look every 50 ms plus the scan's own time during the root's
@@ -88,8 +92,9 @@ object EngineProcesses {
             job?.let(WindowsJobs::discard)
             throw t
         }
+        val tool: (List<String>) -> ToolRun = { runTool(it) }
         val tree = try {
-            if (job != null) WindowsJobs.attach(job, root, ::runTool) else SnapshotTree(root, null, ::runTool)
+            if (job != null) WindowsJobs.attach(job, root, tool) else SnapshotTree(root, null, tool)
         } catch (t: Throwable) {
             root.destroyForcibly()
             throw t
@@ -97,7 +102,11 @@ object EngineProcesses {
         return TreeProcess(root, tree)
     }
 
-    /** Ends every tree in [processes], waits up to [graceMillis] in total, then forces what is still alive. Never throws. */
+    /**
+     * Ends every tree in [processes], waits up to [graceMillis] in total, then forces what is still alive. Never throws.
+     * On the Windows fallback (no job) each process's end may wait up to 2 s for `taskkill`, so `stop` may run
+     * past [graceMillis] by that much per process there; never on the job path or on other systems.
+     */
     fun stop(processes: Collection<Process>, graceMillis: Long = 2_000) {
         val list = runCatching { processes.toList() }.getOrDefault(emptyList())
         list.forEach { runCatching { it.destroy() } }
@@ -127,15 +136,30 @@ object EngineProcesses {
         System.getProperty("jdk.lang.Process.allowAmbiguousCommands", "true").equals("false", ignoreCase = true)
 
     /**
-     * Starts a short system tool (taskkill) under the start lock, with its output discarded, and returns without
-     * waiting for it: a daemon thread waits and forces it after [TOOL_SECONDS].
+     * Runs a short system tool (taskkill) under the start lock and waits for it at most [waitMillis]. Returns its
+     * exit code and its output (stdout and stderr, in the system's default charset), or a null exit code when it
+     * has not ended by then: a daemon thread then lets it finish and forces it after [TOOL_SECONDS]. Throws
+     * IOException when the tool cannot be started.
      */
-    internal fun runTool(command: List<String>) {
-        val builder = ProcessBuilder(command)
-            .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-            .redirectError(ProcessBuilder.Redirect.DISCARD)
+    internal fun runTool(command: List<String>, waitMillis: Long = TOOL_WAIT_MILLIS): ToolRun {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(waitMillis)
+        val builder = ProcessBuilder(command).redirectErrorStream(true)
         val tool = synchronized(startLock) { builder.start() }
         tool.outputStream.close()
+        val output = ByteArrayOutputStream() // Its methods are synchronized: written by the reader, read here.
+        val reader = thread(isDaemon = true, name = "engine-tool-output-${tool.pid()}") {
+            runCatching { tool.inputStream.use { it.copyTo(output) } }
+        }
+        val ended = try {
+            val done = tool.waitFor(deadline - System.nanoTime(), TimeUnit.NANOSECONDS)
+            // The output ends with the tool; the join only waits for the last bytes to be copied.
+            if (done) reader.join(TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime()).coerceAtLeast(1))
+            done
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
+        if (ended) return ToolRun(tool.exitValue(), output.toString(Charset.defaultCharset()))
         thread(isDaemon = true, name = "engine-tool-${tool.pid()}") {
             try {
                 if (!tool.waitFor(TOOL_SECONDS, TimeUnit.SECONDS)) tool.destroyForcibly()
@@ -143,7 +167,14 @@ object EngineProcesses {
                 tool.destroyForcibly()
             }
         }
+        return ToolRun(null, output.toString(Charset.defaultCharset()))
     }
 
+    private const val TOOL_WAIT_MILLIS = 2_000L
     private const val TOOL_SECONDS = 10L
+}
+
+/** What [EngineProcesses.runTool] saw: the tool's exit code (null when it had not ended in time) and output. */
+internal class ToolRun(val exitCode: Int?, val output: String) {
+    override fun toString(): String = "ToolRun(exitCode=$exitCode, output=${output.trim()})"
 }
