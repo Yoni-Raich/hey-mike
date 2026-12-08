@@ -44,8 +44,8 @@ import java.nio.file.StandardCopyOption
 data class RecentFolderEntry(val path: String, val lastUsedAt: Long)
 
 /**
- * What `settings.json` holds. [defaultPermission] is signed by [PermissionSeal] with `"default"`
- * as the chat id; null means none was chosen yet. [consentVersion] and [consentAt] (epoch
+ * What `settings.json` holds. [defaultPermission] is signed by [PermissionSeal.signDefault] and
+ * read by [PermissionSeal.readDefault], never by a chat's `sign`/`read`; null means none was chosen yet. [consentVersion] and [consentAt] (epoch
  * milliseconds) are the consent the user gave. [memoryNightlyOff] turns the nightly memory review
  * off here, leaving `UserMemoryStore`'s hour as it is.
  */

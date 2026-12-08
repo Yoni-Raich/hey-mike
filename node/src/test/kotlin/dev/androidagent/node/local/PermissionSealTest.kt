@@ -21,6 +21,7 @@
 package dev.androidagent.node.local
 
 import dev.androidagent.node.PermissionLevel
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -107,29 +108,68 @@ class PermissionSealTest {
     }
 
     @Test
-    fun `a key file that cannot be opened - keyWasLost, old values read ASK, new ones work`() {
-        val old = seal().sign("a", PermissionLevel.FULL)
+    fun `a seal made for the default does not verify for the chat default, and the reverse`() {
+        val seal = seal()
+        val defaultFull = seal.signDefault(PermissionLevel.FULL)
+        assertEquals(PermissionLevel.FULL, seal.readDefault(defaultFull))
+        assertEquals(PermissionLevel.ASK, seal.read("default", defaultFull))
 
-        val lost = seal(FakeSecretBox(broken = true))
-        assertTrue(lost.keyWasLost)
-        assertEquals(PermissionLevel.ASK, lost.read("a", old))
-        val fresh = lost.sign("a", PermissionLevel.FULL)
-        assertEquals(PermissionLevel.FULL, lost.read("a", fresh))
+        val chatFull = seal.sign("default", PermissionLevel.FULL)
+        assertEquals(PermissionLevel.FULL, seal.read("default", chatFull))
+        assertEquals(PermissionLevel.ASK, seal.readDefault(chatFull))
 
-        // The new key was saved: the next start with a box that works reads the new values, not the old.
-        val after = seal()
-        assertFalse(after.keyWasLost)
-        assertEquals(PermissionLevel.FULL, after.read("a", fresh))
-        assertEquals(PermissionLevel.ASK, after.read("a", old))
+        // Nor can a chat id be chosen so that its input is the default's.
+        for (id in listOf("", "default|", ":default", "chat:default")) {
+            assertEquals("for <$id>", PermissionLevel.ASK, seal.read(id, defaultFull))
+            assertEquals("for <$id>", PermissionLevel.ASK, seal.readDefault(seal.sign(id, PermissionLevel.FULL)))
+        }
+        assertEquals(PermissionLevel.ASK, seal.readDefault(null))
+        assertEquals(PermissionLevel.ASK, seal.readDefault(defaultFull.replaceFirst("v1.FULL.", "v1.ASK.")))
     }
 
     @Test
-    fun `a key file with garbage or a key of the wrong size is lost too`() {
+    fun `a key file that cannot be opened - keyWasLost, the file is kept, every level reads ASK`() {
+        val first = seal()
+        val old = first.sign("a", PermissionLevel.FULL)
+        val oldDefault = first.signDefault(PermissionLevel.FULL)
+        val bytes = keyFile.readBytes()
+
+        val lost = seal(FakeSecretBox(broken = true))
+        assertTrue(lost.keyWasLost)
+        assertArrayEquals(bytes, keyFile.readBytes())
+        assertEquals(listOf("permission.key"), keyFile.parentFile.list()!!.toList())
+        assertEquals(PermissionLevel.ASK, lost.read("a", old))
+        assertEquals(PermissionLevel.ASK, lost.readDefault(oldDefault))
+        // Nothing new can be made FULL in that run: what it signs reads ASK, then and later.
+        val signedWhileLost = lost.sign("a", PermissionLevel.FULL)
+        assertEquals(PermissionLevel.ASK, lost.read("a", signedWhileLost))
+        assertEquals(PermissionLevel.ASK, lost.readDefault(lost.signDefault(PermissionLevel.FULL)))
+
+        // The box works again: the old key is still there and the old values verify.
+        val after = seal()
+        assertFalse(after.keyWasLost)
+        assertArrayEquals(bytes, keyFile.readBytes())
+        assertEquals(PermissionLevel.FULL, after.read("a", old))
+        assertEquals(PermissionLevel.FULL, after.readDefault(oldDefault))
+        assertEquals(PermissionLevel.ASK, after.read("a", signedWhileLost))
+    }
+
+    @Test
+    fun `a key file with garbage or a key of the wrong size is lost too, and kept`() {
         keyFile.parentFile.mkdirs()
         keyFile.writeBytes("not a sealed key".toByteArray())
         assertTrue(seal().keyWasLost)
-        keyFile.writeBytes(FakeSecretBox().seal(ByteArray(16) { 1 }))
         assertTrue(seal().keyWasLost)
+        assertEquals("not a sealed key", keyFile.readText())
+
+        val short = FakeSecretBox().seal(ByteArray(16) { 1 })
+        keyFile.writeBytes(short)
+        assertTrue(seal().keyWasLost)
+        assertArrayEquals(short, keyFile.readBytes())
+
+        // Only when no key file exists is a new key made.
+        keyFile.delete()
+        assertFalse(seal().keyWasLost)
         assertFalse(seal().keyWasLost)
     }
 
