@@ -26,3 +26,21 @@ tasks.test {
     systemProperty("java.awt.headless", "true")
     maxHeapSize = "2g"
 }
+// Draws every screen case of the gallery (test source set, ruling 2) to build/screens, with an
+// index.html per group, a top index.html and manifest.json. -Pscreens=<prefix> draws only the
+// cases whose id starts with the prefix. Fails, naming the case, when a case throws or draws nothing.
+tasks.register<JavaExec>("renderScreens") {
+    group = "verification"
+    description = "Renders every screen case to PNG files under build/screens."
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("dev.androidagent.desktop.gallery.RenderScreensKt")
+    systemProperty("java.awt.headless", "true")
+    maxHeapSize = "2g"
+    val screens = layout.buildDirectory.dir("screens")
+    val prefix = providers.gradleProperty("screens")
+    argumentProviders.add(CommandLineArgumentProvider {
+        listOf(screens.get().asFile.absolutePath) + listOfNotNull(prefix.orNull?.takeIf { it.isNotEmpty() })
+    })
+    // The pictures are for people to look at; draw them every time it is asked.
+    outputs.upToDateWhen { false }
+}
