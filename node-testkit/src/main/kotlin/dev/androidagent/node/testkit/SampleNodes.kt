@@ -132,7 +132,12 @@ object SampleNodes {
         }
     }
 
-    /** [busy] plus the chats of [EdgeChats]: every state the design draws that [busy] does not hold. Their ids are in [SampleIds]. */
+    /**
+     * [busy] plus the chats of [EdgeChats]: every state the design draws that [busy] does not hold.
+     * Their ids are in [SampleIds]. The files their messages and the working chat's folder name are
+     * not on disk until [SampleFiles.install] writes them, and the search results come from
+     * [SampleSearch.install].
+     */
     fun edgeCases(): ScriptedNode = busyNode(scope = null).apply {
         for (chat in EdgeChats.all()) setChat(chat.chatId) { chat }
     }

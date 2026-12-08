@@ -106,6 +106,11 @@ class SampleFilesTest {
         val bytes = file!!.readBytes()
         assertEquals(image.sizeBytes, bytes.size.toLong())
         assertEquals(image.sha256, MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) })
+        // So is the guest list attached to a queued turn.
+        val guests = node.c(SampleIds.EDGE_QUEUE_THREE).queued.flatMap { it.attachments }.single()
+        val guestBytes = node.localFile(guests)!!.readBytes()
+        assertEquals(guests.sizeBytes, guestBytes.size.toLong())
+        assertEquals(guests.sha256, MessageDigest.getInstance("SHA-256").digest(guestBytes).joinToString("") { "%02x".format(it) })
     }
 
     @Test
