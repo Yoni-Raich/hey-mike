@@ -1,0 +1,151 @@
+/*
+ * Hey Mike - an on-device Android AI agent.
+ * Copyright (C) 2025-2026 Yoni Raich
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ *
+ * This file is part of Hey Mike, which is dual-licensed. You may use it under
+ * the terms of the GNU Affero General Public License, version 3, as published
+ * by the Free Software Foundation, or under a commercial license from the
+ * copyright holder. See LICENSE, LICENSE-COMMERCIAL.md and NOTICE.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License
+ * for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+
+package dev.androidagent.desktop.testing
+
+import dev.androidagent.desktop.env.AppEnvironment
+import dev.androidagent.desktop.env.Notification
+import dev.androidagent.desktop.env.Notifier
+import dev.androidagent.desktop.env.Platform
+import dev.androidagent.desktop.env.SystemLook
+import dev.androidagent.desktop.env.UiPrefs
+import dev.androidagent.desktop.env.UiPrefsStore
+import dev.androidagent.desktop.env.isOpenableLink
+import dev.androidagent.desktop.text.Language
+import java.io.File
+import java.nio.file.Files
+import java.time.ZoneId
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.flow.MutableStateFlow
+
+/**
+ * A [Platform] that opens nothing: it answers the pickers with what a test put in [folder] and
+ * [files], and records what the app asked for. [openLink] follows the real rule: only http and
+ * https links are recorded in [opened] and answer true.
+ */
+class FakePlatform(
+    @Volatile var folder: String? = null,
+    @Volatile var files: List<String> = emptyList(),
+) : Platform {
+    val folderStarts = mutableListOf<String?>()
+    val shown = mutableListOf<String>()
+    val opened = mutableListOf<String>()
+    val copied = mutableListOf<String>()
+    var filePicks = 0
+        private set
+
+    override suspend fun pickFolder(start: String?): String? = synchronized(this) {
+        folderStarts += start
+        folder
+    }
+
+    override suspend fun pickFiles(): List<String> = synchronized(this) {
+        filePicks++
+        files
+    }
+
+    @Synchronized
+    override fun showInFolder(path: String) {
+        shown += path
+    }
+
+    @Synchronized
+    override fun openLink(url: String): Boolean {
+        if (!isOpenableLink(url)) return false
+        opened += url
+        return true
+    }
+
+    @Synchronized
+    override fun copyText(text: String) {
+        copied += text
+    }
+}
+
+/** A [SystemLook] a test sets: dark, text scale 1, motion on, English, unless given. */
+class FakeSystemLook(
+    dark: Boolean = true,
+    textScale: Float = 1f,
+    reducedMotion: Boolean = false,
+    override var language: Language = Language.ENGLISH,
+) : SystemLook {
+    override val dark = MutableStateFlow(dark)
+    override val textScale = MutableStateFlow(textScale)
+    override val reducedMotion = MutableStateFlow(reducedMotion)
+}
+
+/** A [Notifier] that keeps what it was asked to show, and the chats it was asked to clear. */
+class RecordingNotifier : Notifier {
+    val shown = mutableListOf<Notification>()
+    val cleared = mutableListOf<String>()
+
+    @Synchronized
+    override fun show(note: Notification) {
+        shown += note
+    }
+
+    @Synchronized
+    override fun clear(chatId: String) {
+        cleared += chatId
+    }
+}
+
+/** A [UiPrefsStore] in memory. [saves] counts the saves. */
+class MemoryPrefsStore(@Volatile var prefs: UiPrefs = UiPrefs()) : UiPrefsStore {
+    @Volatile
+    var saves = 0
+        private set
+
+    override fun load(): UiPrefs = prefs
+
+    @Synchronized
+    override fun save(prefs: UiPrefs) {
+        this.prefs = prefs
+        saves++
+    }
+}
+
+/**
+ * An [AppEnvironment] for a test: fixed time (2026-12-08 12:00 UTC) in Jerusalem, ids that are
+ * UUIDs counting from 1 (`00000000-0000-0000-0000-000000000001`), the fakes, and a temporary folder.
+ */
+fun testEnvironment(
+    clock: () -> Long = { TEST_NOW },
+    zone: ZoneId = ZoneId.of("Asia/Jerusalem"),
+    newId: () -> String = countingIds(),
+    platform: Platform = FakePlatform(),
+    look: SystemLook = FakeSystemLook(),
+    notifier: Notifier = RecordingNotifier(),
+    prefs: UiPrefsStore = MemoryPrefsStore(),
+    tempDir: File = Files.createTempDirectory("mike-desktop-test").toFile().also { it.deleteOnExit() },
+): AppEnvironment = AppEnvironment(
+    clock = clock, zone = zone, newId = newId,
+    platform = platform, look = look, notifier = notifier, prefs = prefs, tempDir = tempDir,
+)
+
+/** 2026-12-08 12:00 UTC. */
+const val TEST_NOW = 1_796_731_200_000L
+
+/** Ids that are UUIDs counting from 1, so a test can name them. */
+fun countingIds(): () -> String {
+    val next = AtomicLong()
+    return { UUID(0, next.incrementAndGet()).toString() }
+}
