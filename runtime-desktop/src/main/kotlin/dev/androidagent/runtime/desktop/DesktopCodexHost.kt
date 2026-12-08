@@ -72,27 +72,36 @@ class DesktopCodexHost internal constructor(
     /**
      * Installs Mike's Codex when it is not there yet: `PREPARING` with the download's progress, then `READY`, or
      * `ERROR` with the message and the exception thrown on. When already installed, nothing changes and nothing starts.
+     *
+     * It runs outside the host's start lock, so it writes a status only while this host has no live process: a
+     * prepare that waited in the installer while a start finished never covers that start's `RUNNING`.
      */
     override suspend fun prepare() {
         if (withContext(Dispatchers.IO) { installer.isInstalled() }) {
             // Installed meanwhile (by another host): an old "missing" or failure no longer holds.
             synchronized(statusLock) {
                 val phase = state.value.phase
-                if (phase == RuntimePhase.MISSING || phase == RuntimePhase.ERROR) state.value = ready()
+                if (current == null && (phase == RuntimePhase.MISSING || phase == RuntimePhase.ERROR)) state.value = ready()
             }
             return
         }
-        state.value = preparing(null)
+        setWhileIdle(preparing(null))
         try {
-            installer.ensureInstalled { progress -> state.value = preparing(progress) }
+            installer.ensureInstalled { progress -> setWhileIdle(preparing(progress)) }
         } catch (cancelled: CancellationException) {
-            state.value = if (installer.isInstalled()) ready() else missing()
+            val installed = withContext(NonCancellable + Dispatchers.IO) { installer.isInstalled() }
+            setWhileIdle(if (installed) ready() else missing())
             throw cancelled
         } catch (failure: Exception) {
-            state.value = RuntimeStatus(RuntimePhase.ERROR, (failure as? CodexInstallException)?.message ?: INSTALL_FAILED)
+            setWhileIdle(RuntimeStatus(RuntimePhase.ERROR, (failure as? CodexInstallException)?.message ?: INSTALL_FAILED))
             throw failure
         }
-        state.value = ready()
+        setWhileIdle(ready())
+    }
+
+    /** Sets [status] unless this host has a live process, whose `RUNNING` stays. */
+    private fun setWhileIdle(status: RuntimeStatus) {
+        synchronized(statusLock) { if (current == null) state.value = status }
     }
 
     /**
@@ -101,7 +110,10 @@ class DesktopCodexHost internal constructor(
      * exception is thrown on.
      *
      * The status says `RUNNING` exactly while this host has a live process in `current`, and a process this host
-     * started is either in `current` or ended: a start cancelled at any point leaves nothing running.
+     * started is either in `current` or ended. A start cancelled before the process starts throws and starts
+     * nothing. A start cancelled while the process starts, by a caller on any dispatcher but `Dispatchers.IO`, ends
+     * that process and throws. A caller on `Dispatchers.IO` cancelled then gets the process back all the same: it is
+     * in `current` with `RUNNING`, and that caller must call [stop] to end it.
      *
      * When the runtime is not installed yet, this waits for the download, which has no overall time limit (a slow,
      * steady body may take long). A caller that wants to stop such a start cancels it; [stop] waits for it.

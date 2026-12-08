@@ -249,13 +249,17 @@ class CodexPackageInstaller internal constructor(
     }
 
     /**
-     * Leftovers of earlier runs: every `<version>.part` folder (also of an older version, from a crash before an
-     * app update), a `check-home` folder, `*.part` files and `codex-*.tar.gz` archives.
+     * Leftovers of earlier runs. This install's own `<version>.part` folder and `.part` archive must go: a failure
+     * there fails the install. The rest is best effort: every other `<version>.part` folder (also of an older
+     * version, from a crash before an app update), a `check-home` folder, `*.part` files and `codex-*.tar.gz`
+     * archives.
      */
     private fun clearLeftovers() {
-        Files.newDirectoryStream(root).use { entries ->
-            for (entry in entries) {
-                val name = entry.fileName.toString()
+        deleteTree(partFolder)
+        Files.deleteIfExists(archive)
+        for (name in namesIn(runtimeRoot)) {
+            val entry = root.resolve(name)
+            runCatching {
                 if (isRealFolder(entry)) {
                     if (name == CHECK_HOME || (name.endsWith(PART) && VERSION.matches(name.removeSuffix(PART)))) deleteTree(entry)
                 } else if (name.endsWith(PART) || ARCHIVE.matches(name)) {
@@ -364,16 +368,22 @@ class CodexPackageInstaller internal constructor(
 
     /**
      * Moves the checked `<version>.part` to `<version>` in one step. When the runtime is installed by now (another
-     * Mike process finished first), that install is kept and the own `.part` folder dropped. A `<version>` folder
-     * without the executable (someone deleted it) is retired first, or the move could never succeed. A virus scanner
-     * may hold a file of the new folder for a moment, so a refused move is tried again a few times.
+     * Mike process finished first), that install is kept and the own `.part` folder dropped. A real `<version>` folder
+     * without the executable (someone deleted it) is retired first, or the move could never succeed. Anything else
+     * at that name (a file, a link, a junction) is not Mike's to remove: the install fails and it stays. A virus
+     * scanner may hold a file of the new folder for a moment, so a refused move is tried again a few times.
      */
     private suspend fun moveIntoPlace() {
         if (isInstalled()) {
             deleteTree(partFolder)
             return
         }
-        if (Files.exists(versionFolder, LinkOption.NOFOLLOW_LINKS)) retire(versionFolder)
+        if (Files.exists(versionFolder, LinkOption.NOFOLLOW_LINKS)) {
+            if (!isRealFolder(versionFolder)) {
+                throw CodexInstallException("Could not install Codex: $versionFolder is in the way and is not a folder.")
+            }
+            retire(versionFolder)
+        }
         var tries = 0
         while (true) {
             try {
@@ -389,16 +399,16 @@ class CodexPackageInstaller internal constructor(
     /**
      * Best effort, never failing the install: every other folder whose name looks like a version is renamed to
      * `<name>.gone` (Windows refuses that while a program inside it runs) and then deleted; also leftover `*.gone`
-     * folders and archives whose delete failed before. Files with a version-like name are left alone.
+     * folders, a `check-home` whose delete failed after the start check, and archives whose delete failed before.
+     * Files with a version-like name are left alone.
      */
     private fun removeOtherVersions() {
-        val names = runCatching { runtimeRoot.list()?.toList().orEmpty() }.getOrDefault(emptyList())
-        for (name in names) {
+        for (name in namesIn(runtimeRoot)) {
             val entry = root.resolve(name)
             runCatching {
                 if (isRealFolder(entry)) {
                     when {
-                        name.endsWith(GONE) -> deleteTree(entry)
+                        name.endsWith(GONE) || name == CHECK_HOME -> deleteTree(entry)
                         VERSION.matches(name) && !name.equals(version, ignoreCase = true) -> retire(entry)
                     }
                 } else if (ARCHIVE.matches(name) || ARCHIVE_PART.matches(name)) {
@@ -544,6 +554,10 @@ class CodexPackageInstaller internal constructor(
                 }
             }
         }
+
+        /** The names in [folder]; empty when it cannot be listed. */
+        private fun namesIn(folder: File): List<String> =
+            runCatching { folder.list()?.toList().orEmpty() }.getOrDefault(emptyList())
 
         /** True when [path] is a folder and not a link or junction to one. */
         private fun isRealFolder(path: Path): Boolean {

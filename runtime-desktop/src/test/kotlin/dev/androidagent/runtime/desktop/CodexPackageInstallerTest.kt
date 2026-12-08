@@ -21,9 +21,11 @@ package dev.androidagent.runtime.desktop
 
 import com.sun.net.httpserver.HttpExchange
 import dev.androidagent.remote.WindowsHost
+import com.sun.nio.file.ExtendedOpenOption
 import java.io.File
 import java.nio.channels.FileChannel
 import java.nio.file.AccessDeniedException
+import java.nio.file.Files
 import java.nio.file.StandardOpenOption
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -71,6 +73,10 @@ class CodexPackageInstallerTest {
         unpack: (File, File) -> Unit = PackageServer.fakeUnpack,
         check: (File, Map<String, String>) -> String? = { _, _ -> "9.9.9" },
     ) = PackageServer.installer(root, server.url, served, arch, unpack, check)
+
+    /** Opens [file] so that Windows refuses to delete it while the channel is open. */
+    private fun holdOpen(file: File): FileChannel =
+        FileChannel.open(file.toPath(), StandardOpenOption.READ, ExtendedOpenOption.NOSHARE_DELETE)
 
     private fun assertRootEmpty() {
         assertEquals(emptyList<String>(), PackageServer.names(root))
@@ -400,6 +406,37 @@ class CodexPackageInstallerTest {
         installer(server).ensureInstalled()
         assertEquals(listOf("2.0.0", "9.9.9"), PackageServer.names(root))
         assertEquals("a file, not a version folder", File(root, "2.0.0").readText())
+    }
+
+    @Test(timeout = 60_000)
+    fun `a leftover of another version that cannot be deleted does not fail the install`() = runBlocking {
+        // Windows refuses to delete a file held open without delete sharing (the JDK shares delete by default, hence
+        // NOSHARE_DELETE); elsewhere the delete would succeed.
+        assumeTrue(EngineProcesses.isWindows)
+        val held = File(root, "1.0.0.part/bin/x").apply { parentFile.mkdirs() }
+        held.writeText("half")
+        val archive = File(root, "codex-1.0.0-x86_64.tar.gz").apply { writeText("an old archive") }
+        val server = server { _, exchange -> PackageServer.sendWhole(exchange, bytes) }
+        holdOpen(held).use { _ ->
+            holdOpen(archive).use { _ ->
+                assertFalse("the hold does not stop a delete", runCatching { Files.delete(archive.toPath()) }.isSuccess)
+                assertTrue(installer(server).ensureInstalled().isFile)
+                assertTrue(held.isFile)
+            }
+        }
+        assertTrue(File(root, "9.9.9/bin/codex-app-server.exe").isFile)
+    }
+
+    @Test(timeout = 60_000)
+    fun `a file in the place of the version folder fails the install and is kept`() {
+        root.mkdirs()
+        val inTheWay = File(root, "9.9.9").apply { writeText("not a folder") }
+        val server = server { _, exchange -> PackageServer.sendWhole(exchange, bytes) }
+        assertFailsWith("Could not install Codex: ${inTheWay.path} is in the way and is not a folder.") {
+            installer(server).ensureInstalled()
+        }
+        assertEquals("not a folder", inTheWay.readText())
+        assertEquals(listOf("9.9.9"), PackageServer.names(root))
     }
 
     @Test(timeout = 60_000)

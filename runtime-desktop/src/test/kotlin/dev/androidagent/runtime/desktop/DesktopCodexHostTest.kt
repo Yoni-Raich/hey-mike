@@ -354,6 +354,40 @@ class DesktopCodexHostTest {
         assertEquals("Codex 9.9.9", host.status.value.message)
     }
 
+    @Test(timeout = 60_000)
+    fun `a prepare held in the installer while a start completes does not turn RUNNING into READY`() = runBlocking {
+        val server = server { _, exchange ->
+            release.await(30, TimeUnit.SECONDS)
+            PackageServer.sendWhole(exchange, bytes)
+        }
+        val host = host(installer = installer(server.url))
+        // The start holds the install and downloads.
+        val start = launch(Dispatchers.Default) { started += host.startAppServer() }
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
+        while (server.requests.get() == 0 && System.nanoTime() < deadline) delay(20)
+        assertEquals(1, server.requests.get())
+        // The second prepare waits in the installer; its thread is then kept busy until the start has finished, so
+        // its last status write comes after RUNNING.
+        val thread = Executors.newSingleThreadExecutor()
+        val gate = CountDownLatch(1)
+        val caller = thread.asCoroutineDispatcher()
+        try {
+            val preparing = launch(caller) { host.prepare() }
+            delay(300)
+            thread.execute { gate.await(30, TimeUnit.SECONDS) }
+            release.countDown()
+            withTimeout(30_000) { start.join() }
+            assertEquals(RuntimePhase.RUNNING, host.status.value.phase)
+            gate.countDown()
+            withTimeout(30_000) { preparing.join() }
+        } finally {
+            gate.countDown()
+            caller.close()
+        }
+        assertEquals(RuntimePhase.RUNNING, host.status.value.phase)
+        assertTrue(started.single().isAlive)
+    }
+
     @Test
     fun `the real command line`() {
         val executable = File("X")
