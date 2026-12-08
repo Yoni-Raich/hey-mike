@@ -1,0 +1,256 @@
+/*
+ * Hey Mike - an on-device Android AI agent.
+ * Copyright (C) 2025-2026 Yoni Raich
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ *
+ * This file is part of Hey Mike, which is dual-licensed. You may use it under
+ * the terms of the GNU Affero General Public License, version 3, as published
+ * by the Free Software Foundation, or under a commercial license from the
+ * copyright holder. See LICENSE, LICENSE-COMMERCIAL.md and NOTICE.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License
+ * for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+package dev.androidagent.runtime.desktop
+
+import com.sun.net.httpserver.HttpExchange
+import dev.androidagent.core.RuntimePhase
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.random.Random
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class DesktopCodexHostTest {
+    @get:Rule val temp = TemporaryFolder()
+
+    private val bytes = Random(11).nextBytes(100_000)
+    private val paths: DesktopPaths by lazy { DesktopPaths(File(temp.root, "Mike root")) }
+    private val hosts = mutableListOf<DesktopCodexHost>()
+    private val started = mutableListOf<Process>()
+    private val servers = mutableListOf<PackageServer>()
+    private val trees = TreeFiles()
+    private val release = CountDownLatch(1)
+
+    @After
+    fun cleanUp() {
+        release.countDown()
+        runBlocking { hosts.forEach { runCatching { it.stop() } } }
+        for (process in started) runCatching { process.destroyForcibly() }
+        trees.forceAll()
+        for (process in started) runCatching { process.waitFor(5, TimeUnit.SECONDS) }
+        servers.forEach { it.close() }
+    }
+
+    /** A made-up environment: only what a JVM needs to start. Never the real one. */
+    private val inherited: Map<String, String> = if (EngineProcesses.isWindows) {
+        mapOf("SystemRoot" to System.getenv("SystemRoot"))
+    } else {
+        mapOf("PATH" to System.getenv("PATH"))
+    }
+
+    private fun server(answer: (Int, HttpExchange) -> Unit) = PackageServer(answer).also { servers += it }
+
+    private fun installer(url: String = "http://127.0.0.1:9/none", attempts: Int = 3) =
+        PackageServer.installer(paths.codexRuntime, url, bytes, attempts = attempts)
+
+    private fun installed(): CodexPackageInstaller {
+        val installer = installer()
+        installer.executable.parentFile.mkdirs()
+        installer.executable.writeText("stand-in")
+        return installer
+    }
+
+    private fun host(
+        installer: CodexPackageInstaller = installed(),
+        codexHome: File? = null,
+        environment: Map<String, String> = inherited,
+        command: (File) -> List<String> = { FakeChild.command("sleep") },
+    ) = DesktopCodexHost(paths, installer, codexHome, { environment }, command).also { hosts += it }
+
+    private suspend fun DesktopCodexHost.start(): Process = startAppServer().also { started += it }
+
+    private fun waitForFile(file: File): String {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
+        while (System.nanoTime() < deadline) {
+            if (file.isFile) return file.readText(Charsets.UTF_8)
+            Thread.sleep(50)
+        }
+        throw AssertionError("No file $file")
+    }
+
+    private fun environmentOf(file: File): Map<String, String> =
+        waitForFile(file).lines().filter { it.contains('=') }.associate { it.substringBefore('=') to it.substringAfter('=') }
+
+    @Test(timeout = 60_000)
+    fun `status before anything`() {
+        val missing = host(installer = installer())
+        assertEquals(RuntimePhase.MISSING, missing.status.value.phase)
+        assertEquals("Codex is not downloaded yet", missing.status.value.message)
+        val ready = host()
+        assertEquals(RuntimePhase.READY, ready.status.value.phase)
+        assertEquals("9.9.9", ready.status.value.version)
+        assertEquals("Codex 9.9.9", ready.status.value.message)
+        assertEquals(paths.codexScratch, ready.homeDirectory)
+    }
+
+    @Test(timeout = 60_000)
+    fun `prepare downloads and reports`() = runBlocking {
+        val server = server { _, exchange ->
+            release.await(30, TimeUnit.SECONDS)
+            PackageServer.sendWhole(exchange, bytes)
+        }
+        val host = host(installer = installer(server.url))
+        val preparing = async(Dispatchers.Default) { host.prepare() }
+        val seen = withTimeout(30_000) { host.status.first { it.phase == RuntimePhase.PREPARING } }
+        assertEquals("Downloading Codex", seen.message)
+        release.countDown()
+        withTimeout(30_000) { preparing.await() }
+        assertEquals(RuntimePhase.READY, host.status.value.phase)
+        assertEquals("9.9.9", host.status.value.version)
+        // Installed now: a second prepare changes nothing and asks nothing.
+        val before = host.status.value
+        host.prepare()
+        assertSame(before, host.status.value)
+        assertEquals(1, server.requests.get())
+    }
+
+    @Test(timeout = 60_000)
+    fun `prepare failure is an ERROR status with the message`() = runBlocking {
+        val server = server { _, exchange -> PackageServer.sendWhole(exchange, bytes) }
+        val url = server.url
+        server.close()
+        val host = host(installer = installer(url, attempts = 1))
+        try {
+            host.prepare()
+            fail("prepare did not throw")
+        } catch (e: CodexInstallException) {
+            assertEquals(RuntimePhase.ERROR, host.status.value.phase)
+            assertEquals(e.message, host.status.value.message)
+            assertTrue(e.message, e.message.orEmpty().startsWith("Could not download Codex:"))
+        }
+    }
+
+    @Test(timeout = 60_000)
+    fun `the app-server starts where and how it should`() = runBlocking {
+        val home = File(temp.root, "mike home")
+        val ownEnv = File(temp.root, "own.env")
+        val own = host(codexHome = home, command = { FakeChild.command("env", ownEnv.path) })
+        own.start()
+        assertEquals(RuntimePhase.RUNNING, own.status.value.phase)
+        assertTrue(paths.codexScratch.isDirectory)
+        assertTrue(home.isDirectory)
+        val seen = environmentOf(ownEnv)
+        assertEquals(home.absolutePath, seen["CODEX_HOME"])
+        assertEquals("1", seen["NO_COLOR"])
+        own.stop()
+
+        val userEnv = File(temp.root, "user.env")
+        val user = host(
+            environment = inherited + ("CODEX_HOME" to "the user's own"),
+            command = { FakeChild.command("env", userEnv.path) },
+        )
+        user.start()
+        assertEquals("the user's own", environmentOf(userEnv)["CODEX_HOME"])
+        user.stop()
+
+        // The `args` fake reads its real command line through JNA, which needs a temp folder to unpack into.
+        val where = host(
+            environment = inherited + ("TEMP" to temp.root.path) + ("TMP" to temp.root.path),
+            command = { FakeChild.command("args", "where.txt", "here") },
+        )
+        val process = where.start()
+        assertTrue(process.waitFor(30, TimeUnit.SECONDS))
+        assertEquals(0, process.exitValue())
+        assertEquals("here\n", File(paths.codexScratch, "where.txt").readText(Charsets.UTF_8))
+    }
+
+    @Test(timeout = 60_000)
+    fun `a second start ends the first`() = runBlocking {
+        val host = host()
+        val first = host.start()
+        val second = host.start()
+        assertFalse(first.isAlive)
+        assertTrue(second.isAlive)
+        assertEquals(RuntimePhase.RUNNING, host.status.value.phase)
+    }
+
+    @Test(timeout = 60_000)
+    fun `stop ends the tree and reports READY`() = runBlocking {
+        val file = File(temp.root, "tree.txt")
+        val host = host(command = { FakeChild.command("tree", file.path) })
+        host.start()
+        val handles = trees.read(file)
+        assertEquals(2, handles.size)
+        host.stop()
+        assertEquals(RuntimePhase.READY, host.status.value.phase)
+        assertEquals("Codex 9.9.9", host.status.value.message)
+        TreeFiles.assertAllGone(handles)
+    }
+
+    @Test(timeout = 60_000)
+    fun `stop twice and stop with nothing running do nothing`() = runBlocking {
+        val missing = host(installer = installer())
+        missing.stop()
+        assertEquals(RuntimePhase.MISSING, missing.status.value.phase)
+        val host = host()
+        val before = host.status.value
+        host.stop()
+        assertSame(before, host.status.value)
+        val process = host.start()
+        host.stop()
+        host.stop()
+        assertFalse(process.isAlive)
+        assertEquals(RuntimePhase.READY, host.status.value.phase)
+    }
+
+    @Test(timeout = 60_000)
+    fun `a process that dies by itself turns the status back to READY`() = runBlocking {
+        val host = host(command = { FakeChild.command("exit", "3") })
+        host.start()
+        val status = withTimeout(30_000) { host.status.first { it.phase == RuntimePhase.READY } }
+        assertEquals("Codex stopped (exit 3)", status.message)
+        assertEquals("9.9.9", status.version)
+    }
+
+    @Test
+    fun `the real command line`() {
+        val executable = File("X")
+        assertEquals(listOf(executable.path, "--listen", "stdio://"), DesktopCodexHost.appServerCommand(executable))
+    }
+
+    @Test(timeout = 60_000)
+    fun `a start failure is an ERROR status`() = runBlocking {
+        val missing = File(temp.root, "no such program.exe")
+        val host = host(command = { listOf(missing.path) })
+        try {
+            host.start()
+            fail("the start did not throw")
+        } catch (e: IOException) {
+            assertEquals(RuntimePhase.ERROR, host.status.value.phase)
+            assertTrue(host.status.value.message, host.status.value.message.startsWith("Codex did not start: "))
+        }
+        assertNull(started.firstOrNull())
+    }
+}
