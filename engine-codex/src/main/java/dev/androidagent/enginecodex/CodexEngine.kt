@@ -120,7 +120,9 @@ class CodexEngine(
     private val selectedModels = ConcurrentHashMap<String, String>()
     /**
      * With [EngineProfile.permissionPerChat]: each thread's level as its chat
-     * last opened it, true for FULL. A thread not in it gets the profile's values.
+     * last opened it, true for FULL. A thread not in it gets the profile's
+     * values. Never pruned, like [selectedModels]: one Boolean per thread this
+     * engine opened for a chat while it lives (or copied from one).
      */
     private val chatAccess = ConcurrentHashMap<String, Boolean>()
     private val compactions = ConcurrentHashMap<String, Compaction>()
@@ -285,15 +287,20 @@ class CodexEngine(
      */
     suspend fun forkThreadAt(cwd: String, threadId: String): String {
         connect()
+        // A copy of a thread a chat opened gets that chat's level, and keeps it.
+        val level = if (profile.permissionPerChat) chatAccess[threadId] else null
+        val forkProfile = level?.let(profile::forChat) ?: profile
         val result = request("thread/fork", buildJsonObject {
             put("threadId", threadId)
             put("cwd", cwd)
-            put("approvalPolicy", profile.approvalPolicy)
-            put("sandbox", profile.sandbox)
-            put("developerInstructions", profile.effectiveInstructions())
+            put("approvalPolicy", forkProfile.approvalPolicy)
+            put("sandbox", forkProfile.sandbox)
+            put("developerInstructions", forkProfile.effectiveInstructions())
             put("excludeTurns", true)
         })
-        return result["thread"]?.jsonObject?.string("id")?.takeIf { it.isNotBlank() } ?: error("Codex returned no thread for the copy")
+        val copy = result["thread"]?.jsonObject?.string("id")?.takeIf { it.isNotBlank() } ?: error("Codex returned no thread for the copy")
+        if (level != null) chatAccess[copy] = level
+        return copy
     }
 
     /**

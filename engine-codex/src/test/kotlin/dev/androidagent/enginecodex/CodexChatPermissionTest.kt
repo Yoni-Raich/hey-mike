@@ -43,6 +43,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -132,11 +133,53 @@ class CodexChatPermissionTest {
     }
 
     @Test fun `a thread that cannot resume and starts fresh keeps the chat's level`() = withWire(desktop, resumes = false) { wire ->
-        val thread = wire.engine.openSession(ask(), work, "lost-thread", null, emptyList())
-        assertEquals("new-thread", thread)
-        wire.assertThread("thread/start", "workspace-write", "on-request")
-        wire.engine.startTurn(thread, "Hello", emptyList())
+        val failed = quietStderr {
+            val thread = wire.engine.openSession(ask(), work, "lost-thread", null, emptyList())
+            assertEquals("new-thread", thread)
+            wire.assertThread("thread/start", "workspace-write", "on-request")
+            wire.engine.startTurn(thread, "Hello", emptyList())
+            wire.assertTurn(workspaceWrite, "on-request")
+        }
+        // The engine says why it started fresh; kept out of the test's output.
+        assertTrue(failed.contains("Failed to resume thread"))
+    }
+
+    @Test fun `the second resume attempt carries the level too`() = withWire(desktop, toolsRejected = true) { wire ->
+        quietStderr {
+            val thread = wire.engine.openSession(ask(), work, "saved", null, emptyList())
+            assertEquals("saved", thread)
+        }
+        val resumes = wire.requests.filter { it.first == "thread/resume" }.map { it.second }
+        assertEquals(2, resumes.size)
+        assertTrue(resumes[0].containsKey("dynamicTools"))
+        assertFalse(resumes[1].containsKey("dynamicTools"))
+        for (params in resumes) {
+            assertEquals(JsonPrimitive("workspace-write"), params["sandbox"])
+            assertEquals(JsonPrimitive("on-request"), params["approvalPolicy"])
+        }
+        assertTrue(wire.requests.none { it.first == "thread/start" })
+    }
+
+    @Test fun `a copy of a chat's thread gets the chat's level`() = withWire(desktop) { wire ->
+        val thread = wire.engine.openSession(ask(), work, null, null, emptyList())
+        val copy = wire.engine.forkThreadAt("D:\\work", thread)
+        assertEquals("fork-1", copy)
+        wire.assertThread("thread/fork", "workspace-write", "on-request")
+        wire.engine.startTurn(copy, "Hello", emptyList())
         wire.assertTurn(workspaceWrite, "on-request")
+
+        // A thread no chat opened is copied with the profile's values.
+        wire.engine.forkThreadAt("D:\\work", "unknown")
+        wire.assertThread("thread/fork", "danger-full-access", "never")
+    }
+
+    /** Runs [block] with stderr captured, and returns what was written there. */
+    private suspend fun quietStderr(block: suspend () -> Unit): String {
+        val captured = java.io.ByteArrayOutputStream()
+        val before = System.err
+        System.setErr(java.io.PrintStream(captured, true, "UTF-8"))
+        try { block() } finally { System.setErr(before) }
+        return captured.toString("UTF-8")
     }
 
     // ---- wire ----------------------------------------------------------------------
@@ -146,13 +189,18 @@ class CodexChatPermissionTest {
     )
     private val dangerFullAccess = Json.parseToJsonElement("""{"type":"dangerFullAccess"}""")
 
-    private fun withWire(profile: EngineProfile, resumes: Boolean = true, test: suspend (Wire) -> Unit) = runBlocking {
-        val wire = Wire(profile, resumes)
+    private fun withWire(
+        profile: EngineProfile,
+        resumes: Boolean = true,
+        toolsRejected: Boolean = false,
+        test: suspend (Wire) -> Unit,
+    ) = runBlocking {
+        val wire = Wire(profile, resumes, toolsRejected)
         try { test(wire) } finally { wire.close() }
     }
 
     /** An app-server on pipes that records every request and answers the few this test needs. */
-    private class Wire(profile: EngineProfile, resumes: Boolean) {
+    private class Wire(profile: EngineProfile, resumes: Boolean, toolsRejected: Boolean) {
         private val serverIn = PipedInputStream()
         private val clientOut = PipedOutputStream(serverIn)
         private val clientIn = PipedInputStream()
@@ -191,11 +239,12 @@ class CodexChatPermissionTest {
                     requests += method to params
                     val response = when (method) {
                         "thread/start" -> """{"id":$id,"result":{"thread":{"id":"new-thread"}}}"""
-                        "thread/resume" -> if (resumes) {
+                        "thread/resume" -> if (resumes && !(toolsRejected && params.containsKey("dynamicTools"))) {
                             """{"id":$id,"result":{"thread":{"id":${params["threadId"]}}}}"""
                         } else {
                             """{"id":$id,"error":{"code":-32600,"message":"no rollout found"}}"""
                         }
+                        "thread/fork" -> """{"id":$id,"result":{"thread":{"id":"fork-1"}}}"""
                         "turn/start" -> """{"id":$id,"result":{"turn":{"id":"turn-${++turns}"}}}"""
                         "model/list" -> """{"id":$id,"result":{"data":[]}}"""
                         else -> """{"id":$id,"result":{}}"""

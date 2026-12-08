@@ -201,6 +201,110 @@ class ClaudeChatPermissionTest {
         computer.started.last().assertFull()
     }
 
+    @Test fun `an idle process of another level ends at once when the level changes`() = runBlocking {
+        val computer = LevelComputer()
+        val engine = engine(computer)
+        val id = engine.openSession(chat(fullAccess = true), workspace, null, "opus", emptyList())
+        engine.startTurn(id, "hello", emptyList())
+        val first = computer.started.single()
+        first.assertFull()
+        first.finishTurn(id, 1)
+
+        engine.openSession(chat(fullAccess = false), workspace, id, "opus", emptyList())
+        // Ended before any turn: nothing is left running with FULL.
+        assertFalse(first.isAlive)
+        assertEquals(1, computer.started.size)
+    }
+
+    @Test fun `a background task that finishes after the change reaches no FULL process`() = runBlocking {
+        val computer = LevelComputer()
+        val engine = engine(computer)
+        val id = engine.openSession(chat(fullAccess = true), workspace, null, "opus", emptyList())
+        engine.startTurn(id, "hello", emptyList())
+        val first = computer.started.single()
+        first.assertFull()
+        first.finishTurn(id, 1)
+
+        engine.openSession(chat(fullAccess = false), workspace, id, "opus", emptyList())
+        // The CLI would now start a cycle of its own; the FULL process is gone, so none starts.
+        runCatching {
+            first.send("""{"type":"system","subtype":"task_notification","task_id":"b1","status":"completed","summary":"done"}""")
+            first.send("""{"type":"system","subtype":"init"}""")
+        }
+        Thread.sleep(200)
+        assertFalse(first.isAlive)
+        assertTrue(events.filterIsInstance<EngineEvent.TurnStarted>().none { it.wake != null })
+        assertEquals(1, computer.started.size)
+
+        // The next turn starts claude again, with the chat's level.
+        engine.startTurn(id, "next", emptyList())
+        assertEquals(2, computer.started.size)
+        assertEquals(id, computer.started.last().after("--resume"))
+        computer.started.last().assertAsk()
+    }
+
+    @Test fun `a turn that ends after a level change ends its process before any next turn`() = runBlocking {
+        val computer = LevelComputer()
+        val engine = engine(computer)
+        val id = engine.openSession(chat(fullAccess = true), workspace, null, "opus", emptyList())
+        engine.startTurn(id, "hello", emptyList())
+        val first = computer.started.single()
+        first.assertFull()
+
+        // Changed during the turn: the turn goes on with FULL...
+        engine.openSession(chat(fullAccess = false), workspace, id, "opus", emptyList())
+        assertTrue(first.isAlive)
+        // ...and its end ends the process, with no startTurn.
+        first.finishTurn(id, 1)
+        awaitDead(first)
+        assertEquals(1, computer.started.size)
+
+        engine.startTurn(id, "next", emptyList())
+        assertEquals(2, computer.started.size)
+        computer.started.last().assertAsk()
+    }
+
+    @Test fun `a cycle the CLI starts by itself and that ends with a stale level leaves no process`() = runBlocking {
+        val computer = LevelComputer()
+        val engine = engine(computer)
+        val id = engine.openSession(chat(fullAccess = true), workspace, null, "opus", emptyList())
+        engine.startTurn(id, "hello", emptyList())
+        val first = computer.started.single()
+        first.assertFull()
+        first.finishTurn(id, 1)
+
+        // A background task finishes while the chat is still FULL: the CLI starts a cycle by itself.
+        first.send("""{"type":"system","subtype":"task_notification","task_id":"b1","status":"completed","summary":"done"}""")
+        first.send("""{"type":"system","subtype":"init"}""")
+        val woken = awaitEvent<EngineEvent.TurnStarted>(count = 2)
+        assertEquals("done", woken.wake)
+
+        // Changed during that cycle: it finishes as it is, then its process ends.
+        engine.openSession(chat(fullAccess = false), workspace, id, "opus", emptyList())
+        assertTrue(first.isAlive)
+        first.finishTurn(id, 2)
+        awaitDead(first)
+        assertEquals(1, computer.started.size)
+    }
+
+    private fun awaitDead(process: FakeClaude) {
+        val deadline = System.currentTimeMillis() + 5_000
+        while (process.isAlive && System.currentTimeMillis() < deadline) Thread.sleep(10)
+        assertFalse("the process of the old level is still alive", process.isAlive)
+    }
+
+    @Test fun `two chats at different levels each run with their own`() = runBlocking {
+        val computer = LevelComputer()
+        val engine = engine(computer)
+        val asked = engine.openSession(chat(fullAccess = false, id = "a"), workspace, null, "opus", emptyList())
+        val freed = engine.openSession(chat(fullAccess = true, id = "b"), workspace, null, "opus", emptyList())
+        engine.startTurn(asked, "hello", emptyList())
+        engine.startTurn(freed, "hello", emptyList())
+        assertEquals(2, computer.started.size)
+        computer.started.single { it.after("--session-id") == asked }.assertAsk()
+        computer.started.single { it.after("--session-id") == freed }.assertFull()
+    }
+
     @Test fun `a process started again for another reason keeps the chat's level`() = runBlocking {
         val computer = LevelComputer()
         val engine = engine(computer)

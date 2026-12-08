@@ -33,6 +33,8 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -66,6 +68,32 @@ class ChatContextTest {
         assertEquals(listOf(work), engine.opened)
     }
 
+    @Test fun `a level that cannot be read opens the thread as ASK and the turn goes on`() = runTest {
+        val engine = ChatEngine()
+        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val coordinator = AgentCoordinator(scope, engine, Store(work()), Tools(), Overlay(), fullAccess = { error("No key") })
+        coordinator.send("a", "Work")
+        runCurrent()
+        scope.cancel()
+        assertEquals(listOf(ChatContext("a", EngineKind.CODEX, false)), engine.chats)
+        assertEquals(listOf("thread-a"), engine.turns)
+    }
+
+    @Test fun `the level a thread was opened with is written to the trace`() = runTest {
+        for ((chat, full) in listOf("a" to true, "b" to false)) {
+            val store = Store(work())
+            val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+            val coordinator = AgentCoordinator(scope, ChatEngine(), store, Tools(), Overlay(), fullAccess = { it == "a" })
+            coordinator.send(chat, "Work")
+            runCurrent()
+            scope.cancel()
+            val opened = store.traces.single { it["type"]?.jsonPrimitive?.content == "thread_opened" }
+            assertEquals("thread-$chat", opened["threadId"]?.jsonPrimitive?.content)
+            assertEquals(if (chat == "a") "CODEX" else "CLAUDE", opened["engine"]?.jsonPrimitive?.content)
+            assertEquals(full, opened["fullAccess"]?.jsonPrimitive?.boolean)
+        }
+    }
+
     // A path with a space and Hebrew letters, as this user's folders have.
     private fun work() = File(temp.root, "שולחן העבודה").apply { mkdirs() }
 
@@ -83,7 +111,11 @@ class ChatContextTest {
             opened += workspace
             return "thread"
         }
-        override suspend fun startTurn(threadId: String, prompt: String, images: List<File>) = "turn"
+        val turns = mutableListOf<String>()
+        override suspend fun startTurn(threadId: String, prompt: String, images: List<File>): String {
+            turns += threadId
+            return "turn"
+        }
         override suspend fun steer(threadId: String, turnId: String, prompt: String) = Unit
         override suspend fun interrupt(threadId: String, turnId: String) = Unit
         override suspend fun answerTool(requestId: String, result: ToolResult) = Unit
@@ -110,7 +142,8 @@ class ChatContextTest {
         override suspend fun getSession(id: String) = sessions.value.firstOrNull { it.id == id }
         override fun messages(sessionId: String) = flowOf(emptyList<ChatMessage>())
         override suspend fun append(message: ChatMessage) = Unit
-        override suspend fun appendTrace(sessionId: String, entry: JsonObject) = Unit
+        val traces = mutableListOf<JsonObject>()
+        override suspend fun appendTrace(sessionId: String, entry: JsonObject) { traces += entry }
         override suspend fun updateMessage(id: String, text: String, state: String) = Unit
         override suspend fun setThread(sessionId: String, threadId: String) {
             sessions.value = sessions.value.map { if (it.id == sessionId) it.copy(engineThreadId = threadId) else it }

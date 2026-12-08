@@ -581,13 +581,21 @@ class AgentCoordinator(
             engine.connect(kind, work)
             check(engine.account(kind, work).signedIn) { "Sign in to ${kind.label} in Settings first." }
             ensureCurrent(token)
-            // The engine learns the chat and its level each time a turn opens the thread.
-            val openedThread = engine.openSession(ChatContext(sessionId, kind, fullAccess(sessionId)), work, session.engineThreadId, model, tools.definitions)
+            // The engine learns the chat and its level each time a turn opens the
+            // thread. A level that cannot be read is ASK, never FULL.
+            val full = runCatching { fullAccess(sessionId) }.getOrDefault(false)
+            val openedThread = engine.openSession(ChatContext(sessionId, kind, full), work, session.engineThreadId, model, tools.definitions)
             synchronized(lifecycleLock) {
                 ensureCurrentLocked(token)
                 thread = openedThread
             }
             sessions.setThread(sessionId, openedThread)
+            // The level this turn's thread was opened with, findable afterwards.
+            trace(sessionId, "thread_opened", buildJsonObject {
+                put("threadId", openedThread)
+                put("engine", kind.name)
+                put("fullAccess", full)
+            })
             ensureCurrent(token)
             // What this engine's thread has not seen: everything since it was
             // last used in this chat, or the whole chat for a thread that is
