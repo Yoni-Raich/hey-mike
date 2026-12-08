@@ -85,7 +85,7 @@ fun keepListsTogether(markdown: String): String {
     return lines.joinToString("\n")
 }
 
-private val RTL_WORD_THEN_NUMBER = Regex("(?<=[֐-׿؀-ۿ]) (?=\\d)")
+private val RTL_WORD_THEN_NUMBER = Regex("(?<=[\u0590-\u05FF\u0600-\u06FF]) (?=\\d)")
 
 /**
  * Keeps a Hebrew or Arabic word on the same line as the number after it, so
@@ -103,7 +103,7 @@ fun bindNumbersToLabels(markdown: String): String {
         } else {
             // Pieces at odd positions sit between backticks: inline code.
             line.split('`').mapIndexed { at, piece ->
-                if (at % 2 == 1) piece else RTL_WORD_THEN_NUMBER.replace(piece, " ")
+                if (at % 2 == 1) piece else RTL_WORD_THEN_NUMBER.replace(piece, "\u00A0")
             }.joinToString("`")
         }
     }

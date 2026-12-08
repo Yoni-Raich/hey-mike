@@ -27,9 +27,9 @@ import org.junit.Test
 
 class RtlTextTest {
     @Test fun anyHebrewLetterMakesItsLineRightToLeft() {
-        assertEquals("‏Yoni Raich (את/ה)\nTop Secret", withRtlLines("Yoni Raich (את/ה)\nTop Secret"))
+        assertEquals("\u200FYoni Raich (את/ה)\nTop Secret", withRtlLines("Yoni Raich (את/ה)\nTop Secret"))
         assertEquals("plain", withRtlLines("plain"))
-        assertEquals("‏שלום", withRtlLines("‏שלום"))
+        assertEquals("\u200Fשלום", withRtlLines("\u200Fשלום"))
     }
 
     @Test fun theComposerMarksEachHebrewLineWhereItStarts() {
@@ -41,7 +41,7 @@ class RtlTextTest {
     @Test fun aHebrewListKeepsItsLatinItemsOnTheSameSide() {
         val list = "פתחתי:\n\n1. דנה כהן\n2. Noa Levi (עבודה)\n3. Team Standup\n\nThen more"
         assertEquals(
-            "פתחתי:\n\n1. דנה כהן\n2. Noa Levi (עבודה)\n3. ‏Team Standup\n\nThen more",
+            "פתחתי:\n\n1. דנה כהן\n2. Noa Levi (עבודה)\n3. \u200FTeam Standup\n\nThen more",
             keepListsTogether(list),
         )
     }
@@ -53,7 +53,7 @@ class RtlTextTest {
     }
 
     @Test fun aHebrewWordStaysOnTheLineOfItsNumber() {
-        val nbsp = " "
+        val nbsp = "\u00A0"
         assertEquals(
             "בפרק${nbsp}2 של ריצ'ר, עונה${nbsp}1: קובץ",
             bindNumbersToLabels("בפרק 2 של ריצ'ר, עונה 1: קובץ"),
@@ -64,7 +64,7 @@ class RtlTextTest {
     }
 
     @Test fun codeKeepsItsSpacesWhenNumbersAreBound() {
-        val nbsp = " "
+        val nbsp = "\u00A0"
         assertEquals("עונה${nbsp}1 `run 2` x 3", bindNumbersToLabels("עונה 1 `run 2` x 3"))
         // A word right before a code span, and the span itself.
         assertEquals("עונה `עונה 1`", bindNumbersToLabels("עונה `עונה 1`"))

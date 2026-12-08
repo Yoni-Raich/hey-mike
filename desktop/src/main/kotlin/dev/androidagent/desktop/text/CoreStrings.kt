@@ -285,5 +285,5 @@ object CoreStringsHe : CoreStrings {
     override fun chats(n: Int) = when (n) { 1 -> "צ'אט אחד"; 2 -> "שני צ'אטים"; else -> "$n צ'אטים" }
     override fun steps(n: Int) = when (n) { 1 -> "שלב אחד"; 2 -> "שני שלבים"; else -> "$n שלבים" }
     override fun messages(n: Int) = when (n) { 1 -> "הודעה אחת"; 2 -> "שתי הודעות"; else -> "$n הודעות" }
-    override fun needYou(n: Int) = if (n == 1) "אחד צריך אותך" else "$n צריכים אותך"
+    override fun needYou(n: Int) = when (n) { 1 -> "אחד צריך אותך"; 2 -> "שניים צריכים אותך"; else -> "$n צריכים אותך" }
 }

@@ -66,7 +66,8 @@ class StringsTest {
         assertEquals("שתי הודעות", he.messages(2))
         assertEquals("3 הודעות", he.messages(3))
         assertEquals("אחד צריך אותך", he.needYou(1))
-        assertEquals("2 צריכים אותך", he.needYou(2))
+        assertEquals("שניים צריכים אותך", he.needYou(2))
+        assertEquals("3 צריכים אותך", he.needYou(3))
         assertEquals("מה שכבר רץ נשאר כפי שהוא.", he.stepsAlreadyRanStay)
         assertTrue(hebrew.values.none { "צעד" in it })
     }
