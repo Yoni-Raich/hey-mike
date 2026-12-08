@@ -23,6 +23,7 @@ import java.io.File
 import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -92,6 +93,63 @@ class ClaudeLocatorTest {
         file(links, "claude.cmd")
         val exe = file(folder("WinGet", "Packages", "Anthropic.ClaudeCode_Microsoft.Winget.Source_8wekyb3d8bbwe"), "claude.exe")
         assertEquals(listOf(real(exe)), locator(mapOf("PATH" to links.path)).candidates())
+    }
+
+    @Test
+    fun `a claude cmd elsewhere beside a Packages tree gives nothing`() {
+        // Only WinGet's own Links folder leads to WinGet's Packages folder; the parent of any other PATH folder is
+        // never searched.
+        val tools = folder("tools", "bin")
+        file(tools, "claude.cmd")
+        file(folder("tools", "Packages", "Anthropic.ClaudeCode_Microsoft.Winget.Source_8wekyb3d8bbwe"), "claude.exe")
+        assertEquals(emptyList<File>(), locator(mapOf("PATH" to tools.path)).candidates())
+        // Links, but not under WinGet.
+        val links = folder("other", "Links")
+        file(links, "claude.cmd")
+        file(folder("other", "Packages", "Anthropic.ClaudeCode_Microsoft.Winget.Source_8wekyb3d8bbwe"), "claude.exe")
+        assertEquals(emptyList<File>(), locator(mapOf("PATH" to links.path)).candidates())
+    }
+
+    @Test
+    fun `a PATH folder that is a junction leads to the real file`() {
+        val real = folder("real bin")
+        val exe = file(real, "claude.exe")
+        val link = File(temp.root, "linked bin")
+        assumeTrue("this system lets the test make neither a link nor a junction", Junctions.linkFolder(link, real))
+        val candidates = locator(mapOf("PATH" to link.path)).candidates()
+        assertEquals(listOf(real(exe)), candidates)
+        assertTrue(candidates.single().path.contains("real bin"))
+    }
+
+    /** A made-up environment for the default reader: what a JVM needs to start, and a temp folder. */
+    private val childEnv: Map<String, String> = buildMap {
+        if (EngineProcesses.isWindows) put("SystemRoot", System.getenv("SystemRoot")) else put("PATH", System.getenv("PATH"))
+        put("TEMP", System.getProperty("java.io.tmpdir"))
+        put("TMP", System.getProperty("java.io.tmpdir"))
+    }
+
+    private fun readWith(vararg mode: String, limitMillis: Long = 30_000): String? =
+        ClaudeLocator.readVersion(File(temp.root, "claude.exe"), childEnv, { FakeChild.command(*mode) }, limitMillis)
+
+    @Test(timeout = 60_000)
+    fun `the default reader takes the version a child prints`() {
+        assertEquals("2.1.337", readWith("version", "2.1.337 (Claude Code)"))
+    }
+
+    @Test(timeout = 60_000)
+    fun `the default reader gives null for a failed exit or text without a version`() {
+        assertNull(readWith("exit", "3"))
+        assertNull(readWith("version", "hello"))
+    }
+
+    @Test(timeout = 60_000)
+    fun `the default reader gives null and ends a child that does not finish`() {
+        val before = ProcessHandle.current().descendants().map { it.pid() }.toList().toSet()
+        assertNull(readWith("sleep", limitMillis = 1_000))
+        val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5)
+        fun fresh() = ProcessHandle.current().descendants().filter { it.pid() !in before && it.isAlive }.map { it.pid() }.toList()
+        while (fresh().isNotEmpty() && System.nanoTime() < deadline) Thread.sleep(50)
+        assertEquals(emptyList<Long>(), fresh())
     }
 
     @Test

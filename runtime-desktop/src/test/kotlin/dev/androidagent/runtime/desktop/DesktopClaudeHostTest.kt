@@ -21,10 +21,16 @@ package dev.androidagent.runtime.desktop
 
 import dev.androidagent.core.RuntimePhase
 import java.io.File
-import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -327,13 +333,12 @@ class DesktopClaudeHostTest {
         assertTrue(File(other, "mcp.json").isFile)
 
         // A link inside the folder to an outside folder goes as a link: the outside folder keeps its file. A
-        // symbolic link needs a privilege on Windows; a junction does not.
+        // symbolic link needs a privilege on Windows; a junction (made through JNA) does not.
         val outside = File(temp.root, "outside").apply { mkdirs() }
         File(outside, "keep.txt").writeText("mine")
         chat.mkdirs()
         val link = File(chat, "link")
-        val made = runCatching { Files.createSymbolicLink(link.toPath(), outside.toPath()) }.isSuccess ||
-            junction(link, outside)
+        val made = Junctions.linkFolder(link, outside)
         assumeTrue("this system refuses to make a link", made)
         host.forgetChat("chat-1")
         assertFalse(chat.exists())
@@ -341,18 +346,116 @@ class DesktopClaudeHostTest {
         assertTrue(File(other, "mcp.json").isFile)
     }
 
-    /** A Windows junction, which needs no privilege; false elsewhere or when it fails. */
-    private fun junction(link: File, target: File): Boolean {
-        if (!EngineProcesses.isWindows) return false
-        val cmd = File(File(System.getenv("SystemRoot"), "System32"), "cmd.exe").path
-        val process = ProcessBuilder(cmd, "/c", "mklink", "/J", link.path, target.path).redirectErrorStream(true).start()
-        return try {
-            process.outputStream.close()
-            process.inputStream.readBytes()
-            process.waitFor(30, TimeUnit.SECONDS) && process.exitValue() == 0 && link.exists()
-        } finally {
-            if (process.isAlive) process.destroyForcibly()
+    @Test(timeout = 60_000)
+    fun `found but not answering is an ERROR, not missing`() = runBlocking {
+        install()
+        answer = null
+        val host = host()
+        host.prepare()
+        assertEquals(RuntimePhase.ERROR, host.status.value.phase)
+        assertEquals(
+            "Claude Code was found but did not answer. Run `claude --version` in a terminal to see why.",
+            host.status.value.message,
+        )
+        assertEquals("", host.runtimeIdentity)
+        try {
+            host.startTracked(listOf("x"), temp.root)
+            fail("started a claude that did not answer")
+        } catch (e: IllegalStateException) {
+            assertEquals(host.status.value.message, e.message)
         }
+    }
+
+    @Test(timeout = 60_000)
+    fun `a non-answer is remembered until the file changes`() = runBlocking {
+        install()
+        answer = null
+        val host = host()
+        host.prepare()
+        host.prepare()
+        host.prepare()
+        assertEquals(1, versionCalls.get())
+        exe.writeText("claude, repaired")
+        assertTrue(exe.setLastModified(exe.lastModified() + 10_000))
+        answer = "2.1.337"
+        host.prepare()
+        assertEquals(2, versionCalls.get())
+        assertEquals(RuntimePhase.READY, host.status.value.phase)
+    }
+
+    @Test(timeout = 60_000)
+    fun `prepare creates the home folder`() = runBlocking {
+        val host = host()
+        assertFalse(paths.claudeScratch.exists())
+        host.prepare()
+        assertTrue(paths.claudeScratch.isDirectory)
+    }
+
+    @Test(timeout = 60_000)
+    fun `a home folder that cannot be made is an ERROR naming it`() = runBlocking {
+        install()
+        // A file where Mike's node folder belongs.
+        paths.root.mkdirs()
+        paths.node.writeText("in the way")
+        val host = host()
+        try {
+            host.prepare()
+            fail("prepare did not throw")
+        } catch (_: java.io.IOException) {
+        }
+        assertEquals(RuntimePhase.ERROR, host.status.value.phase)
+        assertEquals("Mike could not create its folder ${paths.claudeScratch.path}.", host.status.value.message)
+        assertEquals("", host.runtimeIdentity)
+        assertEquals(0, versionCalls.get())
+    }
+
+    @Test(timeout = 60_000)
+    fun `stopAll waits for a start in flight and ends it`() = runBlocking {
+        install()
+        val host = host()
+        val entered = CountDownLatch(1)
+        val go = CountDownLatch(1)
+        program = {
+            entered.countDown()
+            go.await(30, TimeUnit.SECONDS)
+            FakeChild.command("sleep")
+        }
+        val starting = async(Dispatchers.Default) { host.start(emptyList(), temp.root, emptyMap()) }
+        withContext(Dispatchers.IO) { assertTrue(entered.await(30, TimeUnit.SECONDS)) }
+        val stopping = launch(Dispatchers.Default) { host.stopAll() }
+        delay(300)
+        assertFalse("stopAll returned while a start was in flight", stopping.isCompleted)
+        go.countDown()
+        withTimeout(30_000) { stopping.join() }
+        val process = withTimeout(30_000) { starting.await() }.also { started += it }
+        assertFalse("a process started before stopAll is alive after it", process.isAlive)
+    }
+
+    @Test(timeout = 60_000)
+    fun `a start cancelled from another dispatcher leaves nothing running`() = runBlocking {
+        install()
+        val host = host()
+        val file = File(temp.root, "tree.txt")
+        val entered = CountDownLatch(1)
+        val go = CountDownLatch(1)
+        program = {
+            entered.countDown()
+            go.await(30, TimeUnit.SECONDS)
+            FakeChild.command("tree", file.path)
+        }
+        val before = ProcessHandle.current().descendants().map { it.pid() }.toList().toSet()
+        val start = launch(Dispatchers.Default) { host.start(emptyList(), temp.root, emptyMap()) }
+        withContext(Dispatchers.IO) { assertTrue(entered.await(30, TimeUnit.SECONDS)) }
+        start.cancel()
+        go.countDown()
+        withTimeout(30_000) { start.join() }
+        assertTrue(start.isCancelled)
+        // The process was started all the same: it must be ended, not lost. It may end before it could write its
+        // pids, so look at what this JVM started since.
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        fun fresh() = ProcessHandle.current().descendants().filter { it.pid() !in before && it.isAlive }.map { it.pid() }.toList()
+        while (fresh().isNotEmpty() && System.nanoTime() < deadline) delay(50)
+        assertEquals(emptyList<Long>(), fresh())
     }
 
     @Test

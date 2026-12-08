@@ -68,63 +68,81 @@ class DesktopClaudeHost internal constructor(
     @Volatile private var identity: String = ""
     override val runtimeIdentity: String get() = identity
 
-    /** One look at a time; guards [lastAnswer]. */
+    /** One look at a time; guards [answers]. */
     private val lookLock = Mutex()
 
-    /** The last version read, with the file it was read from: asked again only when the file changes. */
-    private var lastAnswer: Answer? = null
+    /**
+     * What each candidate answered to `--version` (a version, or null for no answer), by the file's real path, size
+     * and modified time: a file is asked again only when it changes.
+     */
+    private var answers: Map<Stamp, String?> = emptyMap()
+
+    /** Held while a process is started and recorded, and by [stopAll], which so waits for a start in flight. */
+    private val startLock = Mutex()
 
     /** Every process this host started that has not ended yet. */
     private val processes: MutableSet<Process> = ConcurrentHashMap.newKeySet()
 
     /**
-     * Looks for Claude Code: file checks on every call; `--version` only when the chosen file's real path, size or
-     * modified time differs from the last answer. `MISSING` when nothing is found, `ERROR` when it is older than
-     * [ClaudeCodeVersion.PINNED], else `READY` with [runtimeIdentity] `<real path>|<version>`. Creates
-     * [homeDirectory].
+     * Creates [homeDirectory], then looks for Claude Code: file checks on every call; `--version` only for a file
+     * whose real path, size or modified time differs from its last answer (a non-answer is remembered too).
+     * `MISSING` when nothing is found; `ERROR` when what is found does not answer, or is older than
+     * [ClaudeCodeVersion.PINNED], or [homeDirectory] cannot be made (that exception is thrown on); else `READY` with
+     * [runtimeIdentity] `<real path>|<version>`. [runtimeIdentity] is `""` unless `READY`.
      */
     override suspend fun prepare() {
         look()
     }
 
-    /** [prepare], returning the install to start when it is `READY`. */
-    private suspend fun look(): ClaudeInstall? = lookLock.withLock {
+    /** [prepare], returning the status it reported and the install to start when it is `READY`. */
+    private suspend fun look(): Look = lookLock.withLock {
         withContext(Dispatchers.IO) {
-            Files.createDirectories(homeDirectory.toPath())
-            val found = find()
-            val chosen = found?.takeIf { ClaudeCodeVersion.isAtLeast(it.version) }
-            when {
-                found == null -> report(RuntimeStatus(RuntimePhase.MISSING, NOT_INSTALLED), "")
-                chosen == null -> report(
-                    RuntimeStatus(
-                        RuntimePhase.ERROR,
-                        "Claude Code ${found.version} is too old. Mike needs ${ClaudeCodeVersion.PINNED} or newer. " +
-                            "Run `claude update`.",
-                        version = found.version,
-                    ),
-                    "",
-                )
-                else -> report(
-                    RuntimeStatus(RuntimePhase.READY, "Claude Code ${chosen.version}", version = chosen.version),
-                    "${chosen.executable.path}|${chosen.version}",
-                )
+            try {
+                Files.createDirectories(homeDirectory.toPath())
+            } catch (failure: IOException) {
+                report(RuntimeStatus(RuntimePhase.ERROR, "Mike could not create its folder ${homeDirectory.path}."), "")
+                throw failure
             }
-            chosen
+            val candidates = locator.candidates()
+            val found = find(candidates)
+            val chosen = found?.takeIf { ClaudeCodeVersion.isAtLeast(it.version) }
+            val status = when {
+                candidates.isEmpty() -> RuntimeStatus(RuntimePhase.MISSING, NOT_INSTALLED)
+                found == null -> RuntimeStatus(RuntimePhase.ERROR, NO_ANSWER)
+                chosen == null -> RuntimeStatus(
+                    RuntimePhase.ERROR,
+                    "Claude Code ${found.version} is too old. Mike needs ${ClaudeCodeVersion.PINNED} or newer. " +
+                        "Run `claude update`.",
+                    version = found.version,
+                )
+                else -> RuntimeStatus(RuntimePhase.READY, "Claude Code ${chosen.version}", version = chosen.version)
+            }
+            report(status, if (chosen != null) "${chosen.executable.path}|${chosen.version}" else "")
+            Look(status, chosen)
         }
     }
 
     /**
-     * The first candidate whose version reads, asking `--version` only for a file that changed since the last
-     * answer. A candidate before it that does not answer is asked again on every look. Blocking.
+     * The first of [candidates] whose version reads. Each file is asked `--version` only when it changed since its
+     * last answer or non-answer. Blocking.
      */
-    private fun find(): ClaudeInstall? {
-        for (candidate in locator.candidates()) {
+    private fun find(candidates: List<File>): ClaudeInstall? {
+        val seen = LinkedHashMap<Stamp, String?>()
+        var found: ClaudeInstall? = null
+        for (candidate in candidates) {
             val stamp = Stamp(candidate.path, candidate.length(), candidate.lastModified())
-            val known = lastAnswer?.takeIf { it.stamp == stamp }?.version
-            val version = known ?: locator.versionOf(candidate)?.also { lastAnswer = Answer(stamp, it) } ?: continue
-            return ClaudeInstall(candidate, version)
+            val version = if (stamp in answers) answers[stamp] else locator.versionOf(candidate)
+            seen[stamp] = version
+            if (version != null) {
+                found = ClaudeInstall(candidate, version)
+                break
+            }
         }
-        return null
+        // Keep the answers of candidates not asked this time; drop files that are no longer candidates.
+        val asked = seen.keys.mapTo(HashSet()) { it.path }
+        val current = candidates.mapTo(HashSet()) { it.path }
+        answers = answers.filterKeys { it.path in current && it.path !in asked } + seen
+        return found
     }
 
     /** Sets the identity before the status, so a reader that sees the new status sees its identity. */
@@ -142,19 +160,22 @@ class DesktopClaudeHost internal constructor(
      * cancelled then gets the process back all the same; it stays remembered, so [stopAll] ends it.
      */
     override suspend fun start(args: List<String>, workingDirectory: File, extraEnv: Map<String, String>): Process {
-        val chosen = look() ?: throw IllegalStateException(state.value.message)
+        val looked = look()
+        val chosen = looked.install ?: throw IllegalStateException(looked.status.message)
         var process: Process? = null
         try {
-            return withContext(Dispatchers.IO + NonCancellable) {
-                require(workingDirectory.isDirectory) { "The working folder does not exist: ${workingDirectory.path}" }
-                EngineProcesses.start(
-                    command(chosen.executable, args),
-                    workingDirectory,
-                    DesktopEnvironment.claude(inherited(), extraEnv),
-                ).also { started ->
-                    process = started
-                    processes += started
-                    started.onExit().thenRun { processes -= started }
+            return startLock.withLock {
+                withContext(Dispatchers.IO + NonCancellable) {
+                    require(workingDirectory.isDirectory) { "The working folder does not exist: ${workingDirectory.path}" }
+                    EngineProcesses.start(
+                        command(chosen.executable, args),
+                        workingDirectory,
+                        DesktopEnvironment.claude(inherited(), extraEnv),
+                    ).also { started ->
+                        process = started
+                        processes += started
+                        started.onExit().thenRun { processes -= started }
+                    }
                 }
             }
         } catch (cancelled: CancellationException) {
@@ -163,11 +184,17 @@ class DesktopClaudeHost internal constructor(
         }
     }
 
-    /** Ends every process this host started, each with its tree, and waits for them. Safe to call twice. */
+    /**
+     * Ends every process this host started, each with its tree, and waits for them. A start in flight is waited for
+     * and its process ended too: when this returns, no process started before the call is alive. Safe to call twice.
+     */
     override suspend fun stopAll() {
-        val running = processes.toList()
-        if (running.isEmpty()) return
-        withContext(Dispatchers.IO + NonCancellable) { end(running) }
+        withContext(NonCancellable) {
+            startLock.withLock {
+                val running = processes.toList()
+                if (running.isNotEmpty()) withContext(Dispatchers.IO) { end(running) }
+            }
+        }
     }
 
     /** Ends [running] with their trees and waits for them. Blocking. */
@@ -182,8 +209,8 @@ class DesktopClaudeHost internal constructor(
      * into `DesktopPaths.claudeChat(chatId)`, each replaced whole through a temporary file and a move, hands [args]
      * the map of name to absolute path, and [start]s `args(paths)` in [cwd] with [env].
      *
-     * Throws IllegalArgumentException for a chat id [DesktopPaths.requireChatId] refuses or a file name that is not a
-     * plain name (`[A-Za-z0-9._-]{1,64}`, not `.` or `..`), before anything is written.
+     * Throws IllegalArgumentException for a chat id [DesktopPaths.requireChatId] refuses or a file name
+     * [DesktopPaths.requireFileName] refuses, before anything is written.
      */
     suspend fun startChat(
         chatId: String,
@@ -193,13 +220,11 @@ class DesktopClaudeHost internal constructor(
         args: (paths: Map<String, String>) -> List<String>,
     ): Process {
         val folder = paths.claudeChat(chatId)
-        for (name in files.keys) {
-            require(FILE_NAME.matches(name) && name != "." && name != "..") { "Unexpected file name" }
-        }
+        files.keys.forEach(DesktopPaths::requireFileName)
         val written = withContext(Dispatchers.IO) {
             val path = folder.toPath()
             Files.createDirectories(path)
-            if (!CodexPackageInstaller.isRealFolder(path)) throw IOException("Mike's chat folder is not a folder: $folder")
+            if (!LinkSafeFiles.isRealFolder(path)) throw IOException("Mike's chat folder is not a folder: $folder")
             files.entries.associate { (name, text) -> name to write(folder, name, text).absolutePath }
         }
         return start(args(written), File(cwd), env)
@@ -226,18 +251,19 @@ class DesktopClaudeHost internal constructor(
      * a file cannot be deleted (on Windows, while a process of that chat still has it open). Blocking.
      */
     fun forgetChat(chatId: String) {
-        CodexPackageInstaller.deleteTree(paths.claudeChat(chatId).toPath())
+        LinkSafeFiles.deleteTree(paths.claudeChat(chatId).toPath())
     }
 
     private data class Stamp(val path: String, val size: Long, val modified: Long)
 
-    private class Answer(val stamp: Stamp, val version: String)
+    private class Look(val status: RuntimeStatus, val install: ClaudeInstall?)
 
     internal companion object {
         private const val NOT_INSTALLED = "Claude Code is not installed on this computer."
+        private const val NO_ANSWER =
+            "Claude Code was found but did not answer. Run `claude --version` in a terminal to see why."
         private const val STOP_GRACE_MILLIS = 2_000L
         private const val STOP_WAIT_SECONDS = 5L
-        private val FILE_NAME = Regex("[A-Za-z0-9._-]{1,64}")
 
         /** `[<executable>] + args`. */
         internal fun claudeCommand(executable: File, args: List<String>): List<String> = listOf(executable.path) + args

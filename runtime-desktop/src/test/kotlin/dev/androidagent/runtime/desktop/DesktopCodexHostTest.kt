@@ -26,7 +26,10 @@ import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.CoroutineContext
 import kotlin.random.Random
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -366,14 +369,26 @@ class DesktopCodexHostTest {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
         while (server.requests.get() == 0 && System.nanoTime() < deadline) delay(20)
         assertEquals(1, server.requests.get())
-        // The second prepare waits in the installer; its thread is then kept busy until the start has finished, so
-        // its last status write comes after RUNNING.
+        // The second prepare runs on one thread through a dispatcher that counts its dispatches: the first starts
+        // it, the second resumes it after its install check on Dispatchers.IO found nothing installed. From there it
+        // runs without suspending until it waits for the installer, which the start holds. So once a task queued
+        // after that second dispatch has run, the prepare is known to wait inside the installer. Its thread is then
+        // kept busy until the start has finished, so its last status write comes after RUNNING.
         val thread = Executors.newSingleThreadExecutor()
         val gate = CountDownLatch(1)
-        val caller = thread.asCoroutineDispatcher()
+        val dispatches = AtomicInteger()
+        val caller = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                dispatches.incrementAndGet()
+                thread.execute(block)
+            }
+        }
         try {
             val preparing = launch(caller) { host.prepare() }
-            delay(300)
+            withTimeout(30_000) { while (dispatches.get() < 2) delay(10) }
+            withContext(Dispatchers.IO) { thread.submit {}.get(30, TimeUnit.SECONDS) }
+            assertEquals("the prepare resumed again: it did not wait in the installer", 2, dispatches.get())
+            assertFalse(preparing.isCompleted)
             thread.execute { gate.await(30, TimeUnit.SECONDS) }
             release.countDown()
             withTimeout(30_000) { start.join() }
@@ -382,7 +397,7 @@ class DesktopCodexHostTest {
             withTimeout(30_000) { preparing.join() }
         } finally {
             gate.countDown()
-            caller.close()
+            thread.shutdown()
         }
         assertEquals(RuntimePhase.RUNNING, host.status.value.phase)
         assertTrue(started.single().isAlive)

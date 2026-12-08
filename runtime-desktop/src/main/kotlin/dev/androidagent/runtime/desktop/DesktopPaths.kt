@@ -82,10 +82,31 @@ class DesktopPaths(val root: File) {
          * IllegalArgumentException("Unexpected chat id").
          */
         fun requireChatId(chatId: String): String {
-            require(CHAT_ID.matches(chatId)) { "Unexpected chat id" }
-            require(chatId.substringBefore('.').uppercase(Locale.ROOT) !in DEVICE_NAMES) { "Unexpected chat id" }
+            require(CHAT_ID.matches(chatId) && isWindowsSafe(chatId)) { "Unexpected chat id" }
             return chatId
         }
+
+        private val FILE_NAME = Regex("[A-Za-z0-9._-]{1,64}")
+
+        /**
+         * Returns [name] when it is a plain file name Windows keeps as it is: `[A-Za-z0-9._-]{1,64}`, not only dots,
+         * not ending in a dot, and not a Windows device name with or without an extension (the rule of
+         * [requireChatId]). Else throws IllegalArgumentException("Unexpected file name").
+         */
+        internal fun requireFileName(name: String): String {
+            require(FILE_NAME.matches(name) && isWindowsSafe(name)) { "Unexpected file name" }
+            return name
+        }
+
+        /**
+         * False for a name Windows rewrites or treats as a device: one that ends in a dot or a space, is only dots,
+         * or whose part before the first dot is a device name in any letter case (`NUL`, `nul.txt`, `COM1.json`).
+         */
+        private fun isWindowsSafe(name: String): Boolean =
+            name.isNotEmpty() &&
+                !name.endsWith('.') && !name.endsWith(' ') &&
+                name.any { it != '.' } &&
+                name.substringBefore('.').trimEnd(' ').uppercase(Locale.ROOT) !in DEVICE_NAMES
 
         /** True when [child] is [parent] or below it, ignoring letter case and trailing separators, as Windows does. */
         private fun isInside(child: File, parent: File): Boolean {

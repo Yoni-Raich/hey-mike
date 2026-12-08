@@ -20,6 +20,8 @@
 package dev.androidagent.runtime.desktop
 
 import dev.androidagent.remote.WindowsHost
+import dev.androidagent.runtime.desktop.LinkSafeFiles.deleteTree
+import dev.androidagent.runtime.desktop.LinkSafeFiles.isRealFolder
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -44,7 +46,6 @@ import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
-import java.nio.file.attribute.BasicFileAttributes
 import java.security.MessageDigest
 import java.time.Duration
 import java.util.HexFormat
@@ -203,6 +204,8 @@ class CodexPackageInstaller internal constructor(
     private suspend fun install(expected: String, progress: (Float?) -> Unit) {
         try {
             clearLeftovers()
+            // Before the download: a file or link at the version's name would fail the move at the end anyway.
+            refuseWhatIsInTheWay()
             download(expected, progress)
             progress(null)
             Files.createDirectories(partFolder)
@@ -377,9 +380,7 @@ class CodexPackageInstaller internal constructor(
             return
         }
         if (Files.exists(versionFolder, LinkOption.NOFOLLOW_LINKS)) {
-            if (!isRealFolder(versionFolder)) {
-                throw CodexInstallException("Could not install Codex: $versionFolder is in the way and is not a folder.")
-            }
+            refuseWhatIsInTheWay()
             retire(versionFolder)
         }
         var tries = 0
@@ -395,12 +396,22 @@ class CodexPackageInstaller internal constructor(
     }
 
     /**
-     * Best effort, never failing the install: every other folder whose name looks like a version is renamed to
-     * `<name>.gone` (Windows refuses that while a program inside it runs) and then deleted; also leftover `*.gone`
-     * folders, a `check-home` whose delete failed after the start check, and archives whose delete failed before.
-     * Files with a version-like name are left alone.
+     * Throws CodexInstallException when something that is not a real folder (a file, a link, a junction) sits at
+     * `<version>`: it is not Mike's to remove, so it stays and the install fails.
      */
-    private fun removeOtherVersions() {
+    private fun refuseWhatIsInTheWay() {
+        if (Files.exists(versionFolder, LinkOption.NOFOLLOW_LINKS) && !isRealFolder(versionFolder)) {
+            throw CodexInstallException("Could not install Codex: $versionFolder is in the way and is not a folder.")
+        }
+    }
+
+    /**
+     * The clean-up after every install. Best effort, never failing the install: every other folder whose name looks
+     * like a version is renamed to `<name>.gone` (Windows refuses that while a program inside it runs) and then
+     * deleted; also leftover `*.gone` folders, a `check-home` whose delete failed after the start check, and archives
+     * whose delete failed before. Files with a version-like name are left alone. Internal for its test.
+     */
+    internal fun removeOtherVersions() {
         for (name in namesIn(runtimeRoot)) {
             val entry = root.resolve(name)
             runCatching {
@@ -530,34 +541,5 @@ class CodexPackageInstaller internal constructor(
         /** The names in [folder]; empty when it cannot be listed. */
         private fun namesIn(folder: File): List<String> =
             runCatching { folder.list()?.toList().orEmpty() }.getOrDefault(emptyList())
-
-        /** True when [path] is a folder and not a link or junction to one. */
-        internal fun isRealFolder(path: Path): Boolean {
-            val attributes = try {
-                Files.readAttributes(path, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
-            } catch (_: NoSuchFileException) {
-                return false
-            }
-            return attributes.isDirectory && !attributes.isSymbolicLink && !attributes.isOther
-        }
-
-        /**
-         * Deletes [path] and, when it is a real folder, everything in it. Never follows a link or a junction: a link
-         * is deleted itself. A read-only file is made writable first.
-         */
-        internal fun deleteTree(path: Path) {
-            if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)) return
-            if (isRealFolder(path)) Files.newDirectoryStream(path).use { entries -> entries.forEach(::deleteTree) }
-            try {
-                Files.deleteIfExists(path)
-            } catch (refused: AccessDeniedException) {
-                val readOnly = runCatching {
-                    Files.getAttribute(path, "dos:readonly", LinkOption.NOFOLLOW_LINKS) == true
-                }.getOrDefault(false)
-                if (!readOnly) throw refused
-                Files.setAttribute(path, "dos:readonly", false, LinkOption.NOFOLLOW_LINKS)
-                Files.deleteIfExists(path)
-            }
-        }
     }
 }

@@ -44,8 +44,8 @@ class ClaudeLocator(
      * Existing candidates in search order, as real paths, no duplicates. Starts no process.
      *
      * Windows: for each folder of `PATH` (in any spelling), `claude.exe` there; else, beside a `claude.cmd` there,
-     * the npm package's `node_modules\@anthropic-ai\claude-code\bin\claude.exe` or WinGet's
-     * `..\Packages\Anthropic.ClaudeCode_Microsoft.Winget.Source_8wekyb3d8bbwe\claude.exe`. Then
+     * the npm package's `node_modules\@anthropic-ai\claude-code\bin\claude.exe`, or, only when that folder is
+     * `<...>\WinGet\Links`, WinGet's `<...>\WinGet\Packages\Anthropic.ClaudeCode_Microsoft.Winget.Source_8wekyb3d8bbwe\claude.exe`. Then
      * `%USERPROFILE%\.local\bin\claude.exe` and `%APPDATA%\npm\node_modules\@anthropic-ai\claude-code\bin\claude.exe`.
      * Other systems: `claude` in each `PATH` folder, then `$HOME/.local/bin/claude`, executable files only.
      */
@@ -82,10 +82,10 @@ class ClaudeLocator(
             } else if (File(folder, "claude.cmd").isFile) {
                 // An npm or WinGet shim: the real program beside it, never the shim.
                 val npm = npmExe(folder)
-                val winget = File(File(File(folder.parentFile ?: folder, "Packages"), WINGET_PACKAGE), "claude.exe")
+                val winget = wingetExe(folder)
                 when {
                     npm.isFile -> add(npm)
-                    winget.isFile -> add(winget)
+                    winget?.isFile == true -> add(winget)
                 }
             }
         }
@@ -134,6 +134,16 @@ class ClaudeLocator(
         private fun npmExe(folder: File): File =
             File(File(File(File(File(folder, "node_modules"), "@anthropic-ai"), "claude-code"), "bin"), "claude.exe")
 
+        /**
+         * WinGet's package exe for its `<...>\WinGet\Links` folder: `<...>\WinGet\Packages\<package>\claude.exe`.
+         * Null for any other folder: the parent of a `PATH` folder is not the user's own place to look in.
+         */
+        private fun wingetExe(folder: File): File? {
+            val parent = folder.parentFile ?: return null
+            if (!folder.name.equals("Links", ignoreCase = true) || !parent.name.equals("WinGet", ignoreCase = true)) return null
+            return File(File(File(parent, "Packages"), WINGET_PACKAGE), "claude.exe")
+        }
+
         /** The value of [name] in any spelling (the all-capitals one first), when not blank. */
         private fun value(environment: Map<String, String>, name: String): String? =
             (environment[name] ?: environment.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value)
@@ -146,13 +156,19 @@ class ClaudeLocator(
          * Runs `<executable> --version` in the executable's own folder with `claude`'s environment, within 10 s;
          * the version number on exit 0, else null. Blocking.
          */
-        internal fun readVersion(executable: File, inherited: Map<String, String>): String? {
+        internal fun readVersion(
+            executable: File,
+            inherited: Map<String, String>,
+            /** The command; `[<executable>, "--version"]` in production, a fake child in tests. */
+            command: (File) -> List<String> = { listOf(it.path, "--version") },
+            limitMillis: Long = VERSION_LIMIT_MILLIS,
+        ): String? {
             val process = EngineProcesses.start(
-                listOf(executable.path, "--version"),
+                command(executable),
                 executable.absoluteFile.parentFile,
                 DesktopEnvironment.claude(inherited, emptyMap()),
             )
-            val run = EngineProcesses.runToEnd(process, VERSION_LIMIT_MILLIS) ?: return null
+            val run = EngineProcesses.runToEnd(process, limitMillis) ?: return null
             if (run.exitCode != 0) return null
             return parseVersion(run.output)
         }

@@ -20,8 +20,8 @@
 package dev.androidagent.runtime.desktop
 
 import com.sun.net.httpserver.HttpExchange
-import dev.androidagent.remote.WindowsHost
 import com.sun.nio.file.ExtendedOpenOption
+import dev.androidagent.remote.WindowsHost
 import java.io.File
 import java.nio.channels.FileChannel
 import java.nio.file.AccessDeniedException
@@ -437,6 +437,48 @@ class CodexPackageInstallerTest {
         }
         assertEquals("not a folder", inTheWay.readText())
         assertEquals(listOf("9.9.9"), PackageServer.names(root))
+    }
+
+    @Test(timeout = 60_000)
+    fun `a file in the place of the version folder fails before the download`() {
+        root.mkdirs()
+        val inTheWay = File(root, "9.9.9").apply { writeText("not a folder") }
+        val server = server { _, exchange -> PackageServer.sendWhole(exchange, bytes) }
+        assertFailsWith("Could not install Codex: ${inTheWay.path} is in the way and is not a folder.") {
+            installer(server).ensureInstalled()
+        }
+        assertEquals(0, server.requests.get())
+        assertEquals("not a folder", inTheWay.readText())
+    }
+
+    @Test(timeout = 60_000)
+    fun `a junction in the place of the version folder fails the install and is kept`() {
+        val outside = File(temp.root, "outside").apply { mkdirs() }
+        File(outside, "keep.txt").writeText("mine")
+        root.mkdirs()
+        val link = File(root, "9.9.9")
+        assumeTrue("this system lets the test make neither a link nor a junction", Junctions.linkFolder(link, outside))
+        val server = server { _, exchange -> PackageServer.sendWhole(exchange, bytes) }
+        assertFailsWith("Could not install Codex: ${link.path} is in the way and is not a folder.") {
+            installer(server).ensureInstalled()
+        }
+        assertEquals(0, server.requests.get())
+        assertTrue(Files.exists(link.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS))
+        assertEquals("mine", File(link, "keep.txt").readText())
+        assertEquals(listOf("keep.txt"), outside.list()!!.toList())
+    }
+
+    @Test(timeout = 60_000)
+    fun `the clean-up after an install removes a leftover check-home`() {
+        // The clean-up alone, without the leftovers step that runs before a download: a check-home whose delete
+        // failed after the start check goes with the next install's clean-up.
+        File(root, "check-home/x").apply { parentFile.mkdirs() }.writeText("a check whose delete failed")
+        File(root, "9.9.9/bin").mkdirs()
+        File(root, "9.9.9/bin/codex-app-server.exe").writeText("installed")
+        val server = server { _, exchange -> PackageServer.sendWhole(exchange, bytes) }
+        installer(server).removeOtherVersions()
+        assertEquals(listOf("9.9.9"), PackageServer.names(root))
+        assertEquals(0, server.requests.get())
     }
 
     @Test(timeout = 60_000)
