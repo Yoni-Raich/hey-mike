@@ -33,7 +33,6 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /** Approvals and questions. Contract: `ApprovalCard`, `QuestionCard`, `AnswerApproval`, `AnswerQuestion`, `Submit`; the status precedence of `ChatStatus`. */
@@ -100,8 +99,8 @@ abstract class CardConformance : NodeConformance() {
         val chatId = h.waitingForApproval()
         val card = h.chat(chatId).run.approval!!
         val missing = listOf(ApprovalChoice.ALLOW_FOR_CHAT, ApprovalChoice.ALLOW, ApprovalChoice.DENY).firstOrNull { it !in card.choices }
-        // Which choices a card offers is the node's mapping of each engine kind (task 6); a card that offers every choice cannot show this.
-        assumeTrue("The card offers every choice", missing != null)
+        // Which choices a card offers is the node's mapping of each engine kind: no engine offers ALLOW_FOR_CHAT yet.
+        assertNotNull("The card offers every choice, ALLOW_FOR_CHAT among them", missing)
         assertEquals(RefusalCode.INVALID, h.refusal(AnswerApproval(id(), chatId, card.id, missing!!)))
         val still = h.chat(chatId)
         assertEquals(card, still.run.approval)

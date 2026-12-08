@@ -26,6 +26,7 @@ import dev.androidagent.core.AgentCommand
 import dev.androidagent.core.AgentEngine
 import dev.androidagent.core.AgentModel
 import dev.androidagent.core.AgentSkill
+import dev.androidagent.core.ChatContext
 import dev.androidagent.core.CompactResult
 import dev.androidagent.core.DeviceCapabilities
 import dev.androidagent.core.EngineEvent
@@ -46,6 +47,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -58,10 +60,13 @@ import java.io.File
  * its delays are virtual time. Every turn begins with `TurnStarted`. The steps become:
  * - `thinking` → `Activity("Thinking")`, then its delay;
  * - `step` → `ItemActivity` with the step's text as the title, then its delay;
- * - `approval` → `Approval` in Codex's form (`item/commandExecution/requestApproval` with
- *   `command` and `reason` for a command, `item/fileChange/requestApproval` with `reason`
- *   otherwise), then the turn waits for [answerApproval]. A deny ends the turn
- *   (`TurnFinished("completed")`); the script's own choices are not sent;
+ * - `approval` → `Approval` in the form of the engine's [kind], then the turn waits for
+ *   [answerApproval]. A deny ends the turn (`TurnFinished("completed")`). Codex (and any kind but
+ *   Claude): `item/commandExecution/requestApproval` with `command` and `reason` for a command,
+ *   `item/fileChange/requestApproval` with `reason` otherwise. Claude: `claude/can_use_tool` with
+ *   the details its engine gives (`tool`, `kind` `command` or `file`, `command`, `reason`,
+ *   `cwd`). The script's choices are not sent: neither engine's approval carries a choice, and
+ *   both are answered yes or no, so what a card offers is the node's mapping of the kind;
  * - `question` → `ToolCall` of `ask_user` with `question` and `options`, then the turn waits for
  *   [answerTool];
  * - `reply` → one `TextDelta` per chunk and `MessageCompleted`, all with one item id;
@@ -77,8 +82,19 @@ import java.io.File
  * The lists record every call, in order, and are snapshots.
  */
 class FakeAgentEngine(val kind: EngineKind, private val scope: CoroutineScope) : AgentEngine {
-    /** One [openSession]: the thread id asked for (null for a new one) and the one [answered]. */
-    data class Opened(val workspace: File, val threadId: String?, val model: String?, val tools: List<String>, val answered: String)
+    /**
+     * One [openSession]: the thread id asked for (null for a new one) and the one [answered].
+     * [chat] is the chat it was opened for, with its permission level; null when the caller used
+     * the call that names no chat.
+     */
+    data class Opened(
+        val workspace: File,
+        val threadId: String?,
+        val model: String?,
+        val tools: List<String>,
+        val answered: String,
+        val chat: ChatContext? = null,
+    )
 
     /**
      * One [startTurn]. [model] is the plan model when [planMode] is on, else the model of the
@@ -106,6 +122,7 @@ class FakeAgentEngine(val kind: EngineKind, private val scope: CoroutineScope) :
     private val prefix = kind.name.lowercase()
     private val scripts = HashMap<String?, ArrayDeque<ScriptedRun>>()
     private val threadModels = HashMap<String, String?>()
+    private val threadFolders = HashMap<String, File>()
     private val open = LinkedHashMap<String, OpenTurn>()
     private val approvalWaits = HashMap<String, CompletableDeferred<Boolean>>()
     private val toolWaits = HashMap<String, CompletableDeferred<ToolResult>>()
@@ -223,10 +240,17 @@ class FakeAgentEngine(val kind: EngineKind, private val scope: CoroutineScope) :
     override suspend fun commandCatalog(workspace: File, forceReload: Boolean): List<AgentCommand> = commands
 
     override suspend fun openSession(workspace: File, threadId: String?, model: String?, tools: List<ToolDefinition>): String =
+        open(null, workspace, threadId, model, tools)
+
+    override suspend fun openSession(chat: ChatContext, workspace: File, threadId: String?, model: String?, tools: List<ToolDefinition>): String =
+        open(chat, workspace, threadId, model, tools)
+
+    private fun open(chat: ChatContext?, workspace: File, threadId: String?, model: String?, tools: List<ToolDefinition>): String =
         synchronized(lock) {
             val answered = threadId ?: "$prefix-thread-${++sequence}"
-            openedList += Opened(workspace, threadId, model, tools.map { it.name }, answered)
+            openedList += Opened(workspace, threadId, model, tools.map { it.name }, answered, chat)
             threadModels[answered] = model
+            threadFolders[answered] = workspace
             answered
         }
 
@@ -387,12 +411,7 @@ class FakeAgentEngine(val kind: EngineKind, private val scope: CoroutineScope) :
                     val requestId = requestId()
                     val answer = CompletableDeferred<Boolean>()
                     synchronized(lock) { approvalWaits[requestId] = answer }
-                    val details = buildJsonObject {
-                        put("itemId", itemId())
-                        if (step.command != null) put("command", step.command)
-                        put("reason", step.title)
-                    }
-                    val method = if (step.command != null) "item/commandExecution/requestApproval" else "item/fileChange/requestApproval"
+                    val (method, details) = approvalOf(step, thread)
                     say(turn, EngineEvent.Approval(requestId, method, details, thread, id))
                     if (!answer.await()) {
                         finish(turn, EngineEvent.TurnFinished("completed", threadId = thread, turnId = id))
@@ -433,6 +452,25 @@ class FakeAgentEngine(val kind: EngineKind, private val scope: CoroutineScope) :
         }
         finish(turn, EngineEvent.TurnFinished("completed", threadId = thread, turnId = id))
     }
+
+    /** The approval of [step] as an engine of [kind] sends it. */
+    private fun approvalOf(step: ScriptedRun.Step.Approval, thread: String): Pair<String, JsonObject> =
+        if (kind == EngineKind.CLAUDE) {
+            "claude/can_use_tool" to buildJsonObject {
+                put("tool", if (step.command != null) "Bash" else "Edit")
+                put("kind", if (step.command != null) "command" else "file")
+                if (step.command != null) put("command", step.command)
+                put("reason", step.title)
+                synchronized(lock) { threadFolders[thread] }?.let { put("cwd", it.path) }
+            }
+        } else {
+            val method = if (step.command != null) "item/commandExecution/requestApproval" else "item/fileChange/requestApproval"
+            method to buildJsonObject {
+                put("itemId", itemId())
+                if (step.command != null) put("command", step.command)
+                put("reason", step.title)
+            }
+        }
 
     private fun itemId(): String = synchronized(lock) { "$prefix-item-${++sequence}" }
 

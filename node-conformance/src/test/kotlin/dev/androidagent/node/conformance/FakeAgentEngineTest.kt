@@ -20,6 +20,7 @@
 
 package dev.androidagent.node.conformance
 
+import dev.androidagent.core.ChatContext
 import dev.androidagent.core.DeviceCapabilities
 import dev.androidagent.core.EngineEvent
 import dev.androidagent.core.EngineKind
@@ -156,6 +157,31 @@ class FakeAgentEngineTest {
         assertEquals("All green", events.only<EngineEvent.MessageCompleted>().single().text)
         assertEquals("completed", (events.last() as EngineEvent.TurnFinished).status)
         assertEquals(listOf(approval.requestId to true), engine.approvalAnswers)
+    }
+
+    @Test
+    fun `a Claude engine asks in Claude's form, a Codex engine in Codex's`() = runTest {
+        val (claude, claudeEvents) = engine(EngineKind.CLAUDE)
+        claude.script("t", ScriptedRun.build { approval("Run the tests", "gradle test"); approval("Fix the file", null) })
+        claude.startTurn(claude.openSession(folder, "t", null, emptyList()), "test it")
+        advanceUntilIdle()
+        val command = claudeEvents.last() as EngineEvent.Approval
+        assertEquals("claude/can_use_tool", command.method)
+        assertEquals("command", (command.details["kind"] as JsonPrimitive).content)
+        assertEquals("gradle test", (command.details["command"] as JsonPrimitive).content)
+        assertEquals("Run the tests", (command.details["reason"] as JsonPrimitive).content)
+        assertEquals(folder.path, (command.details["cwd"] as JsonPrimitive).content)
+        claude.answerApproval(command.requestId, allow = true)
+        advanceUntilIdle()
+        val file = claudeEvents.last() as EngineEvent.Approval
+        assertEquals("file", (file.details["kind"] as JsonPrimitive).content)
+        assertNull(file.details["command"])
+
+        val (codex, codexEvents) = engine(EngineKind.CODEX)
+        codex.script("t", ScriptedRun.build { approval("Fix the file", null) })
+        codex.startTurn(codex.openSession(folder, "t", null, emptyList()), "fix")
+        advanceUntilIdle()
+        assertEquals("item/fileChange/requestApproval", (codexEvents.last() as EngineEvent.Approval).method)
     }
 
     @Test
@@ -309,6 +335,23 @@ class FakeAgentEngineTest {
             ),
             engine.opened,
         )
+    }
+
+    @Test
+    fun `openSession for a chat records the chat it was opened for, with its level`() = runTest {
+        val (engine, _) = engine(EngineKind.CLAUDE)
+        val full = ChatContext("chat-1", EngineKind.CLAUDE, fullAccess = true)
+        val ask = ChatContext("chat-2", EngineKind.CLAUDE, fullAccess = false)
+        val first = engine.openSession(full, folder, null, "claude-large", emptyList())
+        engine.openSession(ask, folder, first, null, emptyList())
+        assertEquals(
+            listOf(
+                FakeAgentEngine.Opened(folder, null, "claude-large", emptyList(), answered = first, chat = full),
+                FakeAgentEngine.Opened(folder, first, null, emptyList(), answered = first, chat = ask),
+            ),
+            engine.opened,
+        )
+        assertEquals(listOf(true, false), engine.opened.map { it.chat!!.fullAccess })
     }
 
     @Test
