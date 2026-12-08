@@ -492,6 +492,30 @@ class SessionRunQueueHoldTest {
         rig.close()
     }
 
+    @Test fun aGuardThatThrowsAfterTheDequeueLeavesNoTurnInFlight() = runTest {
+        val rig = Rig(this)
+        advanceUntilIdle()
+        var broken = false
+        // Allowed until the turn is out of the queue; the check after that throws.
+        rig.store.onSave = { turns -> if (turns.isEmpty()) broken = true }
+        val turn = QueuedTurn(sessionId = "A", prompt = "a1", requiresLiveGuard = true, dispatchGuard = {
+            if (broken) throw PutBackFailed()
+            true
+        })
+        try {
+            rig.queue.enqueue(turn)
+            fail("The guard's failure must reach the caller")
+        } catch (expected: PutBackFailed) {
+        }
+        advanceUntilIdle()
+        assertTrue(rig.runner.started.isEmpty())
+        rig.queue.holdAll(QueueHold.STOPPED)
+        assertTrue(rig.queue.holds.value.isEmpty())
+        rig.queue.hold("A", QueueHold.STOPPED)
+        assertTrue(rig.queue.releaseIfEmpty("A"))
+        rig.close()
+    }
+
     private class PutBackFailed : RuntimeException("put-back failed")
 
     private fun savedTurns() = listOf(
