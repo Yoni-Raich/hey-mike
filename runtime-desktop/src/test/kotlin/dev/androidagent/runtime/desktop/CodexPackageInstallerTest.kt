@@ -20,24 +20,20 @@
 package dev.androidagent.runtime.desktop
 
 import com.sun.net.httpserver.HttpExchange
-import com.sun.net.httpserver.HttpServer
 import dev.androidagent.remote.WindowsHost
 import java.io.File
-import java.net.InetAddress
-import java.net.InetSocketAddress
-import java.security.MessageDigest
-import java.util.HexFormat
+import java.nio.channels.FileChannel
+import java.nio.file.AccessDeniedException
+import java.nio.file.StandardOpenOption
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -50,76 +46,6 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-
-/**
- * A package server on `127.0.0.1`: [answer] gets the number of this request (1 for the first) and the exchange,
- * which is closed after it. Counts requests in [requests].
- */
-internal class PackageServer(private val answer: (number: Int, exchange: HttpExchange) -> Unit) : AutoCloseable {
-    val requests = AtomicInteger()
-    private val threads: ExecutorService = Executors.newCachedThreadPool { runnable -> Thread(runnable).apply { isDaemon = true } }
-    private val server: HttpServer = HttpServer.create(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0).apply {
-        executor = threads
-        createContext("/pkg") { exchange ->
-            try {
-                answer(requests.incrementAndGet(), exchange)
-            } catch (_: Throwable) {
-                // The client went away or the test let go: the exchange ends below.
-            } finally {
-                runCatching { exchange.close() }
-            }
-        }
-        start()
-    }
-
-    val url: String = "http://127.0.0.1:${server.address.port}/pkg"
-
-    override fun close() {
-        server.stop(0)
-        threads.shutdownNow()
-    }
-
-    companion object {
-        fun sendWhole(exchange: HttpExchange, bytes: ByteArray) {
-            exchange.sendResponseHeaders(200, bytes.size.toLong())
-            exchange.responseBody.write(bytes)
-        }
-
-        /** Promises all of [bytes], sends the first half; closing the exchange then breaks the connection. */
-        fun sendHalf(exchange: HttpExchange, bytes: ByteArray) {
-            exchange.sendResponseHeaders(200, bytes.size.toLong())
-            exchange.responseBody.write(bytes, 0, bytes.size / 2)
-            exchange.responseBody.flush()
-        }
-
-        fun sha256(bytes: ByteArray): String = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
-
-        /** An unpack step that writes a stand-in executable, as a real package would hold it. */
-        val fakeUnpack: (File, File) -> Unit = { _, into ->
-            File(into, "bin").mkdirs()
-            File(into, "bin/codex-app-server.exe").writeText("not a program")
-        }
-
-        fun installer(
-            root: File,
-            url: String,
-            bytes: ByteArray,
-            arch: String = "x86_64",
-            unpack: (File, File) -> Unit = fakeUnpack,
-            check: (File) -> String? = { "9.9.9" },
-            attempts: Int = 3,
-        ) = CodexPackageInstaller(
-            root,
-            CodexPackagePin("9.9.9", mapOf("x86_64" to sha256(bytes))) { url },
-            arch,
-            unpack = unpack,
-            check = check,
-            attempts = attempts,
-            timeoutMillis = 2_000,
-            retryDelayMillis = 10,
-        )
-    }
-}
 
 class CodexPackageInstallerTest {
     @get:Rule val temp = TemporaryFolder()
@@ -143,11 +69,11 @@ class CodexPackageInstallerTest {
         served: ByteArray = bytes,
         arch: String = "x86_64",
         unpack: (File, File) -> Unit = PackageServer.fakeUnpack,
-        check: (File) -> String? = { "9.9.9" },
+        check: (File, Map<String, String>) -> String? = { _, _ -> "9.9.9" },
     ) = PackageServer.installer(root, server.url, served, arch, unpack, check)
 
     private fun assertRootEmpty() {
-        assertEquals(emptyList<String>(), root.list().orEmpty().toList())
+        assertEquals(emptyList<String>(), PackageServer.names(root))
     }
 
     private fun assertFailsWith(expected: String, prefix: Boolean = false, block: suspend () -> Unit) {
@@ -167,7 +93,7 @@ class CodexPackageInstallerTest {
         val file = installer.ensureInstalled { seen += it }
         assertEquals(File(File(File(root, "9.9.9"), "bin"), "codex-app-server.exe"), file)
         assertTrue(file.isFile)
-        assertEquals(listOf("9.9.9"), root.list()!!.toList())
+        assertEquals(listOf("9.9.9"), PackageServer.names(root))
         assertTrue(installer.isInstalled())
         val values = seen.filterNotNull()
         assertTrue(seen.toString(), values.any { it > 0f })
@@ -199,7 +125,7 @@ class CodexPackageInstallerTest {
         val installer = installer(server)
         assertTrue(installer.ensureInstalled().isFile)
         assertEquals(3, server.requests.get())
-        assertEquals(listOf("9.9.9"), root.list()!!.toList())
+        assertEquals(listOf("9.9.9"), PackageServer.names(root))
     }
 
     @Test(timeout = 60_000)
@@ -221,7 +147,7 @@ class CodexPackageInstallerTest {
         assertFalse(File(root, "9.9.9.part").exists())
         assertFalse(File(root, "codex-9.9.9-x86_64.tar.gz.part").exists())
         assertFalse("a leftover file reached the version", File(root, "9.9.9/bin/x").exists())
-        assertEquals(listOf("9.9.9"), root.list()!!.toList())
+        assertEquals(listOf("9.9.9"), PackageServer.names(root))
     }
 
     @Test(timeout = 60_000)
@@ -238,7 +164,7 @@ class CodexPackageInstallerTest {
     fun `a package that does not start`() {
         val server = server { _, exchange -> PackageServer.sendWhole(exchange, bytes) }
         assertFailsWith("The downloaded Codex did not start", prefix = true) {
-            installer(server, check = { null }).ensureInstalled()
+            installer(server, check = { _, _ -> null }).ensureInstalled()
         }
         assertFalse(File(root, "9.9.9").exists())
         assertRootEmpty()
@@ -343,10 +269,17 @@ class CodexPackageInstallerTest {
         val archive = File(temp.root, "package.tar.gz")
         val tar = File(File(systemRoot, "System32"), "tar.exe").path
         val packer = ProcessBuilder(tar, "-czf", archive.path, "-C", source.path, "bin").redirectErrorStream(true).start()
-        packer.outputStream.close()
-        val output = packer.inputStream.readBytes().toString(Charsets.UTF_8)
-        assertTrue(packer.waitFor(30, TimeUnit.SECONDS))
-        assertEquals(output, 0, packer.exitValue())
+        try {
+            packer.outputStream.close()
+            assertTrue(packer.waitFor(30, TimeUnit.SECONDS))
+            val output = packer.inputStream.readBytes().toString(Charsets.UTF_8)
+            assertEquals(output, 0, packer.exitValue())
+        } finally {
+            if (packer.isAlive) {
+                packer.destroyForcibly()
+                packer.waitFor(5, TimeUnit.SECONDS)
+            }
+        }
         val packed = archive.readBytes()
         val server = server { _, exchange -> PackageServer.sendWhole(exchange, packed) }
         val folder = File(temp.root, "Mike root שלום")
@@ -359,7 +292,121 @@ class CodexPackageInstallerTest {
         val file = installer.ensureInstalled()
         assertTrue(file.isFile)
         assertEquals(File(source, "bin/codex-app-server.exe").readBytes().toList(), file.readBytes().toList())
-        assertEquals(listOf("9.9.9"), folder.list()!!.toList())
+        assertEquals(listOf("9.9.9"), PackageServer.names(folder))
+    }
+
+    @Test(timeout = 60_000)
+    fun `the start check gets a home of Mike's own`() = runBlocking {
+        val server = server { _, exchange -> PackageServer.sendWhole(exchange, bytes) }
+        var seen: Map<String, String>? = null
+        var homeExisted = false
+        val installer = PackageServer.installer(
+            root,
+            server.url,
+            bytes,
+            inherited = mapOf("CODEX_HOME" to "the user's own", "Codex_Home" to "the user's other", "A" to "b"),
+            check = { _, environment ->
+                seen = environment
+                homeExisted = File(environment.getValue("CODEX_HOME")).isDirectory
+                "9.9.9"
+            },
+        )
+        installer.ensureInstalled()
+        val environment = seen!!
+        val home = File(root, "check-home")
+        assertEquals(listOf("CODEX_HOME"), environment.keys.filter { it.equals("CODEX_HOME", ignoreCase = true) })
+        assertEquals(home.absolutePath, environment["CODEX_HOME"])
+        assertEquals("b", environment["A"])
+        assertTrue(homeExisted)
+        assertFalse(home.exists())
+        assertEquals(listOf("9.9.9"), PackageServer.names(root))
+    }
+
+    @Test(timeout = 60_000)
+    fun `an install another process finished meanwhile is kept`() = runBlocking {
+        val server = server { _, exchange -> PackageServer.sendWhole(exchange, bytes) }
+        val other = File(root, "9.9.9/bin/codex-app-server.exe")
+        val installer = installer(server, check = { _, _ ->
+            // Another Mike process finishes its install just before this one moves its own into place.
+            other.parentFile.mkdirs()
+            other.writeText("the other process's")
+            "9.9.9"
+        })
+        assertEquals(other, installer.ensureInstalled())
+        assertEquals("the other process's", other.readText())
+        assertEquals(listOf("9.9.9"), PackageServer.names(root))
+    }
+
+    @Test(timeout = 60_000)
+    fun `a second process holding the install lock is waited for`() = runBlocking {
+        val server = server { _, exchange -> PackageServer.sendWhole(exchange, bytes) }
+        root.mkdirs()
+        val channel = FileChannel.open(File(root, PackageServer.LOCK_FILE).toPath(), StandardOpenOption.CREATE, StandardOpenOption.WRITE)
+        try {
+            val held = channel.lock()
+            val install = async(Dispatchers.Default) { installer(server).ensureInstalled() }
+            delay(500)
+            assertFalse(install.isCompleted)
+            assertEquals(0, server.requests.get())
+            held.release()
+            assertTrue(withTimeout(30_000) { install.await() }.isFile)
+            assertEquals(1, server.requests.get())
+        } finally {
+            channel.close()
+        }
+    }
+
+    @Test(timeout = 60_000)
+    fun `SystemRoot must be an absolute folder that holds tar`() {
+        val archive = File(temp.root, "a.tar.gz").apply { writeText("x") }
+        val into = File(temp.root, "into")
+        for (systemRoot in listOf("Windows", temp.root.path)) {
+            try {
+                CodexPackageInstaller.tarUnpack(archive, into, mapOf("SystemRoot" to systemRoot))
+                fail("tar started with SystemRoot=$systemRoot")
+            } catch (e: CodexInstallException) {
+                assertEquals("Unpacking Codex failed (no SystemRoot).", e.message)
+            }
+        }
+    }
+
+    @Test(timeout = 60_000)
+    fun `a download larger than the limit is refused`() {
+        val server = server { _, exchange -> PackageServer.sendWhole(exchange, bytes) }
+        val installer = PackageServer.installer(root, server.url, bytes, maxBytes = 1_000)
+        assertFailsWith("Could not download Codex: the file is larger than expected") { installer.ensureInstalled() }
+        assertEquals(3, server.requests.get())
+        assertRootEmpty()
+    }
+
+    @Test(timeout = 60_000)
+    fun `a refused file names what happened`() {
+        val server = server { _, exchange -> PackageServer.sendWhole(exchange, bytes) }
+        val blocked = File(root, "9.9.9.part").path
+        assertFailsWith("Could not install Codex: access to $blocked was refused") {
+            installer(server, unpack = { _, _ -> throw AccessDeniedException(blocked) }).ensureInstalled()
+        }
+        assertRootEmpty()
+    }
+
+    @Test(timeout = 60_000)
+    fun `leftovers of other versions and runs are cleared, version-like files are kept`() = runBlocking {
+        File(root, "1.0.0.part/bin").mkdirs()
+        File(root, "1.0.0.part/bin/x").writeText("half")
+        File(root, "codex-1.0.0-x86_64.tar.gz").writeText("an archive whose delete failed")
+        File(root, "check-home/x").apply { parentFile.mkdirs() }.writeText("a check that crashed")
+        File(root, "2.0.0").writeText("a file, not a version folder")
+        val server = server { _, exchange -> PackageServer.sendWhole(exchange, bytes) }
+        installer(server).ensureInstalled()
+        assertEquals(listOf("2.0.0", "9.9.9"), PackageServer.names(root))
+        assertEquals("a file, not a version folder", File(root, "2.0.0").readText())
+    }
+
+    @Test(timeout = 60_000)
+    fun `the Windows pin is refused off Windows`() {
+        val installer = PackageServer.installer(root, "http://127.0.0.1:9/none", bytes, arch = "riscv64", pin = CodexPackagePin.WINDOWS, isWindows = false)
+        assertFailsWith("Mike's Codex runtime is for Windows only in this release.") { installer.ensureInstalled() }
+        assertFalse(root.exists())
     }
 
     @Test

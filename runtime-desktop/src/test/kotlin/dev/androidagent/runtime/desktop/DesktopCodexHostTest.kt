@@ -24,16 +24,23 @@ import dev.androidagent.core.RuntimePhase
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -118,13 +125,18 @@ class DesktopCodexHostTest {
     @Test(timeout = 60_000)
     fun `prepare downloads and reports`() = runBlocking {
         val server = server { _, exchange ->
+            PackageServer.sendHalf(exchange, bytes)
             release.await(30, TimeUnit.SECONDS)
-            PackageServer.sendWhole(exchange, bytes)
+            exchange.responseBody.write(bytes, bytes.size / 2, bytes.size - bytes.size / 2)
         }
         val host = host(installer = installer(server.url))
         val preparing = async(Dispatchers.Default) { host.prepare() }
-        val seen = withTimeout(30_000) { host.status.first { it.phase == RuntimePhase.PREPARING } }
+        // Half the body has arrived: the download's progress is in the status.
+        val seen = withTimeout(30_000) {
+            host.status.first { it.phase == RuntimePhase.PREPARING && (it.progress ?: 0f) > 0f }
+        }
         assertEquals("Downloading Codex", seen.message)
+        assertTrue(seen.toString(), seen.progress!! <= 1f)
         release.countDown()
         withTimeout(30_000) { preparing.await() }
         assertEquals(RuntimePhase.READY, host.status.value.phase)
@@ -217,7 +229,7 @@ class DesktopCodexHostTest {
         val host = host()
         val before = host.status.value
         host.stop()
-        assertSame(before, host.status.value)
+        assertEquals(before, host.status.value)
         val process = host.start()
         host.stop()
         host.stop()
@@ -232,6 +244,114 @@ class DesktopCodexHostTest {
         val status = withTimeout(30_000) { host.status.first { it.phase == RuntimePhase.READY } }
         assertEquals("Codex stopped (exit 3)", status.message)
         assertEquals("9.9.9", status.version)
+    }
+
+    @Test(timeout = 60_000)
+    fun `a start cancelled from another dispatcher leaves nothing running`() = runBlocking {
+        val file = File(temp.root, "tree.txt")
+        val entered = CountDownLatch(1)
+        val go = CountDownLatch(1)
+        val host = host(command = {
+            entered.countDown()
+            go.await(30, TimeUnit.SECONDS)
+            FakeChild.command("tree", file.path)
+        })
+        val before = ProcessHandle.current().descendants().map { it.pid() }.toList().toSet()
+        val start = launch(Dispatchers.Default) { host.startAppServer() }
+        withContext(Dispatchers.IO) { assertTrue(entered.await(30, TimeUnit.SECONDS)) }
+        start.cancel()
+        go.countDown()
+        withTimeout(30_000) { start.join() }
+        assertTrue(start.isCancelled)
+        // The process was started all the same (no ERROR): it must be ended, not lost. It may end before it could
+        // write its pids, so look at what this JVM started since.
+        assertEquals(RuntimePhase.READY, host.status.value.phase)
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        fun fresh() = ProcessHandle.current().descendants().filter { it.pid() !in before && it.isAlive }.map { it.pid() }.toList()
+        while (fresh().isNotEmpty() && System.nanoTime() < deadline) delay(50)
+        assertEquals(emptyList<Long>(), fresh())
+    }
+
+    @Test(timeout = 60_000)
+    fun `a restart cancelled during prepare leaves nothing running`() = runBlocking {
+        val server = server { _, exchange ->
+            release.await(30, TimeUnit.SECONDS)
+            PackageServer.sendWhole(exchange, bytes)
+        }
+        val installer = installer(server.url)
+        installer.executable.parentFile.mkdirs()
+        installer.executable.writeText("stand-in")
+        val file = File(temp.root, "tree.txt")
+        val host = host(installer = installer, command = { FakeChild.command("tree", file.path) })
+        host.start()
+        val handles = trees.read(file)
+        // The runtime is gone: the restart ends the running process, then downloads again.
+        assertTrue(installer.executable.delete())
+        val restart = launch(Dispatchers.Default) { host.startAppServer() }
+        withTimeout(30_000) { host.status.first { it.phase == RuntimePhase.PREPARING } }
+        restart.cancel()
+        withTimeout(30_000) { restart.join() }
+        TreeFiles.assertAllGone(handles)
+        assertNotEquals(RuntimePhase.RUNNING, host.status.value.phase)
+    }
+
+    @Test(timeout = 60_000)
+    fun `a stop whose caller is cancelled still ends the process`() = runBlocking {
+        val file = File(temp.root, "tree.txt")
+        val host = host(command = { FakeChild.command("tree", file.path) })
+        host.start()
+        val handles = trees.read(file)
+        // The caller resumes on a thread the test keeps busy until after the cancel: the stop is always cancelled
+        // while the process is being ended, never after it returned.
+        val thread = Executors.newSingleThreadExecutor()
+        val gate = CountDownLatch(1)
+        thread.execute { gate.await(30, TimeUnit.SECONDS) }
+        val caller = thread.asCoroutineDispatcher()
+        try {
+            // Runs up to the stop's first suspension here and now.
+            val stopping = launch(caller, start = CoroutineStart.UNDISPATCHED) { host.stop() }
+            stopping.cancel()
+            gate.countDown()
+            withTimeout(30_000) { stopping.join() }
+        } finally {
+            caller.close()
+        }
+        TreeFiles.assertAllGone(handles)
+        assertNotEquals(RuntimePhase.RUNNING, host.status.value.phase)
+    }
+
+    @Test(timeout = 60_000)
+    fun `after stop the message is the version, also when the process was ended from outside`() = runBlocking {
+        val host = host()
+        val process = host.start()
+        process.destroy()
+        withTimeout(30_000) { host.status.first { it.message.startsWith("Codex stopped") } }
+        host.stop()
+        assertEquals(RuntimePhase.READY, host.status.value.phase)
+        assertEquals("Codex 9.9.9", host.status.value.message)
+    }
+
+    @Test(timeout = 60_000)
+    fun `an old process that ends does not touch a newer one`() = runBlocking {
+        val host = host()
+        val first = host.start()
+        val second = host.start()
+        withContext(Dispatchers.IO) { first.onExit().get(30, TimeUnit.SECONDS) }
+        delay(300)
+        assertTrue(second.isAlive)
+        assertEquals(RuntimePhase.RUNNING, host.status.value.phase)
+    }
+
+    @Test(timeout = 60_000)
+    fun `prepare on a runtime installed meanwhile turns MISSING into READY`() = runBlocking {
+        val installer = installer()
+        val host = host(installer = installer)
+        assertEquals(RuntimePhase.MISSING, host.status.value.phase)
+        installer.executable.parentFile.mkdirs()
+        installer.executable.writeText("stand-in")
+        host.prepare()
+        assertEquals(RuntimePhase.READY, host.status.value.phase)
+        assertEquals("Codex 9.9.9", host.status.value.message)
     }
 
     @Test

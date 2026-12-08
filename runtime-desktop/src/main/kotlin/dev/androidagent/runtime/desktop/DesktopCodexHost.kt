@@ -28,12 +28,9 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -102,50 +99,79 @@ class DesktopCodexHost internal constructor(
      * Ends an earlier process of this host, prepares, and starts `<executable> --listen stdio://` in [homeDirectory]
      * with Codex's environment. A start failure is an `ERROR` status ("Codex did not start: <reason>") and the
      * exception is thrown on.
+     *
+     * The status says `RUNNING` exactly while this host has a live process in `current`, and a process this host
+     * started is either in `current` or ended: a start cancelled at any point leaves nothing running.
+     *
+     * When the runtime is not installed yet, this waits for the download, which has no overall time limit (a slow,
+     * steady body may take long). A caller that wants to stop such a start cancels it; [stop] waits for it.
      */
     override suspend fun startAppServer(): Process = lock.withLock {
         stopLocked()
         prepare()
-        val process = withContext(Dispatchers.IO + NonCancellable) {
-            try {
-                Files.createDirectories(homeDirectory.toPath())
-                codexHome?.let { Files.createDirectories(it.toPath()) }
-                EngineProcesses.start(command(installer.executable), homeDirectory, DesktopEnvironment.codex(inherited(), codexHome))
-            } catch (failure: Exception) {
-                state.value = RuntimeStatus(RuntimePhase.ERROR, "Codex did not start: ${reason(failure)}", version = version)
-                throw failure
-            }
+        try {
+            // The process is recorded where it is started, so a result lost to a cancelled caller is never lost to
+            // this host: withContext drops its result when the caller is cancelled before it resumes.
+            withContext(Dispatchers.IO + NonCancellable) { startRecorded() }
+        } catch (cancelled: CancellationException) {
+            withContext(NonCancellable) { stopLocked() }
+            throw cancelled
+        }
+    }
+
+    /** Starts the process and records it as `current` with the `RUNNING` status, in one step. Blocking. */
+    private fun startRecorded(): Process {
+        val process = try {
+            Files.createDirectories(homeDirectory.toPath())
+            codexHome?.let { Files.createDirectories(it.toPath()) }
+            EngineProcesses.start(command(installer.executable), homeDirectory, DesktopEnvironment.codex(inherited(), codexHome))
+        } catch (failure: Exception) {
+            state.value = RuntimeStatus(RuntimePhase.ERROR, "Codex did not start: ${reason(failure)}", version = version)
+            throw failure
         }
         synchronized(statusLock) {
             current = process
             state.value = RuntimeStatus(RuntimePhase.RUNNING, "Codex $version is running", version = version)
         }
         process.onExit().thenAccept { exited(process) }
-        if (!currentCoroutineContext().isActive) {
-            // Cancelled while starting: the caller never gets the process, so it must not outlive this call.
-            stopLocked()
-            currentCoroutineContext().ensureActive()
-        }
-        process
+        return process
     }
 
-    /** Ends the current process and its tree; `READY`. Safe to call twice and with nothing running: then nothing changes. */
+    /**
+     * Ends the current process and its tree. Afterwards the status is `READY` ("Codex <version>") whenever it was
+     * `READY` or `RUNNING`, also when the process had already ended by itself; `MISSING` and `ERROR` stay. Safe to
+     * call twice and with nothing running.
+     *
+     * Waits for a start in progress, including its download, which has no overall time limit: cancel the start first
+     * to stop at once.
+     */
     override suspend fun stop() {
         lock.withLock {
-            if (stopLocked()) {
-                synchronized(statusLock) { if (current == null) state.value = ready() }
+            stopLocked()
+            synchronized(statusLock) {
+                val phase = state.value.phase
+                if (current == null && (phase == RuntimePhase.READY || phase == RuntimePhase.RUNNING)) state.value = ready()
             }
         }
     }
 
-    /** Ends the current process, if any, and waits for it. True when there was one. */
-    private suspend fun stopLocked(): Boolean {
-        val process = synchronized(statusLock) { current.also { current = null } } ?: return false
+    /**
+     * Takes the current process, if any, sets `READY` in the same step, then ends it and waits for it, also when the
+     * caller is cancelled meanwhile.
+     */
+    private suspend fun stopLocked() {
+        val process = synchronized(statusLock) {
+            current.also {
+                if (it != null) {
+                    current = null
+                    state.value = ready()
+                }
+            }
+        } ?: return
         withContext(Dispatchers.IO + NonCancellable) {
             EngineProcesses.stop(listOf(process), STOP_GRACE_MILLIS)
             runCatching { process.waitFor(STOP_WAIT_SECONDS, TimeUnit.SECONDS) }
         }
-        return true
     }
 
     /** The process ended by itself, unless [stop] or a newer start already let go of it. */

@@ -32,7 +32,13 @@ import java.net.http.HttpConnectTimeoutException
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.net.http.HttpTimeoutException
+import java.nio.channels.FileChannel
+import java.nio.channels.FileLock
+import java.nio.channels.OverlappingFileLockException
 import java.nio.file.AccessDeniedException
+import java.nio.file.DirectoryNotEmptyException
+import java.nio.file.FileAlreadyExistsException
+import java.nio.file.FileSystemException
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.NoSuchFileException
@@ -87,24 +93,33 @@ class CodexInstallException(message: String, cause: Throwable? = null) : IOExcep
 
 /**
  * Mike's own copy of one pinned Codex app-server, in `<runtimeRoot>\<version>\`. Apart from any Codex the user
- * installed: nothing here reads or writes the user's Codex folders.
+ * installed: nothing here reads or writes the user's Codex folders, and the user's Codex home is never in the
+ * environment of a process this installer starts.
  *
  * A version folder only ever appears whole: the package is downloaded to a `.part` file, checked against its
  * sha256, unpacked into a `<version>.part` folder, started once with `--version`, and only then moved to its
  * name in one step. Whatever fails or is cancelled on the way leaves nothing behind, and leftovers of a crash are
- * cleared by the next install.
+ * cleared by the next install. One install at a time per folder: a mutex inside this process, and the lock file
+ * `<runtimeRoot>\install.lock` across processes.
  */
 class CodexPackageInstaller internal constructor(
     private val runtimeRoot: File,
     private val pin: CodexPackagePin,
     private val arch: String,
-    private val unpack: (archive: File, into: File) -> Unit = { archive, into -> tarUnpack(archive, into, System.getenv()) },
-    /** Starts the unpacked executable once; returns its version text, or null when it does not start. */
-    private val check: (executable: File) -> String? = { executable -> versionOf(executable, System.getenv()) },
+    /** The environment Mike was started with. tar gets only its `SystemRoot`; the start check gets its own home. */
+    private val inherited: () -> Map<String, String> = System::getenv,
+    private val unpack: (archive: File, into: File) -> Unit = { archive, into -> tarUnpack(archive, into, inherited()) },
+    /** Starts the unpacked executable once with [environment]; returns its version text, or null when it does not start. */
+    private val check: (executable: File, environment: Map<String, String>) -> String? =
+        { executable, environment -> versionOf(executable, environment) },
     private val attempts: Int = ATTEMPTS,
     /** The connect timeout, the wait for an answer, and the longest wait with no bytes arriving. */
     private val timeoutMillis: Long = TIMEOUT_MILLIS,
     private val retryDelayMillis: Long = RETRY_DELAY_MILLIS,
+    /** A body longer than this is refused: the real package is about 180 MB. */
+    private val maxBytes: Long = MAX_BYTES,
+    /** How often a lock file held by another process is tried again. */
+    private val lockPollMillis: Long = LOCK_POLL_MILLIS,
     private val isWindows: Boolean = EngineProcesses.isWindows,
 ) {
     constructor(
@@ -125,14 +140,17 @@ class CodexPackageInstaller internal constructor(
 
     private val root: Path = runtimeRoot.toPath()
     private val versionFolder: Path = root.resolve(version)
-    private val partFolder: Path = root.resolve("$version.part")
-    private val archive: Path = root.resolve("codex-$version-$arch.tar.gz.part")
+    private val partFolder: Path = root.resolve("$version$PART")
+    private val archive: Path = root.resolve("codex-$version-$arch.tar.gz$PART")
+    private val checkHome: Path = root.resolve(CHECK_HOME)
+    private val lockFile: Path = root.resolve(LOCK_FILE)
 
     fun isInstalled(): Boolean = executable.isFile
 
     /**
-     * Returns [executable], installing first when needed. One install at a time, also across hosts. [progress]: 0..1
-     * of the download, null when the size is unknown or the step is not the download. Throws CodexInstallException.
+     * Returns [executable], installing first when needed. One install at a time, also across hosts and across Mike
+     * processes. [progress]: 0..1 of the download, null when the size is unknown or the step is not the download.
+     * Throws CodexInstallException.
      */
     suspend fun ensureInstalled(progress: (Float?) -> Unit = {}): File = lockFor(runtimeRoot).withLock {
         withContext(Dispatchers.IO) {
@@ -142,14 +160,50 @@ class CodexPackageInstaller internal constructor(
             }
             val expected = pin.sha256ByArch[arch]?.lowercase(Locale.ROOT)
                 ?: throw CodexInstallException("Mike has no Codex runtime for this computer ($arch).")
-            install(expected) { value -> runCatching { progress(value) } }
+            holdingLockFile {
+                // Another Mike process may have installed while this one waited for the lock.
+                if (!isInstalled()) install(expected) { value -> runCatching { progress(value) } }
+            }
             executable
+        }
+    }
+
+    /**
+     * Runs [block] holding `<runtimeRoot>\install.lock`, released on every path (the file stays). A lock held by
+     * another process is tried again every [lockPollMillis]: `FileChannel.lock()` would wait too, but inside one JVM
+     * it throws OverlappingFileLockException instead of waiting, and polling stays cancellable.
+     */
+    private suspend fun holdingLockFile(block: suspend () -> Unit) {
+        val channel = try {
+            Files.createDirectories(root)
+            FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE)
+        } catch (failure: IOException) {
+            throw CodexInstallException("Could not install Codex: ${shortReason(failure)}", failure)
+        }
+        try {
+            var lock: FileLock? = null
+            while (lock == null) {
+                lock = try {
+                    channel.tryLock()
+                } catch (_: OverlappingFileLockException) {
+                    null
+                } catch (failure: IOException) {
+                    throw CodexInstallException("Could not install Codex: ${shortReason(failure)}", failure)
+                }
+                if (lock == null) delay(lockPollMillis)
+            }
+            try {
+                block()
+            } finally {
+                runCatching { lock.release() }
+            }
+        } finally {
+            runCatching { channel.close() }
         }
     }
 
     private suspend fun install(expected: String, progress: (Float?) -> Unit) {
         try {
-            Files.createDirectories(root)
             clearLeftovers()
             download(expected, progress)
             progress(null)
@@ -159,13 +213,13 @@ class CodexPackageInstaller internal constructor(
             if (!Files.isRegularFile(unpacked, LinkOption.NOFOLLOW_LINKS)) {
                 throw CodexInstallException("The Codex package has an unexpected layout.")
             }
-            runInterruptible { check(unpacked.toFile()) }
-                ?: throw CodexInstallException("The downloaded Codex did not start.")
+            checkStarts(unpacked)
             moveIntoPlace()
         } catch (failure: Throwable) {
             withContext(NonCancellable) {
                 runCatching { deleteTree(partFolder) }
                 runCatching { Files.deleteIfExists(archive) }
+                runCatching { deleteTree(checkHome) }
             }
             currentCoroutineContext().ensureActive()
             throw when (failure) {
@@ -178,12 +232,35 @@ class CodexPackageInstaller internal constructor(
         removeOtherVersions()
     }
 
-    /** A leftover `<version>.part` folder and `*.part` files of earlier runs. */
+    /**
+     * Starts the unpacked executable once with Codex's environment and a home of Mike's own,
+     * `<runtimeRoot>\check-home`, made for the check and removed after it on every path.
+     */
+    private suspend fun checkStarts(unpacked: Path) {
+        try {
+            deleteTree(checkHome)
+            Files.createDirectories(checkHome)
+            val environment = DesktopEnvironment.codex(inherited(), checkHome.toFile())
+            runInterruptible { check(unpacked.toFile(), environment) }
+                ?: throw CodexInstallException("The downloaded Codex did not start.")
+        } finally {
+            withContext(NonCancellable) { runCatching { deleteTree(checkHome) } }
+        }
+    }
+
+    /**
+     * Leftovers of earlier runs: every `<version>.part` folder (also of an older version, from a crash before an
+     * app update), a `check-home` folder, `*.part` files and `codex-*.tar.gz` archives.
+     */
     private fun clearLeftovers() {
-        deleteTree(partFolder)
         Files.newDirectoryStream(root).use { entries ->
             for (entry in entries) {
-                if (entry.fileName.toString().endsWith(".part") && !isRealFolder(entry)) Files.deleteIfExists(entry)
+                val name = entry.fileName.toString()
+                if (isRealFolder(entry)) {
+                    if (name == CHECK_HOME || (name.endsWith(PART) && VERSION.matches(name.removeSuffix(PART)))) deleteTree(entry)
+                } else if (name.endsWith(PART) || ARCHIVE.matches(name)) {
+                    Files.deleteIfExists(entry)
+                }
             }
         }
     }
@@ -194,17 +271,19 @@ class CodexPackageInstaller internal constructor(
         var mismatch = false
         for (attempt in 1..attempts) {
             if (attempt > 1) delay(retryDelayMillis)
-            try {
-                val sha256 = downloadOnce(progress)
-                if (sha256 == expected) return
-                Files.deleteIfExists(archive)
-                mismatch = true
+            val sha256 = try {
+                downloadOnce(progress)
             } catch (failure: IOException) {
                 currentCoroutineContext().ensureActive()
                 runCatching { Files.deleteIfExists(archive) }
                 mismatch = false
                 reason = shortReason(failure)
+                continue
             }
+            if (sha256 == expected) return
+            // A file error here is not a download failure: it leaves as what it is, through install().
+            Files.deleteIfExists(archive)
+            mismatch = true
         }
         if (mismatch) throw CodexInstallException("The Codex download did not match its checksum.")
         throw CodexInstallException("Could not download Codex: $reason")
@@ -252,6 +331,7 @@ class CodexPackageInstaller internal constructor(
             body.set(input)
             if (response.statusCode() != 200) throw IOException("HTTP ${response.statusCode()}")
             val length = response.headers().firstValueAsLong("Content-Length").orElse(-1L)
+            if (length > maxBytes) throw IOException(TOO_LARGE)
             val digest = MessageDigest.getInstance("SHA-256")
             var total = 0L
             progress(if (length > 0) 0f else null)
@@ -262,6 +342,7 @@ class CodexPackageInstaller internal constructor(
                         val read = input.read(buffer)
                         if (read < 0) break
                         lastBytes.set(System.nanoTime())
+                        if (total + read > maxBytes) throw IOException(TOO_LARGE)
                         output.write(buffer, 0, read)
                         digest.update(buffer, 0, read)
                         total += read
@@ -282,11 +363,16 @@ class CodexPackageInstaller internal constructor(
     }
 
     /**
-     * Moves the checked `<version>.part` to `<version>` in one step. A `<version>` folder without the executable
-     * (someone deleted it) is retired first, or the move could never succeed. A virus scanner may hold a file of
-     * the new folder for a moment, so a refused move is tried again a few times.
+     * Moves the checked `<version>.part` to `<version>` in one step. When the runtime is installed by now (another
+     * Mike process finished first), that install is kept and the own `.part` folder dropped. A `<version>` folder
+     * without the executable (someone deleted it) is retired first, or the move could never succeed. A virus scanner
+     * may hold a file of the new folder for a moment, so a refused move is tried again a few times.
      */
     private suspend fun moveIntoPlace() {
+        if (isInstalled()) {
+            deleteTree(partFolder)
+            return
+        }
         if (Files.exists(versionFolder, LinkOption.NOFOLLOW_LINKS)) retire(versionFolder)
         var tries = 0
         while (true) {
@@ -302,16 +388,21 @@ class CodexPackageInstaller internal constructor(
 
     /**
      * Best effort, never failing the install: every other folder whose name looks like a version is renamed to
-     * `<name>.gone` (Windows refuses that while a program inside it runs) and then deleted; also leftover `*.gone`.
+     * `<name>.gone` (Windows refuses that while a program inside it runs) and then deleted; also leftover `*.gone`
+     * folders and archives whose delete failed before. Files with a version-like name are left alone.
      */
     private fun removeOtherVersions() {
         val names = runCatching { runtimeRoot.list()?.toList().orEmpty() }.getOrDefault(emptyList())
         for (name in names) {
             val entry = root.resolve(name)
             runCatching {
-                when {
-                    name.endsWith(GONE) -> deleteTree(entry)
-                    VERSION.matches(name) && !name.equals(version, ignoreCase = true) -> retire(entry)
+                if (isRealFolder(entry)) {
+                    when {
+                        name.endsWith(GONE) -> deleteTree(entry)
+                        VERSION.matches(name) && !name.equals(version, ignoreCase = true) -> retire(entry)
+                    }
+                } else if (ARCHIVE.matches(name) || ARCHIVE_PART.matches(name)) {
+                    Files.deleteIfExists(entry)
                 }
             }
         }
@@ -332,6 +423,7 @@ class CodexPackageInstaller internal constructor(
         is HttpTimeoutException -> "no answer in ${seconds()} s"
         is ConnectException -> "could not connect"
         is UnknownHostException -> "the address was not found"
+        is FileSystemException -> fileReason(failure)
         else -> failure.message?.lineSequence()?.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }?.take(120)
             ?: failure.javaClass.simpleName
     }
@@ -341,15 +433,25 @@ class CodexPackageInstaller internal constructor(
         const val ATTEMPTS = 3
         const val TIMEOUT_MILLIS = 60_000L
         const val RETRY_DELAY_MILLIS = 1_000L
+        const val MAX_BYTES = 1L shl 30
+        const val LOCK_POLL_MILLIS = 500L
         private const val UNPACK_LIMIT_MILLIS = 120_000L
         private const val CHECK_LIMIT_MILLIS = 10_000L
         private const val MOVE_TRIES = 5
         private const val MOVE_DELAY_MILLIS = 200L
         private const val BUFFER = 64 * 1024
+        private const val PART = ".part"
         private const val GONE = ".gone"
+        private const val CHECK_HOME = "check-home"
+        private const val LOCK_FILE = "install.lock"
+        private const val TOO_LARGE = "the file is larger than expected"
 
         /** A folder name that looks like a version: `0.172.0`, `1.2.3-alpha.1`. */
         private val VERSION = Regex("[0-9]+(\\.[0-9]+)+([-+][0-9A-Za-z.]+)?")
+
+        /** A downloaded package, `codex-<version>-<arch>.tar.gz`, and the same while it is written. */
+        private val ARCHIVE = Regex("codex-.+\\.tar\\.gz")
+        private val ARCHIVE_PART = Regex("codex-.+\\.tar\\.gz\\.part")
 
         /** One install at a time per runtime folder, also across installers in this process. */
         private val locks = ConcurrentHashMap<String, Mutex>()
@@ -360,33 +462,54 @@ class CodexPackageInstaller internal constructor(
             return locks.computeIfAbsent(key) { Mutex() }
         }
 
+        /** What happened to a file, in words, with its path. */
+        private fun fileReason(failure: FileSystemException): String {
+            val file = failure.file ?: "a file"
+            return when (failure) {
+                is AccessDeniedException -> "access to $file was refused"
+                is NoSuchFileException -> "$file was not found"
+                is FileAlreadyExistsException -> "$file already exists"
+                is DirectoryNotEmptyException -> "$file is not empty"
+                else -> failure.reason?.trim()?.takeIf { it.isNotEmpty() }?.let { "$file: ${it.take(120)}" }
+                    ?: "${failure.javaClass.simpleName}: $file"
+            }
+        }
+
         /**
-         * Unpacks [archive] into [into] with `%SystemRoot%\System32\tar.exe` (that file, never a `tar` on `PATH`),
-         * within 120 s. tar runs in the archive's folder and gets relative names when it can, so a path with letters
-         * outside the ANSI code page never reaches its command line. Blocking.
+         * Unpacks [archive] into [into] with `<SystemRoot>\System32\tar.exe` (that file, never a `tar` on `PATH`),
+         * within 120 s. `SystemRoot` is read from [environment]; it must be an absolute folder that holds tar. tar
+         * gets only `SystemRoot` in its environment. It runs in the archive's folder and gets relative names when it
+         * can, so a path with letters outside the ANSI code page never reaches its command line. Blocking.
          */
         internal fun tarUnpack(archive: File, into: File, environment: Map<String, String>) {
             val systemRoot = environment.entries.firstOrNull { it.key.equals("SystemRoot", ignoreCase = true) }?.value
-                ?.takeIf { it.isNotBlank() }
-                ?: throw CodexInstallException("Unpacking Codex failed (no SystemRoot).")
+                ?.takeIf { it.isNotBlank() && File(it).isAbsolute }
+                ?: throw CodexInstallException(NO_SYSTEM_ROOT)
             val tar = File(File(systemRoot, "System32"), "tar.exe")
+            if (!tar.isFile) throw CodexInstallException(NO_SYSTEM_ROOT)
             val folder = archive.absoluteFile.parentFile
             val target = if (into.absoluteFile.parentFile == folder) into.name else into.absolutePath
-            val process = EngineProcesses.start(listOf(tar.path, "-xzf", archive.name, "-C", target), folder, environment)
+            val process = EngineProcesses.start(
+                listOf(tar.path, "-xzf", archive.name, "-C", target),
+                folder,
+                mapOf("SystemRoot" to systemRoot),
+            )
             val run = finish(process, UNPACK_LIMIT_MILLIS)
                 ?: throw CodexInstallException("Unpacking Codex failed (tar did not finish).")
             if (run.exitCode != 0) throw CodexInstallException("Unpacking Codex failed (tar exit ${run.exitCode}).")
         }
 
+        private const val NO_SYSTEM_ROOT = "Unpacking Codex failed (no SystemRoot)."
+
         /**
-         * Runs [executable] with `--version` within 10 s, in the folder above its package folder, with Codex's
-         * environment for the user's own home (`--version` reads no home). Returns the version text on exit 0, else
-         * throws CodexInstallException. Blocking.
+         * Runs [executable] with `--version` within 10 s, in the folder above its package folder, with exactly
+         * [environment]: the installer passes Codex's environment with a home of Mike's own, never the user's.
+         * Returns the version text on exit 0, else throws CodexInstallException. Blocking.
          */
-        internal fun versionOf(executable: File, inherited: Map<String, String>): String {
+        internal fun versionOf(executable: File, environment: Map<String, String>): String {
             val folder = executable.absoluteFile.parentFile.parentFile.parentFile
             val process = try {
-                EngineProcesses.start(listOf(executable.path, "--version"), folder, DesktopEnvironment.codex(inherited, null))
+                EngineProcesses.start(listOf(executable.path, "--version"), folder, environment)
             } catch (failure: IOException) {
                 throw CodexInstallException("The downloaded Codex did not start.", failure)
             }

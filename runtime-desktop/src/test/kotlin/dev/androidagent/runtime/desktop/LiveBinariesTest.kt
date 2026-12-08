@@ -43,12 +43,14 @@ class LiveBinariesTest {
     private fun say(line: String) = println("[live] $line")
 
     /**
-     * The real pin, download, unpack and check, measured on the way. The check gets Mike's own home, so even
-     * `--version` cannot read the user's. Both tests install through here, so no check ever runs with the user's home.
+     * The real pin, download, unpack and check, measured on the way. The check's environment is recorded to prove
+     * that its `CODEX_HOME` is the installer's own `check-home`, never the user's.
      */
     private suspend fun installMeasured(): CodexPackageInstaller {
         var archiveBytes = -1L
         var versionText: String? = null
+        var versionMillis = -1L
+        var checkHome: String? = null
         val installer = CodexPackageInstaller(
             paths.codexRuntime,
             CodexPackagePin.WINDOWS,
@@ -57,9 +59,13 @@ class LiveBinariesTest {
                 archiveBytes = archive.length()
                 CodexPackageInstaller.tarUnpack(archive, into, System.getenv())
             },
-            check = { executable ->
-                CodexPackageInstaller.versionOf(executable, System.getenv() + ("CODEX_HOME" to paths.codexHome.path))
-                    .also { versionText = it }
+            check = { executable, environment ->
+                checkHome = environment["CODEX_HOME"]
+                val begin = System.nanoTime()
+                CodexPackageInstaller.versionOf(executable, environment).also {
+                    versionMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - begin)
+                    versionText = it
+                }
             },
         )
         assertEquals(CodexPackageInstaller(paths.codexRuntime).executable, installer.executable)
@@ -72,7 +78,10 @@ class LiveBinariesTest {
         val millis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - begin)
         say("arch ${CodexPackagePin.hostArch()}, url ${CodexPackagePin.WINDOWS.url(CodexPackagePin.hostArch())}")
         say("download $archiveBytes bytes; install took $millis ms")
-        say("version text: $versionText")
+        say("version text: $versionText; --version took $versionMillis ms")
+        say("check CODEX_HOME: $checkHome")
+        assertEquals(File(paths.codexRuntime, "check-home").absolutePath, checkHome)
+        assertFalse(File(paths.codexRuntime, "check-home").exists())
         say("installed: ${executable.path} (${executable.length()} bytes)")
         assertTrue(versionText.orEmpty(), versionText.orEmpty().contains(CodexPackagePin.WINDOWS.version))
         return installer
@@ -84,15 +93,14 @@ class LiveBinariesTest {
         assumeTrue(EngineProcesses.isWindows)
         val installer = installMeasured()
         assertTrue(installer.executable.isFile)
-        assertEquals(listOf(CodexPackagePin.WINDOWS.version), paths.codexRuntime.list()!!.toList())
+        assertEquals(listOf(CodexPackagePin.WINDOWS.version), paths.codexRuntime.list()!!.filter { it != "install.lock" })
     }
 
     @Test(timeout = 900_000)
     fun `a signed-out app-server starts and stops`() = runBlocking {
         assumeTrue(System.getProperty("mike.live") == "true")
         assumeTrue(EngineProcesses.isWindows)
-        val installer = CodexPackageInstaller(paths.codexRuntime)
-        assertEquals(installMeasured().executable, installer.executable)
+        val installer = installMeasured()
         // Never codexHome = null here: that would run on the user's own Codex home.
         val host = DesktopCodexHost(paths, installer, codexHome = paths.codexHome)
         val engine = CodexEngine(host, diagnosticSink = { say("app-server: $it") })

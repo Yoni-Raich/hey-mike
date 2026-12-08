@@ -54,6 +54,19 @@ class DesktopEnvironmentTest {
     }
 
     @Test
+    fun `names that differ only in case are kept once`() {
+        // The all-capitals spelling wins; without one, the first spelling does.
+        assertEquals(
+            mapOf("PATH" to "b", "NO_COLOR" to "1"),
+            DesktopEnvironment.codex(linkedMapOf("Path" to "a", "PATH" to "b"), null),
+        )
+        assertEquals(
+            mapOf("path" to "a", "NO_COLOR" to "1"),
+            DesktopEnvironment.codex(linkedMapOf("path" to "a", "Path" to "b"), null),
+        )
+    }
+
+    @Test
     fun `NO_COLOR replaces another spelling`() {
         val result = DesktopEnvironment.codex(mapOf("No_Color" to "0"), null)
         assertEquals(listOf("NO_COLOR"), namesLike(result, "NO_COLOR"))
