@@ -67,7 +67,8 @@ internal fun ScriptedNode.submit(intent: Submit): IntentResult {
     val word = intent.text.trimStart().substringBefore(' ').substringBefore('\n')
     val command = chat.commands.firstOrNull { word.startsWith("/") && "/" + it.name.removePrefix("/") == word }
     if (command != null) {
-        return if (command.name.removePrefix("/") == "compact") compact(intent.id, intent.chatId) else accepted(intent)
+        val builtIn = command.name.removePrefix("/").takeIf { command.builtIn }
+        return runCommand(intent, builtIn, argument = intent.text.trimStart().removePrefix(word).trim())
     }
     if (intent.delivery != Delivery.AUTO && intent.delivery !in chat.composer.choices) {
         return refused(intent, RefusalCode.INVALID, "This chat does not offer that delivery now.")
@@ -89,6 +90,30 @@ internal fun ScriptedNode.submit(intent: Submit): IntentResult {
         Delivery.AUTO, Delivery.UNKNOWN -> return refused(intent, RefusalCode.INVALID, "This chat does not offer that delivery now.")
     }
     return accepted(intent)
+}
+
+/**
+ * A listed command. The built-in ones that are intents act ([builtIn] is the command's name; null
+ * for an engine's command); the others add nothing. Runs under the lock.
+ */
+private fun ScriptedNode.runCommand(intent: Submit, builtIn: String?, argument: String): IntentResult {
+    when (builtIn) {
+        "compact" -> return compact(intent.id, intent.chatId)
+        "plan" -> updateChat(intent.chatId, create = false) { it.copy(planMode = !it.planMode) }
+        "status" -> updateChat(intent.chatId, create = false) { withStatusNote(it) }
+        "rename" -> {
+            if (argument.isEmpty()) return refused(intent, RefusalCode.INVALID, "Type the new name after /rename.")
+            updateChat(intent.chatId, create = false) { chat -> chat.summarized { it.copy(title = argument, titlePending = false) } }
+        }
+    }
+    return accepted(intent)
+}
+
+/** The chat with a note of its engine, model and effort, as `/status` and `PostStatusNote` write it. */
+internal fun ScriptedNode.withStatusNote(chat: ChatState): ChatState {
+    val selection = chat.selection
+    val text = "Engine: ${selection.engine}, model: ${selection.model ?: "default"}, effort: ${selection.effort ?: "default"}"
+    return chat.copy(messages = chat.messages + message(MessageRole.NOTE, text))
 }
 
 /** Append a user message with the staged files, and clear the staged files and the draft's text. */

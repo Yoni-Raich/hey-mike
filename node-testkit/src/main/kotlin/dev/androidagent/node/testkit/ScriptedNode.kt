@@ -24,6 +24,7 @@ import dev.androidagent.node.CONTRACT_VERSION
 import dev.androidagent.node.ChatFolder
 import dev.androidagent.node.ChatState
 import dev.androidagent.node.ChatSummary
+import dev.androidagent.node.CommandView
 import dev.androidagent.node.ComposerState
 import dev.androidagent.node.Draft
 import dev.androidagent.node.Engine
@@ -96,11 +97,14 @@ import java.io.File
  *   when a helper's need is what shows. A chat has at most one pending settle; [settle],
  *   a new stop or compact, and [removeChat] cancel the old one.
  * - `Submit`: while a question waits it answers it. A `/` text whose first word is a listed
- *   command adds no message (`/compact` compacts). Otherwise it follows `composer.delivery`
+ *   command adds no message; of the built-in commands every new chat lists, `/compact`
+ *   compacts, `/plan` turns plan mode over, `/status` posts the status note and `/rename`
+ *   renames (`Refused(INVALID)` with no name). Otherwise it follows `composer.delivery`
  *   for AUTO: SEND appends a user message, STEER one marked `steered`, QUEUE adds a queued
- *   item. With [autoReply] and an active [scope], a SEND, and the first queued item when a
- *   run completes or `ResumeQueue` frees an idle chat's queue, start the script [autoReply]
- *   returns.
+ *   item. A refused `Submit` puts its text in the draft, raising `draft.version`, when the
+ *   draft is empty. With [autoReply] and an active [scope], a SEND, and the first queued item
+ *   when a run completes or `ResumeQueue` frees an idle chat's queue, start the script
+ *   [autoReply] returns.
  * - `AnswerApproval`, `AnswerQuestion` and `AnswerPanel` clear the card. With a playing
  *   script, the script goes on, and a DENY appends a note and ends the run as `DONE`: a deny
  *   also ends a waiting script. Without one, the run ends: `DONE` with `unread = false`, or
@@ -108,12 +112,15 @@ import java.io.File
  * - Chats: `CreateChat` adds a blank chat with the node's default permission and answers its
  *   id; `DeleteChat` removes it (`Refused(BUSY)` with a live run); `CloseBlankChat` removes
  *   a blank chat only. `SetChatFolder` works before the first message, or when the folder is
- *   missing. `PickModel` and `PickEffort` during a live run set the pending pick. `Compact`
+ *   missing. `PickModel` and `PickEffort` for the chat's engine apply at once; for another
+ *   engine, while the chat runs or has queued turns, they set the pending pick with
+ *   `waitsForIdle`, which applies when the chat is free and its queue empty. `Compact`
  *   marks the chat compacting until it settles (`Refused(BUSY)` with a live run). The other
  *   chat intents change the matching field; `StageFiles` stages each path as
  *   `attachments/<name>` and makes [localFile] answer it; `PostStatusNote` appends a note.
  * - Limits need a `limit.stop` (else `Refused(CONFLICT)`) and a target in `limit.options`
- *   (else `Refused(INVALID)`).
+ *   (else `Refused(INVALID)`). A script's limit stop offers the other ready engines and, for
+ *   a Codex chat, the other saved Codex accounts.
  * - The node: consent, settings, memory, engine runtimes and sign-ins, and Codex accounts
  *   change as their intents say. A sign-in in progress shows `https://example.invalid/sign-in`
  *   and `TEST-CODE`; a completed one is signed in as `personal`. `AcknowledgeRequest` ends a
@@ -394,6 +401,7 @@ class ScriptedNode(
             composer = ComposerState(canChangeFolder = true),
             selection = ModelSelection(engine = engine),
             permission = nodeState.value.settings.defaultPermission,
+            commands = BUILT_IN_COMMANDS,
         )
     }
 
@@ -417,6 +425,19 @@ class ScriptedNode(
             .map { id -> pending[id] ?: chatFlows.getValue(id).value }
             .sortedByDescending { it.summary!!.lastActivityAt }
         nodeState.value = base.copy(chats = chats.map { it.summary!! }, queue = chats.flatMap { it.queued })
+    }
+
+    internal companion object {
+        /** The commands every chat lists, as the spec names them; `/new` and `/model` are the UI's. */
+        val BUILT_IN_COMMANDS = listOf(
+            CommandView("compact", "Compact the chat's history", builtIn = true),
+            CommandView("plan", "Turn plan mode on or off", builtIn = true),
+            CommandView("rename", "Rename the chat", argumentHint = "<name>", builtIn = true),
+            CommandView("status", "Write the engine, model and usage into the chat", builtIn = true),
+            CommandView("limits", "Show the usage limits", builtIn = true),
+            CommandView("new", "Start a new chat", builtIn = true),
+            CommandView("model", "Pick the model", builtIn = true),
+        )
     }
 
     internal data class FileKey(val chatId: String, val root: FileRoot, val path: String) {

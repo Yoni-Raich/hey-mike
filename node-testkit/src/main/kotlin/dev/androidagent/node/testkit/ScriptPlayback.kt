@@ -25,7 +25,9 @@ import dev.androidagent.node.ApprovalKind
 import dev.androidagent.node.ChatMessageView
 import dev.androidagent.node.ChatState
 import dev.androidagent.node.ChatStatus
+import dev.androidagent.node.Engine
 import dev.androidagent.node.FileRef
+import dev.androidagent.node.LimitOptionView
 import dev.androidagent.node.LimitStopView
 import dev.androidagent.node.LimitView
 import dev.androidagent.node.MessageRole
@@ -248,14 +250,31 @@ private fun ScriptedNode.limited(chat: ChatState, resetsAt: Long): ChatState {
     val now = clock()
     val stop = LimitStopView(target = SwitchTarget(chat.selection.engine), stoppedAt = now, resetsAt = resetsAt)
     val ended = runEnded(chat, RunStage.IDLE, RunResult.FAILED, "Usage limit reached")
-    val next = ended.copy(limit = LimitView(plan = chat.limit?.plan, stop = stop, options = chat.limit?.options.orEmpty()))
+    val options = (chat.limit?.options.orEmpty() + switchOptions(chat)).distinctBy { it.target }
+    val next = ended.copy(limit = LimitView(plan = chat.limit?.plan, stop = stop, options = options))
         .summarized { it.copy(lastActivityAt = now, resumesAt = resetsAt) }
     return withStatus(next, ChatStatus.LIMIT_REACHED)
 }
 
 /**
+ * Where a chat stopped at a usage limit could go on: for a Codex chat the node's other saved
+ * Codex accounts, and every other engine that is ready.
+ */
+private fun ScriptedNode.switchOptions(chat: ChatState): List<LimitOptionView> {
+    val node = state.value
+    val engine = chat.selection.engine
+    val accounts = if (engine != Engine.CODEX) {
+        emptyList()
+    } else {
+        node.codexAccounts.accounts.filter { it.id != node.codexAccounts.activeId }
+            .map { LimitOptionView(SwitchTarget(Engine.CODEX, it.id), account = it.label) }
+    }
+    return accounts + node.engines.filter { it.ready && it.kind != engine }.map { LimitOptionView(SwitchTarget(it.kind)) }
+}
+
+/**
  * The run is over: its cards go, the composer is idle, streamed text is marked as cut off, and
- * a pending model pick becomes the current one.
+ * a pending model pick becomes the current one, unless it waits for a queue that is not empty.
  */
 internal fun ScriptedNode.runEnded(chat: ChatState, stage: RunStage, result: RunResult, status: String): ChatState {
     val cut = when (result) {
@@ -263,14 +282,25 @@ internal fun ScriptedNode.runEnded(chat: ChatState, stage: RunStage, result: Run
         RunResult.STOPPED, RunResult.UNCERTAIN -> MessageState.INTERRUPTED
         RunResult.COMPLETED, RunResult.UNKNOWN -> null
     }
-    val pick = chat.selection.pending
-    val selection = if (pick == null) chat.selection else chat.selection.copy(engine = pick.engine, model = pick.model, effort = pick.effort, pending = null)
-    return chat.copy(
-        run = chat.run.copy(stage = stage, result = result, status = status, tool = null, approval = null, question = null, panel = null),
-        messages = if (cut == null) chat.messages else chat.messages.map { if (it.state == MessageState.STREAMING) it.copy(state = cut) else it },
-        composer = chat.composer.idle(),
-        selection = selection,
-    ).summarized { it.copy(engine = selection.engine) }
+    val ended = applyWaitingPick(
+        chat.copy(
+            run = chat.run.copy(stage = stage, result = result, status = status, tool = null, approval = null, question = null, panel = null),
+            messages = if (cut == null) chat.messages else chat.messages.map { if (it.state == MessageState.STREAMING) it.copy(state = cut) else it },
+            composer = chat.composer.idle(),
+        ),
+    )
+    return ended.summarized { it.copy(engine = ended.selection.engine) }
+}
+
+/**
+ * The chat with its pending pick made the current one when it may apply now: the run is not
+ * live and, for a pick that waits for the chat to be free, the queue is empty.
+ */
+internal fun applyWaitingPick(chat: ChatState): ChatState {
+    val pick = chat.selection.pending ?: return chat
+    if (chat.run.live || (pick.waitsForIdle && chat.queued.isNotEmpty())) return chat
+    val selection = chat.selection.copy(engine = pick.engine, model = pick.model, effort = pick.effort, pending = null)
+    return chat.copy(selection = selection).summarized { it.copy(engine = selection.engine) }
 }
 
 internal fun ScriptedNode.message(role: String, text: String, attachments: List<FileRef> = emptyList(), steered: Boolean = false): ChatMessageView =
