@@ -160,6 +160,14 @@ interface RecoverableConnection {
 @Serializable
 enum class EngineKind { CODEX, CLAUDE, ANTIGRAVITY }
 
+/**
+ * The chat a thread is opened for: its id, the engine it runs on, and
+ * whether the user gave it full access. An engine that takes the level from
+ * the chat sets its own sandbox or permission mode from [fullAccess]; one
+ * that does not ignores it.
+ */
+data class ChatContext(val sessionId: String, val kind: EngineKind, val fullAccess: Boolean)
+
 /** The engine's short name in the app's own words: "Codex", "Claude", or "Antigravity". */
 val EngineKind.label: String
     get() = when (this) {
@@ -448,6 +456,13 @@ interface AgentEngine {
      */
     suspend fun commandCatalog(workspace: File, forceReload: Boolean = false): List<AgentCommand> = emptyList()
     suspend fun openSession(workspace: File, threadId: String?, model: String?, tools: List<ToolDefinition>): String
+    /**
+     * [openSession] for [chat]. The engine may take the chat's permission
+     * level from it; it is read here, when a thread is opened or resumed,
+     * and applies from the next turn. The default is today's call.
+     */
+    suspend fun openSession(chat: ChatContext, workspace: File, threadId: String?, model: String?, tools: List<ToolDefinition>): String =
+        openSession(workspace, threadId, model, tools)
     /** Persist a name where the engine keeps the thread, when supported. */
     suspend fun renameThread(threadId: String, title: String) {}
     /** An explicitly saved name, excluding the engine's first-message preview. */

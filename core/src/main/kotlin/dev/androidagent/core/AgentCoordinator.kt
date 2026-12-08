@@ -87,7 +87,9 @@ class AgentCoordinator(
     /**
      * Whether the user gave this chat full access: every approval it would
      * have asked for is answered Allow without a card. The host decides, and
-     * must keep the answer where the agent cannot write it.
+     * must keep the answer where the agent cannot write it. Also given to the
+     * engine in [ChatContext] when a turn opens the thread; an engine that
+     * takes its sandbox from the chat reads it there.
      */
     private val fullAccess: (String) -> Boolean = { false },
     /** Runs panels that outlive their turn; without it, show_ui refuses them. */
@@ -579,7 +581,8 @@ class AgentCoordinator(
             engine.connect(kind, work)
             check(engine.account(kind, work).signedIn) { "Sign in to ${kind.label} in Settings first." }
             ensureCurrent(token)
-            val openedThread = engine.openSession(work, session.engineThreadId, model, tools.definitions)
+            // The engine learns the chat and its level each time a turn opens the thread.
+            val openedThread = engine.openSession(ChatContext(sessionId, kind, fullAccess(sessionId)), work, session.engineThreadId, model, tools.definitions)
             synchronized(lifecycleLock) {
                 ensureCurrentLocked(token)
                 thread = openedThread
