@@ -184,7 +184,7 @@ class FakeAgentEngine(val kind: EngineKind, private val scope: CoroutineScope) :
      * End the process that runs [threadId], without waiting: every open turn of that thread ends
      * with a `Failure` marked uncertain. Other threads go on.
      */
-    suspend fun endProcess(threadId: String) {
+    override suspend fun endProcess(threadId: String) {
         val ended = synchronized(lock) {
             endedList += threadId
             open.values.filter { it.threadId == threadId }.onEach { end(it) }

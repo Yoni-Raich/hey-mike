@@ -213,7 +213,7 @@ class StopTest {
     }
 
     @Test
-    fun forceStopEndsAPlayingScript() = runTest {
+    fun forceEndsAnUnconfirmedStopBeforeTheScriptsTimeIsUp() = runTest {
         val node = ScriptedNode(clock = { testScheduler.currentTime }, settleMillis = 1_000).also { watched += it.watchViolations() }
         node.stopConfirms = false
         val play = launch { node.play("c", ScriptedRun.build { thinking(5_000); reply("Never") }) }

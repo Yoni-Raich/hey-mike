@@ -129,12 +129,6 @@ interface SessionStore {
     fun workspace(sessionId: String): File
     /** Where Mike keeps its own files for a chat. Never the user's project folder. */
     fun privateFolder(sessionId: String): File = workspace(sessionId)
-    /**
-     * True when [privateFolder] may be another folder than [workspace]. False
-     * (the default) for a store that keeps [privateFolder]'s default: a caller
-     * that needs both then asks for [workspace] once and uses it for both.
-     */
-    val separatesPrivateFolder: Boolean get() = false
     /** A new chat with the id the caller (the node) chose. Fails when the id is taken or is not a plain id. */
     suspend fun createSession(engine: EngineKind, id: String): ChatSession =
         throw UnsupportedOperationException("This store does not take a chosen id.")

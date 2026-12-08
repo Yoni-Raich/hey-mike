@@ -27,10 +27,17 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.File
 import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.attribute.AclEntry
+import java.nio.file.attribute.AclEntryPermission
+import java.nio.file.attribute.AclEntryType
+import java.nio.file.attribute.AclFileAttributeView
+import java.nio.file.attribute.PosixFilePermissions
 
 /** `createSession(engine, id)`: the node chooses the chat's id. */
 class ChosenIdTest {
@@ -135,6 +142,77 @@ class ChosenIdTest {
         // An empty folder adopts nothing: the id can be used.
         File(left, "held.txt").delete()
         assertEquals("reused", store.createSession(EngineKind.CODEX, "reused").id)
+    }
+
+    @Test fun `deleting an id of no chat leaves files planted in its folder`() = runBlocking {
+        // A folder of that exact id, with no chat: only a delete of a chat removes a folder.
+        val planted = File(root, "chats/ghost/workspace/x").apply { parentFile!!.mkdirs(); writeText("planted") }
+        store.deleteSession("ghost")
+        assertEquals("planted", planted.readText())
+    }
+
+    @Test fun `a leftover folder that cannot be looked into refuses the id`() = runBlocking {
+        val locked = File(root, "chats/locked/workspace/inner").apply { mkdirs() }
+        val undo = lockAgainstListing(locked)
+        try {
+            assertThrows(IllegalArgumentException::class.java) { runBlocking { store.createSession(EngineKind.CODEX, "locked") } }
+            assertTrue(store.sessions.value.isEmpty())
+        } finally {
+            undo()
+        }
+    }
+
+    @Test fun `a junction in a leftover folder refuses the id and is not entered`() = runBlocking {
+        assumeTrue("Junctions are made on Windows only.", System.getProperty("os.name").startsWith("Windows"))
+        val target = File(parent, "outside").apply { mkdirs() }
+        // An empty target: entering the junction would find nothing and let the id through.
+        val junction = File(root, "chats/joined/workspace/link")
+        junction.parentFile!!.mkdirs()
+        val made = ProcessBuilder("cmd", "/c", "mklink", "/J", junction.path, target.path)
+            .redirectErrorStream(true).start().let { it.inputStream.readBytes(); it.waitFor() == 0 }
+        assumeTrue("This system did not make the junction.", made)
+        assertThrows(IllegalArgumentException::class.java) { runBlocking { store.createSession(EngineKind.CODEX, "joined") } }
+        assertTrue(store.sessions.value.isEmpty())
+        assertTrue(target.isDirectory)
+    }
+
+    @Test fun `a link in a leftover folder refuses the id`() = runBlocking {
+        val target = File(parent, "outside").apply { mkdirs() }
+        val link = File(root, "chats/linked/workspace/link")
+        link.parentFile!!.mkdirs()
+        assumeTrue("This account may not make links.", runCatching { Files.createSymbolicLink(link.toPath(), target.toPath()) }.isSuccess)
+        assertThrows(IllegalArgumentException::class.java) { runBlocking { store.createSession(EngineKind.CODEX, "linked") } }
+        assertTrue(store.sessions.value.isEmpty())
+        assertTrue(Files.exists(link.toPath(), LinkOption.NOFOLLOW_LINKS))
+    }
+
+    /**
+     * Make [folder] impossible to list for this account, and return what undoes
+     * it. Skips the test where that cannot be done (a superuser reads anyway).
+     */
+    private fun lockAgainstListing(folder: File): () -> Unit {
+        val path = folder.toPath()
+        val acl = Files.getFileAttributeView(path, AclFileAttributeView::class.java)
+        val undo: () -> Unit = if (acl != null) {
+            val before = acl.acl
+            val deny = AclEntry.newBuilder()
+                .setType(AclEntryType.DENY)
+                .setPrincipal(Files.getOwner(path))
+                .setPermissions(AclEntryPermission.LIST_DIRECTORY, AclEntryPermission.READ_DATA)
+                .build()
+            acl.acl = listOf(deny) + before
+            val restore: () -> Unit = { acl.acl = before }
+            restore
+        } else {
+            val before = Files.getPosixFilePermissions(path)
+            Files.setPosixFilePermissions(path, PosixFilePermissions.fromString("---------"))
+            val restore: () -> Unit = { Files.setPosixFilePermissions(path, before) }
+            restore
+        }
+        val listable = runCatching { Files.newDirectoryStream(path).use { it.toList() } }.isSuccess
+        if (listable) undo()
+        assumeTrue("This account can list any folder.", !listable)
+        return undo
     }
 
     @Test fun `a chosen id survives a restart and is deleted like any chat`() = runBlocking {

@@ -176,10 +176,22 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable {
         check(loadSessions().any { it.id == parentSessionId }) { "Parent chat no longer exists." }
         create(engine, parentSessionId, title)
     }
-    /** [folder] has anything in it but empty folders: a file, or a link, which is never followed. */
-    private fun holdsFiles(folder: Path): Boolean =
-        Files.exists(folder, LinkOption.NOFOLLOW_LINKS) &&
-            Files.walk(folder).use { entries -> entries.anyMatch { !Files.isDirectory(it, LinkOption.NOFOLLOW_LINKS) } }
+    /**
+     * [folder] has anything in it but empty folders: a file, or a link or a
+     * junction, which counts as a leftover and is never entered. Any failure
+     * to look is a refusal: [IllegalArgumentException].
+     */
+    private fun holdsFiles(folder: Path): Boolean {
+        fun holds(path: Path, parentReal: Path): Boolean {
+            val real = realFolder(path, parentReal) ?: return true
+            return Files.newDirectoryStream(path).use { entries -> entries.any { holds(it, real) } }
+        }
+        return try {
+            Files.exists(folder, LinkOption.NOFOLLOW_LINKS) && holds(folder, folder.parent.toRealPath())
+        } catch (failed: Exception) {
+            throw IllegalArgumentException("The folder of this id could not be checked.", failed)
+        }
+    }
 
     private fun create(engine: EngineKind, parent: String? = null, title: String = "New chat", id: String = UUID.randomUUID().toString()): ChatSession {
         val now = System.currentTimeMillis()
@@ -316,11 +328,23 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable {
         // not atomic: a link swapped in after the check can still be listed,
         // one level deep, and the files directly in its target deleted. No
         // folder in it is entered, because each entry is checked again.
-        val real = if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) runCatching { path.toRealPath() }.getOrNull() else null
-        if (real != null && real == parentReal.resolve(path.fileName.toString())) runCatching {
+        val real = realFolder(path, parentReal)
+        if (real != null) runCatching {
             Files.newDirectoryStream(path).use { entries -> entries.forEach { removeTree(it, real) } }
         }
         runCatching { Files.deleteIfExists(path) }
+    }
+
+    /**
+     * The real path of [path] when it is a folder that sits where it is, in
+     * the folder whose real path is [parentReal]; null for a file, a link, and
+     * a Windows junction (which Java reports as a plain folder, but whose real
+     * path is elsewhere).
+     */
+    private fun realFolder(path: Path, parentReal: Path): Path? {
+        if (!Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) return null
+        val real = runCatching { path.toRealPath() }.getOrNull() ?: return null
+        return real.takeIf { it == parentReal.resolve(path.fileName.toString()) }
     }
 
     /**
@@ -347,8 +371,6 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable {
         checkOpen()
         return chatDirectory(sessionId).apply { mkdirs() }
     }
-
-    override val separatesPrivateFolder: Boolean get() = true
 
     /** The private folder of the chat whose id is exactly [sessionId]. */
     private fun chatDirectory(sessionId: String): File {

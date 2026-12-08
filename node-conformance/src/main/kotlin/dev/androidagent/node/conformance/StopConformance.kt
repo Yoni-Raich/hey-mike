@@ -144,6 +144,21 @@ abstract class StopConformance : NodeConformance() {
     }
 
     @Test
+    fun `an unconfirmed stop with an empty queue holds a turn queued during it`() = nodeTest { h ->
+        val chatId = h.unconfirmed()
+        assertTrue(h.chat(chatId).queued.isEmpty())
+
+        h.queue(chatId, "Queued during the stop")
+        assertHeldByStop(h, h.chat(chatId), "Queued during the stop")
+
+        h.advance(60 * 60_000)
+        h.quiet()
+        val later = h.chat(chatId)
+        assertEquals(ChatStatus.STOP_UNCONFIRMED, later.status())
+        assertHeldByStop(h, later, "Queued during the stop")
+    }
+
+    @Test
     fun `CheckStop that is now confirmed ends it STOPPED`() = nodeTest { h ->
         val chatId = h.unconfirmed()
         h.stopConfirms = true

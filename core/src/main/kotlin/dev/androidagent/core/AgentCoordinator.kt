@@ -1220,16 +1220,24 @@ class AgentCoordinator(
         val pending = synchronized(lifecycleLock) {
             pendingStop?.takeIf { it.unconfirmed && !it.forcing && !it.turnEnded }?.also { it.forcing = true }
         } ?: return
+        // Once forcing, nothing else ends the run: the end must come whatever
+        // happens on the way to it.
         withContext(NonCancellable) {
-            // Its own job, so an engine that blocks a thread cannot hold the end
-            // back, in a scope of its own on the same dispatcher: the
-            // coordinator's scope may be cancelled, and then would never run it.
-            val end = CoroutineScope(scope.coroutineContext.minusKey(Job) + Job()).launch {
-                runCatching { pending.threadId?.let { engine.endProcess(it) } ?: engine.close() }
+            try {
+                // Its own job, so an engine that blocks a thread cannot hold the end
+                // back, in a scope of its own on the same dispatcher: the
+                // coordinator's scope may be cancelled, and then would never run it.
+                val end = CoroutineScope(scope.coroutineContext.minusKey(Job) + Job()).launch {
+                    runCatching { pending.threadId?.let { engine.endProcess(it) } ?: engine.close() }
+                }
+                try {
+                    withTimeoutOrNull(FORCE_WAIT_MS) { end.join() }
+                } finally {
+                    end.cancel()
+                }
+            } finally {
+                endUnconfirmed(pending, confirmed = false)
             }
-            withTimeoutOrNull(FORCE_WAIT_MS) { end.join() }
-            end.cancel()
-            endUnconfirmed(pending, confirmed = false)
         }
     }
 
@@ -1764,11 +1772,13 @@ class AgentCoordinator(
                 val sessionId = state.value.sessionId ?: return
                 flushAssistantSegment()
                 val image = try { withContext(Dispatchers.IO) {
-                    val workspace = sessions.workspace(sessionId).canonicalFile
                     // Mike's own copy goes to the chat's private folder, never into a project.
-                    val private = privateFolderOf(sessionId, workspace).canonicalFile
+                    // On the phone that is the working folder: one ask per file, as before.
+                    val private = sessions.privateFolder(sessionId).canonicalFile
                     val saved = event.savedPath?.let(::File)?.canonicalFile?.takeIf { file ->
-                        listOf(workspace, private).any { file.toPath().startsWith(it.toPath()) } &&
+                        // The working folder is asked for only when the saved file is not in the private one.
+                        (file.toPath().startsWith(private.toPath()) ||
+                            file.toPath().startsWith(sessions.workspace(sessionId).canonicalFile.toPath())) &&
                             file.isFile && file.length() <= 20L * 1024 * 1024
                     }
                     saved ?: run {
@@ -2462,14 +2472,6 @@ class AgentCoordinator(
         }
     }
 
-    /**
-     * The chat's private folder. A store that does not tell it apart from the
-     * working folder is asked for one folder only ([workspace] when the caller
-     * has it already), so the phone does the file work it did before.
-     */
-    private fun privateFolderOf(sessionId: String, workspace: File? = null): File =
-        if (sessions.separatesPrivateFolder) sessions.privateFolder(sessionId) else workspace ?: sessions.workspace(sessionId)
-
     private suspend fun persistTraceImage(sessionId: String, encoded: String): String? = try {
         withContext(Dispatchers.IO) {
             require(encoded.length <= 28 * 1024 * 1024) { "Image exceeds the trace limit" }
@@ -2477,7 +2479,7 @@ class AgentCoordinator(
             require(bytes.isNotEmpty()) { "Image is empty" }
             val extension = if (bytes.size > 2 && bytes[0] == 0xff.toByte() && bytes[1] == 0xd8.toByte()) "jpg" else "png"
             val relative = "trace-artifacts/${UUID.randomUUID()}.$extension"
-            File(privateFolderOf(sessionId), relative).apply {
+            File(sessions.privateFolder(sessionId), relative).apply {
                 parentFile!!.mkdirs()
                 writeBytes(bytes)
             }

@@ -114,6 +114,34 @@ class PrivateFolderTest {
         rig.close()
     }
 
+    @Test fun `a saved image outside the chat's folders is not taken`() = runTest {
+        val (project, _) = folders()
+        val store = FakeStore(project)
+        val rig = Rig(this, store)
+        rig.startRun()
+        val outside = File(temp.root, "elsewhere.png").apply { writeBytes(Base64.getDecoder().decode(png)) }
+        val before = store.workspaceAsks
+        rig.engine.emit(EngineEvent.GeneratedImage("thread", "turn", "item", png, savedPath = outside.path))
+        val shown = rig.store.appended { it.text == "Generated image" }.await()
+        // Its own copy in the chat's folder, never the file outside it.
+        assertEquals(File(project, "images").canonicalFile, File(shown.attachmentPaths.single()).parentFile.canonicalFile)
+        // One ask for the private folder, one more to look at the saved path.
+        assertEquals(before + 2, store.workspaceAsks)
+        rig.close()
+    }
+
+    @Test fun `a saved image in the project is shown where it is`() = runTest {
+        val (project, private) = folders()
+        val rig = Rig(this, SplitStore(project, private))
+        rig.startRun()
+        val saved = File(project, "out.png").apply { writeBytes(Base64.getDecoder().decode(png)) }
+        rig.engine.emit(EngineEvent.GeneratedImage("thread", "turn", "item", png, savedPath = saved.path))
+        val shown = rig.store.appended { it.text == "Generated image" }.await()
+        assertEquals(saved.canonicalFile, File(shown.attachmentPaths.single()).canonicalFile)
+        assertTrue(private.walkTopDown().drop(1).none())
+        rig.close()
+    }
+
     // ---- rig and fakes -------------------------------------------------------------
 
     private class Rig(test: TestScope, val store: FakeStore) {
@@ -191,7 +219,6 @@ class PrivateFolderTest {
 
     /** The engine works in [work], a project; Mike's own files go to [private]. */
     private class SplitStore(work: File, private val private: File) : FakeStore(work) {
-        override val separatesPrivateFolder get() = true
         override fun privateFolder(sessionId: String) = private
     }
 

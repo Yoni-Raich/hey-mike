@@ -119,9 +119,10 @@ import java.io.File
  *   the first message, or when the folder is missing. `PickModel` and `PickEffort` for the
  *   chat's engine apply at once; for another engine, while the chat runs or has queued
  *   turns, they set the pending pick with `waitsForIdle`, which applies when the chat is
- *   free and its queue empty. `Compact` marks the chat compacting until it settles (`Refused(BUSY)` with a live run). The other
- *   chat intents change the matching field; `StageFiles` stages each path as
- *   `attachments/<name>` and makes [localFile] answer it; `PostStatusNote` appends a note.
+ *   free and its queue empty. `Compact` marks the chat compacting until it settles
+ *   (`Refused(BUSY)` with a live run). The other chat intents change the matching field;
+ *   `StageFiles` stages each path as `attachments/<name>` and makes [localFile] answer it;
+ *   `PostStatusNote` appends a note.
  * - Limits need a `limit.stop` (else `Refused(CONFLICT)`) and a target in `limit.options`
  *   (else `Refused(INVALID)`). A script's limit stop offers the other ready engines and, for
  *   a Codex chat, the other saved Codex accounts.
