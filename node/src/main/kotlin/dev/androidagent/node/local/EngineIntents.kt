@@ -42,11 +42,13 @@ import dev.androidagent.node.SetDefaultEngine
 import dev.androidagent.node.SetDefaultPermission
 import dev.androidagent.node.SetEngineDefault
 import dev.androidagent.node.SetLongContext
+import dev.androidagent.node.SignIn
 import dev.androidagent.node.SignOut
 import dev.androidagent.node.SkillView
 import dev.androidagent.node.StartSignIn
 import dev.androidagent.node.SwitchCodexAccount
 import dev.androidagent.node.TokenUsageView
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
@@ -56,8 +58,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * What this group adds to the state lives here, and `ChatStates` already reads it:
  * - [engines] is `NodeState.engines`; a chat's engine is ready (`ChatFacts.engineReady`) when its
  *   entry is `ready`, and every entry's `models` is each chat's `selection.catalog`. Until this
- *   task fills it, each platform engine shows its runtime as it was at start and an unknown
- *   sign-in, so no chat can submit.
+ *   task fills it, each platform engine shows its runtime as it was at start, and the sign-in and
+ *   models read once at start-up ([start]).
  * - [accounts] is `NodeState.codexAccounts`.
  * - [capabilities] is what each engine can do (`engineCanSteer`, `engineCanPlan`,
  *   `engineCanCompact`); at first each kind's own `EngineKind.capabilities`.
@@ -79,8 +81,30 @@ internal class EngineIntents(private val core: NodeCore) {
 
     val usage = MutableStateFlow<Map<String, TokenUsageView>>(emptyMap())
 
-    /** Called once at start-up, after the node fixed the runs Mike closed under, before the first projection. */
-    suspend fun start() = Unit
+    /**
+     * Called once at start-up, after the node fixed the runs Mike closed under, before the first
+     * projection. Until task 13 replaces it: one reading of each engine's sign-in and model
+     * catalog, so chats can run before the engines' state is built. A reading that fails leaves
+     * that part unknown (signed in: unknown; models: none).
+     */
+    suspend fun start() {
+        engines.value = core.platform.engines.map { (kind, engine) ->
+            EngineState(
+                kind = kind.toEngine(),
+                runtime = engine.runtime.value.toView(),
+                signIn = reading { engine.engine.account(kind).toSignIn(kind) } ?: SignIn.Unknown,
+                models = reading { engine.engine.modelCatalog().map { it.toView() } }.orEmpty(),
+            )
+        }
+    }
+
+    private suspend fun <T> reading(read: suspend () -> T): T? = try {
+        read()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
 
     /** Called once by `LocalMikeNode.close`, before the node's scope ends and before the engines are closed. */
     suspend fun close() = Unit

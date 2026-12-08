@@ -24,6 +24,7 @@ package dev.androidagent.node.local
 import dev.androidagent.core.EngineKind
 import dev.androidagent.core.QueuedTurn
 import dev.androidagent.node.ChatStatus
+import dev.androidagent.node.Engine
 import dev.androidagent.node.MessageRole
 import dev.androidagent.node.PermissionLevel
 import dev.androidagent.node.RunResult
@@ -59,18 +60,21 @@ class NodeWiringTest {
         opened?.close()
     }
 
-    /** What task 13 will do: both engines signed in, so a chat can run. */
-    private fun LocalNodeHarness.signIn() {
-        val engines = node.core.engineIntents.engines
-        engines.value = engines.value.map { it.copy(signIn = SignIn.SignedIn("test")) }
-    }
-
     private suspend fun LocalNodeHarness.chatOn(kind: EngineKind, id: String): String {
         quiet()
-        signIn()
         store.createSession(kind, id)
         quiet()
         return id
+    }
+
+    @Test
+    fun `at start each engine of the platform shows its sign-in and models, so a chat can run`() = runTest {
+        val h = harness()
+        h.quiet()
+        val engines = h.node.state.value.engines
+        assertEquals(listOf(Engine.CODEX, Engine.CLAUDE), engines.map { it.kind })
+        assertTrue(engines.all { it.ready && it.signIn == SignIn.SignedIn("${it.kind.name.lowercase()}-test-account") })
+        assertEquals(listOf("claude-large", "claude-small"), engines.single { it.kind == Engine.CLAUDE }.models.map { it.id })
     }
 
     @Test
