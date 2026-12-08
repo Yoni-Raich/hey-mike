@@ -38,6 +38,7 @@ import dev.androidagent.core.LimitStop
 import dev.androidagent.core.LimitTarget
 import dev.androidagent.core.PanelBlock
 import dev.androidagent.core.PendingPick
+import dev.androidagent.core.QueueHold
 import dev.androidagent.core.QueuedTurn
 import dev.androidagent.core.ResetCredit
 import dev.androidagent.core.ResetCredits
@@ -73,6 +74,7 @@ import dev.androidagent.node.PanelButtonView
 import dev.androidagent.node.PanelCard
 import dev.androidagent.node.PendingPickView
 import dev.androidagent.node.QuestionCard
+import dev.androidagent.node.QueueHoldReason
 import dev.androidagent.node.QueuedItem
 import dev.androidagent.node.ResetCreditView
 import dev.androidagent.node.ResetCreditsView
@@ -258,6 +260,11 @@ internal fun QueuedTurn.toItem(held: Boolean, attachment: (path: String) -> File
     held = held,
 )
 
+internal fun QueueHold.toReason(): QueueHoldReason = when (this) {
+    QueueHold.STOPPED -> QueueHoldReason.STOPPED
+    QueueHold.RESTARTED -> QueueHoldReason.RESTARTED
+}
+
 // ---- Catalogs, helpers and memory ----
 
 /** The skill's file stays on the node: its path may be under an engine's own folder. */
@@ -363,6 +370,8 @@ internal fun EngineEvent.Approval.toCard(engine: EngineKind, waitingSince: Long?
     val files = buildList {
         text("path")?.let(::add)
         text("grantRoot")?.let(::add)
+        // Codex's patch approval names its files as the keys of `fileChanges`.
+        (details["fileChanges"] as? JsonObject)?.keys?.let(::addAll)
         val fileSystem = (details["permissions"] as? JsonObject)?.get("fileSystem") as? JsonObject
         for (key in listOf("read", "write")) {
             (fileSystem?.get(key) as? JsonArray).orEmpty().mapNotNullTo(this) { (it as? JsonPrimitive)?.contentOrNull }
@@ -382,6 +391,11 @@ internal fun EngineEvent.Approval.toCard(engine: EngineKind, waitingSince: Long?
     )
 }
 
+/** Claude Code's tools by what they do, as `ClaudePermission` sorts them, and those that reach the network. */
+private val CLAUDE_SHELL_TOOLS = setOf("Bash", "PowerShell")
+private val CLAUDE_FILE_TOOLS = setOf("Edit", "Write", "MultiEdit", "NotebookEdit")
+private val CLAUDE_NETWORK_TOOLS = setOf("WebFetch", "WebSearch")
+
 private fun EngineEvent.Approval.approvalKind(): ApprovalKind {
     fun text(key: String) = (details[key] as? JsonPrimitive)?.contentOrNull
     return when (method) {
@@ -392,9 +406,10 @@ private fun EngineEvent.Approval.approvalKind(): ApprovalKind {
             if (network?.booleanOrNull == true) ApprovalKind.NETWORK else ApprovalKind.OTHER
         }
         "mcpServer/elicitation/request", "antigravity/request_permission" -> ApprovalKind.TOOL
-        "claude/can_use_tool" -> when (text("kind")) {
-            "command" -> ApprovalKind.COMMAND
-            "file" -> ApprovalKind.FILE_CHANGE
+        "claude/can_use_tool" -> when {
+            text("kind") == "command" || text("tool") in CLAUDE_SHELL_TOOLS -> ApprovalKind.COMMAND
+            text("kind") == "file" || text("tool") in CLAUDE_FILE_TOOLS -> ApprovalKind.FILE_CHANGE
+            text("tool") in CLAUDE_NETWORK_TOOLS -> ApprovalKind.NETWORK
             else -> ApprovalKind.TOOL
         }
         else -> ApprovalKind.OTHER
