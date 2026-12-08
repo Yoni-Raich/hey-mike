@@ -22,8 +22,10 @@ package dev.androidagent.store
 
 import dev.androidagent.core.ChatMeta
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonObject
 
 // A newer build may add fields; the ones this build knows still read.
 private val metaJson = Json { ignoreUnknownKeys = true }
@@ -42,4 +44,29 @@ internal fun readChatMeta(payload: String): ChatMeta {
         runCatching { metaJson.decodeFromJsonElement<ChatMeta>(JsonObject(mapOf(name to value))) }.isSuccess
     }
     return runCatching { metaJson.decodeFromJsonElement<ChatMeta>(JsonObject(readable)) }.getOrDefault(ChatMeta())
+}
+
+// Every known field written, also at its default, so a field set back to its
+// default replaces what is saved instead of leaving it.
+private val writeJson = Json { encodeDefaults = true }
+
+/**
+ * The payload to save when [current] (as read from [saved]) becomes [next].
+ * Unknown keys are kept at the top level of [saved] only: a key this build
+ * has no field for stays as it is. A field this build knows and the change
+ * set is written whole (a new object replaces the old one entirely, null
+ * removes it). A field the change left alone keeps its saved value as it is,
+ * also one this build could not read. A [saved] that is not a JSON object is
+ * replaced.
+ */
+internal fun mergeChatMeta(saved: String?, current: ChatMeta, next: ChatMeta): String {
+    val stored = saved?.let { runCatching { metaJson.parseToJsonElement(it) }.getOrNull() } as? JsonObject ?: JsonObject(emptyMap())
+    val before = writeJson.encodeToJsonElement(ChatMeta.serializer(), current).jsonObject
+    val after = writeJson.encodeToJsonElement(ChatMeta.serializer(), next).jsonObject
+    val merged = stored.toMutableMap()
+    after.forEach { (key, value) ->
+        if (key in stored && before[key] == value) return@forEach
+        if (value is JsonNull) merged.remove(key) else merged[key] = value
+    }
+    return JsonObject(merged).toString()
 }

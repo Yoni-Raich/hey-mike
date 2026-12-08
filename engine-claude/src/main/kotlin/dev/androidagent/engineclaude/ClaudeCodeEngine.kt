@@ -21,6 +21,7 @@
 package dev.androidagent.engineclaude
 
 import dev.androidagent.core.AccountStatus
+import dev.androidagent.core.ChatContext
 import dev.androidagent.core.EngineKind
 import dev.androidagent.core.connections.AccountConnector
 import dev.androidagent.core.connections.AccountConnectorSource
@@ -92,7 +93,10 @@ import java.util.concurrent.TimeUnit
  * With a [computer], the engine runs that computer's own Claude Code
  * instead: the same turns, steering and stop, with the phone tools carried on
  * the process's own streams ([StdioMcp]) and the computer's tools asking the
- * user on the phone ([ClaudePermission]).
+ * user on the phone ([ClaudePermission]). A chat opened with a level
+ * ([openSession] with a `ChatContext`) runs with that level's permission
+ * mode; a process of another level is ended when it is idle and started
+ * again with `--resume` by the next turn.
  *
  * Compliance: the engine only passes `claude` arguments. The host owns the
  * binary, its environment and the proxy. Sign-in is `claude auth login` with
@@ -589,6 +593,26 @@ class ClaudeCodeEngine(
     override suspend fun openSession(workspace: File, threadId: String?, model: String?, tools: List<ToolDefinition>): String =
         openSessionAt(workspace.absolutePath, threadId, model, tools)
 
+    /**
+     * [openSession] for [chat]. On a computer the chat's level picks the
+     * permission mode and whether to ask ([ClaudeComputer.permissionMode],
+     * [ClaudeComputer.askUser]). No cycle ever starts in a process whose
+     * values are not the chat's level: an idle process started with other
+     * values is ended here, and a busy one when its turn or cycle ends (see
+     * `Chat.levelStale`); the chat's next turn starts it again with
+     * `--resume`. A turn under way keeps the level it started with. On the
+     * phone, today's call.
+     */
+    override suspend fun openSession(
+        chat: ChatContext,
+        workspace: File,
+        threadId: String?,
+        model: String?,
+        tools: List<ToolDefinition>,
+    ): String =
+        if (computer == null) openSession(workspace, threadId, model, tools)
+        else openChat(workspace.absolutePath, threadId, model, tools, requireExisting = false, fullAccess = chat.fullAccess)
+
     /** Give an idle native session back to another client, without stopping a running turn. */
     suspend fun releaseSession(threadId: String) {
         // Stopping can take seconds; it must not hold up every other chat.
@@ -603,7 +627,19 @@ class ClaudeCodeEngine(
     fun holdsSession(threadId: String): Boolean = chats[threadId]?.alive == true
 
     /** [openSession] for a folder named as the machine that runs `claude` spells it: a computer's project folder. */
-    suspend fun openSessionAt(cwd: String, threadId: String?, model: String?, tools: List<ToolDefinition>, requireExisting: Boolean = false): String {
+    suspend fun openSessionAt(cwd: String, threadId: String?, model: String?, tools: List<ToolDefinition>, requireExisting: Boolean = false): String =
+        // Not opened for a chat: a chat that has a level keeps it.
+        openChat(cwd, threadId, model, tools, requireExisting, fullAccess = null)
+
+    /** [openSessionAt] that also sets the chat's level, when [fullAccess] is not null. */
+    private suspend fun openChat(
+        cwd: String,
+        threadId: String?,
+        model: String?,
+        tools: List<ToolDefinition>,
+        requireExisting: Boolean,
+        fullAccess: Boolean?,
+    ): String {
         connect()
         val known = ClaudeProtocol.isSessionId(threadId)
         val id = if (known) threadId!! else UUID.randomUUID().toString()
@@ -615,8 +651,14 @@ class ClaudeCodeEngine(
                 existing.shutdown()
                 chats.remove(id)
             }
-            val chat = chats.getOrPut(id) { Chat(id, dir, resumable = known) }
+            val chat = chats.getOrPut(id) { Chat(id, dir, resumable = known).also { it.fullAccess = existing?.fullAccess } }
             chat.lock.withLock {
+                // Read by the next start of the process; a running turn keeps the level it started with.
+                if (fullAccess != null) {
+                    chat.fullAccess = fullAccess
+                    // An idle process of another level must not be left for the CLI to start a cycle in.
+                    if (chat.alive && chat.idle() && chat.levelStale()) chat.stopProcess()
+                }
                 chat.requireExisting = requireExisting
                 chat.model = wantedModel
                 chat.tools = tools
@@ -813,6 +855,28 @@ class ClaudeCodeEngine(
         runCatching { host.stopAll() }
     }
 
+    /**
+     * End only [threadId]'s `claude` process (SIGKILL, no grace) and its turn as
+     * interrupted; every other chat keeps running. Does not wait for the
+     * process to exit. The chat stays known: its next turn starts a new
+     * process, as after a stop the CLI did not honour.
+     */
+    override suspend fun endProcess(threadId: String) {
+        val chat = chats[threadId] ?: return
+        var turnId: String? = null
+        val signals = synchronized(chat.state) {
+            chat.mapper.active?.let { turn ->
+                turn.interruptRequested = true
+                turnId = turn.turnId
+                chat.mapper.end(turn, "interrupted", null)
+            }.orEmpty()
+        }
+        turnId?.let { failPendingTools(threadId, it) }
+        chat.cancelAuthReplay()
+        chat.kill()
+        chat.dispatch(signals)
+    }
+
     private fun failPendingTools(threadId: String, turnId: String) {
         pendingTools.values.filter { it.threadId == threadId && it.turnId == turnId }.forEach { it.result.complete(STOPPED) }
         // A prompt nobody answered before the turn ended is refused, so the CLI is not left waiting.
@@ -846,12 +910,21 @@ class ClaudeCodeEngine(
         val runtime: String,
         val longContext: Boolean,
         val accountTools: List<String>,
+        /** What a computer's `claude` was started with for the chat's level; null without a level. */
+        val permission: ChatPermission? = null,
     )
+
+    /** `--permission-mode` and whether to ask the user, as the computer gives them for a chat's level. */
+    private data class ChatPermission(val mode: String, val askUser: Boolean)
 
     private class ChatStartException(message: String, val notFound: Boolean) : IllegalStateException(message)
 
     private inner class Chat(val threadId: String, val cwd: String, @Volatile var resumable: Boolean) {
         @Volatile var requireExisting = false
+        /** The chat's level, true for FULL; null until a chat opened it with one. */
+        @Volatile var fullAccess: Boolean? = null
+        /** Whether the running computer process asks the user, when it was started for a level. */
+        @Volatile private var startedAskUser: Boolean? = null
         val lock = Mutex()
         val state = Any()
         // Paths are shown relative to the chat folder only where this JVM can name it.
@@ -899,24 +972,45 @@ class ClaudeCodeEngine(
             if (running?.accountTools?.any { it in removed } == true) kill()
         }
 
-        /** Start or restart the process when it is gone or its model, effort, tools or window changed. Caller holds [lock]. */
+        /** The permission values the chat's level asks for on a computer; null on the phone or without a level. */
+        private fun wantedPermission(): ChatPermission? {
+            val level = fullAccess ?: return null
+            val place = computer ?: return null
+            return ChatPermission(place.permissionMode(level), place.askUser(level))
+        }
+
+        /**
+         * The live process was started with other permission values than the
+         * chat's level now asks for. False while nothing is known of the
+         * process (it is starting, or was killed).
+         */
+        fun levelStale(): Boolean {
+            val wanted = wantedPermission() ?: return false
+            val started = running ?: return false
+            return started.permission != wanted
+        }
+
+        /**
+         * Start or restart the process when it is gone or its model, effort,
+         * tools, window or permission level changed. Caller holds [lock].
+         */
         suspend fun ensureRunning() {
-            val wanted = RunningConfig(model, effort, tools.map { it.name }, host.runtimeIdentity, longContext, accountTools())
+            val wanted = RunningConfig(model, effort, tools.map { it.name }, host.runtimeIdentity, longContext, accountTools(), wantedPermission())
             if (alive && writer.get() != null && running == wanted) return
             check(idle()) { "A turn is already running in this chat." }
             stopProcess()
             trimLive(this)
             if (resumable) {
                 try {
-                    start(resume = true, wanted.longContext, wanted.accountTools)
+                    start(resume = true, wanted)
                 } catch (error: ChatStartException) {
                     // A session that never got a message has no file to resume.
                     // Starting it under the same id keeps the chat's id stable.
                     if (!error.notFound || requireExisting) throw error
-                    start(resume = false, wanted.longContext, wanted.accountTools)
+                    start(resume = false, wanted)
                 }
             } else {
-                start(resume = false, wanted.longContext, wanted.accountTools)
+                start(resume = false, wanted)
             }
             resumable = true
             synchronized(accountPermissions) {
@@ -928,15 +1022,18 @@ class ClaudeCodeEngine(
             }
         }
 
-        private suspend fun start(resume: Boolean, long: Boolean, accountTools: List<String>) =
-            if (computer != null) startOnComputer(computer, resume, long) else startOnPhone(resume, long, accountTools)
+        private suspend fun start(resume: Boolean, wanted: RunningConfig) =
+            if (computer != null) startOnComputer(computer, resume, wanted.longContext, wanted.permission)
+            else startOnPhone(resume, wanted.longContext, wanted.accountTools)
 
         /**
          * The computer's own Claude Code, in the chat's project folder. The
          * phone tools ride on this process's streams, so there is no server
          * to start and no token to write.
          */
-        private suspend fun startOnComputer(place: ClaudeComputer, resume: Boolean, long: Boolean) = withContext(Dispatchers.IO) {
+        private suspend fun startOnComputer(place: ClaudeComputer, resume: Boolean, long: Boolean, permission: ChatPermission?) = withContext(Dispatchers.IO) {
+            // Set before the process can send its first request.
+            startedAskUser = permission?.askUser
             try {
                 val files = mapOf(
                     PROMPT_FILE to place.instructions,
@@ -947,8 +1044,8 @@ class ClaudeCodeEngine(
                         threadId, resume, ClaudeProtocol.windowModel(model, long), effort,
                         mcpConfig = paths.getValue(MCP_CONFIG_FILE),
                         appendPromptFile = paths.getValue(PROMPT_FILE),
-                        permissionMode = place.permissionMode,
-                        askUser = place.askUser,
+                        permissionMode = permission?.mode ?: place.permissionMode,
+                        askUser = permission?.askUser ?: place.askUser,
                     )
                 })
                 val reply = withTimeoutOrNull(HANDSHAKE_TIMEOUT_MS) {
@@ -1041,6 +1138,7 @@ class ClaudeCodeEngine(
                             message.string("uuid")?.takeIf(ClaudeProtocol::isSessionId)?.let { onNativeMessage(threadId, it) }
                         }
                         dispatch(signals)
+                        endIfLevelStale(started, signals)
                     }
                 }
             } catch (error: IOException) {
@@ -1057,6 +1155,20 @@ class ClaudeCodeEngine(
                     }
                 }
             }
+        }
+
+        /**
+         * When a turn or cycle has just ended in [started] and the chat's level
+         * changed while it ran, end the process now, before the next line is
+         * read: the CLI must not start a cycle of its own (a finished
+         * background task, a late steer) with the old level. The chat's next
+         * turn starts it again with `--resume`. A background task still running
+         * in it is lost with it: a task started under one level does not go on
+         * in a chat the user set to another.
+         */
+        private fun endIfLevelStale(started: Process, signals: List<Signal>) {
+            if (signals.none { it is Signal.Ended }) return
+            if (process === started && idle() && levelStale()) started.destroyForcibly()
         }
 
         suspend fun dispatch(signals: List<Signal>) {
@@ -1129,7 +1241,7 @@ class ClaudeCodeEngine(
                     }
                     runCatching { write(ClaudeProtocol.controlSuccess(signal.requestId, body)) }
                 }
-                place != null && place.askUser && subtype == "can_use_tool" -> askUser(signal)
+                place != null && (startedAskUser ?: place.askUser) && subtype == "can_use_tool" -> askUser(signal)
                 else -> runCatching { write(ClaudeProtocol.answerControlRequest(signal.requestId, signal.request)) }
             }
         }

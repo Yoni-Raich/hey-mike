@@ -97,7 +97,7 @@ internal object SampleChats {
             ),
             run = live(RunStage.TOOL, "Running tests", minutesAgo = 1).copy(tool = "מריץ את הבדיקות של הטופס"),
             queued = listOf(QueuedItem(id = "chat-working-q1", chatId = "chat-working", text = "אחר כך תעדכן את קובץ ה-README", engine = Engine.CODEX)),
-        ).let { it.copy(selection = it.selection.copy(pending = PendingPickView(engine = Engine.CLAUDE, model = "claude-standard"))) },
+        ).let { it.copy(selection = it.selection.copy(pending = PendingPickView(engine = Engine.CLAUDE, model = "claude-standard", waitsForIdle = true))) },
         chat(
             id = "chat-starting", title = "Draft a note to the team", status = ChatStatus.STARTING, minutesAgo = 0,
             messages = listOf(user("chat-starting", 1, "Draft a short note telling the team the office is closed on Friday.")),
