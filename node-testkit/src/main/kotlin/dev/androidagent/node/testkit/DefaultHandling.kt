@@ -49,6 +49,7 @@ import dev.androidagent.node.DeleteChat
 import dev.androidagent.node.Delivery
 import dev.androidagent.node.DismissLimit
 import dev.androidagent.node.DownloadUpdate
+import dev.androidagent.node.Draft
 import dev.androidagent.node.EditQueued
 import dev.androidagent.node.Engine
 import dev.androidagent.node.EngineDefault
@@ -64,7 +65,6 @@ import dev.androidagent.node.LimitStage
 import dev.androidagent.node.LimitView
 import dev.androidagent.node.MarkSeen
 import dev.androidagent.node.MarkUnread
-import dev.androidagent.node.MessageRole
 import dev.androidagent.node.MovePin
 import dev.androidagent.node.NodeState
 import dev.androidagent.node.PendingPickView
@@ -167,12 +167,8 @@ internal fun ScriptedNode.handleIntent(intent: Intent): IntentResult {
             edit(intent) { chat -> chat.copy(staged = chat.staged.filterNot { it.sameFile(intent.file) } + intent.file) }
         }
         is UnstageFile -> edit(intent) { chat -> chat.copy(staged = chat.staged.filterNot { it.sameFile(intent.file) }) }
-        is PostStatusNote -> edit(intent) { chat ->
-            val selection = chat.selection
-            val text = "Engine: ${selection.engine}, model: ${selection.model ?: "default"}, effort: ${selection.effort ?: "default"}"
-            chat.copy(messages = chat.messages + message(MessageRole.NOTE, text))
-        }
-        is Submit -> submit(intent)
+        is PostStatusNote -> edit(intent) { withStatusNote(it) }
+        is Submit -> submit(intent).also { if (it is IntentResult.Refused) restoreDraft(intent) }
         is Compact -> compact(intent.id, intent.chatId)
 
         // ---- Runs and queues ----
@@ -194,8 +190,10 @@ internal fun ScriptedNode.handleIntent(intent: Intent): IntentResult {
             if (stopConfirms) endStop(intent.chatId, RunResult.STOPPED, by = null)
             accepted(intent)
         }
+        // Spec, amendment 9: CheckStop and ForceStop are for a stop that could not be confirmed, not one inside its grace.
         is ForceStop -> {
-            if (current(intent.chatId).run.stage != RunStage.STOPPING) return noStop(intent)
+            val run = current(intent.chatId).run
+            if (run.stage != RunStage.STOPPING || run.stopConfirmed != false) return noStop(intent)
             endStop(intent.chatId, RunResult.UNCERTAIN, by = null)
             accepted(intent)
         }
@@ -206,7 +204,7 @@ internal fun ScriptedNode.handleIntent(intent: Intent): IntentResult {
         }
         is CancelQueued -> {
             if (current(intent.chatId).queued.none { it.id == intent.itemId }) return noSuchTurn(intent)
-            edit(intent) { chat -> unheldIfEmpty(chat.copy(queued = chat.queued.filterNot { it.id == intent.itemId })) }
+            edit(intent) { chat -> applyWaitingPick(unheldIfEmpty(chat.copy(queued = chat.queued.filterNot { it.id == intent.itemId }))) }
         }
         is EditQueued -> {
             if (current(intent.chatId).queued.none { it.id == intent.itemId }) return noSuchTurn(intent)
@@ -372,16 +370,32 @@ private fun ScriptedNode.setChatFolder(intent: SetChatFolder): IntentResult {
     }
 }
 
-/** A model pick: during a live run it waits as the pending pick, which the run's end applies. */
+/**
+ * A model pick. A pick for the chat's own engine applies at once, so it goes with the next
+ * message. A pick for another engine, while the chat runs or has queued turns, waits as the
+ * pending pick with `waitsForIdle`; [applyWaitingPick] applies it once the chat is free and its
+ * queue empty.
+ */
 private fun ScriptedNode.pick(intent: ChatIntent, change: (PendingPickView) -> PendingPickView): IntentResult = edit(intent) { chat ->
     val selection = chat.selection
     val pick = change(selection.pending ?: PendingPickView(engine = selection.engine, model = selection.model, effort = selection.effort))
-    if (chat.run.live) {
-        chat.copy(selection = selection.copy(pending = pick))
+    if (pick.engine != selection.engine && (chat.run.live || chat.queued.isNotEmpty())) {
+        chat.copy(selection = selection.copy(pending = pick.copy(waitsForIdle = true)))
     } else {
         chat.copy(selection = selection.copy(engine = pick.engine, model = pick.model, effort = pick.effort, pending = null))
             .summarized { it.copy(engine = pick.engine) }
     }
+}
+
+/**
+ * A refused Submit gives its text back as the draft, a text the node sets, so its version goes
+ * up: when the draft is empty, and when it still holds the text that was sent (the UI saved it,
+ * then sent it). Something else the user typed since is theirs and stays. Runs under the lock.
+ */
+private fun ScriptedNode.restoreDraft(intent: Submit) {
+    val draft = current(intent.chatId).draft.text
+    if (intent.text.isBlank() || (draft.isNotBlank() && draft != intent.text)) return
+    updateChat(intent.chatId, create = false) { it.copy(draft = Draft(text = intent.text, version = it.draft.version + 1)) }
 }
 
 private fun ScriptedNode.movePin(intent: MovePin): IntentResult {

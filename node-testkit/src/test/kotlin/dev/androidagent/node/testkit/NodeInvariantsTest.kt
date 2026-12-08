@@ -126,7 +126,7 @@ class NodeInvariantsTest {
         Submit("i", "chat-idle", "hello"), StageFiles("i", "chat-idle", listOf("C:/nowhere/plan.txt")),
         StageChatFile("i", "chat-idle", file), UnstageFile("i", "chat-idle", file), SetPlanMode("i", "chat-idle", true),
         Compact("i", "chat-idle"), PostStatusNote("i", "chat-idle"), StopChat("i", "chat-working"),
-        CheckStop("i", "chat-stop-unconfirmed"), ForceStop("i", "chat-stopping"), StopAll("i"),
+        CheckStop("i", "chat-stop-unconfirmed"), ForceStop("i", "chat-stop-unconfirmed"), StopAll("i"),
         CancelQueued("i", "chat-queue-held", "chat-queue-held-q1"), EditQueued("i", "chat-queue-held", "chat-queue-held-q2", "Shorter"),
         SendQueuedNow("i", "chat-working", "chat-working-q1"), ResumeQueue("i", "chat-queue-held"),
         AnswerApproval("i", "chat-approval", "approval-sample", ApprovalChoice.ALLOW_FOR_CHAT),
