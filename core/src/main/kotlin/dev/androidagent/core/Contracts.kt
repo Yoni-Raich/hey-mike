@@ -127,6 +127,11 @@ interface SessionStore {
     suspend fun setAutomaticTitle(sessionId: String, title: String, complete: Boolean): Boolean = false
     suspend fun deleteSession(sessionId: String)
     fun workspace(sessionId: String): File
+    /** Where Mike keeps its own files for a chat. Never the user's project folder. */
+    fun privateFolder(sessionId: String): File = workspace(sessionId)
+    /** A new chat with the id the caller (the node) chose. Fails when the id is taken or is not a plain id. */
+    suspend fun createSession(engine: EngineKind, id: String): ChatSession =
+        throw UnsupportedOperationException("This store does not take a chosen id.")
     /** Append one visible, ordered session event to the user's private workspace. */
     suspend fun appendTrace(sessionId: String, entry: JsonObject) {}
     /** Exact, unsent composer text. Kept per chat across navigation and restarts. */
@@ -593,6 +598,7 @@ enum class RunInteraction { NONE, APPROVAL, QUESTION, PANEL }
  * How a run ended. Code reads this; [RunState.status] is text for the user and
  * may be reworded. [UNKNOWN] means the work may have happened: inspect, never replay.
  */
+@Serializable
 enum class RunOutcome { COMPLETED, FAILED, STOPPED, UNKNOWN }
 data class RunState(
     val phase: RunPhase = RunPhase.IDLE, val sessionId: String? = null, val status: String = "Ready", val controlling: Boolean = false, val approval: EngineEvent.Approval? = null, val toolName: String? = null,
@@ -614,6 +620,8 @@ data class RunState(
     val limit: LimitReached? = null,
     /** The user's Stop or an engine interruption ended this run, not its own last step. */
     val stopped: Boolean = false,
+    /** Epoch millis, set when the run starts and kept until it ends; null on a state that is not a live run. */
+    val startedAt: Long? = null,
 ) {
     val active: Boolean get() = phase !in setOf(RunPhase.IDLE, RunPhase.ERROR)
 

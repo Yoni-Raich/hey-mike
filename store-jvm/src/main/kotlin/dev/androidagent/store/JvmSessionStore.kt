@@ -156,13 +156,26 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable {
     }
 
     override suspend fun createSession(engine: EngineKind): ChatSession = mutate { create(engine) }
+    /**
+     * A new chat with the id the node chose. The id must be a plain id (see
+     * [isPlainId]); one taken already, also in another case (the folders of
+     * "Ab" and "ab" are one folder on Windows), fails. Both fail with
+     * [IllegalArgumentException] and change nothing.
+     */
+    override suspend fun createSession(engine: EngineKind, id: String): ChatSession {
+        require(isPlainId(id)) { "A chat id must be 1 to 64 letters, digits, '-' or '_', starting with a letter or digit." }
+        return mutate {
+            require(!query("SELECT 1 FROM sessions WHERE lower(id)=lower(?)", id) { it.next() }) { "A chat with this id exists." }
+            create(engine, id = id)
+        }
+    }
     override suspend fun createChildSession(parentSessionId: String, engine: EngineKind, title: String): ChatSession = mutate {
         check(loadSessions().any { it.id == parentSessionId }) { "Parent chat no longer exists." }
         create(engine, parentSessionId, title)
     }
-    private fun create(engine: EngineKind, parent: String? = null, title: String = "New chat"): ChatSession {
+    private fun create(engine: EngineKind, parent: String? = null, title: String = "New chat", id: String = UUID.randomUUID().toString()): ChatSession {
         val now = System.currentTimeMillis()
-        val session = ChatSession(UUID.randomUUID().toString(), title, now, now, hasMessages = false, engine = engine, titlePending = parent == null, parentSessionId = parent)
+        val session = ChatSession(id, title, now, now, hasMessages = false, engine = engine, titlePending = parent == null, parentSessionId = parent)
         exec("INSERT INTO sessions(id,title,created,updated,engine,title_pending,parent_session) VALUES(?,?,?,?,?,?,?)",
             session.id, session.title, now, now, engine.name, if (session.titlePending) 1 else 0, parent)
         privateFolder(session.id)
@@ -312,13 +325,13 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable {
     }
 
     /** The chat's own folder, which Mike owns: attachments, the trace, files of a general chat. Never the project folder. */
-    fun privateFolder(sessionId: String): File {
+    override fun privateFolder(sessionId: String): File {
         checkOpen()
         return privateDirectory(sessionId).apply { mkdirs() }
     }
 
     private fun privateDirectory(sessionId: String): File {
-        require(runCatching { UUID.fromString(sessionId).toString() == sessionId }.getOrDefault(false)) { "Invalid session ID" }
+        require(isPlainId(sessionId)) { "Invalid session ID" }
         return File(base, "$sessionId/workspace")
     }
     override suspend fun appendTrace(sessionId: String, entry: JsonObject) = mutate {
@@ -352,7 +365,10 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable {
         // A folder already stored is not checked again: a chat whose stored
         // folder is bad can still be pinned or marked seen.
         if (next.folder != current.folder) next.folder?.let(::requireProjectFolder)
-        exec("INSERT OR REPLACE INTO chat_meta(session,payload) VALUES(?,?)", sessionId, Json.encodeToString(next))
+        // Laid over what is saved, so a key this build does not know, or a
+        // value it could not read, written by a newer build, is kept.
+        val saved = query("SELECT payload FROM chat_meta WHERE session=?", sessionId) { if (it.next()) it.getString(1) else null }
+        exec("INSERT OR REPLACE INTO chat_meta(session,payload) VALUES(?,?)", sessionId, mergeChatMeta(saved, current, next))
         metaStream.value = metaStream.value + (sessionId to next)
         next
     }
@@ -438,5 +454,12 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable {
 
     private companion object {
         const val SCHEMA_VERSION = 9
+        private val PLAIN_ID = Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
+        // Names Windows gives to devices, with or without an extension: a
+        // folder "CON" is the console, not a folder.
+        private val DEVICE_NAME = Regex("(?i)(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])")
+
+        /** A chat id that is one folder name inside the store on every system: no separator, dot, space or device name. */
+        fun isPlainId(id: String): Boolean = PLAIN_ID.matches(id) && !DEVICE_NAME.matches(id)
     }
 }

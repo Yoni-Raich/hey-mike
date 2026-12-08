@@ -92,12 +92,20 @@ class AgentCoordinator(
     private val fullAccess: (String) -> Boolean = { false },
     /** Runs panels that outlive their turn; without it, show_ui refuses them. */
     private val panelHost: PanelHost? = null,
+    /** The wall clock, epoch millis, a run's [RunState.startedAt] is read from. */
+    private val now: () -> Long = System::currentTimeMillis,
     /**
      * Keep a run in STOPPING with stopConfirmed = false when its interrupt was
      * not confirmed, instead of ending it; see [checkStop] and [forceStop].
      * Declared before [adbStatus] so that stays the trailing parameter.
      */
     private val keepUnconfirmedStop: Boolean = false,
+    /**
+     * Called with the chat and the id of the user message a steer appended,
+     * after it is in the store; never when nothing was appended. Declared
+     * before [adbStatus] so that stays the trailing parameter.
+     */
+    private val onSteered: suspend (sessionId: String, messageId: String) -> Unit = { _, _ -> },
     private val adbStatus: () -> AdbStatus = { AdbStatus() },
 ) : TurnRunner {
     // The card on the screen belongs to whichever run holds the phone. A chat
@@ -255,7 +263,7 @@ class AgentCoordinator(
             // The chat's engine names every message this run shows; run() reads
             // it again from the store before anything is checked.
             runEngine = engineKind ?: sessions.sessions.value.firstOrNull { it.id == sessionId }?.engine ?: EngineKind.CODEX
-            mutableState.value = RunState(RunPhase.STARTING, sessionId, "Starting ${runEngine.label}", runId = UUID.randomUUID().toString())
+            mutableState.value = RunState(RunPhase.STARTING, sessionId, "Starting ${runEngine.label}", runId = UUID.randomUUID().toString(), startedAt = now())
             completion = runCompletion
             thread = null
             turn = null
@@ -307,7 +315,7 @@ class AgentCoordinator(
             overlaySpeech = null
             completion = null
             runJob = null
-            mutableState.value = RunState(RunPhase.THINKING, sessionId, "Voice ready", runId = UUID.randomUUID().toString())
+            mutableState.value = RunState(RunPhase.THINKING, sessionId, "Voice ready", runId = UUID.randomUUID().toString(), startedAt = now())
         }
     }
 
@@ -349,7 +357,7 @@ class AgentCoordinator(
             overlaySpeech = null
             runWorkspace = sessions.workspace(session.id)
             screenSticky = false
-            mutableState.value = RunState(RunPhase.THINKING, session.id, "Working", runId = UUID.randomUUID().toString())
+            mutableState.value = RunState(RunPhase.THINKING, session.id, "Working", runId = UUID.randomUUID().toString(), startedAt = now())
             token to runCompletion
         }
         // Before the turn's first words, so the chat shows why it woke.
@@ -411,7 +419,7 @@ class AgentCoordinator(
         val token = synchronized(lifecycleLock) {
             if (!availableState.value || state.value.active) return null
             availableState.value = false
-            mutableState.value = RunState(RunPhase.STARTING, null, label)
+            mutableState.value = RunState(RunPhase.STARTING, null, label, startedAt = now())
             epoch.incrementAndGet()
         }
         // Another chat may be driving the phone; the rule waits for it as long
@@ -422,7 +430,7 @@ class AgentCoordinator(
             if (leased && ours) {
                 deviceHeld = true
                 tools.beginRun(token.toString(), workspace)
-                mutableState.value = RunState(RunPhase.CONTROLLING, null, label, controlling = true)
+                mutableState.value = RunState(RunPhase.CONTROLLING, null, label, controlling = true, startedAt = state.value.startedAt)
             } else if (ours) {
                 mutableState.value = RunState(status = "Ready")
                 availableState.value = true
@@ -626,7 +634,7 @@ class AgentCoordinator(
                         assistantOutcome = "error"
                         mutableState.value = state.value.copy(
                             phase = RunPhase.ERROR, status = error.message ?: "Run failed", controlling = false,
-                            outcomeUnknown = awaitingTurn || turn != null,
+                            outcomeUnknown = awaitingTurn || turn != null, startedAt = null,
                             limit = UsageLimitText.recognize(error.message)?.copy(engine = runEngine),
                         )
                     }
@@ -878,8 +886,10 @@ class AgentCoordinator(
                 engine.steer(request.threadId, request.turnId, request.prompt)
                 if (isCurrentTurn(request.token, request.threadId, request.turnId)) {
                     request.sessionId?.let {
-                        sessions.append(message(it, "user", request.prompt))
+                        val steered = message(it, "user", request.prompt)
+                        sessions.append(steered)
                         trace(it, "user", buildJsonObject { put("text", request.prompt); put("source", "steer") })
+                        runCatching { onSteered(it, steered.id) }.onFailure { failure -> if (failure is CancellationException) throw failure }
                     }
                 }
             } catch (error: Exception) {
@@ -1036,6 +1046,8 @@ class AgentCoordinator(
                             status = STOP_NOT_CONFIRMED,
                             stopConfirmed = false,
                             runId = context.snapshot.runId,
+                            // Still the same run: it keeps its start until it ends.
+                            startedAt = context.snapshot.startedAt,
                         )
                         return@synchronized true
                     }
@@ -1650,15 +1662,18 @@ class AgentCoordinator(
                 flushAssistantSegment()
                 val image = try { withContext(Dispatchers.IO) {
                     val workspace = sessions.workspace(sessionId).canonicalFile
-                    val saved = event.savedPath?.let(::File)?.canonicalFile?.takeIf {
-                        it.toPath().startsWith(workspace.toPath()) && it.isFile && it.length() <= 20L * 1024 * 1024
+                    // Mike's own copy goes to the chat's private folder, never into a project.
+                    val private = sessions.privateFolder(sessionId).canonicalFile
+                    val saved = event.savedPath?.let(::File)?.canonicalFile?.takeIf { file ->
+                        listOf(workspace, private).any { file.toPath().startsWith(it.toPath()) } &&
+                            file.isFile && file.length() <= 20L * 1024 * 1024
                     }
                     saved ?: run {
                         require(event.base64.length <= 28 * 1024 * 1024) { "Generated image exceeds the preview limit." }
                         val bytes = java.util.Base64.getDecoder().decode(event.base64)
                         require(bytes.isNotEmpty()) { "Generated image is empty." }
                         val ext = if (bytes.size > 2 && bytes[0] == 0xff.toByte() && bytes[1] == 0xd8.toByte()) "jpg" else "png"
-                        File(workspace, "images/${UUID.randomUUID()}.$ext").apply { parentFile!!.mkdirs(); writeBytes(bytes) }
+                        File(private, "images/${UUID.randomUUID()}.$ext").apply { parentFile!!.mkdirs(); writeBytes(bytes) }
                     }
                 } } catch (cancelled: CancellationException) { throw cancelled }
                 catch (failure: Exception) {
@@ -1901,7 +1916,7 @@ class AgentCoordinator(
                         synchronized(lifecycleLock) {
                             assistantOutcome = "error"
                             mutableState.value = state.value.copy(
-                                phase = RunPhase.ERROR, status = error,
+                                phase = RunPhase.ERROR, status = error, startedAt = null,
                                 limit = (event.limitReached ?: UsageLimitText.recognize(error))?.copy(engine = runEngine),
                             )
                         }
@@ -1938,7 +1953,7 @@ class AgentCoordinator(
                     synchronized(lifecycleLock) {
                         assistantOutcome = "error"
                         mutableState.value = state.value.copy(
-                            phase = RunPhase.ERROR, status = event.message, outcomeUnknown = event.uncertain,
+                            phase = RunPhase.ERROR, status = event.message, outcomeUnknown = event.uncertain, startedAt = null,
                             limit = (event.limitReached ?: UsageLimitText.recognize(event.message))?.copy(engine = runEngine),
                         )
                     }
@@ -2351,7 +2366,7 @@ class AgentCoordinator(
             require(bytes.isNotEmpty()) { "Image is empty" }
             val extension = if (bytes.size > 2 && bytes[0] == 0xff.toByte() && bytes[1] == 0xd8.toByte()) "jpg" else "png"
             val relative = "trace-artifacts/${UUID.randomUUID()}.$extension"
-            File(sessions.workspace(sessionId), relative).apply {
+            File(sessions.privateFolder(sessionId), relative).apply {
                 parentFile!!.mkdirs()
                 writeBytes(bytes)
             }
