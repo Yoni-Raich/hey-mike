@@ -62,7 +62,8 @@ import java.io.File
  * - [script] gives the script to the engine of the chat for its next turn: to the chat's thread
  *   when it has one, else to the next new thread of that engine.
  * - [quiet] is the scheduler's idle plus `node.settled()`; [restart] closes node and store and
- *   opens both again on the same folders.
+ *   opens both again on the same folders, and lets what the closed node still writes at that
+ *   moment finish first.
  *
  * The store's writes run on its own threads. So that "quiet" means what it says, the node is
  * given the store through [SyncStore], which waits for each call on the caller's thread: no
@@ -151,6 +152,9 @@ internal class LocalNodeHarness(
 
     override suspend fun restart(): Boolean {
         node.close()
+        // A run the close cancelled still writes its end (in NonCancellable) at this moment of
+        // virtual time: let it, before the store closes under it. The clock does not move.
+        test.testScheduler.runCurrent()
         store.close()
         open()
         return true
@@ -158,6 +162,7 @@ internal class LocalNodeHarness(
 
     override fun close() {
         node.close()
+        test.testScheduler.runCurrent()
         store.close()
         work.cancel()
     }
