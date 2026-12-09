@@ -68,6 +68,12 @@ class NodePlatform(
     val defaults: NodeSettings = NodeSettings(),
     val clock: () -> Long = System::currentTimeMillis,
     val context: CoroutineContext = Dispatchers.Default,
+    /**
+     * The store's own folder, where [sessions] keeps its database and each chat's private folder.
+     * A project folder may neither lie in it nor hold it, nor [dataRoot]. Null when the platform
+     * cannot name it: then only [dataRoot] is checked here, and the store refuses a folder inside itself.
+     */
+    val storeRoot: File? = null,
 )
 
 /** One engine of the platform: the engine, its runtime, and what prepares and forgets for it. */
