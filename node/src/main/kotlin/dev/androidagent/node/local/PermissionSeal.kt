@@ -46,10 +46,12 @@ import javax.crypto.spec.SecretKeySpec
  * for any reason, reads [PermissionLevel.ASK]: the safe level is what a mistake gives.
  *
  * A key file that is there but does not open (the box fails, the file is unreadable, or it opens
- * to the wrong size) is never replaced: the box may only be failing for a moment, and a new key
- * would turn every saved level into ASK for good. In that run [keyWasLost] is true, every value
- * reads ASK and [sign] gives values that read ASK. When the box works again at a later start,
- * the old values verify again. A new key is made only when no key file exists.
+ * to the wrong size) is not replaced on its own: the box may only be failing for a moment, and a
+ * new key would turn every saved level into ASK for good. In that run [keyWasLost] is true, every
+ * value reads ASK and [sign] gives values that read ASK. When the box works again at a later
+ * start, the old values verify again. A new key is made when no key file exists, and by
+ * [replaceLostKey], which the node calls only when the user sets a chat's level in a run whose key
+ * was lost: that explicit choice is worth more than the old values, which then read ASK for good.
  *
  * What it does not stop: a value this node signed for a chat, saved again later over a newer
  * one of the same chat (a backup put back). It holds no counter; the store keeps one value per
@@ -58,19 +60,35 @@ import javax.crypto.spec.SecretKeySpec
 class PermissionSeal(private val keyFile: File, private val secrets: SecretBox) {
     /**
      * The key file is there and could not be opened in this run. Every level reads ASK and
-     * nothing new can be signed FULL until a later start opens it. The node tells the user once.
+     * nothing new can be signed FULL until a later start opens it or [replaceLostKey] makes a new
+     * one. The node tells the user once.
      */
-    val keyWasLost: Boolean
-    private val key: ByteArray?
+    val keyWasLost: Boolean get() = key == null
 
-    init {
-        key = if (keyFile.exists()) {
-            runCatching { secrets.open(keyFile.readBytes()) }.getOrNull()?.takeIf { it.size == KEY_BYTES }
-        } else {
-            ByteArray(KEY_BYTES).also { SecureRandom().nextBytes(it); save(it) }
-        }
-        keyWasLost = key == null
+    /** Set once at start, and again only by [replaceLostKey]. */
+    @Volatile
+    private var key: ByteArray? = if (keyFile.exists()) {
+        runCatching { secrets.open(keyFile.readBytes()) }.getOrNull()?.takeIf { it.size == KEY_BYTES }
+    } else {
+        newKey().also(::save)
     }
+
+    /**
+     * When the key was lost ([keyWasLost]): make a new one and save it sealed in place of the
+     * file that did not open. Every value signed before, by either key, then reads ASK. Does
+     * nothing and answers false when the key is readable. Throws when the new key cannot be
+     * saved; the old file and the lost state are then kept.
+     */
+    @Synchronized
+    fun replaceLostKey(): Boolean {
+        if (key != null) return false
+        val fresh = newKey()
+        save(fresh)
+        key = fresh
+        return true
+    }
+
+    private fun newKey(): ByteArray = ByteArray(KEY_BYTES).also { SecureRandom().nextBytes(it) }
 
     /** The value of [level] for the chat [chatId]. UNKNOWN is signed as ASK; with no key, every value reads ASK. */
     fun sign(chatId: String, level: PermissionLevel): String = signed(CHAT_PREFIX + chatId, level)

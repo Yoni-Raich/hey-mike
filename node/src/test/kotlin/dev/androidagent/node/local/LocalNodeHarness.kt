@@ -78,6 +78,9 @@ internal class LocalNodeHarness(
     val dataRoot = File(root, "צומת data")
     val codex = FakeAgentEngine(EngineKind.CODEX, work)
     val claude = FakeAgentEngine(EngineKind.CLAUDE, work)
+
+    /** Each `NodeEngine.forgetChat` call: the engine's kind and the chat's id, in order, across restarts. */
+    val forgotten: MutableList<Pair<EngineKind, String>> = java.util.Collections.synchronizedList(mutableListOf())
     val info = NodeInfo(
         id = "node-test",
         kind = NodeKind.DESKTOP,
@@ -113,6 +116,7 @@ internal class LocalNodeHarness(
             memory = UserMemoryStore(File(dataRoot, "memory")) { now() },
             clock = ::now,
             context = work.coroutineContext,
+            storeRoot = storeRoot,
         )
         node = LocalMikeNode(platform)
     }
@@ -156,7 +160,7 @@ internal class LocalNodeHarness(
     }
 
     private fun ready(engine: FakeAgentEngine) =
-        NodeEngine(engine, MutableStateFlow(RuntimeStatus(RuntimePhase.READY, "Ready")), prepare = {})
+        NodeEngine(engine, MutableStateFlow(RuntimeStatus(RuntimePhase.READY, "Ready")), prepare = {}, forgetChat = { forgotten += engine.kind to it })
 }
 
 /**

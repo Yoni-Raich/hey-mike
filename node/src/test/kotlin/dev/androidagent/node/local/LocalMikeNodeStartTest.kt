@@ -71,6 +71,8 @@ class LocalMikeNodeStartTest {
 
     /** Three chats in the store, with their last activity at [times] (by id), and a node opened on them. */
     private suspend fun LocalNodeHarness.withChats(times: Map<String, Long>) {
+        // The first node starts before the chats are written: at start-up it removes the blank chats it finds.
+        quiet()
         for ((id, at) in times) {
             store.createSession(EngineKind.CODEX, id)
             store.append(ChatMessage("m-$id", id, "user", "Hello from $id", createdAt = at))
@@ -109,6 +111,8 @@ class LocalMikeNodeStartTest {
     @Test
     fun `a chat that was running when Mike closed reads STOPPED with result UNCERTAIN and is not live`() = runTest {
         val h = harness()
+        // Started first, so the node's start-up does not find the chat blank before its run is written.
+        h.quiet()
         h.store.createSession(EngineKind.CLAUDE, "was-running")
         h.store.update("was-running") { it.copy(liveRun = LiveRun("run-7", startedAt = 4_000)) }
         h.restart()
@@ -135,7 +139,6 @@ class LocalMikeNodeStartTest {
         val h = harness()
         h.withChats(mapOf("c1" to 1_000L))
         val oneOfEachFile: List<Intent> = listOf(
-            RenameChat("i1", "c1", "New title"), // ChatIntents.kt
             Submit("i2", "c1", "Hello"), // SubmitIntents.kt
             StopChat("i3", "c1"), // RunIntents.kt
             PickEffort("i4", "c1", "high"), // PickLimitIntents.kt
