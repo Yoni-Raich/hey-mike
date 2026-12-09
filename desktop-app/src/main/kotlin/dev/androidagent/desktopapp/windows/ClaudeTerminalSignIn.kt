@@ -52,15 +52,36 @@ class ClaudeTerminalSignIn(
         false
     }
 
-    /** `Start-Process -FilePath <q exe> -ArgumentList 'auth','login' -WorkingDirectory <q folder>`. */
-    internal fun script(exe: File, folder: File): String =
-        "Start-Process -FilePath ${PowerShell.quote(exe.path)} -ArgumentList 'auth','login' " +
-            "-WorkingDirectory ${PowerShell.quote(folder.path)}"
+    /**
+     * Starts [exe] with `auth login --claudeai` in [folder], in a new console window. Not `Start-Process`: Windows
+     * PowerShell 5.1 resolves its `-FilePath` and `-WorkingDirectory` as wildcards, so a path holding `[` or `]`
+     * would not be found. `ProcessStartInfo` takes both literally; ShellExecute gives a console program its own window.
+     */
+    internal fun script(exe: File, folder: File): String = startScript(exe, AUTH_LOGIN, folder, hidden = false)
+
+    /** `$info = New-Object System.Diagnostics.ProcessStartInfo; …; [void][System.Diagnostics.Process]::Start($info)`. */
+    internal fun startScript(exe: File, arguments: String, folder: File, hidden: Boolean): String = listOf(
+        "\$info = New-Object System.Diagnostics.ProcessStartInfo",
+        "\$info.FileName = ${PowerShell.quote(exe.path)}",
+        "\$info.Arguments = ${PowerShell.quote(arguments)}",
+        "\$info.WorkingDirectory = ${PowerShell.quote(folder.path)}",
+        "\$info.UseShellExecute = \$true",
+        if (hidden) "\$info.WindowStyle = 'Hidden'" else null,
+        "[void][System.Diagnostics.Process]::Start(\$info)",
+    ).filterNotNull().joinToString("; ")
 
     /** `USERPROFILE` of [environment] in any spelling, when it is an absolute path. */
     private fun userProfile(environment: Map<String, String>): File? {
         val value = environment["USERPROFILE"]
             ?: environment.entries.firstOrNull { it.key.equals("USERPROFILE", ignoreCase = true) }?.value
         return value?.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.isAbsolute }
+    }
+
+    internal companion object {
+        /**
+         * The phone's `ClaudeProtocol.AUTH_LOGIN_ARGS` (`auth`, `login`, `--claudeai`): the subscription sign-in.
+         * That constant is internal to `:engine-claude`, so it is spelled here.
+         */
+        const val AUTH_LOGIN = "auth login --claudeai"
     }
 }

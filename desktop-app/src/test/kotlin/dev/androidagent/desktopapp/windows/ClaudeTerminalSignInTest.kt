@@ -88,10 +88,16 @@ class ClaudeTerminalSignInTest {
         assertEquals(1, launches.size)
         val script = launches.single().first
         assertEquals(
-            "Start-Process -FilePath ${PowerShell.quote(realExe().path)} -ArgumentList 'auth','login' " +
-                "-WorkingDirectory ${PowerShell.quote(profile.path)}",
+            "\$info = New-Object System.Diagnostics.ProcessStartInfo; " +
+                "\$info.FileName = ${PowerShell.quote(realExe().path)}; " +
+                "\$info.Arguments = 'auth login --claudeai'; " +
+                "\$info.WorkingDirectory = ${PowerShell.quote(profile.path)}; " +
+                "\$info.UseShellExecute = \$true; " +
+                "[void][System.Diagnostics.Process]::Start(\$info)",
             script,
         )
+        assertFalse(script.contains("Start-Process"))
+        assertFalse(script.contains("Hidden"))
         assertEquals(script, signIn().script(realExe(), profile))
         for (never in listOf(".cmd", ".ps1", "node")) assertFalse(never, script.contains(never, ignoreCase = true))
     }
@@ -128,7 +134,7 @@ class ClaudeTerminalSignInTest {
         val decoded = String(Base64.getDecoder().decode(PowerShell.encode(script)), Charsets.UTF_16LE)
         assertEquals(script, decoded)
         val quotedProfile = "'" + profile.path.replace("'", "''").replace("’", "’’") + "'"
-        assertTrue(decoded.endsWith("-WorkingDirectory $quotedProfile"))
+        assertTrue(decoded.contains("\$info.WorkingDirectory = $quotedProfile; "))
         assertTrue(decoded.contains("שלום"))
     }
 
@@ -143,26 +149,45 @@ class ClaudeTerminalSignInTest {
             §tokens = §null; §errors = §null
             §ast = [System.Management.Automation.Language.Parser]::ParseInput(${PowerShell.quote(script)}, [ref]§tokens, [ref]§errors)
             §commands = @(§ast.FindAll({ param(§n) §n -is [System.Management.Automation.Language.CommandAst] }, §true))
+            §expandable = @(§ast.FindAll({ param(§n) §n -is [System.Management.Automation.Language.ExpandableStringExpressionAst] }, §true))
+            §quoted = @(§ast.FindAll({ param(§n) §n -is [System.Management.Automation.Language.StringConstantExpressionAst] -and §n.StringConstantType -eq 'SingleQuoted' }, §true))
             §lines = New-Object System.Collections.Generic.List[string]
             §lines.Add([string]§ast.EndBlock.Statements.Count)
-            §lines.Add([string]§commands.Count)
             §lines.Add([string]§errors.Count)
-            foreach (§e in §commands[0].CommandElements) {
-                if (§e -is [System.Management.Automation.Language.CommandParameterAst]) { §lines.Add('-' + §e.ParameterName) }
-                elseif (§e -is [System.Management.Automation.Language.StringConstantExpressionAst]) { §lines.Add(§e.Value) }
-                elseif (§e -is [System.Management.Automation.Language.ArrayLiteralAst]) { §lines.Add(((§e.Elements | ForEach-Object { §_.Value }) -join ',')) }
-                else { §lines.Add('?' + §e.GetType().Name) }
-            }
+            §lines.Add([string]§expandable.Count)
+            foreach (§c in §commands) { §lines.Add(§c.GetCommandName()) }
+            foreach (§q in §quoted) { §lines.Add(§q.Value) }
             Set-Content -LiteralPath ${PowerShell.quote(out.path)} -Value §lines -Encoding UTF8
         """.trimIndent().replace('§', '$')
         PowerShellTest.run(parse)
         assertEquals(
-            listOf(
-                "1", "1", "0", "Start-Process", "-FilePath", realExe().path, "-ArgumentList", "auth,login",
-                "-WorkingDirectory", profile.path,
-            ),
+            listOf("6", "0", "0", "New-Object", realExe().path, "auth login --claudeai", profile.path),
             PowerShellTest.readUtf8(out).split("\r\n"),
         )
+    }
+
+    /**
+     * The production script form, with a hidden window and a harmless program (a copy of `cmd.exe` that only makes
+     * an empty file in its working folder) in place of `claude`: a program path and a working folder holding `[`,
+     * `]`, spaces and Hebrew are taken literally.
+     */
+    @Test
+    fun `a program and a folder with brackets really start`() {
+        assumeTrue(EngineProcesses.isWindows)
+        val bin = File(root, "bin [1] ${PowerShellTest.TRICKY}").apply { mkdirs() }
+        val program = File(bin, "c [x].exe")
+        File(WinApi.systemDirectory(), "cmd.exe").copyTo(program)
+        val work = File(root, "[proj] עבודה ${PowerShellTest.TRICKY} ]x[").apply { mkdirs() }
+        val script = signIn().startScript(program, "/c type nul > started.txt", work, hidden = true)
+        assertEquals(
+            signIn().script(program, work),
+            script.replace("; \$info.WindowStyle = 'Hidden'", "").replace("/c type nul > started.txt", "auth login --claudeai"),
+        )
+        PowerShellTest.run(script)
+        val started = File(work, "started.txt")
+        val deadline = System.nanoTime() + 10_000_000_000L
+        while (!started.isFile && System.nanoTime() < deadline) Thread.sleep(50)
+        assertTrue("the program did not start in the working folder within 10 s", started.isFile)
     }
 
     @Test
@@ -197,6 +222,6 @@ class ClaudeTerminalSignInTest {
         val env = mapOf("PATH" to exeElsewhere.parentFile.path)
         assertTrue(signIn(env = env).open())
         val home = File(System.getProperty("user.home"))
-        assertTrue(launches.single().first.endsWith("-WorkingDirectory ${PowerShell.quote(home.path)}"))
+        assertTrue(launches.single().first.contains("\$info.WorkingDirectory = ${PowerShell.quote(home.path)}; "))
     }
 }
