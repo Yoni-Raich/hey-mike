@@ -70,7 +70,6 @@ object Inventory {
         // pane (B4)
         "pane",
         // messages (B5)
-        "messages",
         // dock (B6)
         "dock",
         // composer (B7)
