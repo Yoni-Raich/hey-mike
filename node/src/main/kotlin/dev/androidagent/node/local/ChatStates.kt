@@ -72,7 +72,6 @@ import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 import java.io.File
-import java.util.concurrent.ConcurrentHashMap
 
 /** The commands every chat lists before its engine's own, as the spec names them; `/new` and `/model` are the UI's (ruling 26). */
 internal val BUILT_IN_COMMANDS = listOf(
@@ -103,7 +102,7 @@ internal val BUILT_IN_COMMANDS = listOf(
  * - **Phase.** `NodeState.phase` is STARTING until the first `NodeState` is built after start-up,
  *   then READY; FAILED with a `problem` when start-up failed.
  *
- * State: [cards] and [since] are guarded by [lock]; the markers that tell [caughtUp] what each
+ * State: [cards], [since] and [shared] are guarded by [lock]; the markers that tell [caughtUp] what each
  * step was built from are written by the one coroutine of that step and are volatile.
  */
 internal class ChatStates(private val core: NodeCore) {
@@ -113,7 +112,7 @@ internal class ChatStates(private val core: NodeCore) {
     private val cards = HashMap<String, ApprovalCard>()
     /** Each chat's shown status, and since when. */
     private val since = HashMap<String, Pair<Pair<ChatStatus, Boolean>, Long>>()
-    private val shared = ConcurrentHashMap<String, SharedFlow<ChatState>>()
+    private val shared = HashMap<String, Shared>()
 
     /** The sources of the facts, in the order [Sources] reads them. */
     private val sources: List<StateFlow<*>> = listOf(
@@ -230,16 +229,34 @@ internal class ChatStates(private val core: NodeCore) {
             emit(ChatState(chatId = chatId, gone = true))
             return@flow
         }
-        emitAll(sharedChat(chatId).transformWhile { emit(it); !it.gone })
+        val entry = synchronized(lock) {
+            // A shared flow no one collects is stopping: its replay may be a value from before the last change.
+            shared[chatId]?.takeIf { it.users > 0 } ?: Shared(sharedChat(chatId)).also { shared[chatId] = it }
+        }.apply { users++ }
+        try {
+            emitAll(entry.flow.transformWhile { emit(it); !it.gone })
+        } finally {
+            synchronized(lock) { entry.users-- }
+        }
     }
 
-    private fun sharedChat(chatId: String): SharedFlow<ChatState> = shared.getOrPut(chatId) {
+    /**
+     * A chat's flow while someone collects it, and how many do (under [lock]). A new collector
+     * joins it only while [users] is above zero; otherwise it gets a new one, built from the inputs'
+     * current values (task 16: a refused `Submit` gave its text back as the draft, and the next
+     * reader got the draft from before, replayed by a flow whose upstream was stopping).
+     */
+    private class Shared(val flow: SharedFlow<ChatState>) {
+        var users = 0
+    }
+
+    private fun sharedChat(chatId: String): SharedFlow<ChatState> {
         val inputs: List<Flow<*>> = listOf(
-            built, projector.chats, platform.sessions.messages(chatId), core.chatIntents.drafts, core.submitIntents.staged,
+            built, projector.projected, platform.sessions.messages(chatId), core.chatIntents.drafts, core.submitIntents.staged,
             core.pickLimitIntents.views, core.pickLimitIntents.stops, core.engineIntents.skills, core.engineIntents.commands,
             core.engineIntents.usage, core.engineIntents.engines,
         )
-        combine(inputs) { stateOf(chatId, it.toList()) }
+        return combine(inputs) { stateOf(chatId, it.toList()) }
             .distinctUntilChanged()
             .shareIn(core.scope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), replay = 1)
     }
@@ -277,8 +294,8 @@ internal class ChatStates(private val core: NodeCore) {
             since.keys.retainAll(facts.keys)
             val waiting = sources.runs.values.mapNotNull { it.pendingApproval?.requestId }.toSet()
             cards.keys.retainAll(waiting)
+            shared.keys.retainAll(facts.keys)
         }
-        shared.keys.retainAll(facts.keys)
         return facts
     }
 
@@ -373,13 +390,15 @@ internal class ChatStates(private val core: NodeCore) {
         ChatState(chatId = chatId, loading = true, composer = ComposerState(canSubmit = false, blocked = ComposerBlock.LOADING))
 
     private fun item(turn: QueuedTurn, facts: ChatFacts): QueuedItem =
-        turn.toItem(held = queueHoldOf(facts) != null) { path -> core.refs.refOf(turn.sessionId, File(path)) }
+        turn.toItem(held = queueHoldOf(facts) != null) { path -> core.refs.attachmentOf(turn.sessionId, File(path)) }
 
     private fun stateOf(chatId: String, values: List<Any?>): ChatState {
         val b = values[0] as Built
         // A chat the store has and the facts do not have yet (just made) is loading; one the store no longer has is gone.
         val facts = b.facts[chatId] ?: return if (core.chatExists(chatId)) loading(chatId) else ChatState(chatId = chatId, gone = true)
-        @Suppress("UNCHECKED_CAST") val list = values[1] as List<ChatSummary>
+        // The list's entry only when the list was built from these very facts: a list a step behind would show an old status.
+        val projected = values[1] as ChatListProjector.Projected
+        val list = if (projected.facts === b.facts) projected.chats else emptyList()
         @Suppress("UNCHECKED_CAST") val messages = values[2] as List<ChatMessage>
         @Suppress("UNCHECKED_CAST") val drafts = values[3] as Map<String, Draft>
         @Suppress("UNCHECKED_CAST") val staged = values[4] as Map<String, List<FileRef>>
@@ -398,7 +417,7 @@ internal class ChatStates(private val core: NodeCore) {
             chatId = chatId,
             loading = facts.loading,
             summary = list.firstOrNull { it.id == chatId } ?: summaryOf(facts, statusOf(facts, null), TitleView.of(session)),
-            messages = messages.map { message -> message.toView(message.id in steered) { core.refs.refOf(chatId, File(it)) } },
+            messages = messages.map { message -> message.toView(message.id in steered) { core.refs.attachmentOf(chatId, File(it)) } },
             run = runViewOf(facts, stop?.let(core.pickLimitIntents::failureOf)),
             composer = composerOf(facts),
             selection = ModelSelection(

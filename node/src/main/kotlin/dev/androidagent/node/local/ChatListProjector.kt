@@ -26,8 +26,10 @@ import dev.androidagent.node.ChatStatus
 import dev.androidagent.node.ChatSummary
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
@@ -44,7 +46,7 @@ import kotlinx.coroutines.flow.stateIn
  * in it, the UI orders its pinned section by `pinOrder`. Chats with the same activity keep the
  * newest created first, then their ids.
  *
- * State: [cache], [last] and [built] are written only inside the one `map` of [chats], which runs its calls
+ * State: [cache], [last], [built] and [pairs] are written only inside the one `map` of [chats], which runs its calls
  * one after another, so they need no lock.
  */
 internal class ChatListProjector(scope: CoroutineScope, facts: Flow<Map<String, ChatFacts>>) {
@@ -58,7 +60,20 @@ internal class ChatListProjector(scope: CoroutineScope, facts: Flow<Map<String, 
     var built: Int = 0
         private set
 
-    val chats: StateFlow<List<ChatSummary>> = facts.map(::project).stateIn(scope, SharingStarted.Eagerly, emptyList())
+    /** A value of [chats] with the facts it was built from. */
+    class Projected(val facts: Map<String, ChatFacts>, val chats: List<ChatSummary>)
+
+    private val pairs = MutableStateFlow(Projected(emptyMap(), emptyList()))
+
+    /**
+     * Each value of [chats] with the facts it was built from, set in the same step as [chats]: a
+     * reader that needs a chat's facts and its summary (`ChatState`) never pairs new facts with
+     * an old summary (task 16).
+     */
+    val projected: StateFlow<Projected> = pairs.asStateFlow()
+
+    val chats: StateFlow<List<ChatSummary>> =
+        facts.map { all -> project(all).also { pairs.value = Projected(all, it) } }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     private fun project(all: Map<String, ChatFacts>): List<ChatSummary> {
         val keys = all.mapValues { (_, facts) -> keyOf(facts) }

@@ -24,11 +24,8 @@ package dev.androidagent.node.local
 import dev.androidagent.node.conformance.StopConformance
 import dev.androidagent.node.conformance.NodeHarness
 import kotlinx.coroutines.test.TestScope
-import org.junit.Rule
 
 /** The stop suite against [LocalMikeNode] (task 11). */
 class LocalStopConformanceTest : StopConformance() {
-    @get:Rule val notBuiltYet = waitsForOtherTasks()
-
     override fun harness(scope: TestScope): NodeHarness = consentedHarness(scope, temp)
 }

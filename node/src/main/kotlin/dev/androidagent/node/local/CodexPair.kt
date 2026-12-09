@@ -61,7 +61,10 @@ import java.io.File
  *
  * The token is given before every call that may start the chat engine, not once: a chat server
  * that ended and started again holds no token, and must never fall back to the user's own login.
- * `ensureExternalAuth` skips a token the running server already holds.
+ * `ensureExternalAuth` skips a token the running server already holds. The chat engine is built
+ * with `EngineProfile(externalAuthOnly = true)`: a chat server that ends between the supply and the
+ * call, and is started again inside the call, is given the last token before any thread or turn
+ * request, and a server with no token refuses them (`CodexEngine.NO_EXTERNAL_TOKEN`).
  *
  * State: none of its own. [lock] orders the account engine's connect, the supply and the chat
  * engine's connect, so two callers never interleave them, and keeps [accountChanged] out of them.

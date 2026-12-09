@@ -356,6 +356,48 @@ class SubmitIntentsTest : SubmitNodeTest() {
     }
 
     @Test
+    fun `a project folder deleted since the last intent is noticed at Submit - NOT_READY and no turn`() = runTest {
+        val h = harness()
+        val project = temp.newFolder("פרויקט שימחק")
+        val chatId = h.chatOn(EngineKind.CODEX, "folder-gone")
+        h.store.update(chatId) { it.copy(folder = project.canonicalPath) }
+        h.quiet()
+        assertNull(h.chat(chatId).composer.blocked)
+
+        // Deleted outside Mike, with no intent about this chat between: Submit itself looks.
+        assertTrue(project.delete())
+        val refused = h.refused(Submit(id(), chatId, "Hello"))
+        assertEquals(RefusalCode.NOT_READY, refused.code)
+        val chat = h.chat(chatId)
+        assertTrue(chat.summary!!.folder!!.missing)
+        assertEquals(dev.androidagent.node.ComposerBlock.FOLDER_MISSING, chat.composer.blocked)
+        h.quiet()
+        assertTrue(h.codex.turns.isEmpty())
+        assertTrue(h.codex.opened.isEmpty())
+    }
+
+    @Test
+    fun `a message's attachments carry their sha256, also after a restart`() = runTest {
+        val h = harness()
+        val chatId = h.chatOn(EngineKind.CODEX, "hashed")
+        h.accepted(StageFiles(id(), chatId, listOf(notes().absolutePath)))
+        val staged = h.chat(chatId).staged.single()
+        val expected = java.security.MessageDigest.getInstance("SHA-256").digest("Buy milk".toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        assertEquals(expected, staged.sha256)
+
+        h.accepted(Submit(id(), chatId, "Read my notes"))
+        h.quiet()
+        val sent = h.chat(chatId).user("Read my notes")!!.attachments.single()
+        assertEquals(expected, sent.sha256)
+        assertEquals(staged.copy(sha256 = null), sent.copy(sha256 = null))
+
+        h.restart()
+        h.quiet()
+        assertEquals(expected, h.chat(chatId).user("Read my notes")!!.attachments.single().sha256)
+    }
+
+    @Test
     fun `no consent - NOT_ALLOWED`() = runTest {
         val h = harness(consent = false)
         val chatId = h.chatOn(EngineKind.CODEX, "no-consent")

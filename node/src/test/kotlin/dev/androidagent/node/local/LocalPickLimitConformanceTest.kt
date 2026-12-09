@@ -22,11 +22,8 @@ package dev.androidagent.node.local
 import dev.androidagent.node.conformance.NodeHarness
 import dev.androidagent.node.conformance.PickLimitConformance
 import kotlinx.coroutines.test.TestScope
-import org.junit.Rule
 
 /** The pick and limit suite against [LocalMikeNode] (task 12). */
 class LocalPickLimitConformanceTest : PickLimitConformance() {
-    @get:Rule val notBuiltYet = waitsForOtherTasks()
-
     override fun harness(scope: TestScope): NodeHarness = consentedHarness(scope, temp)
 }

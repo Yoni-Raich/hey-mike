@@ -92,9 +92,6 @@ import dev.androidagent.node.UnstageFile
 import dev.androidagent.node.WithdrawConsent
 import dev.androidagent.node.WriteMemoryProfile
 
-/** What an intent no handler took answered while the groups were built; only test support still names it. */
-internal const val NOT_BUILT = "Not built yet."
-
 /**
  * Where each intent goes, after the gate's checks (`IntentGate`). The `when` names every intent
  * and has no `else`, so a new intent does not compile until someone gives it a group.

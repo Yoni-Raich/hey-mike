@@ -30,10 +30,7 @@ import dev.androidagent.node.Submit
 import dev.androidagent.node.conformance.NodeHarness
 import dev.androidagent.node.testkit.ScriptedRun
 import kotlinx.coroutines.test.TestScope
-import org.junit.AssumptionViolatedException
 import org.junit.rules.TemporaryFolder
-import org.junit.rules.TestRule
-import org.junit.runners.model.Statement
 import java.io.File
 
 /**
@@ -46,23 +43,6 @@ internal fun consentedHarness(scope: TestScope, temp: TemporaryFolder): NodeHarn
     val data = File(root, "צומת data").apply { mkdirs() }
     File(data, "settings.json").writeText("""{"consentVersion":1,"consentAt":0}""", Charsets.UTF_8)
     return LocalNodeHarness(scope, root)
-}
-
-/**
- * Reports a suite test that fails only on an intent another task has not built yet (the node
- * answers it "Not built yet.") as skipped, not passed: task 16 lists them.
- */
-internal fun waitsForOtherTasks(): TestRule = TestRule { base, _ ->
-    object : Statement() {
-        override fun evaluate() {
-            try {
-                base.evaluate()
-            } catch (e: AssertionError) {
-                if (e.message?.contains(NOT_BUILT) == true) throw AssumptionViolatedException("Needs an intent of another task: ${e.message}")
-                throw e
-            }
-        }
-    }
 }
 
 /** What the tests of task 11 share, on top of task 10's: start a run, queue a turn, read a chat's replies. */

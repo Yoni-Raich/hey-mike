@@ -39,8 +39,6 @@ import org.junit.runners.model.Statement
  * the user sent without a change to core, which task 11 may not make.
  */
 class LocalCardConformanceTest : CardConformance() {
-    @get:Rule val notBuiltYet = waitsForOtherTasks()
-
     @get:Rule val waitsForCore = TestRule { base, description ->
         if (description.methodName !in WAITS_FOR_CORE) {
             base

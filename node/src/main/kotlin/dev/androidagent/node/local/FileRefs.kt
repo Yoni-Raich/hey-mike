@@ -64,6 +64,34 @@ class FileRefs(private val sessions: SessionStore, private val folderOf: (chatId
         return null
     }
 
+    /**
+     * [file] as an attachment of a message or a queued turn of [chatId]: [refOf] with its sha256,
+     * which the contract asks of every file attached to a message (task 16). The hash is read once
+     * per file, size and time of change, and kept in a small cache, since a chat's state is built
+     * again and again. A file that cannot be read keeps no hash.
+     */
+    fun attachmentOf(chatId: String, file: File): FileRef? {
+        val ref = refOf(chatId, file) ?: return null
+        return ref.copy(sha256 = hashOf(file))
+    }
+
+    private class Hashed(val size: Long, val changed: Long, val sha256: String)
+
+    /** Each hashed file by its canonical path, the latest [HASHES_KEPT]; guarded by itself. */
+    private val hashes = object : LinkedHashMap<String, Hashed>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Hashed>?): Boolean = size > HASHES_KEPT
+    }
+
+    private fun hashOf(file: File): String? {
+        val key = runCatching { file.canonicalPath }.getOrNull() ?: return null
+        val size = file.length()
+        val changed = file.lastModified()
+        synchronized(hashes) { hashes[key] }?.let { if (it.size == size && it.changed == changed) return it.sha256 }
+        val hash = runCatching { file.inputStream().use { StagedFiles.hashOf(it, null) } }.getOrNull() ?: return null
+        synchronized(hashes) { hashes[key] = Hashed(size, changed, hash) }
+        return hash
+    }
+
     /** [path] as shown in an approval card: relative to a root of the chat, or null when it is outside both. */
     fun shown(chatId: String, path: String): String? {
         val file = runCatching { File(path) }.getOrNull()?.takeIf { it.isAbsolute } ?: return null
@@ -110,6 +138,8 @@ class FileRefs(private val sessions: SessionStore, private val folderOf: (chatId
     }.getOrDefault(false)
 
     companion object {
+        /** How many file hashes [attachmentOf] keeps. */
+        private const val HASHES_KEPT = 1_000
         private val RESERVED = setOf('<', '>', ':', '"', '|', '?', '*')
         private val DEVICES: Set<String> = buildSet {
             addAll(listOf("CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"))
