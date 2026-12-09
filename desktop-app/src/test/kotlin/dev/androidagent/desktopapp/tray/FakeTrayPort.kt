@@ -28,7 +28,10 @@ class FakeTrayPort(override var supported: Boolean = true) : TrayPort {
 
     val messages = mutableListOf<Message>()
     var shown = 0
-    var removed = false
+    @Volatile var removed = false
+    /** The thread that called [remove] last. */
+    @Volatile var removedOn: Thread? = null
+    var lastImage: BufferedImage? = null
     var lastTooltip: String? = null
     var lastEntries: List<TrayEntry> = emptyList()
     override var onClick: () -> Unit = {}
@@ -36,6 +39,7 @@ class FakeTrayPort(override var supported: Boolean = true) : TrayPort {
 
     override fun show(image: BufferedImage, tooltip: String, entries: List<TrayEntry>) {
         shown++
+        lastImage = image
         lastTooltip = tooltip
         lastEntries = entries
     }
@@ -46,6 +50,7 @@ class FakeTrayPort(override var supported: Boolean = true) : TrayPort {
 
     override fun remove() {
         removed = true
+        removedOn = Thread.currentThread()
     }
 
     override fun iconSizePx(): Int = 16

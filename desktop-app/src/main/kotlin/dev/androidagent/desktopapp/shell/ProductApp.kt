@@ -20,6 +20,7 @@
 
 package dev.androidagent.desktopapp.shell
 
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.window.application
 import dev.androidagent.desktop.app.AppState
 import dev.androidagent.desktop.app.AwtPlatform
@@ -46,6 +47,7 @@ import dev.androidagent.desktopapp.update.MsiInstall
 import dev.androidagent.desktopapp.update.UpdateSchedule
 import dev.androidagent.desktopapp.windows.ClaudeTerminalSignIn
 import dev.androidagent.desktopapp.windows.PowerShell
+import dev.androidagent.desktopapp.windows.StartWithWindows
 import dev.androidagent.desktopapp.windows.WinApi
 import dev.androidagent.desktopapp.windows.WindowsSystemLook
 import dev.androidagent.desktopapp.windows.WindowsUserRegistry
@@ -75,7 +77,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The app: `main` after the self-check. [run] goes through the start in this order (ruling 19 for the failures):
@@ -362,6 +366,10 @@ class ProductSession internal constructor(
     @Volatile private var schedule: UpdateSchedule? = null
 
     private val quitFlow = QuitFlow(env.control, ui, shell::bringToFront)
+    private val closeButton = CloseButton(
+        FileTrayNoticeFlag(folders.trayNotice), { env.strings(ui.prefs) }, parts.tray, hide = shell::hide,
+        trayShown = { parts.tray.supported && tray != null },
+    )
     private var tray: TrayBinding? = null
     private var attention: AttentionDriver? = null
     private var tasks: StartupTasks? = null
@@ -416,15 +424,32 @@ class ProductSession internal constructor(
             newId = env.newId,
         )
         tasks = startup
+        // The tray's icon follows the taskbar's theme, and its menu the language, between states too.
+        scope.launch { parts.lightTaskbar.collect { tray?.refresh() } }
+        scope.launch { snapshotFlow { env.strings(ui.prefs).language }.distinctUntilChanged().collect { tray?.refresh() } }
+        // Start with Windows: at start and at each change of the preference, only from an installed launcher.
+        if (AppFolders.launcher() != null) {
+            val sync = StartWithWindowsSync(StartWithWindows(WindowsUserRegistry(), AppFolders::launcher), log)
+            scope.launch {
+                snapshotFlow { ui.prefs.startWithWindows }.distinctUntilChanged().collect { want ->
+                    withContext(Dispatchers.IO) { sync.apply(want) }
+                }
+            }
+        }
         holder.current.collectLatest { node -> node.state.collect(::onState) }
     }
+
+    /** Notifications are paused from the tray now. */
+    private fun paused(): Boolean = parts.notifier?.pausedUntil?.let { env.clock() < it } == true
 
     /** One node state, on the UI thread. */
     internal fun onState(state: NodeState) {
         tasks?.onState(state)
         if (state.phase != NodePhase.READY) return
         if (state.consent.accepted) schedule?.start()
-        val binding = tray ?: TrayBinding(parts.tray, parts.lightTaskbar, env::strings, ShellTrayActions(this), deps.extraTrayEntries).also {
+        val binding = tray ?: TrayBinding(
+            parts.tray, parts.lightTaskbar, env::strings, ShellTrayActions(this), deps.extraTrayEntries, paused = ::paused,
+        ).also {
             tray = it
             lifecycle.onStop("tray") { it.close() }
         }
@@ -435,18 +460,15 @@ class ProductSession internal constructor(
             inFront = shell::inFront,
             prefs = { ui.prefs.notifications },
             clock = env.clock,
+            paused = ::paused,
         ).also { attention = it }
         binding.update(state, ui)
         driver.onState(state)
-        // Task E12: the start-with-Windows reconcile goes here.
     }
 
     /** The window's close button, on the UI thread. */
     fun closeRequested(state: NodeState) {
-        when (CloseRules.onClose(ui.prefs, parts.tray.supported, noticeShown = false)) {
-            CloseAction.QUIT -> quitFlow.requestQuit(state)
-            CloseAction.HIDE, CloseAction.HIDE_WITH_NOTICE -> shell.hide()
-        }
+        closeButton.onClose(ui.prefs) { quitFlow.requestQuit(state) }
     }
 
     internal fun requestQuit() = quitFlow.requestQuit(holder.current.value.state.value)
@@ -475,7 +497,7 @@ class ProductSession internal constructor(
     }
 }
 
-/** The tray's entries acted out on the window (task E12 binds them to the menu). UI thread. */
+/** The tray's entries acted out on the window ([TrayBinding] calls them on the UI thread). */
 private class ShellTrayActions(private val session: ProductSession) : TrayActions {
     private val shell get() = session.shell
     private val ui get() = session.ui

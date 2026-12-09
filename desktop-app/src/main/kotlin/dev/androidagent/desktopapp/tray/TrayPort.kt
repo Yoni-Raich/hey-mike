@@ -58,9 +58,13 @@ interface TrayPort {
 }
 
 /**
- * The AWT tray: SystemTray and TrayIcon, a native PopupMenu. Every AWT call runs on the event thread. The callbacks
- * [onClick] (on the clicks scheduler's thread) and [onMessageClick] / menu actions (on the event thread) may be set
- * at any time.
+ * The AWT tray: SystemTray and TrayIcon, a native PopupMenu. [show] and [message] run on the event thread (they wait
+ * for it when called elsewhere). [remove] never waits on the event thread: it is a step of the shutdown, which runs
+ * while the event thread may be blocked in `Lifecycle.stop`; it takes the icon away on the calling thread
+ * (`SystemTray.remove` is synchronized in AWT) and no later [show] adds it again. The callbacks [onClick] (on the
+ * clicks scheduler's thread) and [onMessageClick] / menu actions (on the event thread) may be set at any time.
+ *
+ * State: [icon], [popup] and [removed] are guarded by [lock]; no lock is held while a callback runs.
  */
 class AwtTray(private val clicks: TrayClicks = TrayClicks()) : TrayPort {
     override val supported: Boolean by lazy { !GraphicsEnvironment.isHeadless() && SystemTray.isSupported() }
@@ -68,54 +72,59 @@ class AwtTray(private val clicks: TrayClicks = TrayClicks()) : TrayPort {
     @Volatile override var onClick: () -> Unit = {}
     @Volatile override var onMessageClick: () -> Unit = {}
 
-    // Touched on the event thread only.
+    private val lock = Any()
     private var icon: TrayIcon? = null
     private var popup: PopupMenu? = null
+    private var removed = false
 
     override fun show(image: BufferedImage, tooltip: String, entries: List<TrayEntry>) {
         if (!supported) return
-        onEdt {
-            val existing = icon
-            val menu = popup ?: PopupMenu().also { popup = it }
-            menu.removeAll()
-            for (entry in entries) {
-                if (entry.separatorBefore) menu.addSeparator()
-                val item = MenuItem(entry.text)
-                item.isEnabled = entry.enabled
-                item.addActionListener { entry.action() }
-                menu.add(item)
-            }
-            val text = tooltip.take(MAX_TOOLTIP)
-            if (existing != null) {
-                existing.image = image
-                existing.toolTip = text
-                return@onEdt
-            }
-            val created = TrayIcon(image, text, menu)
-            created.isImageAutoSize = true
-            created.addActionListener { onMessageClick() }
-            created.addMouseListener(object : MouseAdapter() {
-                override fun mouseClicked(event: MouseEvent) {
-                    if (event.button == MouseEvent.BUTTON1) clicks.click { onClick() }
-                }
-            })
-            SystemTray.getSystemTray().add(created)
-            icon = created
+        onEdt { synchronized(lock) { showLocked(image, tooltip, entries) } }
+    }
+
+    private fun showLocked(image: BufferedImage, tooltip: String, entries: List<TrayEntry>) {
+        if (removed) return
+        val existing = icon
+        val menu = popup ?: PopupMenu().also { popup = it }
+        menu.removeAll()
+        for (entry in entries) {
+            if (entry.separatorBefore) menu.addSeparator()
+            val item = MenuItem(entry.text)
+            item.isEnabled = entry.enabled
+            item.addActionListener { entry.action() }
+            menu.add(item)
         }
+        val text = tooltip.take(MAX_TOOLTIP)
+        if (existing != null) {
+            existing.image = image
+            existing.toolTip = text
+            return
+        }
+        val created = TrayIcon(image, text, menu)
+        created.isImageAutoSize = true
+        created.addActionListener { onMessageClick() }
+        created.addMouseListener(object : MouseAdapter() {
+            override fun mouseClicked(event: MouseEvent) {
+                if (event.button == MouseEvent.BUTTON1) clicks.click { onClick() }
+            }
+        })
+        SystemTray.getSystemTray().add(created)
+        icon = created
     }
 
     override fun message(title: String, body: String) {
         if (!supported) return
-        onEdt { icon?.displayMessage(title, body, TrayIcon.MessageType.NONE) }
+        onEdt { synchronized(lock) { icon }?.displayMessage(title, body, TrayIcon.MessageType.NONE) }
     }
 
     override fun remove() {
         if (!supported) return
-        onEdt {
-            icon?.let { SystemTray.getSystemTray().remove(it) }
-            icon = null
+        val gone = synchronized(lock) {
+            removed = true
             popup = null
-        }
+            icon.also { icon = null }
+        } ?: return
+        runCatching { SystemTray.getSystemTray().remove(gone) }
     }
 
     override fun iconSizePx(): Int {

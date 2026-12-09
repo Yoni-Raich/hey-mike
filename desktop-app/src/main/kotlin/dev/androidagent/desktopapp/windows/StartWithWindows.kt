@@ -27,6 +27,9 @@ import java.io.File
  * does not run from an installed launcher.
  */
 class StartWithWindows(private val registry: UserRegistry, private val launcher: () -> File?) {
+    /** Mike runs from an installed launcher, so there is a program for the value to name. */
+    val installed: Boolean get() = launcher() != null
+
     /** The value exists and names this launcher (letter case ignored). False when anything cannot be read. */
     fun isOn(): Boolean {
         val exe = launcher() ?: return false

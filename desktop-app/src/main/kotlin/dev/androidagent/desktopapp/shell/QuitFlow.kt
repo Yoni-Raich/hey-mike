@@ -18,21 +18,30 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
+
 package dev.androidagent.desktopapp.shell
 
 import dev.androidagent.desktop.app.AppState
+import dev.androidagent.desktop.app.QuitDialog
+import dev.androidagent.desktop.app.Surface
 import dev.androidagent.desktop.env.AppControl
 import dev.androidagent.node.NodeState
 
 /**
- * Quit from the tray or the close button (DESIGN §7): with no chat working, `control.quit()` at once; else the window
- * comes up with plan 2D's quit dialog. Task E12 fills the second branch; until then every request quits at once.
+ * Quit from the tray or the close button (DESIGN §7): with no chat working (a helper counts), `control.quit()` at
+ * once; else the window comes up with plan 2D's quit dialog, which offers `Command.QUIT` once the node took StopAll
+ * (the window then calls `control.quit()`). Nothing here stops a chat or builds a dialog.
  *
  * @param showWindow brings the window up and to the front.
  */
 class QuitFlow(private val control: AppControl, private val ui: AppState, private val showWindow: () -> Unit) {
     /** Called on the UI thread. */
     fun requestQuit(state: NodeState) {
-        control.quit()
+        if (state.chats.none { it.inProgress }) {
+            control.quit()
+            return
+        }
+        showWindow()
+        ui.open(Surface.Dialog(QuitDialog))
     }
 }
