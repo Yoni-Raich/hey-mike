@@ -20,15 +20,23 @@
 
 package dev.androidagent.desktopapp
 
+import dev.androidagent.desktopapp.shell.ErrorBox
 import dev.androidagent.desktopapp.shell.ProductApp
 import kotlin.system.exitProcess
 
 /**
  * The program's entry point. `--self-check <file>` checks the runtime with no window and exits 0
- * when every check passed, 1 otherwise; anything else starts the app. Task E11 replaces the body.
+ * when every check passed, 1 otherwise; anything else starts the app ([ProductApp.run]). Arguments
+ * Mike cannot use (a relative `--root`, an option with no value) are the start's message box and exit 2.
  */
 fun main(args: Array<String>) {
-    val launch = LaunchArgs.parse(args)
+    val launch = try {
+        LaunchArgs.parse(args)
+    } catch (e: IllegalArgumentException) {
+        val strings = ErrorBox.systemStrings()
+        ErrorBox.show(strings.cannotStartTitle, strings.rootProblem(e.message.orEmpty()), strings)
+        exitProcess(2)
+    }
     val selfCheck = launch.selfCheck
     if (selfCheck != null) {
         // Before any AWT class loads: the check draws off screen and must never open a window.
