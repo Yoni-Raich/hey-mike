@@ -21,40 +21,34 @@
 
 package dev.androidagent.desktop.status
 
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import dev.androidagent.desktop.app.AppState
 import dev.androidagent.desktop.app.NodeClient
-import dev.androidagent.desktop.env.AppEnvironment
-import dev.androidagent.desktop.app.ShellTags
-import dev.androidagent.desktop.app.SlotStub
 import dev.androidagent.desktop.app.Surface
-import dev.androidagent.desktop.app.SurfaceStub
-import dev.androidagent.desktop.theme.MikeDimens
+import dev.androidagent.desktop.env.AppEnvironment
 import dev.androidagent.node.ChatState
 import dev.androidagent.node.NodeState
 
 /*
- * The slots of this group (task A7). Each signature is fixed: the shell calls it, and a phase-B
- * task fills the body but never changes the parameters. `act` in the brief is the three
- * parameters `client`, `ui`, `env`; a body that needs the shared actions makes
- * `AppActions(client, ui, env)`. Until filled, a body draws a labelled stub box (`SlotStub`).
+ * The slots of this group (task A7, filled by task B2). Each signature is fixed: the shell calls
+ * it. A slot reads the node through its parameters, sends through `client.perform` with a fresh
+ * `env.newId()`, and keeps what is only on the screen in `AppState`.
  */
 
 /** The foot of the list (DESIGN §4.1): account and usage, Settings, the update pill. Below [dev.androidagent.desktop.list.ChatList]. */
 @Composable
 fun ListFooter(node: NodeState, client: NodeClient, ui: AppState, env: AppEnvironment, modifier: Modifier = Modifier) {
-    SlotStub("ListFooter", StatusTags.listFooter, modifier.fillMaxWidth().height(MikeDimens.listFooter))
+    Footer(node, client, ui, env, modifier)
 }
 
-/** The usage popover ([Surface.UsagePopover]) through the overlay layer. Called whenever a surface is open; draws only its own. */
+/** The usage popover ([Surface.UsagePopover]) and the restart dialog through the overlay layer. Called whenever a surface is open; draws only its own. */
 @Composable
 fun StatusSurfaces(node: NodeState, client: NodeClient, ui: AppState, env: AppEnvironment, modifier: Modifier = Modifier) {
-    if (ui.surface == Surface.UsagePopover) {
-        SurfaceStub("StatusSurfaces", StatusTags.statusSurfaces, ShellTags.list, ui::closeSurface, modifier)
+    val open = ui.surface
+    when {
+        open == Surface.UsagePopover -> UsagePopover(node, client, ui, env)
+        open is Surface.Dialog && open.kind == RestartForUpdateDialog -> RestartDialog(node, client, ui, env)
     }
 }
 
@@ -64,17 +58,17 @@ fun StatusSurfaces(node: NodeState, client: NodeClient, ui: AppState, env: AppEn
  */
 @Composable
 fun NodePhaseScreen(node: NodeState, client: NodeClient, ui: AppState, env: AppEnvironment, modifier: Modifier = Modifier) {
-    SlotStub("NodePhaseScreen", StatusTags.nodePhaseScreen, modifier.fillMaxSize())
+    PhaseScreen(node, client, ui, env, modifier)
 }
 
 /** The chat area when no pane is open (DESIGN §8, W10). */
 @Composable
 fun NoChatScreen(node: NodeState, client: NodeClient, ui: AppState, env: AppEnvironment, modifier: Modifier = Modifier) {
-    SlotStub("NoChatScreen", StatusTags.noChatScreen, modifier.fillMaxSize())
+    NoChat(node, client, ui, env, modifier)
 }
 
 /** A notice in the pane above the messages when [chat]'s engine cannot run it (signed out, runtime missing). Draws nothing when all is well. */
 @Composable
 fun EngineNotice(node: NodeState, chat: ChatState, client: NodeClient, ui: AppState, env: AppEnvironment, modifier: Modifier = Modifier) {
-    SlotStub("EngineNotice", StatusTags.engineNotice(chat.chatId), modifier.fillMaxWidth().height(MikeDimens.chip))
+    EngineNoticeBlock(node, chat, client, env, modifier)
 }

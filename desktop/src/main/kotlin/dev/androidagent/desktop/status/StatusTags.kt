@@ -41,4 +41,73 @@ object StatusTags {
 
     /** The root of the [EngineNotice] of [chatId]. */
     fun engineNotice(chatId: String): String = "status:engineNotice:$chatId"
+
+    // The footer.
+
+    /** The account and usage button of the footer; the usage popover is anchored to it. */
+    const val footerAccount = "status:footerAccount"
+
+    /** The footer's second line: the usage text, `Signed out`, or `Usage not read yet`. */
+    const val footerUsage = "status:footerUsage"
+
+    /** The refresh button shown while no usage is read. */
+    const val footerRefresh = "status:footerRefresh"
+
+    /** The Settings gear. */
+    const val footerSettings = "status:footerSettings"
+
+    /** The update pill above the footer, in any phase that shows one. */
+    const val updatePill = "status:updatePill"
+
+    // The usage popover and the restart dialog.
+
+    /** The usage popover. */
+    const val usagePopover = "status:usagePopover"
+
+    /** The block of [engine] (its enum name) in the usage popover. */
+    fun usageEngine(engine: String): String = "status:usageEngine:$engine"
+
+    /** The Refresh button of the block of [engine]. */
+    fun usageRefresh(engine: String): String = "status:usageRefresh:$engine"
+
+    /** The row of the saved Codex account [accountId]. */
+    fun usageAccount(accountId: String): String = "status:usageAccount:$accountId"
+
+    /** The dialog `Restart to update?`. */
+    const val restartDialog = "status:restartDialog"
+
+    // The node's phases and no chat open.
+
+    /** The row of [engine] (its enum name) on the starting screen. */
+    fun phaseEngine(engine: String): String = "status:phaseEngine:$engine"
+
+    /** The node's problem text on the failed screen. */
+    const val phaseProblem = "status:phaseProblem"
+
+    /** `Copy details` on the failed screen. */
+    const val phaseCopy = "status:phaseCopy"
+
+    /** The link `2 chats need you.` of the no-chat screen. */
+    const val noChatNeedsLink = "status:noChatNeedsLink"
+
+    /** `New chat` and `Open folder` of the no-chat screen. */
+    const val noChatNewChat = "status:noChatNewChat"
+    const val noChatOpenFolder = "status:noChatOpenFolder"
+
+    // The engine notice of a chat.
+
+    /** The notice's first line, its sentence. */
+    fun noticeText(chatId: String): String = "status:noticeText:$chatId"
+
+    /** The node's own message in a runtime-error notice. */
+    fun noticeMessage(chatId: String): String = "status:noticeMessage:$chatId"
+
+    /** `Sign in`. */
+    fun noticeSignIn(chatId: String): String = "status:noticeSignIn:$chatId"
+
+    /** `Use Claude for this chat` (or Codex, for a Claude chat). */
+    fun noticeUseOther(chatId: String): String = "status:noticeUseOther:$chatId"
+
+    /** `Download again`. */
+    fun noticeDownload(chatId: String): String = "status:noticeDownload:$chatId"
 }
