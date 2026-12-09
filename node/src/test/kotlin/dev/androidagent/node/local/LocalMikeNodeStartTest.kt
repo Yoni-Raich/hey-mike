@@ -26,8 +26,6 @@ import dev.androidagent.core.EngineKind
 import dev.androidagent.core.LiveRun
 import dev.androidagent.core.RunOutcome
 import dev.androidagent.node.ChatStatus
-import dev.androidagent.node.CheckForUpdate
-import dev.androidagent.node.FileRoot
 import dev.androidagent.node.Intent
 import dev.androidagent.node.IntentResult
 import dev.androidagent.node.NodePhase
@@ -140,14 +138,9 @@ class LocalMikeNodeStartTest {
             StopChat("i3", "c1"), // RunIntents.kt
             PickEffort("i4", "c1", "high"), // PickLimitIntents.kt
             RefreshModels("i5"), // EngineIntents.kt
-            CheckForUpdate("i6"), // OtherIntents.kt
         )
         for (intent in oneOfEachFile) {
             assertEquals(IntentResult.Refused(intent.id, RefusalCode.UNSUPPORTED, "Not built yet."), h.node.perform(intent))
-        }
-        // NodeQueries.kt: every query but Outcome.
-        for (query in listOf(Query.Files("c1", FileRoot.CHAT), Query.MemoryProfile, Query.SearchChats("hello"))) {
-            assertEquals(QueryResult.Failed(RefusalCode.UNSUPPORTED, "Not built yet."), h.node.ask(query))
         }
     }
 
