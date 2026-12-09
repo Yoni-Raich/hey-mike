@@ -42,7 +42,6 @@ import dev.androidagent.node.Submit
 import dev.androidagent.node.UnstageFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.yield
 import java.io.File
 import java.util.UUID
 
@@ -88,18 +87,8 @@ internal class SubmitIntents(private val core: NodeCore) {
     /** Called once by `LocalMikeNode.close`, before the node's scope ends. */
     suspend fun close() = Unit
 
-    /**
-     * The intent's answer, given once the node's projections show what it changed: a UI that
-     * reads the chat right after the answer sees the message, the queued turn or the staged file.
-     */
-    suspend fun perform(intent: Intent, origin: Origin): IntentResult = handle(intent, origin).also { shown() }
-
-    private suspend fun shown() {
-        repeat(MAX_WAIT_TURNS) {
-            if (core.states.caughtUp()) return
-            yield()
-        }
-    }
+    /** The intent's answer; the node gives it once its projections show what it changed (`NodeCore`). */
+    suspend fun perform(intent: Intent, origin: Origin): IntentResult = handle(intent, origin)
 
     private suspend fun handle(intent: Intent, origin: Origin): IntentResult = when (intent) {
         is Submit -> submit(intent, origin).also { if (it is IntentResult.Refused) restoreDraft(intent) }
@@ -345,10 +334,5 @@ internal class SubmitIntents(private val core: NodeCore) {
             "Context: $context",
         ).joinToString(" · ")
         core.platform.sessions.append(ChatMessage(UUID.randomUUID().toString(), chatId, MessageRole.NOTE, text, core.clock()))
-    }
-
-    private companion object {
-        /** How often an answer yields for the projections before it is given anyway. */
-        const val MAX_WAIT_TURNS = 10_000
     }
 }

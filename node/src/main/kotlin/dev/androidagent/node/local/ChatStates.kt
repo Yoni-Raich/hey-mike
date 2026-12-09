@@ -70,6 +70,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -146,10 +147,15 @@ internal class ChatStates(private val core: NodeCore) {
     @Volatile
     private var failed = false
 
+    /** For tests: runs before each build of the facts, so a test can make the projection slow, or stuck. */
+    @Volatile
+    internal var beforeBuild: suspend () -> Unit = {}
+
     /** Start the projections; the first `NodeState` they build is READY. */
     fun start() {
         core.scope.launch {
             combine(sources) { it.toList() }.collect { values ->
+                beforeBuild()
                 built.value = Built(buildFacts(values), sourcesOf(values).turns, values)
             }
         }
@@ -183,6 +189,18 @@ internal class ChatStates(private val core: NodeCore) {
         if (projectorSaw !== b.facts) return false
         val node = nodeFrom ?: return false
         return node == nodeSources.map { it.value }
+    }
+
+    /**
+     * Wait until [caughtUp], letting the node's other work run, at most [MAX_SHOW_TURNS] turns. False
+     * when the bound ran out first: a stuck projection must not hang the intent that waits on it.
+     */
+    suspend fun shown(): Boolean {
+        repeat(MAX_SHOW_TURNS) {
+            if (caughtUp()) return true
+            yield()
+        }
+        return caughtUp()
     }
 
     /** The facts of [chatId] read from the sources now; null when the chat does not exist. For handlers. */
@@ -393,4 +411,8 @@ internal class ChatStates(private val core: NodeCore) {
         )
     }
 
+    internal companion object {
+        /** Turns [shown] lets the projections take before an answer is given anyway. */
+        const val MAX_SHOW_TURNS = 10_000
+    }
 }

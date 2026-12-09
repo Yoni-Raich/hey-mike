@@ -45,7 +45,6 @@ import dev.androidagent.node.SetPlanMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.yield
 import java.io.File
 import java.util.UUID
 
@@ -135,19 +134,7 @@ internal class ChatIntents(private val core: NodeCore) {
 
     suspend fun perform(intent: Intent, origin: Origin): IntentResult {
         if (intent is ChatIntent) refreshFolder(intent.chatId)
-        return handle(intent, origin).also { shown() }
-    }
-
-    /**
-     * Wait, a bounded number of turns, until the projections show what the handler changed, so a
-     * UI that reads the state right after `Accepted` sees it (the conformance suites do). This
-     * belongs in the gate for every group; it is here until task 16 moves it.
-     */
-    private suspend fun shown() {
-        repeat(MAX_SHOW_TURNS) {
-            if (core.states.caughtUp()) return
-            yield()
-        }
+        return handle(intent, origin)
     }
 
     private suspend fun handle(intent: Intent, origin: Origin): IntentResult {
@@ -445,8 +432,5 @@ internal class ChatIntents(private val core: NodeCore) {
 
         /** Random ids drawn before a create gives up; a clash is already one in 2^122. */
         const val ID_ATTEMPTS = 3
-
-        /** Turns [shown] gives the projections before it answers anyway. */
-        const val MAX_SHOW_TURNS = 10_000
     }
 }

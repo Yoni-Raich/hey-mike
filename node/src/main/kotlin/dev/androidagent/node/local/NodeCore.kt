@@ -46,6 +46,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.logging.Logger
 
 /**
  * Everything the handlers share. Built once, in [LocalMikeNode], on the node's own [scope].
@@ -195,9 +196,17 @@ internal class NodeCore(val platform: NodePlatform, val scope: CoroutineScope) {
 
     private fun recentFolders(): List<RecentFolder> = settings.state.value.recentFolders.map { it.toView() }
 
+    /**
+     * One intent, in the gate. Its answer is given only once the node's projections show what the
+     * handler changed, so a UI that reads the state right after the answer sees it; this holds for
+     * every group. The wait is bounded ([ChatStates.shown]): after the bound the answer is given
+     * anyway and the node logs that its state lagged.
+     */
     private suspend fun handle(intent: dev.androidagent.node.Intent, origin: Origin): IntentResult {
         if (!started.await()) return IntentResult.Refused(intent.id, RefusalCode.NOT_READY, START_FAILED)
-        return dispatch(intent, origin)
+        val result = dispatch(intent, origin)
+        if (!states.shown()) LOG.warning("The state did not show ${intent::class.simpleName} in time; it was answered anyway.")
+        return result
     }
 
     /**
@@ -252,6 +261,7 @@ internal class NodeCore(val platform: NodePlatform, val scope: CoroutineScope) {
     }
 
     internal companion object {
+        private val LOG: Logger = Logger.getLogger("dev.androidagent.node")
         const val CLOSED_WHILE_RUNNING = "Mike closed while this ran."
         const val KEY_LOST = "Mike could not read its permission key, so every chat asks before it acts. " +
             "Set a chat's permission again to give it full access."
