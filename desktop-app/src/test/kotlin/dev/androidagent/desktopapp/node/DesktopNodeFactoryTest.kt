@@ -92,6 +92,7 @@ class DesktopNodeFactoryTest {
     @Test fun `dataRoot is paths_node and the store is opened there`() {
         val built = build()
         assertEquals(setup.paths.node, built.platform.dataRoot)
+        assertEquals(setup.paths.node, built.platform.storeRoot)
         assertSame(built.store, built.platform.sessions)
         assertSame(built.store, built.platform.meta)
         assertSame(hosts, built.hosts)

@@ -92,6 +92,8 @@ class DesktopNodeFactory(
                 updater = updater,
                 defaults = NodeSettings(nodeName = defaultName),
                 clock = clock,
+                // The store's own folder: its database and each chat's private folder (`JvmSessionStore(paths.node)`).
+                storeRoot = paths.node,
             )
             return DesktopPlatform(platform, store, hosts)
         } catch (failure: Throwable) {
