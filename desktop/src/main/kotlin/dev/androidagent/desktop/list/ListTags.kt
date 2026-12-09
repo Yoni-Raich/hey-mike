@@ -33,6 +33,57 @@ object ListTags {
     /** The root of what [ListSurfaces] draws. */
     const val listSurfaces = "list:surfaces"
 
-    /** The row of [chatId]. */
+    /** The row of [chatId]; also the anchor of its row menu. */
     fun chatRow(chatId: String): String = "chatRow:$chatId"
+
+    /** The title of the row of [chatId] (its text, or the field while it is renamed). */
+    fun title(chatId: String): String = "list:title:$chatId"
+
+    /** The second line of the row of [chatId]. */
+    fun line(chatId: String): String = "list:line:$chatId"
+
+    /** The trailing time of the row of [chatId]. */
+    fun time(chatId: String): String = "list:time:$chatId"
+
+    /** The `Resume` of a held row. */
+    fun resume(chatId: String): String = "list:resume:$chatId"
+
+    /** The folder chip, or the `Folder missing` mark, of the row of [chatId]. */
+    fun folder(chatId: String): String = "list:folder:$chatId"
+
+    /** The line that stands for a title still being made. */
+    fun titlePending(chatId: String): String = "list:titlePending:$chatId"
+
+    /** The rename field of the row being renamed. */
+    const val renameField = "list:rename"
+
+    /** The hover buttons of the row of [chatId]. */
+    fun pinButton(chatId: String): String = "list:pin:$chatId"
+    fun moreButton(chatId: String): String = "list:more:$chatId"
+
+    /** The header: new chat, the list menu button (the anchor of the list menu), the search button. */
+    const val newChat = "list:newChat"
+    const val listMenuButton = "list:menuButton"
+    const val search = "list:search"
+
+    /** The filter chips; the projects chip anchors the projects menu. */
+    const val filterAll = "list:filter:all"
+    const val filterProjects = "list:filter:projects"
+    const val filterPinned = "list:filter:pinned"
+
+    /** "2 more need you in other filters". */
+    const val moreNeedYou = "list:moreNeedYou"
+
+    /** The header of the section [key] (see `SectionKey.id`). */
+    fun section(key: String): String = "list:section:$key"
+
+    /** The menus: the row menu, the list menu, the projects menu; items are `<menu>:item:<i>`. */
+    const val rowMenu = "list:rowMenu"
+    const val listMenu = "list:listMenu"
+    const val projectsMenu = "list:projectsMenu"
+
+    /** The empty list and its two buttons. */
+    const val empty = "list:empty"
+    const val emptyNewChat = "list:empty:newChat"
+    const val emptyOpenFolder = "list:empty:openFolder"
 }

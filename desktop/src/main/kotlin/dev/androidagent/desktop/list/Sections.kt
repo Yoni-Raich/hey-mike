@@ -1,0 +1,217 @@
+/*
+ * Hey Mike - an on-device Android AI agent.
+ * Copyright (C) 2025-2026 Yoni Raich
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ *
+ * This file is part of Hey Mike, which is dual-licensed. You may use it under
+ * the terms of the GNU Affero General Public License, version 3, as published
+ * by the Free Software Foundation, or under a commercial license from the
+ * copyright holder. See LICENSE, LICENSE-COMMERCIAL.md and NOTICE.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License
+ * for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+
+
+package dev.androidagent.desktop.list
+
+import dev.androidagent.node.ChatSummary
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+/** Which chats the list shows: the filter chips (DESIGN §4.1). */
+sealed interface ListFilter {
+    /** Every chat. */
+    data object All : ListFilter
+
+    /** Pinned chats. */
+    data object Pinned : ListFilter
+
+    /** The chats of the project folder at [path]; a null [path] is the general chats (no folder). */
+    data class Project(val path: String?) : ListFilter
+
+    /** Whether [chat] passes this filter. Helpers pass with their parent: call it on top-level chats. */
+    fun accepts(chat: ChatSummary): Boolean = when (this) {
+        All -> true
+        Pinned -> chat.pinned
+        is Project -> chat.folder?.path == path
+    }
+}
+
+/** What a section of the list is. Its words come from the strings; a folder's from the node. */
+sealed interface SectionKey {
+    /** A stable id, for the section header's tag. */
+    val id: String
+
+    data object NeedsYou : SectionKey { override val id = "needsYou" }
+    data object Working : SectionKey { override val id = "working" }
+    data object Pinned : SectionKey { override val id = "pinned" }
+    data object Today : SectionKey { override val id = "today" }
+    data object Yesterday : SectionKey { override val id = "yesterday" }
+    data object ThisWeek : SectionKey { override val id = "thisWeek" }
+    data object Earlier : SectionKey { override val id = "earlier" }
+
+    /** One project folder, grouping by project; [name] is the node's. */
+    data class Folder(val path: String, val name: String) : SectionKey { override val id = "folder:$path" }
+
+    /** The chats with no folder, grouping by project: `General chats`, last. */
+    data object General : SectionKey { override val id = "general" }
+}
+
+/** One row of the list: a chat, and its depth (0, or 1 for a helper nested under its parent). */
+data class ListRow(val chat: ChatSummary, val depth: Int = 0)
+
+/** One section: its [key] and its [rows], helpers right after their parent. */
+data class ListSection(val key: SectionKey, val rows: List<ListRow>) {
+    /** The number shown beside the header: top-level chats only, as the window title counts them. */
+    val count: Int get() = rows.count { it.depth == 0 }
+}
+
+/**
+ * The sections of the list, in the design's order (DESIGN §4.1): Needs you (oldest request
+ * first), Working (most recently started first), Pinned (by `pinOrder`), then Today, Yesterday,
+ * This week and Earlier (latest activity first), each split at local midnight of [zone] on the
+ * day of [now]. With [byProject], the time sections become one section per folder (the folder
+ * with the latest activity first) and `General chats` last; Needs you, Working and Pinned stay on
+ * top.
+ *
+ * - Each chat appears once: the first section that takes it wins, so a need wins over a pin.
+ * - A section is decided by `needsYou`, `inProgress` and `pinned` only, never by `status`: the
+ *   node decides the first two (constraints).
+ * - Empty sections are not in the result.
+ * - [filter] keeps the top-level chats it accepts, in every section; see [needsOutside] for the
+ *   needy chats it hides.
+ * - A helper (`parentChatId` set) is never a row of its own: with [showHelpers], or when its
+ *   parent is in [expanded], it follows its parent at depth 1, oldest first. Its need is already
+ *   on its parent (`ChatSummary.fromHelper`). A helper whose parent is not in [chats] is listed as
+ *   a top-level chat, so nothing the node holds goes missing.
+ *
+ * Pure: the same arguments give the same sections.
+ */
+fun sections(
+    chats: List<ChatSummary>,
+    now: Long,
+    zone: ZoneId,
+    filter: ListFilter,
+    byProject: Boolean,
+    showHelpers: Boolean,
+    expanded: Set<String> = emptySet(),
+): List<ListSection> {
+    val ids = chats.mapTo(HashSet()) { it.id }
+    val helpers = chats.filter { it.parentChatId != null && it.parentChatId in ids }
+        .groupBy { it.parentChatId!! }
+        .mapValues { (_, list) -> list.sortedWith(compareBy<ChatSummary>({ it.createdAt }, { it.id })) }
+    val top = chats.filter { it.parentChatId == null || it.parentChatId !in ids }.filter(filter::accepts)
+
+    val needs = top.filter { it.needsYou }.sortedWith(compareBy<ChatSummary>({ it.statusSince ?: it.lastActivityAt }, { it.id }))
+    val working = top.filter { !it.needsYou && it.inProgress }
+        .sortedWith(compareByDescending<ChatSummary> { it.statusSince ?: it.lastActivityAt }.thenBy { it.id })
+    val pinned = top.filter { !it.needsYou && !it.inProgress && it.pinned }.sortedWith(compareBy<ChatSummary>({ it.pinOrder }, { it.id }))
+    val rest = top.filter { !it.needsYou && !it.inProgress && !it.pinned }
+        .sortedWith(compareByDescending<ChatSummary> { it.lastActivityAt }.thenBy { it.id })
+
+    fun rows(list: List<ChatSummary>): List<ListRow> = list.flatMap { chat ->
+        val nested = if (showHelpers || chat.id in expanded) helpers[chat.id].orEmpty().map { ListRow(it, depth = 1) } else emptyList()
+        listOf(ListRow(chat)) + nested
+    }
+
+    val result = mutableListOf<ListSection>()
+    fun add(key: SectionKey, list: List<ChatSummary>) {
+        if (list.isNotEmpty()) result += ListSection(key, rows(list))
+    }
+    add(SectionKey.NeedsYou, needs)
+    add(SectionKey.Working, working)
+    add(SectionKey.Pinned, pinned)
+    if (byProject) {
+        // `rest` is newest first, so a folder's first chat is its latest: folders in that order.
+        val byFolder = rest.filter { it.folder != null }.groupBy { it.folder!!.path }
+        for ((path, list) in byFolder) add(SectionKey.Folder(path, list.first().folder!!.name), list)
+        add(SectionKey.General, rest.filter { it.folder == null })
+    } else {
+        val today = day(now, zone)
+        val byDay = rest.groupBy { timeSection(day(it.lastActivityAt, zone), today) }
+        for (key in listOf(SectionKey.Today, SectionKey.Yesterday, SectionKey.ThisWeek, SectionKey.Earlier)) add(key, byDay[key].orEmpty())
+    }
+    return result
+}
+
+/**
+ * How many top-level chats need the user but are hidden by [filter]: the note under the chips,
+ * `2 more need you in other filters` (DESIGN §4.1). 0 for [ListFilter.All].
+ */
+fun needsOutside(chats: List<ChatSummary>, filter: ListFilter): Int {
+    val ids = chats.mapTo(HashSet()) { it.id }
+    return chats.count { (it.parentChatId == null || it.parentChatId !in ids) && it.needsYou && !filter.accepts(it) }
+}
+
+/** The chats of [sections] in the order drawn, helpers included, for the keyboard. */
+fun List<ListSection>.rowIds(): List<String> = flatMap { section -> section.rows.map { it.chat.id } }
+
+/**
+ * Where a row stands: its section and its index there. [holdInPlace] puts a row back where it
+ * stood, so the row under the pointer or with the focus never moves (DESIGN §4.1, Movement).
+ */
+data class RowPlace(val key: SectionKey, val index: Int)
+
+/** The place of each row of [this], by chat id. */
+fun List<ListSection>.places(): Map<String, RowPlace> = buildMap {
+    for (section in this@places) section.rows.forEachIndexed { i, row -> put(row.chat.id, RowPlace(section.key, i)) }
+}
+
+/**
+ * [sections] with the row of [chatId] moved back to [place] (its section and index there, the
+ * section made again if it is gone, the index kept inside the section), when it now stands
+ * elsewhere. Every other row stays where [sections] put it. The result is [sections] itself when
+ * the row is not listed, or already in place.
+ */
+fun holdInPlace(sections: List<ListSection>, chatId: String, place: RowPlace?): List<ListSection> {
+    if (place == null) return sections
+    val now = sections.places()[chatId] ?: return sections
+    if (now == place) return sections
+    val row = sections.first { it.key == now.key }.rows[now.index]
+    // Its helpers go with it.
+    val moving = listOf(row) + sections.first { it.key == now.key }.rows.drop(now.index + 1).takeWhile { it.depth > row.depth }
+    val without = sections.map { s -> if (s.key == now.key) s.copy(rows = s.rows - moving.toSet()) else s }
+    val target = without.indexOfFirst { it.key == place.key }
+    val result = without.toMutableList()
+    if (target >= 0) {
+        val rows = result[target].rows.toMutableList()
+        rows.addAll(place.index.coerceIn(0, rows.size), moving)
+        result[target] = result[target].copy(rows = rows)
+    } else {
+        // The section is gone: it comes back where the row's old section stood among the others.
+        val order = sectionOrder(place.key)
+        val at = result.indexOfFirst { sectionOrder(it.key) > order }.let { if (it < 0) result.size else it }
+        result.add(at, ListSection(place.key, moving))
+    }
+    return result.filter { it.rows.isNotEmpty() }
+}
+
+private fun sectionOrder(key: SectionKey): Int = when (key) {
+    SectionKey.NeedsYou -> 0
+    SectionKey.Working -> 1
+    SectionKey.Pinned -> 2
+    SectionKey.Today -> 3
+    SectionKey.Yesterday -> 4
+    SectionKey.ThisWeek -> 5
+    SectionKey.Earlier -> 6
+    is SectionKey.Folder -> 3
+    SectionKey.General -> 7
+}
+
+private fun day(millis: Long, zone: ZoneId): LocalDate = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
+
+/** The phone's `ChatDayGroups` rule: today (or later), yesterday, the six days before, earlier. */
+private fun timeSection(day: LocalDate, today: LocalDate): SectionKey = when {
+    !day.isBefore(today) -> SectionKey.Today
+    day == today.minusDays(1) -> SectionKey.Yesterday
+    day.isAfter(today.minusDays(7)) -> SectionKey.ThisWeek
+    else -> SectionKey.Earlier
+}
