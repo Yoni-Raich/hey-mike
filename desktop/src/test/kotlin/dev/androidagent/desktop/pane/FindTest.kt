@@ -22,14 +22,17 @@
 package dev.androidagent.desktop.pane
 
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
-import dev.androidagent.desktop.app.ShellTags
 import dev.androidagent.desktop.components.isFocused
+import dev.androidagent.desktop.composer.ComposerTags
+import dev.androidagent.desktop.messages.MessagesTags
 import dev.androidagent.desktop.text.Language
 import dev.androidagent.node.ChatMessageView
 import dev.androidagent.node.MessageRole
@@ -157,12 +160,27 @@ class FindTest {
         node.setChat(SampleIds.IDLE) { it.copy(messages = listOf(message("m0", "plan"))) }
         ui.openChat(SampleIds.IDLE)
         advance(0)
-        assertTrue("the pane has the focus", compose.onNodeWithTag(ShellTags.pane(0)).isFocused())
+        // Focus rule 2 (DESIGN §6): opening a chat puts the focus in its composer.
+        assertTrue("the composer of the pane has the focus", compose.onNodeWithTag(ComposerTags.field(0)).isFocused())
         press(Key.F, ctrl = true)
         assertTrue(compose.onNodeWithTag(PaneTags.findField(0)).isFocused())
         press(Key.Escape)
         assertNull(ui.panes[0].find)
         assertFalse(compose.onAllNodesWithTag(PaneTags.findBar(0)).fetchSemanticsNodes().isNotEmpty())
-        assertTrue("the focus is back on the pane", compose.onNodeWithTag(ShellTags.pane(0)).isFocused())
+        assertTrue("the focus is back in the composer", compose.onNodeWithTag(ComposerTags.field(0)).isFocused())
+    }
+
+    @Test
+    fun `Esc gives the focus back to the pane when the pane itself held it`() = paneTest {
+        node.setChat(SampleIds.IDLE) { it.copy(messages = listOf(message("m0", "plan"))) }
+        ui.openChat(SampleIds.IDLE)
+        advance(0)
+        compose.onNodeWithTag(MessagesTags.list(0)).performSemanticsAction(SemanticsActions.RequestFocus)
+        advance(0)
+        assertTrue(compose.onNodeWithTag(MessagesTags.list(0)).isFocused())
+        press(Key.F, ctrl = true)
+        assertTrue(compose.onNodeWithTag(PaneTags.findField(0)).isFocused())
+        press(Key.Escape)
+        assertTrue("the focus is back where it was", compose.onNodeWithTag(MessagesTags.list(0)).isFocused())
     }
 }
