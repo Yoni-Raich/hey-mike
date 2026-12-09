@@ -58,6 +58,8 @@ import java.util.concurrent.ConcurrentHashMap
  *   to each thread of that engine Mike knows, marked uncertain, so it ends no other engine's run.
  * - `connect(kind, …)` and `account(kind, …)` go to that engine. A kind with no engine fails with
  *   "<Engine> is not available on this computer."
+ * - A turn's `images` may hold every file the user attached (task 10): an engine is given only
+ *   the images ([onlyImages]); the node named the other files in the prompt.
  * - Catalogs and sign-in belong to one engine: callers ask it through [engineOf]. Called here,
  *   with no kind, the catalog calls answer every engine's models and no skill or command, and a
  *   sign-in fails.
@@ -115,26 +117,26 @@ internal class NodeEngineRouter(
     override suspend fun threadName(threadId: String): String? = forThread(threadId).threadName(threadId)
 
     override suspend fun startTurn(threadId: String, prompt: String, images: List<File>): String =
-        forThread(threadId).startTurn(threadId, prompt, images)
+        forThread(threadId).startTurn(threadId, prompt, images.onlyImages())
 
     override suspend fun startTurn(threadId: String, prompt: String, images: List<File>, reasoningEffort: String?): String =
-        forThread(threadId).startTurn(threadId, prompt, images, reasoningEffort)
+        forThread(threadId).startTurn(threadId, prompt, images.onlyImages(), reasoningEffort)
 
     override suspend fun startTurn(threadId: String, prompt: String, images: List<File>, reasoningEffort: String?, skill: AgentSkill?): String =
-        forThread(threadId).startTurn(threadId, prompt, images, reasoningEffort, skill)
+        forThread(threadId).startTurn(threadId, prompt, images.onlyImages(), reasoningEffort, skill)
 
     override suspend fun startTurn(
         threadId: String, prompt: String, images: List<File>, reasoningEffort: String?, skill: AgentSkill?, adbStatus: AdbStatus,
-    ): String = forThread(threadId).startTurn(threadId, prompt, images, reasoningEffort, skill, adbStatus)
+    ): String = forThread(threadId).startTurn(threadId, prompt, images.onlyImages(), reasoningEffort, skill, adbStatus)
 
     override suspend fun startTurn(
         threadId: String, prompt: String, images: List<File>, reasoningEffort: String?, skill: AgentSkill?, capabilities: DeviceCapabilities,
-    ): String = forThread(threadId).startTurn(threadId, prompt, images, reasoningEffort, skill, capabilities)
+    ): String = forThread(threadId).startTurn(threadId, prompt, images.onlyImages(), reasoningEffort, skill, capabilities)
 
     override suspend fun startTurn(
         threadId: String, prompt: String, images: List<File>, reasoningEffort: String?, skill: AgentSkill?,
         capabilities: DeviceCapabilities, planModel: String?,
-    ): String = forThread(threadId).startTurn(threadId, prompt, images, reasoningEffort, skill, capabilities, planModel)
+    ): String = forThread(threadId).startTurn(threadId, prompt, images.onlyImages(), reasoningEffort, skill, capabilities, planModel)
 
     override suspend fun compact(threadId: String): CompactResult? = forThread(threadId).compact(threadId)
     override suspend fun seedHistory(threadId: String, turns: List<HandoffTurn>): Boolean = forThread(threadId).seedHistory(threadId, turns)

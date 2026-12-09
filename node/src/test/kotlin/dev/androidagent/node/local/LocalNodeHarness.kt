@@ -21,6 +21,7 @@
 
 package dev.androidagent.node.local
 
+import dev.androidagent.core.AgentEngine
 import dev.androidagent.core.ChatMessage
 import dev.androidagent.core.ChatMeta
 import dev.androidagent.core.ChatMetaStore
@@ -72,6 +73,8 @@ internal class LocalNodeHarness(
     private val test: TestScope,
     val root: File,
     var secrets: SecretBox = FakeSecretBox(),
+    /** What the node is given for each fake engine; a test may put a wrapper around it. */
+    private val wrap: (FakeAgentEngine) -> AgentEngine = { it },
 ) : NodeHarness {
     private val work = test.workScope()
     val storeRoot = File(root, "צומת node")
@@ -156,7 +159,7 @@ internal class LocalNodeHarness(
     }
 
     private fun ready(engine: FakeAgentEngine) =
-        NodeEngine(engine, MutableStateFlow(RuntimeStatus(RuntimePhase.READY, "Ready")), prepare = {})
+        NodeEngine(wrap(engine), MutableStateFlow(RuntimeStatus(RuntimePhase.READY, "Ready")), prepare = {})
 }
 
 /**
