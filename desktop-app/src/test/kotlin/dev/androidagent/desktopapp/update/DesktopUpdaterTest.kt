@@ -55,7 +55,8 @@ class DesktopUpdaterTest {
     private val current = AppVersion("0.17.0-dev.codex171-1232", 1232, "0.17.1232")
     private lateinit var server: ReleaseServer
     private lateinit var folder: File
-    private val installs: MutableList<File> = Collections.synchronizedList(mutableListOf())
+    /** Each install callback: the file and the hash it was given. */
+    private val installs: MutableList<Pair<File, String>> = Collections.synchronizedList(mutableListOf())
     /** Released at the end of every test, so a route that waits on it never outlives the test. */
     private val gate = CountDownLatch(1)
 
@@ -73,7 +74,7 @@ class DesktopUpdaterTest {
     private val localOnly: (URI) -> Boolean = { it.scheme == "http" && it.host == "127.0.0.1" && it.port == server.port }
 
     private fun updater(scope: CoroutineScope, latest: String = server.url("/latest"), trusted: (URI) -> Boolean = localOnly) =
-        DesktopUpdater(current, folder, scope, { installs += it }, latest, trusted, DesktopUpdater.httpClient())
+        DesktopUpdater(current, folder, scope, { msi, sha256 -> installs += msi to sha256 }, latest, trusted, DesktopUpdater.httpClient())
 
     private fun TestScope.ready(msi: ByteArray = msiBytes()): Pair<DesktopUpdater, File> {
         val name = server.release("0.18.0", msi)
@@ -190,7 +191,7 @@ class DesktopUpdaterTest {
         assertEquals(AppUpdate(UpdatePhase.FAILED, message = "The update did not match its checksum."), updater.state.value)
         assertEquals(emptyList<String>(), files())
         updater.install()
-        assertEquals(emptyList<File>(), installs)
+        assertEquals(emptyList<Pair<File, String>>(), installs)
     }
 
     @Test
@@ -328,13 +329,14 @@ class DesktopUpdaterTest {
     }
 
     @Test
-    fun `install from READY calls install with the file once`() = runTest {
-        val (updater, file) = ready()
+    fun `install from READY calls install with the file and its verified hash once`() = runTest {
+        val msi = msiBytes()
+        val (updater, file) = ready(msi)
         updater.check()
         updater.download()
         assertEquals(UpdatePhase.READY, updater.state.value.phase)
         updater.install()
-        assertEquals(listOf(file), installs)
+        assertEquals(listOf(file to sha256(msi)), installs)
         assertEquals(AppUpdate(UpdatePhase.READY, version = "0.18.0"), updater.state.value)
     }
 
@@ -343,7 +345,7 @@ class DesktopUpdaterTest {
         server.release("0.18.0", msiBytes())
         var calls = 0
         val updater = DesktopUpdater(
-            current, folder, backgroundScope, { calls++; throw IllegalStateException("no PowerShell") },
+            current, folder, backgroundScope, { _, _ -> calls++; throw IllegalStateException("no PowerShell") },
             server.url("/latest"), localOnly, DesktopUpdater.httpClient(),
         )
         updater.check()
@@ -363,7 +365,7 @@ class DesktopUpdaterTest {
         updater.download()
         file.writeBytes(msiBytes(5))
         updater.install()
-        assertEquals(emptyList<File>(), installs)
+        assertEquals(emptyList<Pair<File, String>>(), installs)
         assertEquals(AppUpdate(UpdatePhase.FAILED, message = "The update did not match its checksum."), updater.state.value)
         assertFalse(file.exists())
     }
@@ -395,7 +397,7 @@ class DesktopUpdaterTest {
         assertEquals(UpdatePhase.AVAILABLE, updater.state.value.phase)
         updater.install()
         assertEquals(UpdatePhase.AVAILABLE, updater.state.value.phase)
-        assertEquals(emptyList<File>(), installs)
+        assertEquals(emptyList<Pair<File, String>>(), installs)
         assertEquals(listOf("/latest", "/latest", "/latest"), server.requests)
     }
 
@@ -477,8 +479,8 @@ class DesktopUpdaterTest {
         assertEquals(java.net.http.HttpClient.Redirect.NEVER, client.followRedirects())
         val redirecting = java.net.http.HttpClient.newBuilder().followRedirects(java.net.http.HttpClient.Redirect.NORMAL).build()
         assertThrows(IllegalArgumentException::class.java) {
-            DesktopUpdater(current, folder, CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined), {}, server.url("/latest"), localOnly, redirecting)
+            DesktopUpdater(current, folder, CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined), { _, _ -> }, server.url("/latest"), localOnly, redirecting)
         }
-        assertNotNull(DesktopUpdater(current, folder, CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)) {})
+        assertNotNull(DesktopUpdater(current, folder, CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)) { _, _ -> })
     }
 }

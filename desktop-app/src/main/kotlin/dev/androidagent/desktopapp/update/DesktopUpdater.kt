@@ -64,7 +64,8 @@ import java.util.concurrent.atomic.AtomicLong
  *   size the release states, and must end at that size. Only when the digest matches is the `.part` moved to its final
  *   name in one step; on any failure the `.part` is deleted, so no file under the final name was ever unchecked.
  * - [install] hashes the file again right before it hands it to the install callback, so a file changed on disk since
- *   the download is deleted, not installed.
+ *   the download is deleted, not installed. The callback gets the digest the release's `.sha256` named (the one the
+ *   file was checked against), for the install script's own last check.
  *
  * One operation at a time: [check], [download] and [install] each try to take [busy] and do nothing when they cannot
  * (a check during a download is ignored). The work runs in [scope] and releases [busy] when it ends there, so a caller
@@ -74,12 +75,13 @@ class DesktopUpdater internal constructor(
     private val current: AppVersion,
     private val folder: File,
     private val scope: CoroutineScope,
-    private val install: (msi: File) -> Unit,
+    /** Called with the checked installer and the digest the release's `.sha256` named, which the file matched. */
+    private val install: (msi: File, sha256: String) -> Unit,
     private val latestUrl: String,
     private val trusted: (java.net.URI) -> Boolean,
     private val http: java.net.http.HttpClient,
 ) : NodeUpdater {
-    constructor(current: AppVersion, folder: File /* <root>\updates */, scope: CoroutineScope, install: (File) -> Unit) :
+    constructor(current: AppVersion, folder: File /* <root>\updates */, scope: CoroutineScope, install: (msi: File, sha256: String) -> Unit) :
         this(current, folder, scope, install, GitHubReleases.LATEST, GitHubReleases::isTrusted, httpClient())
 
     init {
@@ -187,7 +189,9 @@ class DesktopUpdater internal constructor(
             }
             when (actual) {
                 file.sha256 -> try {
-                    install(file.file)
+                    // The digest of the release's `.sha256`, checked at download and again just now; never one
+                    // computed from the file alone.
+                    install(file.file, file.sha256)
                 } catch (e: Exception) {
                     failure = e
                 }
