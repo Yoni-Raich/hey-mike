@@ -22,6 +22,7 @@ package dev.androidagent.desktopapp.update
 import dev.androidagent.desktopapp.windows.PowerShell
 import dev.androidagent.desktopapp.windows.WinApi
 import java.io.File
+import java.util.Locale
 
 /**
  * The PowerShell script that installs a checked update after Mike has quit (plan ruling 17). It runs through
@@ -32,32 +33,66 @@ import java.io.File
  * path is a single-quoted string made by [PowerShell.quote]; the script expands nothing.
  */
 object MsiInstall {
-    /** Waits for process [pid] to end, runs msiexec /i <msi> /passive /norestart and waits for it, then starts [relaunch] when not null. */
-    fun script(msi: File, pid: Long, relaunch: File?): String {
+    /**
+     * Waits for process [pid] to end, hashes [msi] with `Get-FileHash -Algorithm SHA256` and, only when it equals
+     * [sha256], runs msiexec /i <msi> /passive /norestart and waits for it; then starts [relaunch] when not null, also
+     * after a mismatch or a failed msiexec. The hash is taken right before msiexec starts, so a file changed on disk
+     * after Mike checked it is never installed; what is left is the moment between that hash and msiexec opening it.
+     */
+    fun script(msi: File, pid: Long, relaunch: File?, sha256: String): String = build(
+        msi, pid, relaunch, sha256,
+        program = File(WinApi.systemDirectory(), "msiexec.exe"),
+        arguments = "/i \"${msi.path}\" /passive /norestart",
+        relaunchArguments = "",
+        hidden = false,
+    )
+
+    /**
+     * [script] with its program and arguments open, for a test that runs it with harmless stand-ins: [hidden] adds
+     * `WindowStyle = 'Hidden'` to both starts, and [relaunchArguments] (when not empty) arguments to the relaunch.
+     */
+    internal fun build(
+        msi: File,
+        pid: Long,
+        relaunch: File?,
+        sha256: String,
+        program: File,
+        arguments: String,
+        relaunchArguments: String,
+        hidden: Boolean,
+    ): String {
         require(pid > 0) { "A process id is positive." }
         require(isWindowsAbsolute(msi.path)) { "The installer path is absolute." }
         // msiexec reads its own command line: the path goes inside double quotes, which a Windows file name never holds.
         require('"' !in msi.path) { "The installer path holds a double quote." }
-        val msiexec = File(WinApi.systemDirectory(), "msiexec.exe").path
+        require(HEX64.matches(sha256)) { "The expected SHA-256 is 64 hex digits." }
+        val hide = if (hidden) "\$info.WindowStyle = 'Hidden'; " else ""
         val lines = mutableListOf(
             "try { \$mike = Get-Process -Id $pid -ErrorAction Stop; \$mike.WaitForExit() } catch { }",
-            "try { \$info = New-Object System.Diagnostics.ProcessStartInfo; " +
-                "\$info.FileName = ${PowerShell.quote(msiexec)}; " +
-                "\$info.Arguments = ${PowerShell.quote("/i \"${msi.path}\" /passive /norestart")}; " +
+            "try { if ((Get-FileHash -LiteralPath ${PowerShell.quote(msi.path)} -Algorithm SHA256).Hash -eq " +
+                "'${sha256.lowercase(Locale.ROOT)}') { " +
+                "\$info = New-Object System.Diagnostics.ProcessStartInfo; " +
+                "\$info.FileName = ${PowerShell.quote(program.path)}; " +
+                "\$info.Arguments = ${PowerShell.quote(arguments)}; " +
                 "\$info.UseShellExecute = \$true; " +
-                "\$msiexec = [System.Diagnostics.Process]::Start(\$info); \$msiexec.WaitForExit() } catch { }",
+                hide +
+                "\$msiexec = [System.Diagnostics.Process]::Start(\$info); \$msiexec.WaitForExit() } } catch { }",
         )
         if (relaunch != null) {
             require(isWindowsAbsolute(relaunch.path)) { "The program path is absolute." }
             val folder = relaunch.path.substring(0, relaunch.path.lastIndexOfAny(charArrayOf('\\', '/')))
             lines += "\$again = New-Object System.Diagnostics.ProcessStartInfo; " +
                 "\$again.FileName = ${PowerShell.quote(relaunch.path)}; " +
+                (if (relaunchArguments.isEmpty()) "" else "\$again.Arguments = ${PowerShell.quote(relaunchArguments)}; ") +
                 "\$again.WorkingDirectory = ${PowerShell.quote(folder)}; " +
                 "\$again.UseShellExecute = \$true; " +
+                (if (hidden) "\$again.WindowStyle = 'Hidden'; " else "") +
                 "[void][System.Diagnostics.Process]::Start(\$again)"
         }
         return lines.joinToString("\n")
     }
+
+    private val HEX64 = Regex("^[0-9A-Fa-f]{64}$")
 
     /** `C:\…` or `\\server\…`: a path Windows reads as absolute, checked as text so the rule is the same on every OS. */
     private fun isWindowsAbsolute(path: String): Boolean =

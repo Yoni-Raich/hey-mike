@@ -156,18 +156,31 @@ class GitHubReleasesTest {
 
     @Test
     fun `isTrusted refuses user info, other ports, other schemes and look-alike hosts`() {
-        assertTrue(GitHubReleases.isTrusted(URI("https://api.github.com/repos")))
-        assertTrue(GitHubReleases.isTrusted(URI("https://githubusercontent.com/x")))
-        assertTrue(GitHubReleases.isTrusted(URI("https://release-assets.githubusercontent.com/x")))
-        assertTrue(GitHubReleases.isTrusted(URI("HTTPS://GitHub.COM/x")))
-        assertTrue(GitHubReleases.isTrusted(URI("https://github.com:443/x")))
         for (uri in listOf(
+            "https://api.github.com/repos", "https://github.com/x", "https://objects.githubusercontent.com/x",
+            "https://release-assets.githubusercontent.com/x", "https://github.com:443/x",
+            // Host names compare without letter case, as DNS does: the same host.
+            "HTTPS://GitHub.COM/x", "https://OBJECTS.GitHubUserContent.com/x",
+        )) {
+            assertTrue(uri, GitHubReleases.isTrusted(URI(uri)))
+        }
+        for (uri in listOf(
+            // The list is exact: other hosts under the two domains are refused, user content first.
+            "https://raw.githubusercontent.com/x", "https://evil.githubusercontent.com/x", "https://githubusercontent.com/x",
+            "https://gist.githubusercontent.com/x", "https://uploads.github.com/x", "https://evil.github.com/x",
+            "https://objects.githubusercontent.com.evil.example/x", "https://github.com.evil.example/x",
+            // A trailing dot names the same host in DNS, but not the same string: refused.
+            "https://github.com./x", "https://objects.githubusercontent.com./x",
             "https://github.com@evil.io/x", "https://user@github.com/x", "https://github.com:8443/x",
-            "ftp://github.com/x", "file:///C:/x.msi", "https://evilgithubusercontent.com/x", "https://github.com./x",
+            "ftp://github.com/x", "file:///C:/x.msi", "https://evilgithubusercontent.com/x",
             "https://notgithub.com/x", "https://127.0.0.1/x", "https:/github.com/x", "//github.com/x",
             "https://xn--github-.com/x", "https://github.co/x",
         )) {
             assertFalse(uri, GitHubReleases.isTrusted(URI(uri)))
         }
+        assertEquals(
+            setOf("api.github.com", "github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"),
+            GitHubReleases.TRUSTED_HOSTS,
+        )
     }
 }

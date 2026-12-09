@@ -85,17 +85,30 @@ object GitHubReleases {
     }
 
     /**
-     * https, no user info, the default port, and a host that is `github.com`, `githubusercontent.com` or a name
-     * under one of them (facts §11). Hosts compare without letter case; a trailing dot is not the same host.
+     * https, no user info, the default port, and a host in [TRUSTED_HOSTS]. Hosts compare without letter case, as DNS
+     * does; a trailing dot (`github.com.`) names the same host in DNS but is refused, as is every host not listed.
      */
     fun isTrusted(uri: java.net.URI): Boolean {
         if (!uri.isAbsolute || !uri.scheme.equals("https", ignoreCase = true)) return false
         if (uri.rawUserInfo != null || (uri.port != -1 && uri.port != 443)) return false
         val host = uri.host?.lowercase(Locale.ROOT) ?: return false
-        return TRUSTED_HOSTS.any { host == it || host.endsWith(".$it") }
+        return host in TRUSTED_HOSTS
     }
 
-    private val TRUSTED_HOSTS = listOf("github.com", "githubusercontent.com")
+    /**
+     * Every host Mike's update talks to, exactly. A list, not "any host under github.com or githubusercontent.com":
+     * other hosts under those domains serve content anyone can publish (`raw.githubusercontent.com`,
+     * `gist.githubusercontent.com`), so a suffix rule would let one redirect lead to a stranger's file. The API and
+     * the asset links are on `api.github.com` and `github.com`; a release asset is then served, after GitHub's
+     * redirect, from `objects.githubusercontent.com` or `release-assets.githubusercontent.com`. If GitHub moves its
+     * assets to another host, the update fails closed until this list is changed.
+     */
+    val TRUSTED_HOSTS: Set<String> = setOf(
+        "api.github.com",
+        "github.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+    )
 
     private fun numbers(version: String): IntArray? {
         val match = NUMBERS.matchEntire(version) ?: return null
