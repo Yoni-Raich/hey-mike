@@ -117,6 +117,8 @@ internal class SubmitIntents(private val core: NodeCore) {
         if (skillName != null && core.engineIntents.skills.value[chatId].orEmpty().none { it.name == skillName }) {
             return refused(RefusalCode.INVALID, "This chat has no such skill.")
         }
+        // A project folder deleted outside Mike since the last look is noticed here, before any turn (FOLDER_MISSING).
+        core.chatIntents.refreshFolder(chatId)
         val facts = core.states.factsNow(chatId) ?: return refused(RefusalCode.NOT_FOUND, "This chat does not exist.")
         val composer = composerOf(facts)
         if (!composer.canSubmit) return refused(RefusalCode.NOT_READY, "This chat cannot take a message now.")

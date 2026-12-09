@@ -390,7 +390,7 @@ internal class ChatStates(private val core: NodeCore) {
         ChatState(chatId = chatId, loading = true, composer = ComposerState(canSubmit = false, blocked = ComposerBlock.LOADING))
 
     private fun item(turn: QueuedTurn, facts: ChatFacts): QueuedItem =
-        turn.toItem(held = queueHoldOf(facts) != null) { path -> core.refs.refOf(turn.sessionId, File(path)) }
+        turn.toItem(held = queueHoldOf(facts) != null) { path -> core.refs.attachmentOf(turn.sessionId, File(path)) }
 
     private fun stateOf(chatId: String, values: List<Any?>): ChatState {
         val b = values[0] as Built
@@ -417,7 +417,7 @@ internal class ChatStates(private val core: NodeCore) {
             chatId = chatId,
             loading = facts.loading,
             summary = list.firstOrNull { it.id == chatId } ?: summaryOf(facts, statusOf(facts, null), TitleView.of(session)),
-            messages = messages.map { message -> message.toView(message.id in steered) { core.refs.refOf(chatId, File(it)) } },
+            messages = messages.map { message -> message.toView(message.id in steered) { core.refs.attachmentOf(chatId, File(it)) } },
             run = runViewOf(facts, stop?.let(core.pickLimitIntents::failureOf)),
             composer = composerOf(facts),
             selection = ModelSelection(
