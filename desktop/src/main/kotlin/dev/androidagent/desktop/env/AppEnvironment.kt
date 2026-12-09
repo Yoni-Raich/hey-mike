@@ -45,6 +45,8 @@ class AppEnvironment(
     val notifier: Notifier,
     val prefs: UiPrefsStore,
     val tempDir: File,
+    /** What the product around the UI does for it (quit, logs, diagnostics, a terminal sign-in). */
+    val control: AppControl = AppControl.None,
 )
 
 /** The interface language: the one chosen in [prefs], else the system's. */

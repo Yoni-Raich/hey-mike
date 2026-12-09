@@ -20,6 +20,7 @@
 
 package dev.androidagent.desktop.testing
 
+import dev.androidagent.desktop.env.AppControl
 import dev.androidagent.desktop.env.AppEnvironment
 import dev.androidagent.desktop.env.Notification
 import dev.androidagent.desktop.env.Notifier
@@ -29,6 +30,7 @@ import dev.androidagent.desktop.env.UiPrefs
 import dev.androidagent.desktop.env.UiPrefsStore
 import dev.androidagent.desktop.env.isOpenableLink
 import dev.androidagent.desktop.text.Language
+import dev.androidagent.node.Engine
 import java.io.File
 import java.nio.file.Files
 import java.time.ZoneId
@@ -108,6 +110,51 @@ class RecordingNotifier : Notifier {
     }
 }
 
+/**
+ * An [AppControl] that records what the UI asked of it. [logsFolder], the diagnostics answer and which engines
+ * can sign in in a terminal (and whether opening one works) are set by the test.
+ */
+class RecordingAppControl(
+    @Volatile override var logsFolder: String? = null,
+    @Volatile var diagnostics: String? = null,
+    @Volatile var terminalEngines: Set<Engine> = emptySet(),
+    @Volatile var terminalOpens: Boolean = true,
+) : AppControl {
+    @Volatile
+    var quits = 0
+        private set
+    @Volatile
+    var logsOpened = 0
+        private set
+    @Volatile
+    var diagnosticsWritten = 0
+        private set
+    val terminalsOpened: MutableList<Engine> = java.util.Collections.synchronizedList(mutableListOf())
+
+    @Synchronized
+    override fun quit() {
+        quits++
+    }
+
+    @Synchronized
+    override fun openLogsFolder() {
+        logsOpened++
+    }
+
+    override suspend fun writeDiagnostics(): String? {
+        synchronized(this) { diagnosticsWritten++ }
+        return diagnostics
+    }
+
+    override fun canSignInInTerminal(engine: Engine): Boolean = engine in terminalEngines
+
+    override fun signInInTerminal(engine: Engine): Boolean {
+        if (engine !in terminalEngines) return false
+        terminalsOpened += engine
+        return terminalOpens
+    }
+}
+
 /** A [UiPrefsStore] in memory. [saves] counts the saves. */
 class MemoryPrefsStore(@Volatile var prefs: UiPrefs = UiPrefs()) : UiPrefsStore {
     @Volatile
@@ -136,9 +183,10 @@ fun testEnvironment(
     notifier: Notifier = RecordingNotifier(),
     prefs: UiPrefsStore = MemoryPrefsStore(),
     tempDir: File = Files.createTempDirectory("mike-desktop-test").toFile().also { it.deleteOnExit() },
+    control: AppControl = AppControl.None,
 ): AppEnvironment = AppEnvironment(
     clock = clock, zone = zone, newId = newId,
-    platform = platform, look = look, notifier = notifier, prefs = prefs, tempDir = tempDir,
+    platform = platform, look = look, notifier = notifier, prefs = prefs, tempDir = tempDir, control = control,
 )
 
 /** 2026-12-08 12:00 UTC. */
