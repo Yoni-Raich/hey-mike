@@ -48,4 +48,45 @@ object PaneTags {
 
     /** The Stop button of the pane at [paneIndex]. */
     fun stop(paneIndex: Int): String = "pane:stop:$paneIndex"
+
+    // The header.
+    fun title(paneIndex: Int): String = "pane:title:$paneIndex"
+    fun renameField(paneIndex: Int): String = "pane:renameField:$paneIndex"
+
+    /** The place line; its folder path, a click on which opens the Files tab. */
+    fun place(paneIndex: Int): String = "pane:place:$paneIndex"
+    fun path(paneIndex: Int): String = "pane:path:$paneIndex"
+
+    /** The run pill, and the Esc hint drawn in its place. */
+    fun pill(paneIndex: Int): String = "pane:pill:$paneIndex"
+    fun escHint(paneIndex: Int): String = "pane:escHint:$paneIndex"
+    fun sideButton(paneIndex: Int): String = "pane:sideButton:$paneIndex"
+    fun splitButton(paneIndex: Int): String = "pane:splitButton:$paneIndex"
+
+    /** The ⋯ button, the anchor of the pane menu. */
+    fun menuButton(paneIndex: Int): String = "pane:menuButton:$paneIndex"
+
+    /** The pane menu; its items are `ComponentTags.menuItem(i, menu)`. */
+    const val menu = "pane:menu"
+
+    // The pane's states, by chat.
+    fun loading(chatId: String): String = "pane:loading:$chatId"
+    fun gone(chatId: String): String = "pane:gone:$chatId"
+    fun compacting(chatId: String): String = "pane:compacting:$chatId"
+    fun folderGone(chatId: String): String = "pane:folderGone:$chatId"
+    fun chooseFolder(chatId: String): String = "pane:chooseFolder:$chatId"
+    fun parentBanner(chatId: String): String = "pane:parentBanner:$chatId"
+    fun blank(chatId: String): String = "pane:blank:$chatId"
+
+    /** A helper card in the parent's pane, by `HelperView.id`, and its Stop. */
+    fun helper(helperId: String): String = "pane:helper:$helperId"
+    fun helperStop(helperId: String): String = "pane:helperStop:$helperId"
+
+    // The find bar of the pane at [paneIndex].
+    fun findBar(paneIndex: Int): String = "pane:findBar:$paneIndex"
+    fun findField(paneIndex: Int): String = "pane:findField:$paneIndex"
+    fun findCount(paneIndex: Int): String = "pane:findCount:$paneIndex"
+    fun findPrevious(paneIndex: Int): String = "pane:findPrevious:$paneIndex"
+    fun findNext(paneIndex: Int): String = "pane:findNext:$paneIndex"
+    fun findClose(paneIndex: Int): String = "pane:findClose:$paneIndex"
 }

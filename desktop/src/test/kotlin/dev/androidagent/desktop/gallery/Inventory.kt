@@ -67,7 +67,6 @@ object Inventory {
         // status (B2)
         "status",
         // pane (B4)
-        "pane",
         // messages (B5)
         "messages",
         // dock (B6)
