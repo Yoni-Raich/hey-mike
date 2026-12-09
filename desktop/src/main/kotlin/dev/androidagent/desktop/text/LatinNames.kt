@@ -53,6 +53,7 @@ object LatinNames {
         // dock (B6)
         // composer (B7)
         // chips (B8)
+        "Antigravity",
         // side (B9)
         // firstrun (B10)
         // settings (B11)

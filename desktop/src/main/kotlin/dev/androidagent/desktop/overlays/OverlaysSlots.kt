@@ -25,42 +25,37 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import dev.androidagent.desktop.app.AppState
 import dev.androidagent.desktop.app.NodeClient
-import dev.androidagent.desktop.env.AppEnvironment
-import dev.androidagent.desktop.app.DeleteChatDialog
-import dev.androidagent.desktop.app.QuitDialog
-import dev.androidagent.desktop.app.StopAllDialog
 import dev.androidagent.desktop.app.Surface
-import dev.androidagent.desktop.app.SurfaceStub
+import dev.androidagent.desktop.env.AppEnvironment
 import dev.androidagent.node.NodeState
 
 /*
- * The slots of this group (task A7). Each signature is fixed: the shell calls it, and a phase-B
- * task fills the body but never changes the parameters. `act` in the brief is the three
- * parameters `client`, `ui`, `env`; a body that needs the shared actions makes
- * `AppActions(client, ui, env)`. Until filled, a body draws a labelled stub box (`SlotStub`).
+ * The slots of this group (task B12). Each signature is fixed: the shell calls it. `act` in the
+ * brief is the three parameters `client`, `ui`, `env`.
  */
 
-/** The command palette (DESIGN §4.7), while `ui.surface` is a `Surface.Palette`. The shell calls it only then. */
+/**
+ * The command palette (DESIGN §4.7), while `ui.surface` is a `Surface.Palette`. The shell calls it
+ * only then. Drawn through the overlay layer; [modifier] is not used (the surface places itself).
+ */
 @Composable
 fun Palette(node: NodeState, client: NodeClient, ui: AppState, env: AppEnvironment, modifier: Modifier = Modifier) {
-    SurfaceStub("Palette", OverlaysTags.palette, null, ui::closeSurface, modifier)
+    val palette = ui.surface as? Surface.Palette ?: return
+    PaletteSurface(node, client, ui, env, palette)
 }
 
 /** The keyboard map (F1), while `ui.surface` is `Surface.KeyMapSheet`. The shell calls it only then. */
 @Composable
 fun KeyMapSheet(client: NodeClient, ui: AppState, env: AppEnvironment, modifier: Modifier = Modifier) {
-    SurfaceStub("KeyMapSheet", OverlaysTags.keyMapSheet, null, ui::closeSurface, modifier)
+    if (ui.surface != Surface.KeyMapSheet) return
+    KeyMapSurface(ui)
 }
 
 /**
- * The shell's dialogs (DESIGN §4.8): `DeleteChatDialog`, `StopAllDialog`, `QuitDialog`. Called
- * whenever a surface is open; draws only these kinds. A group that defines its own `DialogKind`
- * draws it in its own `…Surfaces` slot.
+ * The shell's dialogs (DESIGN §4.8): `DeleteChatDialog`, `StopAllDialog`, `QuitDialog`, and this
+ * group's [RestartToUpdateDialog]. Called whenever a surface is open; draws only these kinds.
  */
 @Composable
 fun Dialogs(node: NodeState, client: NodeClient, ui: AppState, env: AppEnvironment, modifier: Modifier = Modifier) {
-    val kind = (ui.surface as? Surface.Dialog)?.kind
-    if (kind is DeleteChatDialog || kind == StopAllDialog || kind == QuitDialog) {
-        SurfaceStub("Dialogs", OverlaysTags.dialogs, null, ui::closeSurface, modifier)
-    }
+    OverlayDialogs(node, client, ui, env)
 }

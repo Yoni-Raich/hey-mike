@@ -32,4 +32,37 @@ object ComposerTags {
 
     /** Its text field. `KeyRouterTest` types into it. */
     fun field(paneIndex: Int): String = "composer:field:$paneIndex"
+
+    /** The round primary button: Send, Steer, Queue or Answer. */
+    fun send(paneIndex: Int): String = "composer:send:$paneIndex"
+
+    /** The round Stop button, while the chat can stop or is stopping. */
+    fun stop(paneIndex: Int): String = "composer:stop:$paneIndex"
+
+    /** The attach button (`+`). */
+    fun attach(paneIndex: Int): String = "composer:attach:$paneIndex"
+
+    /** The Steer / Queue switch, and its two choices. */
+    fun switch(paneIndex: Int): String = "composer:switch:$paneIndex"
+    fun steer(paneIndex: Int): String = "composer:steer:$paneIndex"
+    fun queue(paneIndex: Int): String = "composer:queue:$paneIndex"
+
+    /** The note beside the switch: what Enter does, or why Steer is off. */
+    fun note(paneIndex: Int): String = "composer:note:$paneIndex"
+
+    /** The hint `Ctrl Enter Queue instead` (or `Steer instead`). */
+    fun hint(paneIndex: Int): String = "composer:hint:$paneIndex"
+
+    /** Why sending is off (`ComposerState.blocked`). */
+    fun blocked(paneIndex: Int): String = "composer:blocked:$paneIndex"
+
+    /** The node's message of a refused intent, under the field. */
+    fun refusal(paneIndex: Int): String = "composer:refusal:$paneIndex"
+
+    /** The staged file chip of [path] (`FileRef.path`), and its remove button. */
+    fun staged(paneIndex: Int, path: String): String = "composer:staged:$paneIndex:$path"
+    fun unstage(paneIndex: Int, path: String): String = "composer:unstage:$paneIndex:$path"
+
+    /** The drop zone shown while files are dragged over the composer. */
+    fun dropZone(paneIndex: Int): String = "composer:dropZone:$paneIndex"
 }

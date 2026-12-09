@@ -74,15 +74,12 @@ object Inventory {
         // dock (B6)
         "dock",
         // composer (B7)
-        "composer",
         // chips (B8)
-        "chips",
         // side (B9)
         // firstrun (B10)
         // settings (B11)
         "settings",
         // overlays (B12)
-        "overlays",
         // attention (B13)
     )
 
