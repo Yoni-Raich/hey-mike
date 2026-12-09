@@ -51,6 +51,8 @@ class ChatSearchTest {
 
     /** A chat [id] titled [title], holding [messages], last active at [at]. */
     private suspend fun LocalNodeHarness.chat(id: String, title: String, at: Long, vararg messages: String) {
+        // After start-up: it removes the blank chats it finds, and this one is blank until its messages are in.
+        quiet()
         store.createSession(EngineKind.CODEX, id)
         store.rename(id, title)
         messages.forEachIndexed { n, text -> store.append(ChatMessage("$id-m$n", id, "user", text, createdAt = at + n)) }
