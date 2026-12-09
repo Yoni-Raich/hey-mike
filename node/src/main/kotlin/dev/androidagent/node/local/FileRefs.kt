@@ -74,7 +74,8 @@ class FileRefs(private val sessions: SessionStore, private val folderOf: (chatId
         return null
     }
 
-    private fun root(chatId: String, kind: FileRoot): File? = runCatching {
+    /** The folder of [kind] for [chatId]: null when the chat is unknown or has no such root (`PROJECT` with no project folder). */
+    internal fun root(chatId: String, kind: FileRoot): File? = runCatching {
         // The store refuses an id it does not know; the check here keeps a store that does not
         // from making a root out of a hostile id.
         if (sessions.sessions.value.none { it.id == chatId }) return null
