@@ -121,13 +121,12 @@ class KeyRouterTest {
     }
 
     @Test
-    fun `a pane command is offered to its group and the shell's own commands run`() = appTest(busy) {
+    fun `a pane command reaches its group and the shell's own commands run`() = appTest(busy) {
         ui.openChat(SampleIds.WORKING)
         advance(0)
         ctrl(Key.F)
-        assertEquals(Command.FIND, ui.offered?.command)
-        assertEquals(null, ui.take(Command.MODEL_MENU, pane = 0))
-        assertEquals(Command.FIND, ui.take(Command.FIND, pane = 0)?.command)
+        // Ctrl+F is offered to the pane, which takes it and opens its find bar (task B4).
+        assertTrue("the pane took Ctrl+F", ui.panes[0].find != null)
         assertEquals(null, ui.offered)
         ctrl(Key.K)
         assertTrue(ui.surface is Surface.Palette)
