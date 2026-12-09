@@ -67,7 +67,18 @@ class NodePlatform(
     val wake: (id: String, atMillis: Long?) -> Unit = { _, _ -> },
     val defaults: NodeSettings = NodeSettings(),
     val clock: () -> Long = System::currentTimeMillis,
+    /**
+     * Where the node's work runs, the runs' coordinators included. It must have more than one
+     * thread (`Dispatchers.Default` has): a force stop bounds the engine's `endProcess` with a
+     * timer on this dispatcher, which an engine call that blocks the only thread would hold back.
+     */
     val context: CoroutineContext = Dispatchers.Default,
+    /**
+     * The store's own folder, where [sessions] keeps its database and each chat's private folder.
+     * A project folder may neither lie in it nor hold it, nor [dataRoot]. Null when the platform
+     * cannot name it: then only [dataRoot] is checked here, and the store refuses a folder inside itself.
+     */
+    val storeRoot: File? = null,
 )
 
 /** One engine of the platform: the engine, its runtime, and what prepares and forgets for it. */

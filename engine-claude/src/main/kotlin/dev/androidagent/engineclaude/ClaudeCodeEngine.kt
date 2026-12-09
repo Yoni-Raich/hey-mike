@@ -645,27 +645,30 @@ class ClaudeCodeEngine(
         val id = if (known) threadId!! else UUID.randomUUID().toString()
         val dir = cwd
         val wantedModel = ClaudeProtocol.normalizeModel(model, models.orEmpty().map { it.id })
-        return chatsLock.withLock {
+        val chat = chatsLock.withLock {
             val existing = chats[id]
             if (existing != null && existing.cwd != dir) {
                 existing.shutdown()
                 chats.remove(id)
             }
-            val chat = chats.getOrPut(id) { Chat(id, dir, resumable = known).also { it.fullAccess = existing?.fullAccess } }
-            chat.lock.withLock {
-                // Read by the next start of the process; a running turn keeps the level it started with.
-                if (fullAccess != null) {
-                    chat.fullAccess = fullAccess
-                    // An idle process of another level must not be left for the CLI to start a cycle in.
-                    if (chat.alive && chat.idle() && chat.levelStale()) chat.stopProcess()
-                }
-                chat.requireExisting = requireExisting
-                chat.model = wantedModel
-                chat.tools = tools
-                chat.touch()
-            }
-            id
+            chats.getOrPut(id) { Chat(id, dir, resumable = known).also { it.fullAccess = existing?.fullAccess } }
         }
+        // Outside chatsLock: nothing here may hold up another chat's openSession.
+        val killed = chat.lock.withLock {
+            chat.requireExisting = requireExisting
+            chat.model = wantedModel
+            chat.tools = tools
+            chat.touch()
+            // Read by the next start of the process; a running turn keeps the level it started with.
+            if (fullAccess == null) return@withLock null
+            chat.fullAccess = fullAccess
+            // An idle process of another level must not be left for the CLI to start a cycle in: it is
+            // killed at once, never asked to exit, and its reader does the usual clean-up.
+            if (chat.alive && chat.idle() && chat.levelStale()) chat.kill() else null
+        }
+        // The kill is sent; wait the short moment the system takes to end it, so it is dead when this returns.
+        if (killed != null) withContext(Dispatchers.IO) { killed.waitFor(STOP_GRACE_MS, TimeUnit.MILLISECONDS) }
+        return id
     }
 
     override suspend fun startTurn(threadId: String, prompt: String, images: List<File>): String =
@@ -1351,15 +1354,18 @@ class ClaudeCodeEngine(
         /**
          * SIGKILL, for a stop the CLI did not honour. The reader then ends the turn.
          * The process can still read as alive for a moment after the kill, so
-         * it is marked unusable: the next turn starts a new one.
+         * it is marked unusable: the next turn starts a new one. Answers the
+         * process it killed, if any.
          */
-        fun kill() {
+        fun kill(): Process? {
             forgetAuthReplay()
             authRetryJob?.cancel()
             running = null
-            process?.destroyForcibly()
+            val killed = process
+            killed?.destroyForcibly()
             server?.stop()
             server = null
+            return killed
         }
 
         /** Stop an idle process: close stdin so the CLI exits by itself, then force it after 2 s. */

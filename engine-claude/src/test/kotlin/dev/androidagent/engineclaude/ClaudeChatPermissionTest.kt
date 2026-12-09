@@ -216,6 +216,55 @@ class ClaudeChatPermissionTest {
         assertEquals(1, computer.started.size)
     }
 
+    @Test fun `a level change kills an idle process that ignores a closed stdin at once, and holds up no other chat`() = runBlocking {
+        val computer = LevelComputer()
+        val engine = engine(computer)
+        val id = engine.openSession(chat(fullAccess = true), workspace, null, "opus", emptyList())
+        engine.startTurn(id, "hello", emptyList())
+        val first = computer.started.single()
+        first.assertFull()
+        // A CLI that does not exit when its stdin closes: only a kill ends it.
+        first.ignoreClosedStdin = true
+        first.finishTurn(id, 1)
+
+        var aliveWhenOpened = true
+        val change = async(Dispatchers.Default) {
+            timed {
+                engine.openSession(chat(fullAccess = false), workspace, id, "opus", emptyList())
+                aliveWhenOpened = first.isAlive
+            }
+        }
+        // Another chat opens while the level changes; it must not wait for the old process.
+        Thread.sleep(50)
+        val other = async(Dispatchers.Default) { timed { engine.openSession(chat(fullAccess = true, id = "b"), workspace, null, "opus", emptyList()) } }
+        val changeMs = change.await()
+        val otherMs = other.await()
+
+        assertFalse("the process of the old level is dead when openSession returns", aliveWhenOpened)
+        assertTrue("it was killed, not asked to exit", first.forced)
+        assertTrue("the level change took $changeMs ms", changeMs < 1_000)
+        assertTrue("the other chat waited $otherMs ms", otherMs < 1_000)
+        // No cycle of the old level can start: the CLI's own wake-up finds no process.
+        runCatching {
+            first.send("""{"type":"system","subtype":"task_notification","task_id":"b1","status":"completed","summary":"done"}""")
+            first.send("""{"type":"system","subtype":"init"}""")
+        }
+        Thread.sleep(200)
+        assertTrue(events.filterIsInstance<EngineEvent.TurnStarted>().none { it.wake != null })
+        assertEquals(1, computer.started.size)
+
+        // The next turn starts claude again with the chat's level.
+        engine.startTurn(id, "next", emptyList())
+        assertEquals(2, computer.started.size)
+        computer.started.last().assertAsk()
+    }
+
+    private inline fun timed(block: () -> Unit): Long {
+        val start = System.nanoTime()
+        block()
+        return (System.nanoTime() - start) / 1_000_000
+    }
+
     @Test fun `a background task that finishes after the change reaches no FULL process`() = runBlocking {
         val computer = LevelComputer()
         val engine = engine(computer)

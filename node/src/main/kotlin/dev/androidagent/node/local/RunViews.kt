@@ -83,13 +83,19 @@ internal fun runViewOf(facts: ChatFacts, limitFailure: String?): RunView {
         result = result,
         stopConfirmed = when {
             live != null -> live.stopConfirmed.takeIf { stage == RunStage.STOPPING }
-            ended != null -> if (ended.stopped || ended.stopConfirmed == false) ended.stopConfirmed ?: true else null
+            // A run whose end is not known (a force stop, or an engine that died under it) was not confirmed stopped.
+            ended != null -> if (result == RunResult.UNCERTAIN) false else if (ended.stopped) ended.stopConfirmed ?: true else null
             else -> true.takeIf { saved?.outcome == RunOutcome.STOPPED }
         },
         failure = when {
             live != null -> null
             facts.limit != null && limitFailure != null -> sentence(limitFailure)
-            ended != null -> if (result == RunResult.FAILED) sentence(ended.status) ?: sentence(facts.meta.lastResult?.failure) else null
+            // A run a failure ended says why, also when what it did is not known.
+            ended != null -> if (result == RunResult.FAILED || (result == RunResult.UNCERTAIN && ended.phase == RunPhase.ERROR)) {
+                sentence(ended.status) ?: sentence(facts.meta.lastResult?.failure)
+            } else {
+                null
+            }
             saved != null -> sentence(saved.failure).takeIf { result == RunResult.FAILED || result == RunResult.UNCERTAIN }
             else -> null
         },
