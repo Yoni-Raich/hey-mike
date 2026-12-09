@@ -84,7 +84,6 @@ object Inventory {
         // overlays (B12)
         "overlays",
         // attention (B13)
-        "attention",
     )
 
     /**

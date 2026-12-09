@@ -29,4 +29,10 @@ package dev.androidagent.desktop.attention
 object AttentionTags {
     /** The root of [Announcer]. */
     const val announcer = "attention:announcer"
+
+    /** The polite live region: run status, a chat opened. */
+    const val polite = "attention:polite"
+
+    /** The assertive live region: approvals and questions. */
+    const val assertive = "attention:assertive"
 }
