@@ -74,7 +74,6 @@ object Inventory {
         // dock (B6)
         "dock",
         // composer (B7)
-        "composer",
         // chips (B8)
         "chips",
         // side (B9)
