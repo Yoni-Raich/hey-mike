@@ -104,9 +104,6 @@ interface PaneStrings {
     /** Stop of one helper, for a screen reader; [title] is wrapped. */
     fun stopHelper(title: String): String
 
-    /** A chat with nothing sent yet (state N03, until the side area's own pane is wired here). */
-    val notStarted: String
-
     // The find bar (DESIGN §5.9).
     val findField: String
 
@@ -160,7 +157,6 @@ object PaneStringsEn : PaneStrings {
     override val helperWaiting = "Waiting for you"
     override val helperUnknown = "Unknown"
     override fun stopHelper(title: String) = "Stop $title"
-    override val notStarted = "Not started"
 
     override val findField = "Find in chat"
     override fun matchOf(current: Int, total: Int) = "$current of $total"
@@ -212,7 +208,6 @@ object PaneStringsHe : PaneStrings {
     override val helperWaiting = "ממתין לך"
     override val helperUnknown = "לא ידוע"
     override fun stopHelper(title: String) = "עצירה של $title"
-    override val notStarted = "עוד לא התחיל"
 
     override val findField = "חיפוש בצ'אט"
     override fun matchOf(current: Int, total: Int) = "$current מתוך $total"

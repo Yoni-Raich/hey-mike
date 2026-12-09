@@ -104,7 +104,7 @@ fun main(args: Array<String>) {
             }
             LaunchedEffect(ui.offered) { if (ui.take(Command.QUIT) != null) quit() }
             LaunchedEffect(ui.list.width, ui.side.width) { println("Mike sample: list ${ui.list.width}, side area ${ui.side.width}") }
-            MikeApp(client, ui, env, env.themeMode(ui.prefs), env.language(ui.prefs))
+            MikeApp(client, ui, env, env.themeMode(ui.prefs))
         }
     }
 }

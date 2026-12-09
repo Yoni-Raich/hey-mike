@@ -172,21 +172,18 @@ class ModelMenuTest {
         assertTrue(tagged(ChipsTags.engineExplain).allText().contains("Claude is not installed on this computer"))
         assertFalse(shows(ChipsTags.modelRow("claude-standard")))
         assertTrue("nothing was picked", sent().none { it is PickModel })
-        // Signed out and preparing say why as well.
+        // Preparing and signed out say why as well. (Claude's: a chat whose own engine is signed out
+        // shows the signed-out card in the composer's place, chips and menu with it; task W, A13.)
         node.setState { state ->
-            state.copy(
-                engines = state.engines.map {
-                    when (it.kind) {
-                        Engine.CLAUDE -> it.copy(runtime = RuntimeView(RuntimeStage.PREPARING, progress = 0.4f))
-                        Engine.CODEX -> it.copy(signIn = SignIn.SignedOut)
-                        else -> it
-                    }
-                },
-            )
+            state.copy(engines = state.engines.map { if (it.kind == Engine.CLAUDE) it.copy(runtime = RuntimeView(RuntimeStage.PREPARING, progress = 0.4f)) else it })
         }
         advance(0)
         assertTrue(tagged(ChipsTags.engineRow("claude")).allText().contains("Preparing 40%"))
-        assertTrue(tagged(ChipsTags.engineRow("codex")).allText().contains("Signed out"))
+        node.setState { state ->
+            state.copy(engines = state.engines.map { if (it.kind == Engine.CLAUDE) it.copy(runtime = RuntimeView(RuntimeStage.READY), signIn = SignIn.SignedOut) else it })
+        }
+        advance(0)
+        assertTrue(tagged(ChipsTags.engineRow("claude")).allText().contains("Signed out"))
     }
 
     @Test

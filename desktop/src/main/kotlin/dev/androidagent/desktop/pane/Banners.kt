@@ -144,16 +144,6 @@ internal fun GoneState(chatId: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** Not started (N03): a chat with nothing sent yet. The side area's own pane goes here once wired (see the report). */
-@Composable
-internal fun BlankState(chatId: String, modifier: Modifier = Modifier) {
-    val colors = LocalMikeColors.current
-    val text = LocalStrings.current.pane.notStarted
-    PaneColumn(modifier.testTag(PaneTags.blank(chatId)).padding(vertical = MikeDimens.space40)) {
-        Text(text, style = MikeType.body.copy(textAlign = TextAlign.Center), color = colors.text3, modifier = Modifier.fillMaxWidth())
-    }
-}
-
 /**
  * Compacting (P30): a quiet banner while the history is compacted, with how long it has run
  * (from `compactingSince` on the injected clock): the still working arc and `text-2` words on

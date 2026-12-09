@@ -71,7 +71,7 @@ interface StatusStrings {
     val signInFailedShort: String
     val signInUnknownShort: String
 
-    // The update pill (§4.1, §8, mockup 04-A) and the restart dialog (mockup 14).
+    // The update pill (§4.1, §8, mockup 04-A).
     fun updateAvailable(version: String): String
     val updateAvailableNoVersion: String
     fun updateDownloading(percent: Int): String
@@ -79,10 +79,6 @@ interface StatusStrings {
     fun updateReady(version: String): String
     val updateReadyNoVersion: String
     val updateFailed: String
-    fun restartTitle(version: String): String
-    val restartTitleNoVersion: String
-    fun restartBody(working: Int): String
-    val restartNow: String
 
     // The node's phases (ruling 12).
     val startingMike: String
@@ -149,15 +145,6 @@ object StatusStringsEn : StatusStrings {
     override fun updateReady(version: String) = "Update $version ready · Restart"
     override val updateReadyNoVersion = "Update ready · Restart"
     override val updateFailed = "Update failed"
-    override fun restartTitle(version: String) = "Restart to update to $version?"
-    override val restartTitleNoVersion = "Restart to update?"
-    override fun restartBody(working: Int) =
-        if (working == 1) {
-            "1 chat is working. Restarting now stops it; steps that already ran stay done."
-        } else {
-            "$working chats are working. Restarting now stops them; steps that already ran stay done."
-        }
-    override val restartNow = "Restart now"
 
     override val startingMike = "Starting Mike…"
     override val couldNotStart = "Mike could not start"
@@ -221,14 +208,6 @@ object StatusStringsHe : StatusStrings {
     override fun updateReady(version: String) = "עדכון $version מוכן · הפעלה מחדש"
     override val updateReadyNoVersion = "העדכון מוכן · הפעלה מחדש"
     override val updateFailed = "העדכון נכשל"
-    override fun restartTitle(version: String) = "להפעיל מחדש לעדכון $version?"
-    override val restartTitleNoVersion = "להפעיל מחדש לעדכון?"
-    override fun restartBody(working: Int) = when (working) {
-        1 -> "צ'אט אחד עובד. הפעלה מחדש עכשיו עוצרת אותו; מה שכבר רץ נשאר כפי שהוא."
-        2 -> "שני צ'אטים עובדים. הפעלה מחדש עכשיו עוצרת אותם; מה שכבר רץ נשאר כפי שהוא."
-        else -> "$working צ'אטים עובדים. הפעלה מחדש עכשיו עוצרת אותם; מה שכבר רץ נשאר כפי שהוא."
-    }
-    override val restartNow = "הפעלה מחדש עכשיו"
 
     override val startingMike = "הפעלת Mike…"
     override val couldNotStart = "לא ניתן היה להפעיל את Mike"

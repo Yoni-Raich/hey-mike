@@ -34,7 +34,9 @@ import androidx.compose.ui.input.key.type
 import dev.androidagent.desktop.env.AppEnvironment
 import dev.androidagent.desktop.list.listedChats
 import dev.androidagent.desktop.theme.MikeScales
+import dev.androidagent.node.ChatStatus
 import dev.androidagent.node.NodePhase
+import dev.androidagent.node.NodeState
 import kotlin.math.roundToInt
 
 /** A region of the window that F6 moves between (DESIGN §6). */
@@ -163,7 +165,10 @@ class KeyRouter(private val client: NodeClient, private val ui: AppState, privat
             }
             Command.RECENT_NEXT -> ui.recent.getOrNull(1)?.let { open(it) }
             Command.RECENT_PREVIOUS -> ui.recent.takeIf { it.size > 1 }?.last()?.let { open(it) }
-            Command.GO_TO_WAITING -> listedChats(node, ui).firstOrNull { it.needsYou }?.let { open(it.id) }
+            Command.GO_TO_WAITING -> oldestRequest(node, ui)?.let { id ->
+                open(id)
+                ui.focusCardOf = id
+            }
             Command.PALETTE -> ui.open(Surface.Palette())
             Command.OPEN_IN_NEW_PANE -> ui.open(Surface.Palette(newPane = true))
             Command.NEW_CHAT -> AppActions(client, ui, env).newChat()
@@ -196,6 +201,18 @@ class KeyRouter(private val client: NodeClient, private val ui: AppState, privat
         regions?.pending = Region.Pane(ui.focusedPane)
     }
 
+    /**
+     * Ctrl+Shift+A (DESIGN §5.5): across all chats, the one whose own approval, question or panel
+     * has waited longest (`statusSince`, the oldest first; the node's order between equals), a
+     * helper's own chat included; else the first chat of the list that needs the user.
+     */
+    private fun oldestRequest(node: NodeState, ui: AppState): String? {
+        val asking = node.chats.withIndex()
+            .filter { it.value.needsYou && !it.value.fromHelper && it.value.status in REQUESTS }
+            .minWithOrNull(compareBy({ it.value.statusSince ?: Long.MAX_VALUE }, { it.index }))
+        return (asking?.value ?: listedChats(node, ui).firstOrNull { it.needsYou })?.id
+    }
+
     private fun showSide(tab: SideTab) {
         ui.side.open = true
         ui.side.tab = tab
@@ -212,6 +229,9 @@ class KeyRouter(private val client: NodeClient, private val ui: AppState, privat
 
     private companion object {
         val zoom = setOf(Command.ZOOM_IN, Command.ZOOM_OUT, Command.ZOOM_RESET)
+
+        /** The statuses of a chat that waits on a card the user answers. */
+        val REQUESTS = setOf(ChatStatus.NEEDS_APPROVAL, ChatStatus.NEEDS_ANSWER, ChatStatus.NEEDS_PANEL)
 
         /** The zoom one 10 % step away, kept to 80 … 200 %. */
         fun zoomed(zoom: Float, steps: Int): Float =

@@ -38,8 +38,10 @@ import dev.androidagent.desktop.attention.Announcer
 import dev.androidagent.desktop.components.OverlayHost
 import dev.androidagent.desktop.components.ToastStack
 import dev.androidagent.desktop.env.AppEnvironment
+import dev.androidagent.desktop.env.language
 import dev.androidagent.desktop.firstrun.FirstRun
 import dev.androidagent.desktop.settings.SettingsScreen
+import dev.androidagent.desktop.side.SideEffects
 import dev.androidagent.desktop.status.NodePhaseScreen
 import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.theme.LocalMikeColors
@@ -53,19 +55,28 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 
-/** The whole app in one composable. Plan 2E puts it in a real window on a real node. */
+/**
+ * The whole app in one composable. Plan 2E puts it in a real window on a real node.
+ *
+ * [language] fixes the interface language; null (the default) takes it from the state, the
+ * language of `ui.prefs` or else the system's (`env.language`), so choosing a language in first
+ * run or in Settings changes the whole window, its direction included, at once (task W, A8).
+ */
 @Composable
-fun MikeApp(client: NodeClient, ui: AppState, env: AppEnvironment, mode: ThemeMode, language: Language) {
+fun MikeApp(client: NodeClient, ui: AppState, env: AppEnvironment, mode: ThemeMode, language: Language? = null) {
     val node by client.state.collectAsState()
+    val shownLanguage = language ?: env.language(ui.prefs)
     val reducedMotion by env.look.reducedMotion.collectAsState()
     // Measured outside the zoomed theme, in pixels; the shell turns it into its own dp.
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val windowWidthPx = constraints.maxWidth
-        MikeTheme(mode, language, scale = ui.prefs.zoom, reducedMotion = reducedMotion) {
+        MikeTheme(mode, shownLanguage, scale = ui.prefs.zoom, reducedMotion = reducedMotion) {
             OverlayHost {
                 val router = remember(client, ui, env) { KeyRouter(client, ui, env) }
                 val regions = remember(router) { RegionFocus().also { router.regions = it } }
                 AppEffects(node, client, ui, env)
+                // The side group's keys and effects that work with none of its slots on the screen (B9).
+                if (node.phase == NodePhase.READY) SideEffects(client, ui, env)
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -84,11 +95,11 @@ fun MikeApp(client: NodeClient, ui: AppState, env: AppEnvironment, mode: ThemeMo
                     if (node.phase == NodePhase.READY) {
                         Announcer(node, client, ui, env)
                         ShellSurfaces(node, client, ui, env)
-                        // In the shell the toasts sit over the chat area; elsewhere over the window.
-                        val inShell = node.consent.accepted && screen == Screen.Main
-                        if (!inShell) {
-                            ToastStack(ui.toasts, onAction = { ui.toasts.remove(it) }, Modifier.matchParentSize(), onExpire = { ui.toasts.remove(it) })
-                        }
+                    }
+                    // In the shell the toasts sit over the chat area; in every other screen and node phase over the window (A12).
+                    val inShell = node.phase == NodePhase.READY && node.consent.accepted && screen == Screen.Main
+                    if (!inShell) {
+                        ToastStack(ui.toasts, onAction = { ui.toasts.remove(it) }, Modifier.matchParentSize(), onExpire = { ui.toasts.remove(it) })
                     }
                 }
             }

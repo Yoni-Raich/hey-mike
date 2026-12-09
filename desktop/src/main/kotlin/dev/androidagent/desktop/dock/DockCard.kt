@@ -66,6 +66,7 @@ import dev.androidagent.desktop.app.AppState
 import dev.androidagent.desktop.app.Command
 import dev.androidagent.desktop.app.KeyScope
 import dev.androidagent.desktop.app.NodeClient
+import dev.androidagent.desktop.app.PaneModel
 import dev.androidagent.desktop.components.focusRing
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.MikeDimens
@@ -100,13 +101,16 @@ internal enum class CardTone {
  * The focus of one dock: a requester per card that can take the focus, the card that answered
  * while it had the focus (focus rule 6), and the way back to the composer.
  *
- * The way back: the composer belongs to another group and gives no requester. The dock's root is
- * a focus target that can take the focus only while [leaving] is true; [toComposer] puts the focus
- * on it and moves it down, which lands on the first control below the dock, the composer's field.
+ * The way back: the pane's own handle on its composer's field ([PaneModel.focusComposer]). Only
+ * when that field is not on the screen, the old way: the dock's root, a focus target that can take
+ * the focus only while [leaving] is true, takes it and moves it down to the next control.
  */
 @Stable
 internal class DockFocus {
     val root = FocusRequester()
+
+    /** The pane this dock is drawn in; the dock sets it each time it draws. */
+    var pane: PaneModel? = null
     private val cards = HashMap<String, FocusRequester>()
 
     /** True only inside [toComposer]: the root may take the focus. */
@@ -122,6 +126,7 @@ internal class DockFocus {
     fun card(id: String): FocusRequester = cards.getOrPut(id) { FocusRequester() }
 
     fun toComposer(focusManager: FocusManager) {
+        if (pane?.focusComposer() == true) return
         leaving = true
         try {
             runCatching { root.requestFocus() }

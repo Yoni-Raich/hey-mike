@@ -96,6 +96,7 @@ class ConsentTest {
         shows(FirstRunTags.consent)
         assertFalse(exists(FirstRunTags.engines))
         on(FirstRunTags.consentRefusal).assertTextEquals("The consent could not be saved.")
+        assertEquals("said once, in the step: no toast (task W, A7)", emptyList<String>(), ui.toasts.map { it.text })
         on(FirstRunTags.agree).assertIsEnabled()
         assertEquals(Screen.Main, ui.screen)
         assertFalse(node.state.value.consent.accepted)

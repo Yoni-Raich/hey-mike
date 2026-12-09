@@ -33,12 +33,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import dev.androidagent.desktop.app.Surface
+import dev.androidagent.desktop.overlays.RestartToUpdateDialog
 import dev.androidagent.desktop.gallery.CaseList
 import dev.androidagent.desktop.gallery.Frame
 import dev.androidagent.desktop.gallery.ScreenCase
 import dev.androidagent.desktop.status.EngineNotice
 import dev.androidagent.desktop.status.Footer
-import dev.androidagent.desktop.status.RestartForUpdateDialog
 import dev.androidagent.desktop.testing.Arranged
 import dev.androidagent.desktop.testing.appCase
 import dev.androidagent.node.AppUpdate
@@ -151,11 +151,11 @@ object StatusCases : CaseList {
         appCase(
             "status/restart-dialog", listOf("L34"),
             listOf(
-                "Mockup 14 Update ready: the dialog Restart to update to 2.5.0? with N chats are working. Restarting now stops them; steps that already ran stay done.",
-                "Later (the safe default, focused, drawn as the primary) and Restart now (danger outline). No Restart when chats finish (no intent for it, ruling 11).",
+                "Mockup 14 Update ready, opened by the pill while chats work: the overlays group's one restart dialog (task W, A9), Restart to update?, the version, the working chats and that steps that already ran stay.",
+                "Later (the safe default, focused, drawn as the primary) and Restart (danger outline). No Restart when chats finish (no intent for it, ruling 11).",
             ),
             node = { SampleNodes.busy().apply { setState { it.copy(update = it.update.copy(phase = UpdatePhase.READY)) } } },
-            arrange = { ui.open(Surface.Dialog(RestartForUpdateDialog)) },
+            arrange = { ui.open(Surface.Dialog(RestartToUpdateDialog)) },
         ),
         appCase(
             "status/starting", listOf("W08"),

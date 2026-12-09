@@ -67,7 +67,10 @@ internal fun Consent(node: NodeState, client: NodeClient, ui: AppState, env: App
         model.consentRefusal = null
         val before = ui.screen
         ui.screen = Screen.FirstRun
-        client.perform(AcceptConsent(env.newId(), node.consent.textVersion)) { result ->
+        val intent = AcceptConsent(env.newId(), node.consent.textVersion)
+        // The step shows a refusal itself: no toast while first run is on the screen (task W, A7).
+        ui.showsOwnRefusal(intent.id) { firstRunShown(client, ui) }
+        client.perform(intent) { result ->
             when (result) {
                 is IntentResult.Accepted -> model.consentTaken = true
                 is IntentResult.Refused -> {

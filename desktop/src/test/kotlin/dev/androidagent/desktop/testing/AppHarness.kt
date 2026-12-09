@@ -86,7 +86,8 @@ fun appCase(
         Arranged(made, NodeClient(made, scope, env), AppState(env.prefs.load()), env).apply(arrange)
     }
     if (content == null) {
-        MikeApp(arranged.client, arranged.ui, arranged.env, mode, language)
+        // The language from the state (the preferences hold the picture's), as the real window has it.
+        MikeApp(arranged.client, arranged.ui, arranged.env, mode)
     } else {
         OverlayHost {
             Box(Modifier.fillMaxSize().background(LocalMikeColors.current.canvas)) { arranged.content() }
@@ -96,7 +97,7 @@ fun appCase(
 
 /**
  * A UI test on the whole app: [MikeApp] is on the screen when [block] starts, dark, in
- * [language], on the node [node] makes on the test's node scope ([SampleNodes.live] unless
+ * [language] (the system's: a language picked in the app's preferences takes its place), on the node [node] makes on the test's node scope ([SampleNodes.live] unless
  * given; its time is the test's virtual time). The client runs on the UI's own scope, as in the
  * real window. The environment is [testEnvironment] with
  * [platform], [notifier], the clock at [SampleNodes.NOW] and the preferences [prefs]; the app's
@@ -137,7 +138,8 @@ fun appTest(
         // The client runs on the UI's scope, as in the real window: its callbacks may change the state.
         val uiScope = rememberCoroutineScope()
         val client = remember { NodeClient(made, uiScope, env).also { uiClient = it } }
-        MikeApp(client, state, env, ThemeMode.DARK, language)
+        // The language from the state: [language] is the system's, and a test may pick another (task W, A8).
+        MikeApp(client, state, env, ThemeMode.DARK)
     }
     test.block()
 }

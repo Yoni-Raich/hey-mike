@@ -40,7 +40,10 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -79,6 +82,7 @@ import dev.androidagent.desktop.pane.PaneSurfaces
 import dev.androidagent.desktop.side.NewChatPicker
 import dev.androidagent.desktop.side.SideArea
 import dev.androidagent.desktop.status.EngineNotice
+import dev.androidagent.desktop.status.engineNoticeReplacesComposer
 import dev.androidagent.desktop.status.ListFooter
 import dev.androidagent.desktop.status.NoChatScreen
 import dev.androidagent.desktop.status.StatusSurfaces
@@ -139,8 +143,13 @@ internal fun Shell(
             if (regions.current == null && regions.pending == null) regions.pending = if (ui.panes.isEmpty()) Region.List else Region.Pane(ui.focusedPane)
         }
         LaunchedEffect(ui.opened) {
-            // Focus rule 2: opening a chat, from anywhere, focuses its pane.
-            if (ui.opened > 0 && ui.panes.isNotEmpty()) regions.pending = Region.Pane(ui.focusedPane)
+            // Focus rule 2: opening a chat, from anywhere, focuses its pane, and so its composer.
+            // The pane of the chat opened, not the focused one: a surface that closed in the same
+            // frame may have given the focus back to another pane already (task W, A10).
+            if (ui.opened == 0L || ui.panes.isEmpty()) return@LaunchedEffect
+            val index = ui.openedChat?.let(ui::paneOf)?.takeIf { it >= 0 } ?: ui.focusedPane
+            ui.focusedPane = index
+            regions.pending = Region.Pane(index)
         }
         LaunchedEffect(regions.pending, layout) {
             val wanted = regions.pending ?: return@LaunchedEffect
@@ -297,6 +306,8 @@ private fun PaneRegion(
     val pane = ui.panes[index]
     val colors = LocalMikeColors.current
     val focused = index == ui.focusedPane
+    // The region itself got the focus (F6, the start, a chat opened): it goes on to the composer's field (B2).
+    var regionFocused by remember { mutableStateOf(false) }
     Column(
         modifier
             .overlayAnchor(ShellTags.pane(index))
@@ -308,6 +319,7 @@ private fun PaneRegion(
             }
             .focusRequester(regions.pane(index))
             .onFocusChanged {
+                regionFocused = it.isFocused
                 if (it.hasFocus) {
                     regions.current = Region.Pane(index)
                     ui.focusedPane = index
@@ -332,17 +344,38 @@ private fun PaneRegion(
                 PaneState(summary, chat, pane, client, ui, env)
             }
             val ready: ChatState? = chat?.takeUnless { it.gone }
+            // DESIGN §8: a chat whose engine is signed out shows the signed-out card in the composer's place.
+            val composerShown = summary != null && ready != null && !engineNoticeReplacesComposer(node, ready)
             if (summary != null && ready != null) {
-                EngineNotice(node, ready, client, ui, env)
-                MessageList(ready, pane, index, client, ui, env, Modifier.weight(1f))
-                Dock(ready, pane, index, client, ui, env)
-                Composer(node, ready, pane, index, chips = { ComposerChips(node, ready, pane, index, client, ui, env) }, client, ui, env)
+                if (composerShown) EngineNotice(node, ready, client, ui, env)
+                MessageList(
+                    ready, pane, index, client, ui, env,
+                    Modifier.weight(1f).onFocusChanged { pane.noteFocus(PaneFocus.MESSAGES, it.hasFocus) },
+                )
+                Dock(ready, pane, index, client, ui, env, Modifier.onFocusChanged { pane.noteFocus(PaneFocus.DOCK, it.hasFocus) })
+                if (composerShown) {
+                    Composer(node, ready, pane, index, chips = { ComposerChips(node, ready, pane, index, client, ui, env) }, client, ui, env)
+                } else {
+                    EngineNotice(node, ready, client, ui, env)
+                }
             } else {
                 Spacer(Modifier.weight(1f))
+            }
+            LaunchedEffect(regionFocused, composerShown) {
+                if (!regionFocused || !composerShown) return@LaunchedEffect
+                // The field is drawn inside the composer's BoxWithConstraints, so it is there only
+                // after the layout of this frame: try again for a few frames.
+                repeat(FIELD_FRAMES) {
+                    if (pane.focusComposer()) return@LaunchedEffect
+                    withFrameNanos { }
+                }
             }
         }
     }
 }
+
+/** Frames a pane region waits for its composer's field to be laid out before it hands the focus on. */
+private const val FIELD_FRAMES = 4
 
 /** The side area region: [SideArea] for the focused pane's chat. */
 @Composable

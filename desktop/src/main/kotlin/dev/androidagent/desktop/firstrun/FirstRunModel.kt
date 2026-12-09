@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.text.input.TextFieldValue
 import dev.androidagent.desktop.app.AppState
+import dev.androidagent.desktop.app.NodeClient
 import dev.androidagent.desktop.app.Screen
 import dev.androidagent.node.Engine
 import dev.androidagent.node.NodeState
@@ -130,6 +131,10 @@ fun defaultPlace(node: NodeState): FirstPlace =
     node.recentFolders.maxByOrNull { it.lastUsedAt }?.let { FirstPlace.Folder(it.path) } ?: FirstPlace.General
 
 /** End first run: the window shows the chats. The screen state starts afresh for a later first run. */
+/** First run is what the window shows: the node's terms are not accepted, or the screen is first run (`MikeApp`). */
+internal fun firstRunShown(client: NodeClient, ui: AppState): Boolean =
+    !client.state.value.consent.accepted || ui.screen is Screen.FirstRun
+
 internal fun leaveFirstRun(ui: AppState) {
     ui.screen = Screen.Main
     ui.firstRunScreen.reset()

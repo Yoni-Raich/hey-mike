@@ -46,10 +46,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.isAltPressed
@@ -69,10 +68,13 @@ import dev.androidagent.desktop.app.AppState
 import dev.androidagent.desktop.app.Command
 import dev.androidagent.desktop.app.KeyScope
 import dev.androidagent.desktop.app.NodeClient
+import dev.androidagent.desktop.app.PaneFocus
 import dev.androidagent.desktop.app.PaneModel
+import dev.androidagent.desktop.chips.submitWithSkill
 import dev.androidagent.desktop.components.IconButton
 import dev.androidagent.desktop.components.KeyCap
 import dev.androidagent.desktop.env.AppEnvironment
+import dev.androidagent.desktop.pane.PaneActions
 import dev.androidagent.desktop.text.Bidi
 import dev.androidagent.desktop.text.Formats
 import dev.androidagent.desktop.theme.LocalMikeColors
@@ -141,7 +143,8 @@ fun Composer(node: NodeState, chat: ChatState, pane: PaneModel, paneIndex: Int, 
     val scope = rememberCoroutineScope()
     val sync = remember(pane) { DraftSync(scope, pane.chatId, env.newId, { intent, onResult -> client.perform(intent, onResult) }) }
     val drop = remember(client, env) { FileDrop(client, env) }
-    val focus = remember { FocusRequester() }
+    val focus = pane.composerFocus
+    val escapes = remember(client, ui, env) { PaneActions(client, ui, env) }
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     val press = remember(pane) { arrayOfNulls<Press>(1) }
@@ -214,7 +217,8 @@ fun Composer(node: NodeState, chat: ChatState, pane: PaneModel, paneIndex: Int, 
     fun send(delivery: Delivery) {
         val text = pane.composer.text
         if (!chat.composer.canSubmit || text.isBlank()) return
-        val intent = Submit(env.newId(), pane.chatId, text, delivery)
+        // The skill picked in the chips goes with this message, and its chip clears (task B8).
+        val intent = submitWithSkill(pane, Submit(env.newId(), pane.chatId, text, delivery))
         val mark = pane.typedSince
         press[0] = Press(text, mark)
         pane.composer = TextFieldValue("")
@@ -260,22 +264,17 @@ fun Composer(node: NodeState, chat: ChatState, pane: PaneModel, paneIndex: Int, 
                 pane.editingQueued = last.id
                 true
             }
+            // Esc, Esc in an empty composer stops the chat (DESIGN §5.4); otherwise the Esc goes on.
+            Command.STOP_BY_ESCAPE -> escapes.escape(pane, chat)
             else -> false
         }
     }
 
-    // Ctrl+L and Ctrl+U of this pane.
+    // Ctrl+L and Ctrl+U of this pane. The field takes the focus at start, on F6 and when its chat
+    // opens through the pane region, which hands it on (`Shell`, task W).
     LaunchedEffect(ui.offered) {
-        ui.take(Command.FOCUS_COMPOSER, pane = paneIndex)?.let { runCatching { focus.requestFocus() } }
+        ui.take(Command.FOCUS_COMPOSER, pane = paneIndex)?.let { pane.focusComposer() }
         ui.take(Command.ATTACH_FILES, pane = paneIndex)?.let { attach() }
-    }
-
-    // The shell gives the focus to the pane when a chat opens; once it has, the field takes it.
-    // Not at start and not on F6: there the pane itself keeps it (`ShellLayoutTest`); see the report.
-    LaunchedEffect(ui.opened) {
-        if (ui.opened == 0L || ui.focusedPane != paneIndex) return@LaunchedEffect
-        repeat(FOCUS_FRAMES) { withFrameNanos { } }
-        if (ui.focusedPane == paneIndex && ui.surface == null) runCatching { focus.requestFocus() }
     }
 
     BoxWithConstraints(modifier.fillMaxWidth().testTag(ComposerTags.composer(paneIndex)), contentAlignment = Alignment.TopCenter) {
@@ -312,6 +311,7 @@ fun Composer(node: NodeState, chat: ChatState, pane: PaneModel, paneIndex: Int, 
                         source = source,
                         error = message,
                         onKey = ::onKey,
+                        modifier = Modifier.onFocusChanged { pane.noteFocus(PaneFocus.COMPOSER, it.isFocused) },
                     )
                     if (message != null) {
                         Text(
@@ -344,9 +344,6 @@ fun Composer(node: NodeState, chat: ChatState, pane: PaneModel, paneIndex: Int, 
 
 /** The narrowest composer that shows the `Ctrl Enter` hint; narrower, the note beside the switch keeps the room. */
 private val HINT_FROM = MikeDimens.messageColumnMax - MikeDimens.messageColumnPadding * 2 - MikeDimens.space56 * 2
-
-/** Frames to wait after a chat opens, so the shell has moved the focus to the pane first. */
-private const val FOCUS_FRAMES = 3
 
 /** The row under the field (mockup `.cbar`): `+`, the switch and its note, why sending is off, the hint, Stop, the primary button. */
 @Composable

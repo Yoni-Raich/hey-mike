@@ -1,0 +1,300 @@
+/*
+ * Hey Mike - an on-device Android AI agent.
+ * Copyright (C) 2025-2026 Yoni Raich
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ *
+ * This file is part of Hey Mike, which is dual-licensed. You may use it under
+ * the terms of the GNU Affero General Public License, version 3, as published
+ * by the Free Software Foundation, or under a commercial license from the
+ * copyright holder. See LICENSE, LICENSE-COMMERCIAL.md and NOTICE.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License
+ * for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+
+package dev.androidagent.desktop.wiring
+
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.withKeyDown
+import androidx.compose.ui.unit.DpRect
+import dev.androidagent.desktop.app.AppActions
+import dev.androidagent.desktop.app.ShellTags
+import dev.androidagent.desktop.app.Surface
+import dev.androidagent.desktop.components.ComponentTags
+import dev.androidagent.desktop.components.ToastModel
+import dev.androidagent.desktop.components.isFocused
+import dev.androidagent.desktop.composer.ComposerTags
+import dev.androidagent.desktop.dock.DockCardKeys
+import dev.androidagent.desktop.dock.DockTags
+import dev.androidagent.desktop.firstrun.FirstRunTags
+import dev.androidagent.desktop.messages.MessagesTags
+import dev.androidagent.desktop.side.SideTags
+import dev.androidagent.desktop.status.StatusTags
+import dev.androidagent.desktop.testing.AppTest
+import dev.androidagent.desktop.testing.appTest
+import dev.androidagent.desktop.testing.lastSent
+import dev.androidagent.desktop.theme.MikeMotion
+import dev.androidagent.node.ApprovalCard
+import dev.androidagent.node.ChatStatus
+import dev.androidagent.node.CloseBlankChat
+import dev.androidagent.node.CreateChat
+import dev.androidagent.node.DeleteChat
+import dev.androidagent.node.Engine
+import dev.androidagent.node.IntentResult
+import dev.androidagent.node.RefusalCode
+import dev.androidagent.node.SignIn
+import dev.androidagent.node.StopChat
+import dev.androidagent.node.testkit.SampleIds
+import dev.androidagent.node.testkit.SampleNodes
+import dev.androidagent.node.testkit.ScriptedNode
+import kotlinx.coroutines.CoroutineScope
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The wiring task (task W): what the thirteen screen groups could not do alone, now done in the
+ * shell, and pinned here on the whole app. Each test names its item of the brief.
+ */
+class WiringTest {
+    private val busy: (CoroutineScope) -> ScriptedNode = { SampleNodes.busy() }
+    private val edge: (CoroutineScope) -> ScriptedNode = { SampleNodes.edgeCases() }
+
+    private fun AppTest.exists(tag: String): Boolean = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    private fun AppTest.focused(tag: String): Boolean = compose.onNodeWithTag(tag).isFocused()
+    private fun AppTest.bounds(tag: String): DpRect = compose.onNodeWithTag(tag, useUnmergedTree = true).getBoundsInRoot()
+
+    private fun AppTest.key(key: Key, ctrl: Boolean = false, shift: Boolean = false) {
+        compose.onRoot().performKeyInput {
+            when {
+                ctrl && shift -> withKeyDown(Key.CtrlLeft) { withKeyDown(Key.ShiftLeft) { pressKey(key) } }
+                ctrl -> withKeyDown(Key.CtrlLeft) { pressKey(key) }
+                shift -> withKeyDown(Key.ShiftLeft) { pressKey(key) }
+                else -> pressKey(key)
+            }
+        }
+        advance(0)
+    }
+
+    private fun AppTest.open(chatId: String) {
+        ui.openChat(chatId)
+        advance(0)
+    }
+
+    private fun AppTest.requestFocus(tag: String) {
+        compose.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.RequestFocus)
+        advance(0)
+    }
+
+    private fun approval(id: String = "late-approval") = ApprovalCard(id = id, title = "Run a command", summary = "ls", command = "ls")
+
+    // ---- A4: the blank chat pane, and the side group's effects drawn by the app ----
+
+    @Test
+    fun `A4 a blank chat's pane shows its place with Change folder`() = appTest(edge) {
+        open(SampleIds.EDGE_BLANK)
+        assertTrue("the side group's BlankChatPane", exists(SideTags.blank(SampleIds.EDGE_BLANK)))
+        assertTrue(exists(SideTags.changeFolder(SampleIds.EDGE_BLANK)))
+    }
+
+    @Test
+    fun `A4 Ctrl+Shift+N in the app sends CreateChat at once, with no picker`() = appTest(busy) {
+        open(SampleIds.IDLE)
+        key(Key.N, ctrl = true, shift = true)
+        assertEquals(1, sent().filterIsInstance<CreateChat>().size)
+        assertNull(ui.surface)
+    }
+
+    @Test
+    fun `A4 closing a blank chat's pane in the app sends one CloseBlankChat`() = appTest(edge) {
+        ui.openChat(SampleIds.IDLE)
+        ui.openChat(SampleIds.EDGE_BLANK, newPane = true)
+        advance(0)
+        ui.closePane(ui.paneOf(SampleIds.EDGE_BLANK))
+        advance(0)
+        assertEquals(SampleIds.EDGE_BLANK, lastSent<CloseBlankChat>().chatId)
+        assertEquals(1, sent().filterIsInstance<CloseBlankChat>().size)
+    }
+
+    // ---- A5: Esc twice stops ----
+
+    @Test
+    fun `A5 Esc twice in the empty composer of a working chat stops it, once`() = appTest(busy) {
+        open(SampleIds.WORKING)
+        assertTrue(focused(ComposerTags.field(0)))
+        key(Key.Escape)
+        assertNotNull("the first Esc arms the stop", ui.panes[0].escArmedAt)
+        assertTrue(sent().none { it is StopChat })
+        key(Key.Escape)
+        assertEquals(SampleIds.WORKING, lastSent<StopChat>().chatId)
+        assertEquals(1, sent().count { it is StopChat })
+    }
+
+    @Test
+    fun `A5 Esc in a composer with text does not stop`() = appTest(busy) {
+        open(SampleIds.WORKING)
+        compose.onNodeWithTag(ComposerTags.field(0)).performTextInput("wait")
+        advance(0)
+        key(Key.Escape)
+        key(Key.Escape)
+        assertTrue(sent().none { it is StopChat })
+    }
+
+    // ---- A7: one message for a refused intent ----
+
+    @Test
+    fun `A7 a refused delete of a chat with a pane is a toast, not the composer's`() = appTest(busy) {
+        node.onIntent { if (it is DeleteChat) IntentResult.Refused(it.id, RefusalCode.BUSY, "This chat is working. Stop it first.") else null }
+        open(SampleIds.IDLE)
+        AppActions(client, ui, env).confirmDeleteChat(SampleIds.IDLE)
+        advance(0)
+        assertEquals(listOf("This chat is working. Stop it first."), ui.toasts.map { it.text })
+        assertNull(ui.panes[0].refusal)
+    }
+
+    @Test
+    fun `A7 a refused CreateChat with no surface of its own is a toast`() = appTest(busy) {
+        node.onIntent { if (it is CreateChat) IntentResult.Refused(it.id, RefusalCode.NOT_ALLOWED, "No new chats now.") else null }
+        open(SampleIds.IDLE)
+        key(Key.N, ctrl = true, shift = true)
+        assertEquals(listOf("No new chats now."), ui.toasts.map { it.text })
+    }
+
+    // ---- A8: the language comes from the state ----
+
+    @Test
+    fun `A8 picking Hebrew in first run's language menu mirrors the whole window`() = appTest({ SampleNodes.firstRun() }) {
+        compose.onNodeWithTag(FirstRunTags.language).performClick()
+        advance(0)
+        compose.onNodeWithTag(ComponentTags.menuItem(2, FirstRunTags.languageMenu)).performClick()
+        advance(MikeMotion.menuOut.toLong())
+        // The terms accepted: the shell is drawn by the app's own theme, now right to left.
+        node.setState { it.copy(consent = it.consent.copy(accepted = true, acceptedAt = SampleNodes.NOW, textVersion = 1)) }
+        advance(0)
+        assertEquals("the list is on the right", 1440f, bounds(ShellTags.list).right.value, 1f)
+    }
+
+    // ---- A10: a surface that closes as a chat opens ----
+
+    @Test
+    fun `A10 a chat opened in a new pane as a surface closes keeps the focus, in its composer`() = appTest(busy) {
+        open(SampleIds.IDLE)
+        assertTrue(focused(ComposerTags.field(0)))
+        ui.open(Surface.KeyMapSheet)
+        advance(0)
+        assertFalse(focused(ComposerTags.field(0)))
+        // In one frame: the surface closes (its focus goes back to pane 0) and a chat opens beside.
+        ui.closeSurface()
+        ui.openChat(SampleIds.DONE, newPane = true)
+        advance(MikeMotion.menuOut.toLong())
+        assertEquals(1, ui.focusedPane)
+        assertTrue("the new pane's composer has the focus", focused(ComposerTags.field(1)))
+    }
+
+    // ---- A12: toasts in every node phase ----
+
+    @Test
+    fun `A12 a toast shows once while the node is starting and while it failed`() {
+        for (made in listOf<(CoroutineScope) -> ScriptedNode>({ SampleNodes.starting() }, { SampleNodes.failed() })) {
+            appTest(made) {
+                ui.toast(ToastModel("t1", "Copied"))
+                advance(0)
+                assertEquals(1, compose.onAllNodesWithTag(ComponentTags.toast(0), useUnmergedTree = true).fetchSemanticsNodes().size)
+            }
+        }
+    }
+
+    // ---- A13: a signed-out engine ----
+
+    @Test
+    fun `A13 the signed-out card takes the composer's place`() = appTest(busy) {
+        node.setState { state -> state.copy(engines = state.engines.map { if (it.kind == Engine.CODEX) it.copy(signIn = SignIn.SignedOut) else it }) }
+        open(SampleIds.IDLE)
+        assertFalse("no composer while the engine is signed out", exists(ComposerTags.field(0)))
+        assertTrue(exists(StatusTags.noticeSignIn(SampleIds.IDLE)))
+        assertTrue(
+            "the card is under the messages, where the composer was",
+            bounds(StatusTags.engineNotice(SampleIds.IDLE)).top >= bounds(MessagesTags.list(0)).bottom,
+        )
+        // Signed in again: the composer is back and the card goes.
+        node.setState { state -> state.copy(engines = state.engines.map { if (it.kind == Engine.CODEX) it.copy(signIn = SignIn.SignedIn("personal")) else it }) }
+        advance(0)
+        assertTrue(exists(ComposerTags.field(0)))
+        assertFalse(exists(StatusTags.engineNotice(SampleIds.IDLE)))
+    }
+
+    // ---- A14: the dock and the composer's focus ----
+
+    @Test
+    fun `A14 a card never takes the focus from the list or the side area`() = appTest(busy) {
+        node.setChat(SampleIds.APPROVAL) { it.copy(run = it.run.copy(approval = null)) }
+        ui.side.open = true
+        open(SampleIds.APPROVAL)
+        requestFocus(ShellTags.list)
+        node.setChat(SampleIds.APPROVAL) { it.copy(run = it.run.copy(approval = approval("a1"))) }
+        advance(0)
+        assertTrue("the list keeps the focus", focused(ShellTags.list))
+        node.setChat(SampleIds.APPROVAL) { it.copy(run = it.run.copy(approval = null)) }
+        advance(0)
+        requestFocus(ShellTags.side)
+        node.setChat(SampleIds.APPROVAL) { it.copy(run = it.run.copy(approval = approval("a2"))) }
+        advance(0)
+        assertTrue("the side area keeps the focus", focused(ShellTags.side))
+    }
+
+    @Test
+    fun `A14 a card in one pane never takes the focus from another pane's composer`() = appTest(busy) {
+        node.setChat(SampleIds.APPROVAL) { it.copy(run = it.run.copy(approval = null)) }
+        ui.openChat(SampleIds.APPROVAL)
+        ui.openChat(SampleIds.IDLE, newPane = true)
+        advance(0)
+        assertTrue(focused(ComposerTags.field(1)))
+        node.setChat(SampleIds.APPROVAL) { it.copy(run = it.run.copy(approval = approval())) }
+        advance(0)
+        assertTrue(focused(ComposerTags.field(1)))
+    }
+
+    @Test
+    fun `A14 Ctrl+Shift+A opens the chat with the oldest request and focuses its card`() = appTest(busy) {
+        // The question has waited longest.
+        node.setChat(SampleIds.QUESTION) { it.copy(summary = it.summary!!.copy(statusSince = 1L)) }
+        open(SampleIds.IDLE)
+        key(Key.A, ctrl = true, shift = true)
+        advance(0)
+        assertEquals(SampleIds.QUESTION, ui.focused?.chatId)
+        assertTrue("its card has the focus", focused(DockTags.questionCard))
+        // Its keys still wait before they answer (B6's rule).
+        advance(DockCardKeys.ARM_MILLIS + 100)
+        assertTrue(focused(DockTags.questionCard))
+    }
+
+    @Test
+    fun `A14 Ctrl+Shift+A picks the request by its age, not by the list's order`() = appTest(busy) {
+        val requests = setOf(ChatStatus.NEEDS_APPROVAL, ChatStatus.NEEDS_ANSWER, ChatStatus.NEEDS_PANEL)
+        val waiting = node.state.value.chats.filter { it.status in requests && !it.fromHelper }
+        val last = waiting.last().id
+        node.setChat(last) { it.copy(summary = it.summary!!.copy(statusSince = 0L)) }
+        advance(0)
+        key(Key.A, ctrl = true, shift = true)
+        assertEquals(last, ui.focused?.chatId)
+    }
+}
