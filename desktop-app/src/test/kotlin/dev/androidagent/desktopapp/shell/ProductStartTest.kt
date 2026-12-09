@@ -211,6 +211,23 @@ class ProductStartTest {
     }
 
     @Test
+    fun `the start-up step unpacks JNA, SQLite and Skiko under Mike's own folder`() {
+        val names = listOf("jna.tmpdir", "org.sqlite.tmpdir", "skiko.data.path")
+        val before = names.associateWith { System.getProperty(it) }
+        try {
+            val folders = AppFolders(DesktopPaths(root))
+            ProductDeps.real(ProductOverrides.None).prepareProcess(folders)
+            val runtime = File(root, "runtime").canonicalFile
+            assertEquals(File(runtime, "jna").path, File(System.getProperty("jna.tmpdir")).canonicalPath)
+            assertEquals(File(runtime, "sqlite").path, File(System.getProperty("org.sqlite.tmpdir")).canonicalPath)
+            assertEquals(File(runtime, "skiko").path, File(System.getProperty("skiko.data.path")).canonicalPath)
+            for (name in names) assertTrue(name, File(System.getProperty(name)).isDirectory)
+        } finally {
+            before.forEach { (name, value) -> if (value == null) System.clearProperty(name) else System.setProperty(name, value) }
+        }
+    }
+
+    @Test
     fun `the control the environment gets quits through the same stop`() {
         var control: AppControl? = null
         val deps = deps(onWindow = { session -> control = session.env.control })

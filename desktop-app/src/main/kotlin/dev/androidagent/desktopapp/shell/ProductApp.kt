@@ -81,7 +81,7 @@ import kotlinx.coroutines.launch
  * The app: `main` after the self-check. [run] goes through the start in this order (ruling 19 for the failures):
  *
  * 1. The folders ([AppFolders.resolve]); a root Mike cannot use is a message box in Windows' language and exit 2.
- * 2. JNA's folder under the root, the system look for Swing.
+ * 2. The native libraries' folders under the root (JNA, SQLite, Skiko), the system look for Swing.
  * 3. The log, and one line about this start.
  * 4. The [Lifecycle], its handlers and the log's last flush.
  * 5. One Mike per root ([SingleInstance]); a second start asks the first to show its window and exits 0.
@@ -300,9 +300,12 @@ internal class ProductDeps(
             }
         }
 
+        /** Every native library (JNA, sqlite-jdbc, Skiko) unpacks under `<root>\runtime`, never the shared temp folder. */
         private fun prepareProcess(folders: AppFolders) {
-            folders.jna.mkdirs()
-            System.setProperty("jna.tmpdir", folders.jna.path)
+            for ((property, folder) in listOf("jna.tmpdir" to folders.jna, "org.sqlite.tmpdir" to folders.sqlite, "skiko.data.path" to folders.skiko)) {
+                folder.mkdirs()
+                System.setProperty(property, folder.path)
+            }
             try {
                 UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName())
             } catch (e: Exception) {

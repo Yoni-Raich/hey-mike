@@ -36,6 +36,10 @@ class AppFolders(val paths: DesktopPaths) {
     val diagnostics: File = File(paths.root, "diagnostics")
     /** `<root>\runtime\jna`: where JNA puts its native library, never the shared temp folder. */
     val jna: File = File(File(paths.root, "runtime"), "jna")
+    /** `<root>\runtime\sqlite`: where sqlite-jdbc unpacks its native library (`org.sqlite.tmpdir`). */
+    val sqlite: File = File(File(paths.root, "runtime"), "sqlite")
+    /** `<root>\runtime\skiko`: where Skiko unpacks its native library (`skiko.data.path`). */
+    val skiko: File = File(File(paths.root, "runtime"), "skiko")
 
     /** `<root>\desktop\pastes`: the UI's scratch files (`AppEnvironment.tempDir`), a long paste before it is staged. */
     val pastes: File = File(desktop, "pastes")
