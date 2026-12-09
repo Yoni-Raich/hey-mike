@@ -79,7 +79,6 @@ object Inventory {
         "chips",
         // side (B9)
         // firstrun (B10)
-        "firstrun",
         // settings (B11)
         "settings",
         // overlays (B12)
