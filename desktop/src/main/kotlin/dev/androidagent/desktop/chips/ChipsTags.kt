@@ -32,4 +32,48 @@ object ChipsTags {
 
     /** The root of what [ChipSurfaces] draws. */
     const val chipSurfaces = "chips:surfaces"
+
+    // The chips of the row; each is also the overlay anchor of its menu.
+    fun modelChip(paneIndex: Int): String = "chips:model:$paneIndex"
+    fun permissionChip(paneIndex: Int): String = "chips:permission:$paneIndex"
+    fun planChip(paneIndex: Int): String = "chips:plan:$paneIndex"
+    fun contextChip(paneIndex: Int): String = "chips:context:$paneIndex"
+    fun skillsChip(paneIndex: Int): String = "chips:skills:$paneIndex"
+
+    /** The chip of the skill picked for the next message, and its remove button. */
+    fun skillChip(paneIndex: Int): String = "chips:skill:$paneIndex"
+    fun skillChipRemove(paneIndex: Int): String = "chips:skillRemove:$paneIndex"
+
+    // The model menu.
+    const val modelMenu = "chips:modelMenu"
+
+    /** An engine row, by `Engine.name` in lower case (`codex`). */
+    fun engineRow(engine: String): String = "chips:engine:$engine"
+
+    /** A model row, by `ModelView.id`. */
+    fun modelRow(id: String): String = "chips:modelRow:$id"
+    const val defaultModelRow = "chips:modelRow"
+
+    /** An effort segment, by `EffortOption.value`. */
+    fun effort(value: String): String = "chips:effort:$value"
+    const val efforts = "chips:efforts"
+    const val nextMessageNote = "chips:nextMessage"
+    const val switchNote = "chips:switchNote"
+    const val engineExplain = "chips:engineExplain"
+    const val enginesAndAccounts = "chips:enginesAndAccounts"
+    const val planModeRow = "chips:planModeRow"
+
+    // The permission menu and the full-access dialog.
+    const val permissionMenu = "chips:permissionMenu"
+    const val permissionAsk = "chips:permissionAsk"
+    const val permissionFull = "chips:permissionFull"
+    const val fullAccessDialog = "chips:fullAccessDialog"
+
+    // The slash menu.
+    const val slashMenu = "chips:slashMenu"
+    const val slashInput = "chips:slashInput"
+    const val slashEmpty = "chips:slashEmpty"
+
+    /** The [index]th row of the slash menu's list, from 0 (skills first, then commands). */
+    fun slashItem(index: Int): String = "chips:slashItem:$index"
 }

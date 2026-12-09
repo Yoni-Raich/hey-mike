@@ -21,15 +21,32 @@
 
 package dev.androidagent.desktop.side
 
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.testTag
 import dev.androidagent.desktop.app.AppState
+import dev.androidagent.desktop.app.Command
 import dev.androidagent.desktop.app.NodeClient
-import dev.androidagent.desktop.env.AppEnvironment
 import dev.androidagent.desktop.app.PaneModel
-import dev.androidagent.desktop.app.SlotStub
-import dev.androidagent.desktop.app.SurfaceStub
+import dev.androidagent.desktop.app.SideTab
+import dev.androidagent.desktop.components.Choice
+import dev.androidagent.desktop.components.IconButton
+import dev.androidagent.desktop.components.Tabs
+import dev.androidagent.desktop.env.AppEnvironment
+import dev.androidagent.desktop.theme.LocalMikeColors
+import dev.androidagent.desktop.theme.LocalStrings
+import dev.androidagent.desktop.theme.MikeDimens
+import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.node.ChatState
 import dev.androidagent.node.NodeState
 
@@ -37,21 +54,69 @@ import dev.androidagent.node.NodeState
  * The slots of this group (task A7). Each signature is fixed: the shell calls it, and a phase-B
  * task fills the body but never changes the parameters. `act` in the brief is the three
  * parameters `client`, `ui`, `env`; a body that needs the shared actions makes
- * `AppActions(client, ui, env)`. Until filled, a body draws a labelled stub box (`SlotStub`).
+ * `AppActions(client, ui, env)`.
  */
 
 /**
  * The side area (DESIGN §4.3): Activity, Files, Details of the focused pane's chat. [chat] and
  * [pane] are null when no pane is open, [chat] also until the state arrives. The shell docks it
  * or lays it over the panes; its tab and width are in `ui.side`.
+ *
+ * On `chrome`: the tab row (44, the tabs and Close at the end edge), then the tab. The tab is
+ * remembered per pane: when the focused pane changes, the side area shows the tab that pane's
+ * chat showed last ([SideScreen.tabs]); Ctrl+Shift+1/2/3 and a click change it for that pane.
  */
 @Composable
 fun SideArea(node: NodeState, chat: ChatState?, pane: PaneModel?, client: NodeClient, ui: AppState, env: AppEnvironment, modifier: Modifier = Modifier) {
-    SlotStub("SideArea", SideTags.sideArea, modifier.fillMaxSize())
+    val colors = LocalMikeColors.current
+    val strings = LocalStrings.current
+    val screen = ui.sideScreen
+    val chatId = pane?.chatId
+    LaunchedEffect(chatId) {
+        if (chatId != null) screen.tabs[chatId]?.let { ui.side.tab = it }
+    }
+    LaunchedEffect(chatId, ui.side.tab) {
+        // Read now, not the key: the effect above may just have changed it.
+        if (chatId != null) screen.tabs[chatId] = ui.side.tab
+    }
+    val shown = chat?.takeUnless { it.gone || it.chatId != chatId }
+    Column(modifier.testTag(SideTags.sideArea).background(colors.chrome)) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(MikeDimens.sideTabs)
+                .drawBehind {
+                    val y = size.height - MikeDimens.border.toPx() / 2
+                    drawLine(colors.line, Offset(0f, y), Offset(size.width, y), MikeDimens.border.toPx())
+                },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Tabs(
+                listOf(Choice(strings.core.activity), Choice(strings.core.files), Choice(strings.core.details)),
+                selected = ui.side.tab.ordinal,
+                onSelect = { ui.side.tab = SideTab.entries[it] },
+                modifier = Modifier.weight(1f),
+                tag = SideTags.tabs,
+            )
+            IconButton(
+                MikeIcons.close,
+                strings.side.closeSideArea,
+                { ui.side.open = false },
+                Modifier.testTag(SideTags.close).padding(end = MikeDimens.space8),
+                key = ui.keyMap.chord(Command.TOGGLE_SIDE).text.replace('+', ' '),
+            )
+        }
+        val body = Modifier.weight(1f).fillMaxWidth()
+        when (ui.side.tab) {
+            SideTab.ACTIVITY -> ActivityTab(shown, client, ui, env, body)
+            SideTab.FILES -> FilesTab(shown, client, ui, env, body)
+            SideTab.DETAILS -> DetailsTab(node, shown, client, ui, env, body)
+        }
+    }
 }
 
 /** New chat, the place picker (DESIGN §4.4), while `ui.surface` is `Surface.NewChat`. The shell calls it only then. */
 @Composable
 fun NewChatPicker(node: NodeState, client: NodeClient, ui: AppState, env: AppEnvironment, modifier: Modifier = Modifier) {
-    SurfaceStub("NewChatPicker", SideTags.newChatPicker, null, ui::closeSurface, modifier)
+    NewChatSurface(node, client, ui, env, modifier)
 }

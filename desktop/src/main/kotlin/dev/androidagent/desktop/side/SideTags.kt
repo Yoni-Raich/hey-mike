@@ -30,6 +30,56 @@ object SideTags {
     /** The root of [SideArea]. */
     const val sideArea = "side:area"
 
+    /** The tab row of the side area; each tab is `ComponentTags.tab(i, tabs)`. */
+    const val tabs = "side:tabs"
+    const val close = "side:close"
+
+    /** The Activity tab, one step's row by its message id, and the selected step's detail. */
+    const val activity = "side:activity"
+    fun step(messageId: String): String = "side:step:$messageId"
+    const val stepDetail = "side:stepDetail"
+
+    /** The box of the step's text, and the text itself. */
+    const val stepOutput = "side:stepOutput"
+    const val stepText = "side:stepText"
+    const val stepCopy = "side:stepCopy"
+
+    /** The Files tab: the filter field, the count, a row and its change mark by path, the failure's Try again. */
+    const val files = "side:files"
+    const val filesFilter = "side:filesFilter"
+    const val filesCount = "side:filesCount"
+    fun fileRow(path: String): String = "side:file:$path"
+    fun fileMark(path: String): String = "side:fileMark:$path"
+    const val filesRetry = "side:filesRetry"
+
+    /** The Details tab, its copy buttons, a helper's row and its Stop. */
+    const val details = "side:details"
+    const val copyNodeName = "side:copyNodeName"
+    const val copyThreadId = "side:copyThreadId"
+    const val copyChatId = "side:copyChatId"
+    fun helper(helperId: String): String = "side:helper:$helperId"
+    fun helperStop(helperId: String): String = "side:helperStop:$helperId"
+
     /** The root of [NewChatPicker]. */
     const val newChatPicker = "newChat:picker"
+
+    /** The picker's rows: General chat, a recent folder by its path, Choose a folder…. */
+    const val placeGeneral = "newChat:general"
+    fun place(path: String): String = "newChat:place:$path"
+    const val placeChoose = "newChat:choose"
+
+    /** The engine chip and its menu, the start button, the node's refusal. */
+    const val pickerEngine = "newChat:engine"
+
+    /** The engine chip's overlay anchor, its own for each picker shown ([serial]). */
+    fun pickerEngineAnchor(serial: Int): String = "newChat:engineAnchor:$serial"
+    const val pickerEngineMenu = "newChat:engineMenu"
+    const val pickerStart = "newChat:start"
+    const val pickerCancel = "newChat:cancel"
+    const val pickerRefusal = "newChat:refusal"
+
+    /** A blank chat's place ([BlankChatPane]) and its buttons, by chat id. */
+    fun blank(chatId: String): String = "newChat:blank:$chatId"
+    fun changeFolder(chatId: String): String = "newChat:changeFolder:$chatId"
+    fun noFolder(chatId: String): String = "newChat:noFolder:$chatId"
 }
