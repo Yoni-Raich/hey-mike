@@ -23,34 +23,8 @@ package dev.androidagent.node.local
 import dev.androidagent.node.conformance.ChatListConformance
 import dev.androidagent.node.conformance.NodeHarness
 import kotlinx.coroutines.test.TestScope
-import org.junit.AssumptionViolatedException
-import org.junit.Rule
-import org.junit.rules.TestRule
-import org.junit.runners.model.Statement
 
-/**
- * The chat list suite against [LocalMikeNode], with the terms accepted (the suite sends
- * `Submit`, which needs them). One test still waits and is skipped by name ([WAITS]): a refused
- * `Submit` does not give its text back through `ChatIntents.setDraftByNode` yet (task 9's note to
- * task 10). Task 16 removes [WAITS].
- */
+/** The chat list suite against [LocalMikeNode], with the terms accepted ([consentedHarness]): the suite sends `Submit`, which needs them. */
 class LocalChatListConformanceTest : ChatListConformance() {
     override fun harness(scope: TestScope): NodeHarness = consentedHarness(scope, temp)
-
-    @get:Rule
-    val waitsForTask10 = TestRule { base, description ->
-        if (description.methodName !in WAITS) {
-            base
-        } else {
-            object : Statement() {
-                override fun evaluate() = throw AssumptionViolatedException("A refused Submit does not restore the draft through setDraftByNode yet.")
-            }
-        }
-    }
-
-    private companion object {
-        val WAITS = setOf(
-            "a draft comes back with a new version",
-        )
-    }
 }
