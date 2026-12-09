@@ -29,7 +29,6 @@ import dev.androidagent.node.ChatStatus
 import dev.androidagent.node.Intent
 import dev.androidagent.node.IntentResult
 import dev.androidagent.node.NodePhase
-import dev.androidagent.node.PickEffort
 import dev.androidagent.node.Query
 import dev.androidagent.node.QueryResult
 import dev.androidagent.node.RefreshModels
@@ -128,18 +127,6 @@ class LocalMikeNodeStartTest {
         h.restart()
         h.quiet()
         assertEquals(ChatStatus.STOPPED, h.node.chat("was-running").first().summary!!.status)
-    }
-
-    @Test
-    fun `each intent not built yet answers UNSUPPORTED`() = runTest {
-        val h = harness()
-        h.withChats(mapOf("c1" to 1_000L))
-        val oneOfEachFile: List<Intent> = listOf(
-            PickEffort("i4", "c1", "high"), // PickLimitIntents.kt
-        )
-        for (intent in oneOfEachFile) {
-            assertEquals(IntentResult.Refused(intent.id, RefusalCode.UNSUPPORTED, "Not built yet."), h.node.perform(intent))
-        }
     }
 
     @Test

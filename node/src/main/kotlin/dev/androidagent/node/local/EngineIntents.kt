@@ -379,6 +379,8 @@ internal class EngineIntents(private val core: NodeCore) {
         queue.pause()
         val engine = engineOf(EngineKind.CODEX)
         return try {
+            // A Codex run that started after the caller's check and before the pause: not under it.
+            if (chatsRun(EngineKind.CODEX)) return false
             // No app-server may write auth.json while the vault swaps it.
             engine.close()
             vault.activate(accountId)

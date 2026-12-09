@@ -27,6 +27,7 @@ import dev.androidagent.core.CompactResult
 import dev.androidagent.core.ChatMeta
 import dev.androidagent.core.ChatMetaStore
 import dev.androidagent.core.ChatSession
+import dev.androidagent.core.CodexAccountVault
 import dev.androidagent.core.EngineKind
 import dev.androidagent.core.QueuedTurn
 import dev.androidagent.core.RuntimePhase
@@ -90,6 +91,8 @@ internal class LocalNodeHarness(
     private val wrap: (FakeAgentEngine) -> AgentEngine = { it },
     /** What the node tells when a chat needs the user. */
     private val notifier: NodeNotifier = NodeNotifier.None,
+    /** With a vault, Codex accounts are kept in `<data>/codex-home` and `<data>/accounts` ([accounts]). */
+    vault: Boolean = false,
 ) : NodeHarness {
     private val dispatcher = TimedTestDispatcher(StandardTestDispatcher(test.testScheduler), test.testScheduler)
     private val work = CoroutineScope(SupervisorJob(test.backgroundScope.coroutineContext.job) + dispatcher)
@@ -97,6 +100,15 @@ internal class LocalNodeHarness(
     val dataRoot = File(root, "צומת data")
     val codex = FakeAgentEngine(EngineKind.CODEX, work)
     val claude = FakeAgentEngine(EngineKind.CLAUDE, work)
+
+    /** Codex's home of the vault: its `auth.json` is the live account. */
+    val codexHome = File(dataRoot, "codex-home")
+
+    /** The node's saved Codex accounts, when the harness was made with a vault. */
+    val accounts: CodexAccountVault? = if (vault) CodexAccountVault(codexHome, File(dataRoot, "accounts")) { now() } else null
+
+    /** Each `NodePlatform.wake` call: its id and time (null cancels), in order, across restarts. */
+    val wakes: MutableList<Pair<String, Long?>> = java.util.Collections.synchronizedList(mutableListOf())
 
     /** Each `NodeEngine.forgetChat` call: the engine's kind and the chat's id, in order, across restarts. */
     val forgotten: MutableList<Pair<EngineKind, String>> = java.util.Collections.synchronizedList(mutableListOf())
@@ -133,6 +145,8 @@ internal class LocalNodeHarness(
             engines = mapOf(EngineKind.CODEX to ready(codex), EngineKind.CLAUDE to ready(claude)),
             secrets = secrets,
             memory = UserMemoryStore(File(dataRoot, "memory")) { now() },
+            codexAccounts = accounts,
+            wake = { id, at -> wakes += id to at },
             clock = ::now,
             context = work.coroutineContext,
             storeRoot = storeRoot,
@@ -182,6 +196,16 @@ internal class LocalNodeHarness(
         store.close()
         open()
         return true
+    }
+
+    /** Close the node and its store, let [millis] of virtual time pass with Mike closed, and open both again. */
+    suspend fun restartAfter(millis: Long) {
+        node.close()
+        test.testScheduler.runCurrent()
+        store.close()
+        test.testScheduler.advanceTimeBy(millis)
+        test.testScheduler.runCurrent()
+        open()
     }
 
     override fun close() {

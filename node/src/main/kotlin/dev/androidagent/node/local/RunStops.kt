@@ -52,18 +52,24 @@ import kotlinx.coroutines.launch
  *   Claude has one process per chat, so only that chat ends.
  * - **Stop all** holds every chat that has waiting turns, then holds and stops each running chat
  *   as a stop does.
+ * - A stop that stopped a run forgets the usage-limit stops of the chat and its family, and stop
+ *   all those of every chat (`PickLimitIntents.forgetStopped`), before the answer: a limit
+ *   recovery never continues a chat the person stopped.
  *
  * No state of its own: intents run one at a time in the gate.
  */
 internal class RunStops(private val core: NodeCore, private val bookkeeping: RunBookkeeping) {
-    fun stopChat(intent: StopChat): IntentResult {
-        stop(intent.chatId)
+    suspend fun stopChat(intent: StopChat): IntentResult {
+        // The limit stops of the chat and its family are forgotten (the stop hook began it); shown before the answer.
+        if (stop(intent.chatId)) core.pickLimitIntents.forgetStopped(intent.chatId)
         return IntentResult.Accepted(intent.id)
     }
 
-    fun stopAll(intent: StopAll): IntentResult {
+    suspend fun stopAll(intent: StopAll): IntentResult {
         core.queue.holdAll(QueueHold.STOPPED)
         for (session in core.platform.sessions.sessions.value) stop(session.id)
+        // Every chat's: a limit recovery does not continue a chat after "Stop all".
+        core.pickLimitIntents.forgetStopped(null)
         return IntentResult.Accepted(intent.id)
     }
 

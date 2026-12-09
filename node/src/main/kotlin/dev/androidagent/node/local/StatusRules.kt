@@ -121,7 +121,9 @@ internal fun summaryOf(facts: ChatFacts, shown: ShownStatus, title: TitleView): 
         status = status,
         statusDetail = detailOf(facts, shown),
         statusSince = if (status in RUN_STATUSES) facts.liveRun?.startedAt else facts.statusSince,
-        resumesAt = stop?.let { if (it.phase == LimitPhase.WAITING) it.continueAt ?: it.resetsAt else it.resetsAt },
+        // When the limit resets (the contract); a wait whose reset nobody said shows when it looks again.
+        resumesAt = stop?.takeIf { status == ChatStatus.LIMIT_REACHED || status == ChatStatus.WAITING_FOR_RESET }
+            ?.let { it.resetsAt ?: if (it.phase == LimitPhase.WAITING) it.continueAt else null },
         fromHelper = shown.fromHelper,
         unread = unread,
         preview = facts.preview,

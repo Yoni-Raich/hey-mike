@@ -184,6 +184,9 @@ internal class NodeCore(val platform: NodePlatform, val scope: CoroutineScope) {
 
     fun chatExists(chatId: String): Boolean = platform.sessions.sessions.value.any { it.id == chatId }
 
+    /** Wait for start-up to end: true when it went well. For work that may begin before the other groups have started. */
+    suspend fun awaitStarted(): Boolean = started.await()
+
     /** The remembered result of the intent [intentId]; null when it is unknown or forgotten. */
     fun outcomeOf(intentId: String): IntentResult? = gate.outcome(intentId)
 

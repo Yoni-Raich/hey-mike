@@ -92,7 +92,7 @@ import dev.androidagent.node.UnstageFile
 import dev.androidagent.node.WithdrawConsent
 import dev.androidagent.node.WriteMemoryProfile
 
-/** What an intent no handler takes yet answers. */
+/** What an intent no handler took answered while the groups were built; only test support still names it. */
 internal const val NOT_BUILT = "Not built yet."
 
 /**
@@ -146,9 +146,6 @@ internal suspend fun NodeCore.dispatch(intent: Intent, origin: Origin): IntentRe
         }
     }
 }
-
-/** The answer of an intent whose handler is not written yet. */
-internal fun notBuilt(intent: Intent): IntentResult = IntentResult.Refused(intent.id, RefusalCode.UNSUPPORTED, NOT_BUILT)
 
 /** A group was handed an intent of another group: a mistake in [dispatch]; the gate answers it FAILED. */
 internal fun notThisGroup(intent: Intent): Nothing = throw IllegalArgumentException("${intent::class.simpleName} belongs to another group.")

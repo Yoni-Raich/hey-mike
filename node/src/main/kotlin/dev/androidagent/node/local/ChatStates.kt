@@ -411,7 +411,8 @@ internal class ChatStates(private val core: NodeCore) {
             planMode = meta.planMode,
             permission = core.permissionOf(chatId),
             usage = usage[chatId],
-            limit = views[chatId] ?: stops[chatId]?.let { LimitView(stop = it.toView()) },
+            // The plan and options of the chat, with the stop it is in now.
+            limit = views[chatId].let { view -> if (view == null && stop == null) null else (view ?: LimitView()).copy(stop = stops[chatId]?.toView()) },
             staged = staged[chatId].orEmpty(),
             queued = facts.queued.map { item(it, facts) },
             queueHeld = hold != null,
