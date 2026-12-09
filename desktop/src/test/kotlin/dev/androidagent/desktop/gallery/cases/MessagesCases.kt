@@ -21,14 +21,300 @@
 
 package dev.androidagent.desktop.gallery.cases
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import dev.androidagent.desktop.gallery.CaseList
+import dev.androidagent.desktop.gallery.Frame
 import dev.androidagent.desktop.gallery.ScreenCase
+import dev.androidagent.desktop.messages.LocalMessagesPreset
+import dev.androidagent.desktop.messages.MessageList
+import dev.androidagent.desktop.messages.MessagesPreset
+import dev.androidagent.desktop.messages.Thumbnails
+import dev.androidagent.desktop.testing.Arranged
+import dev.androidagent.desktop.testing.appCase
+import dev.androidagent.node.ChatMessageView
+import dev.androidagent.node.MessageRole
+import dev.androidagent.node.MessageState
+import dev.androidagent.node.RunResult
+import dev.androidagent.node.RunStage
+import dev.androidagent.node.RunView
+import dev.androidagent.node.Submit
+import dev.androidagent.node.testkit.SampleFiles
+import dev.androidagent.node.testkit.SampleIds
+import dev.androidagent.node.testkit.SampleNodes
+import dev.androidagent.node.testkit.ScriptedNode
+import java.nio.file.Files
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.TestScope
 
 /**
- * The pictures of the messages of a chat (task B5). Write each with `appCase` (`testing/AppHarness.kt`);
- * ids are `messages/<kebab-name>`. When the first case is here, delete the line `"messages"` from
- * `Inventory.pending`.
+ * The pictures of the messages of a chat (task B5): P09 to P23, P26 and P27 (P31 is left out).
+ * The reply body is task B3's `MarkdownText`; until it is merged, it shows as its labelled stub box.
  */
 object MessagesCases : CaseList {
-    override val all: List<ScreenCase> = listOf()
+    private val part = Frame.Part(DpSize(820.dp, 620.dp), DpSize(560.dp, 620.dp))
+
+    override val all: List<ScreenCase> = listOf(
+        appCase(
+            "messages/exchange", listOf("P09", "P10"),
+            listOf(
+                "A user bubble at the end edge (right in English, left in Hebrew), `bubble` fill, radius 20, padding 12/16, at most 80 % of the column.",
+                "The reply has no bubble and the column's full width (the Markdown stub until B3 is merged).",
+                "The second user message carries the `Steered` tag under it: bolt and word in `working` on `working-bg`.",
+                "24 between turns, 12 within a turn; the column at most 760, centred, hugging the bottom.",
+            ),
+            arrange = {
+                node.setChat(SampleIds.IDLE) {
+                    it.copy(
+                        messages = listOf(
+                            msg(1, MessageRole.USER, "The sign-up form crashes when the age field is empty. Can you fix it?"),
+                            msg(2, MessageRole.ASSISTANT, "Found it in `AgeField.kt`: the text is turned into a number without a check.\n\n```kotlin\nfun parseAge(text: String): Int? = text.trim().toIntOrNull()\n```"),
+                            msg(3, MessageRole.USER, "Add a test for an empty field too.").copy(steered = true),
+                            msg(4, MessageRole.ASSISTANT, "Added `AgeFieldTest` with a case for an empty field. Both tests pass."),
+                        ),
+                    )
+                }
+                ui.openChat(SampleIds.IDLE)
+            },
+        ),
+        appCase(
+            "messages/hebrew", listOf("P09", "P10", "P12"),
+            listOf(
+                "A Hebrew chat: each bubble reads right to left and aligns by its own text, in both window directions.",
+                "The steered message has its tag; the run is live on a tool: its group shows the step and the `Running …` line with the arc.",
+                "The inline path `src/main/kotlin/signup/AgeField.kt` stays left to right inside the Hebrew line (B3's renderer).",
+            ),
+            arrange = { ui.openChat(SampleIds.WORKING) },
+        ),
+        appCase(
+            "messages/roles", listOf("P15", "P21"),
+            listOf(
+                "The system line and the note are quiet `text-3` lines, centred between two rules.",
+                "The computer's and the helper's messages are quiet lines led by the role's name and an icon.",
+                "The message of a role no build knows is its text, plain; nothing breaks.",
+            ),
+            node = SampleNodes::edgeCases,
+            arrange = {
+                node.setChat(SampleIds.EDGE_ROLES) { chat ->
+                    val note = msg(9, MessageRole.NOTE, "You denied: Run curl -I on the old download page", chatId = SampleIds.EDGE_ROLES)
+                    chat.copy(messages = chat.messages.take(2) + note + chat.messages.drop(2))
+                }
+                ui.openChat(SampleIds.EDGE_ROLES)
+            },
+        ),
+        appCase(
+            "messages/states", listOf("P20", "P19"),
+            listOf(
+                "ERROR and FAILED messages show their text with a `failed` warning and the word `Failed`; the computer's one names its role; Markdown ticks are not shown.",
+                "The panel that closed after it was used is one quiet line: its title, then that choices made stay done.",
+                "The message in a state no build knows is its text, plain.",
+            ),
+            node = SampleNodes::edgeCases,
+            arrange = { ui.openChat(SampleIds.EDGE_MESSAGE_STATES) },
+        ),
+        appCase(
+            "messages/interrupted", listOf("P18"),
+            listOf(
+                "The reply a Stop ended is dimmed, with a small stop square and `Interrupted` under it.",
+                "Under it, the stopped note: `Stopped by you. Steps that already ran are not undone.` between two rules, no counts.",
+            ),
+            arrange = { ui.openChat(SampleIds.QUEUE_HELD) },
+        ),
+        appCase(
+            "messages/expired", listOf("P19"),
+            listOf(
+                "The panel that closed before it was used: one quiet line with a clock, its title and `Expired, not sent.`",
+                "The reply after it reads as usual.",
+            ),
+            arrange = { ui.openChat(SampleIds.DONE) },
+        ),
+        appCase(
+            "messages/group-finished", listOf("P11"),
+            listOf(
+                "A finished activity group is closed: a bordered box, radius 12, a 36 header with a chevron and `4 steps`.",
+                "No step line shows until it is opened.",
+            ),
+            arrange = { steps(open = false) },
+        ),
+        appCase(
+            "messages/group-open", listOf("P11"),
+            listOf(
+                "The same group opened: four 30 lines under the header, each with a 16 icon, separated by hairlines.",
+                "The failed step is in `failed` with a warning icon; the selected step has the `tint` wash, and the side area is open on Activity.",
+                "Long commands are shortened in the middle so their head shows.",
+            ),
+            arrange = {
+                steps(open = true)
+                ui.side.selectedStep = "chat-idle-s2"
+                ui.side.open = true
+            },
+        ),
+        appCase(
+            "messages/live-thinking", listOf("P13"),
+            listOf(
+                "SampleNodes.live, 0.4 s after a message to an idle chat: the thinking line, the working arc and `Thinking…`, under the new bubble.",
+            ),
+            node = liveAt(400),
+            arrange = { ui.openChat(SampleIds.IDLE) },
+        ),
+        appCase(
+            "messages/live-group", listOf("P12"),
+            listOf(
+                "1.0 s in: the run is on a tool. The live group says `1 step`, shows its newest step, and the `Running Read the project notes` line in `working` with the arc.",
+                "No thinking line while a tool runs.",
+            ),
+            node = liveAt(1_000),
+            arrange = { ui.openChat(SampleIds.IDLE) },
+        ),
+        appCase(
+            "messages/live-streaming", listOf("P14"),
+            listOf(
+                "The reply arrives: it is drawn as it streams (B3's renderer, `streaming`), with no thinking line under it.",
+                "The group above it is finished and closed: `1 step`.",
+            ),
+            node = liveAt(1_500) {
+                setChat(SampleIds.IDLE) { chat ->
+                    val last = chat.messages.last()
+                    chat.copy(
+                        messages = chat.messages.dropLast(1) + last.copy(text = last.text.take(last.text.length / 2), state = MessageState.STREAMING),
+                        run = chat.run.copy(stage = RunStage.THINKING, result = null, status = "Writing"),
+                    )
+                }
+            },
+            arrange = { ui.openChat(SampleIds.IDLE) },
+        ),
+        appCase(
+            "messages/failed-turn", listOf("P16"),
+            listOf(
+                "Under the last row: the error block, `failed-bg`, radius 12, a warning and `This turn failed` in `failed`.",
+                "Details is open: the node's failure text in full, left to right even in Hebrew.",
+                "`Retry` (primary), `Copy details` and `Details`; Retry sends the last user message again.",
+            ),
+            arrange = {
+                ui.openChat(SampleIds.FAILED)
+                ui.panes[0].expanded += "details:run-chat-failed"
+            },
+        ),
+        appCase(
+            "messages/uncertain", listOf("P17"),
+            listOf(
+                "A run that ended UNCERTAIN: the block says `Ended. The outcome of the last step is unknown.` with `Copy details` only (ruling 11).",
+                "Nothing offers to run it again.",
+            ),
+            node = SampleNodes::edgeCases,
+            arrange = { ui.openChat(SampleIds.EDGE_UNCERTAIN) },
+        ),
+        appCase(
+            "messages/stopped", listOf("P15"),
+            listOf("A stopped run ends with the quiet note `Stopped by you. Steps that already ran are not undone.` between two rules; no counts."),
+            arrange = { ui.openChat(SampleIds.STOPPED) },
+        ),
+        appCase(
+            "messages/attachments", listOf("P22", "P23"),
+            listOf(
+                "Above the bubble, at the end edge: the image's chip, 32 high, radius 10, `bubble` fill, its 32 thumbnail at the start, the name and `text-3` size.",
+                "The thumbnail is decoded from the file on this computer; a click shows the file in its folder.",
+            ),
+            node = { SampleNodes.edgeCases().also { SampleFiles.install(it, Files.createTempDirectory("mike-case-files").toFile()) } },
+            arrange = {
+                warm(SampleIds.EDGE_IMAGE)
+                ui.openChat(SampleIds.EDGE_IMAGE)
+            },
+        ),
+        appCase(
+            "messages/attachment-file", listOf("P22"),
+            listOf(
+                "A file that is not an image: the chip with the file icon, `build.sh` and `812 B`, above the bubble.",
+                "With no file on this computer, the chip only names it.",
+            ),
+            arrange = { ui.openChat(SampleIds.APPROVAL) },
+        ),
+        appCase(
+            "messages/hover-actions", listOf("P27"),
+            listOf(
+                "The pointer on the reply: a small raised bar at its top end with `Copy`, `Copy as Markdown` and `Quote in reply`.",
+                "It sits over the gap at the reply's top end, drawn above the rows around it.",
+                "In Hebrew it is at the top left.",
+            ),
+            frame = part,
+            arrange = { ui.openChat(SampleIds.IDLE) },
+        ) { messages(MessagesPreset(actionsFor = "${SampleIds.IDLE}-m2")) },
+        appCase(
+            "messages/jump", listOf("P26"),
+            listOf(
+                "A long chat scrolled up: the round 36 `Jump to latest` at the bottom end of the column, `raised` with a shadow, a chevron down.",
+                "Its badge says 3: three messages arrived below. The view did not move when they came.",
+            ),
+            node = SampleNodes::edgeCases,
+            frame = part,
+            arrange = { ui.openChat(SampleIds.EDGE_SIXTY_MESSAGES) },
+        ) { messages(MessagesPreset(scrolledTo = 24, unseen = 3)) },
+    )
+
+    /** The message list of the open chat alone, with what the pointer would decide forced by [preset]. */
+    @Composable
+    private fun Arranged.messages(preset: MessagesPreset) {
+        val pane = ui.panes[0]
+        val chat by remember { client.chat(pane.chatId) }.collectAsState()
+        val ready = chat ?: return
+        CompositionLocalProvider(LocalMessagesPreset provides preset) {
+            MessageList(ready, pane, 0, client, ui, env, Modifier.fillMaxSize())
+        }
+    }
+
+    /** The idle chat with one finished group of four steps (one failed, one a long command) and a reply. */
+    private fun Arranged.steps(open: Boolean) {
+        val id = SampleIds.IDLE
+        node.setChat(id) {
+            it.copy(
+                messages = listOf(
+                    msg(1, MessageRole.USER, "Why does the test fail about one run in five?"),
+                    step("s1", "Thought about how pause and resume share state"),
+                    step("s2", "Ran git log -5 --oneline -- core/src/main/kotlin/dev/androidagent/core/SessionRunQueue.kt"),
+                    step("s3", "Failed: ./gradlew :core:test --tests \"*SessionRunQueueTest\" --rerun-tasks").copy(state = MessageState.FAILED),
+                    step("s4", "Changed SessionRunQueue.kt"),
+                    msg(2, MessageRole.ASSISTANT, "Found it: two calls wrote the same field without a lock. Both now take one lock."),
+                ),
+                run = RunView(result = RunResult.COMPLETED, status = "Done"),
+            )
+        }
+        ui.openChat(id)
+        if (open) ui.panes[0].expanded += "$id-s1"
+    }
+
+    /** Decode the image of [chatId]'s first message now, so the first frame shows its thumbnail. */
+    private fun Arranged.warm(chatId: String) {
+        val ref = runBlocking { node.chat(chatId).first() }.messages.first().attachments.first()
+        Thumbnails.warm(client, ref)
+    }
+
+    /**
+     * [SampleNodes.live] [millis] after a message was sent to the idle chat, on a test clock that
+     * then stands still; [after] changes the node at that moment.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun liveAt(millis: Long, after: ScriptedNode.() -> Unit = {}): () -> ScriptedNode = {
+        val time = TestScope()
+        SampleNodes.live(time).also { node ->
+            time.launch { node.perform(Submit("case-submit", SampleIds.IDLE, "How often should I water the beds?")) }
+            time.testScheduler.advanceTimeBy(millis)
+            time.testScheduler.runCurrent()
+            node.after()
+        }
+    }
+
+    private fun msg(n: Int, role: String, text: String, chatId: String = SampleIds.IDLE) =
+        ChatMessageView("$chatId-m$n", role, text, SampleNodes.NOW - (10 - n) * 60_000L)
+
+    private fun step(id: String, text: String) = ChatMessageView("${SampleIds.IDLE}-$id", MessageRole.TOOL, text, SampleNodes.NOW)
 }

@@ -67,9 +67,7 @@ object Inventory {
         // status (B2)
         // pane (B4)
         // messages (B5)
-        "messages",
         // dock (B6)
-        "dock",
         // composer (B7)
         // chips (B8)
         // side (B9)
