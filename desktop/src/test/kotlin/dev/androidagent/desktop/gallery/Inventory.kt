@@ -78,7 +78,6 @@ object Inventory {
         // chips (B8)
         "chips",
         // side (B9)
-        "side",
         // firstrun (B10)
         "firstrun",
         // settings (B11)
