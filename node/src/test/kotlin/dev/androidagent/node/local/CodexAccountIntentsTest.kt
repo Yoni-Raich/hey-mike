@@ -33,6 +33,7 @@ import dev.androidagent.node.StartSignIn
 import dev.androidagent.node.SwitchCodexAccount
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -189,6 +190,50 @@ class CodexAccountIntentsTest {
         // The chat server was never signed in or out.
         assertEquals(0, n.codex.logins + n.codex.logouts + n.codex.completes)
         assertEquals(0, n.codex.fake.logins + n.codex.fake.logouts)
+    }
+
+    /**
+     * C1: during a switch a turn sent now is refused with a reason, and a run that reaches Codex
+     * anyway (a helper waking its parent goes to the runs directly, past the paused queue) waits
+     * for the swap and runs on the new account. Afterwards the account engine holds the new one.
+     */
+    @Test
+    fun `during a switch a turn sent now is BUSY and a helper's wake runs on the new account`() = runTest {
+        val n = node()
+        val (a, _) = n.twoAccounts()
+        n.account.loads = { n.live() }
+        val chatId = n.chatOn(EngineKind.CODEX, "codex-chat")
+        val parent = n.chatOn(EngineKind.CODEX, "parent-chat")
+        // A waiting turn on a chat that is held: its run was stopped.
+        n.startRun(chatId, EngineKind.CODEX)
+        n.node.core.queue.enqueue(dev.androidagent.core.QueuedTurn("waiting", chatId, "Then this"))
+        n.accepted(dev.androidagent.node.StopChat("stop", chatId))
+        n.quiet()
+        assertTrue(n.node.core.queue.turns.value.any { it.id == "waiting" })
+
+        val gate = CompletableDeferred<Unit>()
+        n.account.closeGate = gate
+        n.accepted(SwitchCodexAccount("sw", a))
+        n.quiet()
+        assertTrue(n.node.state.value.codexAccounts.switching)
+        val sentNow = n.node.perform(dev.androidagent.node.SendQueuedNow("now", chatId, "waiting"))
+        assertEquals(RefusalCode.BUSY, (sentNow as IntentResult.Refused).code)
+        assertEquals("Codex is switching accounts. Send it again when that is done.", sentNow.message)
+        val before = n.supplied.size
+        n.codex.fake.script(n.sync.sessions.value.single { it.id == parent }.engineThreadId, dev.androidagent.node.testkit.ScriptedRun.build { reply("Seen") })
+        val woke = async { n.node.core.runs.deliverAgentContext(n.sync.getSession(parent)!!, "A helper is done.") { true } }
+        n.quiet()
+        assertEquals("No token was given under the swap", before, n.supplied.size)
+
+        gate.complete(Unit)
+        n.quiet()
+        assertTrue(woke.await())
+        n.quiet()
+        assertFalse(n.node.state.value.codexAccounts.switching)
+        assertEquals("acc-a", n.live())
+        assertEquals("The account engine ends on the new account", "acc-a", n.account.loaded)
+        assertEquals(setOf("acc-a"), n.supplied.drop(before).map { it.accountId }.toSet())
+        assertTrue(n.codex.fake.turns.any { it.prompt.contains("A helper is done.") })
     }
 
     @Test

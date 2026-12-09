@@ -21,6 +21,7 @@
 
 package dev.androidagent.node.local
 
+import dev.androidagent.core.EngineKind
 import dev.androidagent.core.QueuedTurn
 import dev.androidagent.core.RunState
 import dev.androidagent.core.SessionRunQueue
@@ -47,6 +48,7 @@ import dev.androidagent.node.SendQueuedNow
  *   The turn leaves the queue only once the run took the steer; else `CONFLICT` and it stays.
  * - **Resume** ends the chat's hold; a chat that is not held is accepted with no effect.
  * - While the chat compacts, send now and resume are `BUSY`: no turn starts under a compaction.
+ * - While Codex switches accounts, send now of a Codex turn is `BUSY` (it would start despite the paused queue).
  *
  * No state of its own: intents run one at a time in the gate.
  */
@@ -71,6 +73,11 @@ internal class QueueIntents(private val core: NodeCore) {
         val chatId = intent.chatId
         val turn = waiting(chatId, intent.itemId) ?: return noSuchTurn(intent)
         if (compacting(chatId)) return compactingNow(intent)
+        // A turn sent now starts even while the queue is paused: not on Codex while its account is swapped.
+        val engine = turn.engine ?: core.platform.sessions.getSession(chatId)?.engine
+        if (engine == EngineKind.CODEX && core.engineIntents.switchingAccount()) {
+            return IntentResult.Refused(intent.id, RefusalCode.BUSY, SWITCHING)
+        }
         val run = core.runs.stateOf(chatId)
         if (run != null) steerRefusal(chatId, turn, run)?.let { return IntentResult.Refused(intent.id, RefusalCode.CONFLICT, it) }
         return when (core.queue.sendNow(intent.itemId)) {
@@ -118,5 +125,6 @@ internal class QueueIntents(private val core: NodeCore) {
     private companion object {
         const val CANNOT_NOW = "This run cannot take that message now. It waits for the run to end."
         const val OTHER_MODEL = "This message was queued for another model. It waits for the run to end."
+        const val SWITCHING = "Codex is switching accounts. Send it again when that is done."
     }
 }

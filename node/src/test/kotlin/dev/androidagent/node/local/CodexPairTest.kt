@@ -187,6 +187,110 @@ class CodexPairTest {
         assertTrue(p.chat.calls.isEmpty())
     }
 
+    /**
+     * C1 of the review. The switch used to be `close()`, then the vault's swap, then
+     * `accountChanged()`, with [CodexPair.account] taking no lock: a read that ran between the
+     * close and the swap (another thread; here a yield) started the account engine on the old
+     * account, and nothing closed it again. That test failed with "still holds acc-1".
+     */
+    @Test
+    fun `a read that comes during a swap waits for it, and the account engine ends on the new account`() = runTest {
+        val p = Pair(this)
+        p.account.loads = { p.live }
+        p.pair.connect()
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        p.account.closeGate = gate
+        val swap = launch { p.pair.swapAccount { p.live = "acc-2" } }
+        testScheduler.advanceUntilIdle()
+        launch { p.pair.account() }
+        launch { p.pair.refreshUsage() }
+        testScheduler.advanceUntilIdle()
+        assertEquals("Nothing reached the account engine during the swap", listOf("acc-1"), p.account.loadedHistory.toList())
+        gate.complete(Unit)
+        testScheduler.advanceUntilIdle()
+        swap.join()
+        assertEquals(listOf("acc-1", "acc-2"), p.account.loadedHistory.toList())
+        assertEquals("acc-2", p.account.loaded)
+        assertEquals(1, p.account.usageReads)
+    }
+
+    @Test
+    fun `the swap closes both engines, swaps, and opens both again on the new account`() = runTest {
+        val p = Pair(this)
+        p.account.loads = { p.live }
+        p.pair.connect()
+        p.log.clear()
+        p.pair.swapAccount {
+            p.log += "swap"
+            p.live = "acc-2"
+        }
+        assertEquals(listOf("chat.close", "account.close", "swap", "account.connect", "chat.supply", "chat.connect"), p.log.toList())
+        assertEquals(listOf("acc-1", "acc-2"), p.supplied.map { it.accountId })
+        assertEquals("acc-2", p.account.loaded)
+    }
+
+    @Test
+    fun `a run that starts during a swap - a turn sent now, a helper waking its parent, a limit's continue - starts on the new account`() = runTest {
+        val p = Pair(this)
+        p.account.loads = { p.live }
+        p.pair.connect()
+        val thread = p.pair.openSession(ChatContext("c1", EngineKind.CODEX, false), folder(), null, null, emptyList())
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        p.account.closeGate = gate
+        val swap = launch { p.pair.swapAccount { p.live = "acc-2" } }
+        testScheduler.advanceUntilIdle()
+        val before = p.supplied.size
+        // Each of those reaches the pair as the coordinator's connect and account read, then a turn.
+        launch {
+            p.pair.connect(EngineKind.CODEX)
+            p.pair.account(EngineKind.CODEX)
+            p.pair.startTurn(thread, "Go on")
+        }
+        // A title, the catalog, a session opened again for a level change.
+        launch { p.pair.renameThread(thread, "Title") }
+        launch { p.pair.models() }
+        launch { p.pair.openSession(ChatContext("c1", EngineKind.CODEX, true), folder(), thread, null, emptyList()) }
+        testScheduler.advanceUntilIdle()
+        assertEquals("No token was given during the swap", before, p.supplied.size)
+        assertTrue("No turn started during the swap", p.chat.fake.turns.isEmpty())
+        assertEquals(listOf("acc-1"), p.account.loadedHistory.toList())
+
+        gate.complete(Unit)
+        testScheduler.advanceUntilIdle()
+        swap.join()
+        assertEquals(listOf("Go on"), p.chat.fake.turns.map { it.prompt })
+        assertEquals("Every token after the swap is the new account's", setOf("acc-2"), p.supplied.drop(before).map { it.accountId }.toSet())
+        assertEquals(listOf("acc-1", "acc-2"), p.account.loadedHistory.toList())
+    }
+
+    @Test
+    fun `sign-in calls and the chat server's refresh wait for a swap`() = runTest {
+        val p = Pair(this)
+        p.account.loads = { p.live }
+        p.pair.connect()
+        val refresh = p.lastRefresh!!
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        p.account.closeGate = gate
+        val swap = launch { p.pair.swapAccount { p.live = "acc-2" } }
+        testScheduler.advanceUntilIdle()
+        val signInsBefore = p.signIns.size
+        launch { refresh("acc-1") }
+        launch { p.pair.login() }
+        launch { p.pair.completeLogin("code") }
+        testScheduler.advanceUntilIdle()
+        assertEquals(signInsBefore, p.signIns.size)
+        assertEquals(0, p.account.logins + p.account.completes)
+        gate.complete(Unit)
+        testScheduler.advanceUntilIdle()
+        swap.join()
+        assertEquals(1, p.account.logins)
+        assertEquals(1, p.account.completes)
+        assertTrue("The refresh ran after the swap: ${p.signIns}", p.signIns.drop(signInsBefore).contains(true to "acc-1"))
+        assertEquals(listOf("acc-1", "acc-2"), p.account.loadedHistory.toList())
+        p.pair.logout()
+        assertEquals(1, p.account.logouts)
+    }
+
     @Test
     fun `close closes both`() = runTest {
         val p = Pair(this)

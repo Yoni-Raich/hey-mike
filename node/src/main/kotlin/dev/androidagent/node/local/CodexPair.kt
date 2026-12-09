@@ -33,6 +33,7 @@ import dev.androidagent.core.HandoffTurn
 import dev.androidagent.core.ToolDefinition
 import dev.androidagent.core.ToolResult
 import dev.androidagent.enginecodex.ExternalChatgptTokens
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.merge
@@ -66,8 +67,18 @@ import java.io.File
  * call, and is started again inside the call, is given the last token before any thread or turn
  * request, and a server with no token refuses them (`CodexEngine.NO_EXTERNAL_TOKEN`).
  *
+ * **An account switch** is [swapAccount]: under [lock] and [accountLock] it closes both engines,
+ * lets the caller swap `auth.json`, and opens them again on the account live then. Every way to the
+ * account engine (each call above, the token read of [connect], the chat server's refresh) takes
+ * [accountLock], and every way to the chat engine but a running turn's own calls goes through
+ * [ready], which takes [lock]: so nothing starts either engine on the old account while the file
+ * is swapped, and a call that comes during the swap waits for it and then uses the new account.
+ *
  * State: none of its own. [lock] orders the account engine's connect, the supply and the chat
- * engine's connect, so two callers never interleave them, and keeps [accountChanged] out of them.
+ * engine's connect, so two callers never interleave them, and keeps [accountChanged] and
+ * [swapAccount] out of them. [accountLock] is taken inside [lock], never the other way, and is
+ * never held across a call to the chat engine: the chat server asks its refresh on its own reader,
+ * which must not wait for a lock held by someone who waits for that reader.
  */
 class CodexPair(
     private val account: AgentEngine,
@@ -78,6 +89,7 @@ class CodexPair(
     private val supply: suspend (ExternalChatgptTokens, refresh: suspend (String?) -> ExternalChatgptTokens) -> Unit,
 ) : AgentEngine {
     private val lock = Mutex()
+    private val accountLock = Mutex()
 
     override val events: Flow<EngineEvent> = merge(
         account.events.filter { it is EngineEvent.AccountChanged || (it is EngineEvent.UsageChanged && it.threadId.isNullOrBlank()) },
@@ -89,19 +101,50 @@ class CodexPair(
         lock.withLock { chat.close() }
     }
 
+    /**
+     * Switch Mike's Codex account: under the pair's locks, close the chat engine and the account
+     * engine, run [swap] (the vault's `activate`), and open both again on the account that is live
+     * then. A failure of [swap] is thrown after the engines are closed; a failure to open them
+     * again is not: the next use opens them and reports it.
+     */
+    suspend fun swapAccount(swap: () -> Unit) {
+        lock.withLock {
+            try {
+                chat.close()
+            } finally {
+                accountLock.withLock {
+                    account.close()
+                    swap()
+                }
+            }
+            try {
+                readyLocked()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The account is swapped; the next use tries again and says what went wrong.
+            }
+        }
+    }
+
     override suspend fun connect() {
         ready()
     }
 
     /** Connect the account engine; when signed in, supply the token and connect the chat engine. True when the chat engine may be used. */
-    private suspend fun ready(): Boolean = lock.withLock {
-        account.connect()
-        if (!account.account().signedIn) return@withLock false
+    private suspend fun ready(): Boolean = lock.withLock { readyLocked() }
+
+    private suspend fun readyLocked(): Boolean {
+        val tokens = accountLock.withLock {
+            account.connect()
+            if (!account.account().signedIn) return false
+            signIn(false, null)
+        }
         // Every time, not once: a chat server that ended and started again has no token, and
         // must never run on the user's own login. The supply skips a token it already holds.
-        supply(signIn(false, null)) { previous -> signIn(true, previous) }
+        supply(tokens) { previous -> accountLock.withLock { signIn(true, previous) } }
         chat.connect()
-        true
+        return true
     }
 
     /** The chat engine, given Mike's token; fails with the sentence when Mike is signed out. */
@@ -110,11 +153,11 @@ class CodexPair(
         return chat
     }
 
-    override suspend fun account(): AccountStatus = account.account()
-    override suspend fun refreshUsage() = account.refreshUsage()
-    override suspend fun login(): AccountStatus = account.login()
-    override suspend fun logout() = account.logout()
-    override suspend fun completeLogin(code: String): AccountStatus = account.completeLogin(code)
+    override suspend fun account(): AccountStatus = accountLock.withLock { account.account() }
+    override suspend fun refreshUsage() = accountLock.withLock { account.refreshUsage() }
+    override suspend fun login(): AccountStatus = accountLock.withLock { account.login() }
+    override suspend fun logout() = accountLock.withLock { account.logout() }
+    override suspend fun completeLogin(code: String): AccountStatus = accountLock.withLock { account.completeLogin(code) }
 
     override fun setLongContext(enabled: Boolean) = chat.setLongContext(enabled)
 

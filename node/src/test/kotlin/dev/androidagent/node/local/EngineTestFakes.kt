@@ -95,14 +95,36 @@ internal class TestEngine(
 
     private fun status() = AccountStatus(fake.signedIn, if (fake.signedIn) label else "")
 
-    override suspend fun connect() = note("connect")
+    /**
+     * With [loads], this engine stands for an app-server on Mike's Codex home: a call that finds it
+     * closed starts it, and it reads the account live then ([loads]) into [loaded], as the real one
+     * reads `auth.json` once at its start. [close] forgets it. Null [loads]: nothing is modelled.
+     */
+    @Volatile var loads: (() -> String)? = null
+    @Volatile var loaded: String? = null
+    /** Every account [loaded] took, in order. */
+    val loadedHistory: MutableList<String> = Collections.synchronizedList(mutableListOf())
+
+    private fun load() {
+        val loads = loads ?: return
+        if (loaded == null) loaded = loads().also { loadedHistory += it }
+    }
+
+    override suspend fun connect() {
+        note("connect")
+        load()
+    }
     override suspend fun connect(kind: EngineKind) = connect()
     override suspend fun connect(kind: EngineKind, workspace: File) = connect()
-    override suspend fun account(): AccountStatus = status()
-    override suspend fun account(kind: EngineKind): AccountStatus = status()
-    override suspend fun account(kind: EngineKind, workspace: File): AccountStatus = status()
+    override suspend fun account(): AccountStatus {
+        load()
+        return status()
+    }
+    override suspend fun account(kind: EngineKind): AccountStatus = account()
+    override suspend fun account(kind: EngineKind, workspace: File): AccountStatus = account()
 
     override suspend fun login(): AccountStatus {
+        load()
         note("login")
         if (showsCode) return AccountStatus(false, "Complete sign-in in your browser", "https://example.test/device", loginCode)
         fake.signedIn = true
@@ -110,6 +132,7 @@ internal class TestEngine(
     }
 
     override suspend fun completeLogin(code: String): AccountStatus {
+        load()
         note("completeLogin")
         codes += code
         check(!failsCode) { "The code $code was refused for C:\\Users\\someone\\.claude\\token" }
@@ -118,11 +141,13 @@ internal class TestEngine(
     }
 
     override suspend fun logout() {
+        load()
         note("logout")
         fake.signedIn = false
     }
 
     override suspend fun refreshUsage() {
+        load()
         note("refreshUsage")
         if (limits.isNotEmpty()) fake.emit(EngineEvent.UsageChanged(null, limits = limits))
     }
@@ -147,6 +172,7 @@ internal class TestEngine(
     override suspend fun close() {
         note("close")
         closeGate?.await()
+        loaded = null
         fake.close()
     }
 }
