@@ -138,7 +138,6 @@ class LocalMikeNodeStartTest {
         val oneOfEachFile: List<Intent> = listOf(
             StopChat("i3", "c1"), // RunIntents.kt
             PickEffort("i4", "c1", "high"), // PickLimitIntents.kt
-            RefreshModels("i5"), // EngineIntents.kt
         )
         for (intent in oneOfEachFile) {
             assertEquals(IntentResult.Refused(intent.id, RefusalCode.UNSUPPORTED, "Not built yet."), h.node.perform(intent))

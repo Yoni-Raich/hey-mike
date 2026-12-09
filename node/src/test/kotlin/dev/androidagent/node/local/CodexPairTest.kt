@@ -1,0 +1,198 @@
+/*
+ * Hey Mike - an on-device Android AI agent.
+ * Copyright (C) 2025-2026 Yoni Raich
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ *
+ * This file is part of Hey Mike, which is dual-licensed. You may use it under
+ * the terms of the GNU Affero General Public License, version 3, as published
+ * by the Free Software Foundation, or under a commercial license from the
+ * copyright holder. See LICENSE, LICENSE-COMMERCIAL.md and NOTICE.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License
+ * for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+package dev.androidagent.node.local
+
+import dev.androidagent.core.AccountStatus
+import dev.androidagent.core.ChatContext
+import dev.androidagent.core.EngineEvent
+import dev.androidagent.core.EngineKind
+import dev.androidagent.enginecodex.ExternalChatgptTokens
+import dev.androidagent.node.conformance.FakeAgentEngine
+import dev.androidagent.node.conformance.workScope
+import dev.androidagent.node.testkit.ScriptedRun
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.util.Collections
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class CodexPairTest {
+    @get:Rule val temp = TemporaryFolder()
+
+    private class Pair(scope: TestScope) {
+        val work = scope.workScope()
+        val log: MutableList<String> = Collections.synchronizedList(mutableListOf())
+        val account = TestEngine(FakeAgentEngine(EngineKind.CODEX, work), "account", log)
+        val chat = TestEngine(FakeAgentEngine(EngineKind.CODEX, work), "chat", log)
+        @Volatile var live = "acc-1"
+        val signIns: MutableList<kotlin.Pair<Boolean, String?>> = Collections.synchronizedList(mutableListOf())
+        var lastRefresh: (suspend (String?) -> ExternalChatgptTokens)? = null
+        val supplied: MutableList<ExternalChatgptTokens> = Collections.synchronizedList(mutableListOf())
+        val pair = CodexPair(
+            account,
+            chat,
+            signIn = { refresh, previous ->
+                signIns += refresh to previous
+                ExternalChatgptTokens("token-$live", live)
+            },
+            supply = { tokens, refresh ->
+                log += "chat.supply"
+                supplied += tokens
+                lastRefresh = refresh
+            },
+        )
+    }
+
+    private fun folder(): File = File(temp.root, "תיקייה של צ'אט").also { it.mkdirs() }
+
+    @Test
+    fun `login, logout and completeLogin reach the account engine and never the chat engine`() = runTest {
+        val p = Pair(this)
+        p.account.fake.signedIn = false
+        // A full sign-in.
+        p.pair.login()
+        p.pair.completeLogin("pasted")
+        assertTrue(p.pair.account().signedIn)
+        // A turn.
+        p.pair.connect()
+        val thread = p.pair.openSession(ChatContext("c1", EngineKind.CODEX, false), folder(), null, null, emptyList())
+        p.pair.startTurn(thread, "Hello")
+        testScheduler.advanceUntilIdle()
+        // A switch, then a sign-out.
+        p.live = "acc-2"
+        p.pair.accountChanged()
+        p.pair.connect()
+        p.pair.logout()
+
+        assertEquals(1, p.account.logins)
+        assertEquals(1, p.account.completes)
+        assertEquals(1, p.account.logouts)
+        assertEquals(0, p.chat.logins)
+        assertEquals(0, p.chat.completes)
+        assertEquals(0, p.chat.logouts)
+        assertEquals(0, p.chat.fake.logins)
+        assertEquals(0, p.chat.fake.logouts)
+        assertEquals(listOf("Hello"), p.chat.fake.turns.map { it.prompt })
+        assertTrue(p.account.fake.turns.isEmpty())
+    }
+
+    @Test
+    fun `connect while signed in supplies the token, then connects the chat engine, in that order`() = runTest {
+        val p = Pair(this)
+        p.pair.connect()
+        assertEquals(listOf("account.connect", "chat.supply", "chat.connect"), p.log.toList())
+        assertEquals(listOf(ExternalChatgptTokens("token-acc-1", "acc-1")), p.supplied.toList())
+        assertEquals(listOf(false to null), p.signIns.toList())
+    }
+
+    @Test
+    fun `connect while signed out does not touch the chat engine, and openSession fails with the sentence`() = runTest {
+        val p = Pair(this)
+        p.account.fake.signedIn = false
+        p.pair.connect()
+        try {
+            p.pair.openSession(ChatContext("c1", EngineKind.CODEX, false), folder(), null, null, emptyList())
+            fail("A signed-out Mike opens no Codex chat")
+        } catch (e: IllegalStateException) {
+            assertEquals("Sign in to ChatGPT in Mike first.", e.message)
+        }
+        try {
+            p.pair.modelCatalog()
+            fail("Nor reads the chat server's catalog")
+        } catch (e: IllegalStateException) {
+            assertEquals(CodexPair.SIGN_IN_FIRST, e.message)
+        }
+        assertTrue("The chat engine was never called: ${p.chat.calls}", p.chat.calls.isEmpty())
+        assertTrue(p.chat.fake.opened.isEmpty())
+        assertTrue(p.supplied.isEmpty())
+        assertTrue(p.signIns.isEmpty())
+    }
+
+    @Test
+    fun `the refresh the chat engine is given asks signIn(true, previousAccountId)`() = runTest {
+        val p = Pair(this)
+        p.pair.connect()
+        val refreshed = p.lastRefresh!!.invoke("acc-1")
+        assertEquals("acc-1", refreshed.accountId)
+        assertEquals(listOf(false to null, true to "acc-1"), p.signIns.toList())
+    }
+
+    @Test
+    fun `after accountChanged the next connect supplies the new account's token`() = runTest {
+        val p = Pair(this)
+        p.pair.connect()
+        p.live = "acc-2"
+        p.pair.accountChanged()
+        assertEquals(1, p.chat.closes)
+        assertEquals(0, p.account.closes)
+        p.pair.connect()
+        assertEquals(listOf("acc-1", "acc-2"), p.supplied.map { it.accountId })
+        assertEquals(listOf("chat.supply", "chat.connect", "chat.close", "chat.supply", "chat.connect"), p.log.filter { it.startsWith("chat.") })
+    }
+
+    @Test
+    fun `a turn's events come from the chat engine - an AccountChanged of the chat engine is dropped, one of the account engine arrives`() = runTest {
+        val p = Pair(this)
+        val seen = mutableListOf<EngineEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { p.pair.events.collect { seen += it } }
+        p.pair.connect()
+        p.chat.fake.script(null, ScriptedRun.build { reply("Hi") })
+        val thread = p.pair.openSession(ChatContext("c1", EngineKind.CODEX, false), folder(), null, null, emptyList())
+        p.pair.startTurn(thread, "Hello")
+        testScheduler.advanceUntilIdle()
+        p.chat.fake.emit(EngineEvent.AccountChanged(AccountStatus(true, "someone-else")))
+        p.account.fake.emit(EngineEvent.Failure("The sign-in server stopped."))
+        p.account.fake.signedIn = false
+
+        assertTrue(seen.any { it is EngineEvent.TurnStarted && it.threadId == thread })
+        assertTrue(seen.any { it is EngineEvent.TurnFinished && it.threadId == thread })
+        assertEquals(listOf(false), seen.filterIsInstance<EngineEvent.AccountChanged>().map { it.status.signedIn })
+        assertFalse("A failure of the account engine ends no chat", seen.any { it is EngineEvent.Failure })
+    }
+
+    @Test
+    fun `usage is asked of the account engine`() = runTest {
+        val p = Pair(this)
+        p.pair.refreshUsage()
+        assertEquals(1, p.account.usageReads)
+        assertEquals(0, p.chat.usageReads)
+        assertTrue(p.pair.account().signedIn)
+        assertTrue(p.chat.calls.isEmpty())
+    }
+
+    @Test
+    fun `close closes both`() = runTest {
+        val p = Pair(this)
+        p.pair.connect()
+        p.pair.close()
+        assertEquals(1, p.account.closes)
+        assertEquals(1, p.chat.closes)
+    }
+}
