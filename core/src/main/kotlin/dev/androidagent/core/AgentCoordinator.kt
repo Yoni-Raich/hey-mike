@@ -111,6 +111,14 @@ class AgentCoordinator(
      * Declared before [adbStatus] so that stays the trailing parameter.
      */
     private val onSteered: suspend (sessionId: String, messageId: String) -> Unit = { _, _ -> },
+    /**
+     * Like [chatMedia], with the folder a fetched file goes to apart from the one an address is
+     * read in: `show_media` reads addresses in the run's folder ([source]) and passes the chat's
+     * private folder ([SessionStore.privateFolder]) as [target], so nothing fetched lands in a
+     * project folder. When set it is used instead of [chatMedia]; null keeps [chatMedia].
+     * Declared before [adbStatus] so that stays the trailing parameter.
+     */
+    private val chatMediaInto: (suspend (sessionId: String, address: String, source: File, target: File) -> String)? = null,
     private val adbStatus: () -> AdbStatus = { AdbStatus() },
 ) : TurnRunner {
     // The card on the screen belongs to whichever run holds the phone. A chat
@@ -2398,7 +2406,11 @@ class AgentCoordinator(
         val show = ChatTools.show(arguments).getOrElse {
             return toolRefusal("bad_request", it.message ?: "The files could not be read.")
         }
-        val fetch = chatMedia ?: return toolRefusal("unsupported", "This build cannot show media in the chat.")
+        val into = chatMediaInto
+        val fetch: suspend (String, File) -> String = when {
+            into != null -> { address, work -> into(sessionId, address, work, sessions.privateFolder(sessionId)) }
+            else -> chatMedia ?: return toolRefusal("unsupported", "This build cannot show media in the chat.")
+        }
         val work = synchronized(lifecycleLock) {
             if (!isCurrentTurnLocked(token, threadId, turnId)) throw CancellationException("Run stopped")
             mutableState.value = state.value.copy(phase = RunPhase.TOOL, controlling = false, status = "Getting media", toolName = ChatTools.SHOW)

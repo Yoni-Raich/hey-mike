@@ -54,9 +54,8 @@ import java.util.concurrent.CopyOnWriteArrayList
  * [router], with `keepUnconfirmedStop = true` (ruling 7), `fullAccess` from [permissionOf], its
  * steered marks through [RunIntents.onSteered], the platform's overlay, send grants and clock,
  * and the one tool gateway [tools]: `ChatToolGateway`, `UserMemoryToolGateway(platform.memory)`,
- * then `platform.tools` (task 15 adds helpers and panels). What the coordinator offers for the
- * phone alone is turned off here: no window to bring forward, no ADB, no media fetcher (no
- * `show_media` until a task gives one), no helper chats and no saved panels (task 15). The
+ * then `platform.tools` (task 15 adds helpers and panels); `show_media` reads through [media]. What the coordinator offers for the
+ * phone alone is turned off here: no window to bring forward, no ADB, no helper chats and no saved panels (task 15). The
  * screen's device lease is `AgentRuns`' own and stays free: no tool of this node reads or drives
  * a screen. Voice and automations are never started: the node calls neither. No computers: the
  * router has no `RemoteHub`. [queue] holds chats one by one (`holdPerChat = true`, ruling 9).
@@ -82,6 +81,9 @@ internal class NodeCore(val platform: NodePlatform, val scope: CoroutineScope) {
     val router = NodeEngineRouter(platform.engines.mapValues { it.value.engine }) { platform.sessions.sessions.value }
     val requests = Requests(platform.clock)
     val titles = ChatTitleManager(platform.sessions, router)
+
+    /** `show_media`'s fetcher: files of the chat's own folder, by the file-reference rules; copies would go to the private folder. */
+    val media = ChatMedia(refs, { chatId -> platform.meta.meta.value[chatId]?.folder }, File(platform.dataRoot, "media-scratch"))
 
     /** The tools every run has. Task 15 adds the helpers' and the panels' gateways to this list. */
     val tools: DeviceToolGateway = CompositeDeviceToolGateway(
@@ -140,8 +142,9 @@ internal class NodeCore(val platform: NodePlatform, val scope: CoroutineScope) {
         // Off: a computer has no other app in front to bring Mike's window over.
         bringToForeground = {},
         share = share,
-        // Off until a task gives `show_media` a fetcher that writes into the private folder (task 6's note).
+        // `show_media` reads in the run's folder and fetches into the chat's private folder (ruling 23).
         chatMedia = null,
+        chatMediaInto = media::fetch,
         chatTitles = titles,
         // Task 15: helper chats.
         sessionAgents = null,
