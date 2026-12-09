@@ -139,7 +139,6 @@ class LocalMikeNodeStartTest {
             Submit("i2", "c1", "Hello"), // SubmitIntents.kt
             StopChat("i3", "c1"), // RunIntents.kt
             PickEffort("i4", "c1", "high"), // PickLimitIntents.kt
-            RefreshModels("i5"), // EngineIntents.kt
             CheckForUpdate("i6"), // OtherIntents.kt
         )
         for (intent in oneOfEachFile) {

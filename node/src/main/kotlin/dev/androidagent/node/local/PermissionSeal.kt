@@ -61,7 +61,8 @@ class PermissionSeal(private val keyFile: File, private val secrets: SecretBox) 
      * nothing new can be signed FULL until a later start opens it. The node tells the user once.
      */
     val keyWasLost: Boolean
-    private val key: ByteArray?
+    @Volatile
+    private var key: ByteArray?
 
     init {
         key = if (keyFile.exists()) {
@@ -70,6 +71,21 @@ class PermissionSeal(private val keyFile: File, private val secrets: SecretBox) 
             ByteArray(KEY_BYTES).also { SecureRandom().nextBytes(it); save(it) }
         }
         keyWasLost = key == null
+    }
+
+    /**
+     * When the key could not be read in this run, make a new one and keep it in [keyFile] in place
+     * of the one that did not open: every value signed with the old key then reads ASK for good.
+     * Only for an explicit choice of a level by the person, at that moment. Does nothing while a
+     * key is in use. True when a new key was made.
+     */
+    @Synchronized
+    fun replaceLostKey(): Boolean {
+        if (key != null) return false
+        val fresh = ByteArray(KEY_BYTES).also { SecureRandom().nextBytes(it) }
+        save(fresh)
+        key = fresh
+        return true
     }
 
     /** The value of [level] for the chat [chatId]. UNKNOWN is signed as ASK; with no key, every value reads ASK. */
