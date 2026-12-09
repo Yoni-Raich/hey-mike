@@ -136,7 +136,6 @@ class LocalMikeNodeStartTest {
         h.withChats(mapOf("c1" to 1_000L))
         val oneOfEachFile: List<Intent> = listOf(
             PickEffort("i4", "c1", "high"), // PickLimitIntents.kt
-            RefreshModels("i5"), // EngineIntents.kt
         )
         for (intent in oneOfEachFile) {
             assertEquals(IntentResult.Refused(intent.id, RefusalCode.UNSUPPORTED, "Not built yet."), h.node.perform(intent))

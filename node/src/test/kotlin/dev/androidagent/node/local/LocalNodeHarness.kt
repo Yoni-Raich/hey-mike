@@ -186,6 +186,7 @@ internal class LocalNodeHarness(
 
     override fun close() {
         node.close()
+        test.testScheduler.runCurrent()
         store.close()
         work.cancel()
     }
