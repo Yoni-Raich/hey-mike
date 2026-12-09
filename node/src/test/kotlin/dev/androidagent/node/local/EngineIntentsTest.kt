@@ -252,9 +252,8 @@ class EngineIntentsTest {
         val state = n.node.chat(chatId).first()
         assertEquals(ComposerBlock.NO_ENGINE_READY, state.composer.blocked)
         assertFalse(state.composer.canSubmit)
-        // Submit is task 10's; until it is merged its stub refuses with UNSUPPORTED. Either way nothing runs.
         val result = n.node.perform(Submit("t1", chatId, "Hello"))
-        assertTrue("$result", result is IntentResult.Refused)
+        assertEquals("$result", RefusalCode.NOT_READY, (result as? IntentResult.Refused)?.code)
         n.quiet()
         assertTrue(n.claude.fake.turns.isEmpty())
         // Signed in again, the same chat can run.

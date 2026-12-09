@@ -22,7 +22,6 @@
 package dev.androidagent.node.local
 
 import dev.androidagent.node.AnswerApproval
-import dev.androidagent.node.AnswerPanel
 import dev.androidagent.node.AnswerQuestion
 import dev.androidagent.node.CancelQueued
 import dev.androidagent.node.CheckStop
@@ -42,7 +41,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * bookkeeping of ruling 12 (task 11). Each part is a class of its own, in a file beside this one:
  * [RunStops] (`StopChat`, `CheckStop`, `ForceStop`, `StopAll`), [QueueIntents] (`CancelQueued`,
  * `EditQueued`, `SendQueuedNow`, `ResumeQueue`), [CardIntents] (`AnswerApproval`,
- * `AnswerQuestion`, `AnswerPanel`), [Compaction] (`Compact`) and [RunBookkeeping] (`liveRun`,
+ * `AnswerQuestion`; `AnswerPanel` is `Panels.answer`), [Compaction] (`Compact`) and [RunBookkeeping] (`liveRun`,
  * `lastResult`, the preview, the notifier, the hold a stop leaves).
  *
  * What this group adds to the state lives here, and `ChatStates` already reads it:
@@ -92,7 +91,6 @@ internal class RunIntents(private val core: NodeCore) {
         is ResumeQueue -> queue.resume(intent)
         is AnswerApproval -> cards.answer(intent)
         is AnswerQuestion -> cards.answer(intent)
-        is AnswerPanel -> cards.answer(intent)
         is Compact -> compaction.compact(intent)
         else -> notThisGroup(intent)
     }

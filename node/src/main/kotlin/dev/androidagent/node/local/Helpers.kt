@@ -33,6 +33,7 @@ import dev.androidagent.core.SessionAgents
 import dev.androidagent.node.UiRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
@@ -92,7 +93,9 @@ internal class Helpers(private val core: NodeCore) {
         SessionAgentDelivery(
             core.scope,
             agents.events,
-            changes = core.runs.sessionStates,
+            // Only real changes: the state's first value is no change, and each signal costs the
+            // delivery a 500 ms wait (a timer at start-up with nothing to deliver).
+            changes = core.runs.sessionStates.drop(1),
             active = { chatId -> core.runs.stateOf(chatId) != null },
             deliver = { parentId, updates, allowed ->
                 val parent = platform.sessions.getSession(parentId)

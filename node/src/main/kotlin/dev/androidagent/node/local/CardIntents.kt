@@ -22,7 +22,6 @@
 package dev.androidagent.node.local
 
 import dev.androidagent.node.AnswerApproval
-import dev.androidagent.node.AnswerPanel
 import dev.androidagent.node.AnswerQuestion
 import dev.androidagent.node.ApprovalChoice
 import dev.androidagent.node.IntentResult
@@ -30,7 +29,7 @@ import dev.androidagent.node.RefusalCode
 import kotlinx.coroutines.yield
 
 /**
- * `AnswerApproval`, `AnswerQuestion` and `AnswerPanel` (rows 26–28).
+ * `AnswerApproval` and `AnswerQuestion` (rows 26–27). `AnswerPanel` (row 28) is `Panels.answer`.
  *
  * An answer goes only to the card the chat shows now, by its id: the card of the chat's own live
  * run that is not stopping (`ChatFacts.waitingCards`). Any other id, another chat's card, a card
@@ -66,21 +65,6 @@ internal class CardIntents(private val core: NodeCore) {
         val card = cards(chatId).question?.takeIf { it.id == intent.questionId && !wasAnswered(it.id) }
         if (card == null || !core.runs.answerQuestion(card.id, intent.answer)) {
             return IntentResult.Refused(intent.id, RefusalCode.NOT_FOUND, "No question waits for that answer.")
-        }
-        answering(card.id)
-        awaitGone(chatId, card.id)
-        return IntentResult.Accepted(intent.id)
-    }
-
-    suspend fun answer(intent: AnswerPanel): IntentResult {
-        val chatId = intent.chatId
-        val card = cards(chatId).panel?.takeIf { it.id == intent.panelId && !wasAnswered(it.id) }
-            ?: return IntentResult.Refused(intent.id, RefusalCode.NOT_FOUND, "No panel waits for that answer.")
-        if (intent.buttonId != null && card.buttons.none { it.id == intent.buttonId }) {
-            return IntentResult.Refused(intent.id, RefusalCode.INVALID, "That button is not on the panel.")
-        }
-        if (!core.runs.answerPanel(card.id, intent.buttonId, intent.values)) {
-            return IntentResult.Refused(intent.id, RefusalCode.NOT_FOUND, "No panel waits for that answer.")
         }
         answering(card.id)
         awaitGone(chatId, card.id)

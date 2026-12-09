@@ -22,11 +22,14 @@ package dev.androidagent.node.local
 
 import dev.androidagent.core.ChatSession
 import dev.androidagent.core.EngineKind
+import dev.androidagent.node.AnswerApproval
+import dev.androidagent.node.ApprovalChoice
 import dev.androidagent.node.ChatStatus
 import dev.androidagent.node.Delivery
 import dev.androidagent.node.HelperStatus
 import dev.androidagent.node.PermissionLevel
 import dev.androidagent.node.SetPermission
+import dev.androidagent.node.StopChat
 import dev.androidagent.node.Submit
 import dev.androidagent.node.testkit.ScriptedRun
 import dev.androidagent.node.testkit.nodeViolations
@@ -151,8 +154,8 @@ class HelpersTest : SubmitNodeTest() {
         assertEquals(ChatStatus.NEEDS_APPROVAL, h.listed(child).status)
         assertFalse(h.listed(child).fromHelper)
 
-        // Answered on the helper, as AnswerApproval (task 11) does: the runs approve the card's request.
-        h.node.core.runs.approve(card!!.id, true)
+        // Answered on the helper.
+        h.accepted(AnswerApproval(id(), child, card!!.id, ApprovalChoice.ALLOW))
         pass(h)
 
         assertNull(h.chat(child).run.approval)
@@ -234,8 +237,8 @@ class HelpersTest : SubmitNodeTest() {
         assertNotNull(h.node.core.runs.stateOf(child))
         val childThread = h.threadOf(child)
 
-        // As StopChat (task 11) does: the runs stop the chat, and with it its family.
-        h.node.core.runs.stop(parent)
+        // StopChat stops the chat, and with it its family.
+        h.accepted(StopChat(id(), parent))
         h.quiet()
 
         assertNull(h.node.core.runs.stateOf(child))
