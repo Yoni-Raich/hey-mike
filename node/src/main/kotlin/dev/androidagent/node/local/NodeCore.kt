@@ -54,17 +54,16 @@ import java.util.concurrent.CopyOnWriteArrayList
  * [router], with `keepUnconfirmedStop = true` (ruling 7), `fullAccess` from [permissionOf], its
  * steered marks through [RunIntents.onSteered], the platform's overlay, send grants and clock,
  * and the one tool gateway [tools]: `ChatToolGateway`, `UserMemoryToolGateway(platform.memory)`,
- * then `platform.tools` (task 15 adds helpers and panels); `show_media` reads through [media]. What the coordinator offers for the
- * phone alone is turned off here: no window to bring forward, no ADB, no helper chats and no saved panels (task 15). The
- * screen's device lease is `AgentRuns`' own and stays free: no tool of this node reads or drives
- * a screen. Voice and automations are never started: the node calls neither. No computers: the
+ * then `platform.tools`. Helper chats are [helpers], panels [panels], and `show_media` reads
+ * through [media]. What the coordinator offers for the phone alone is turned off here: no window
+ * to bring forward, no ADB. The screen's device lease is `AgentRuns`' own and stays free: no tool
+ * of this node reads or drives a screen. Voice and automations are never started: the node calls neither. No computers: the
  * router has no `RemoteHub`. [queue] holds chats one by one (`holdPerChat = true`, ruling 9).
  *
  * **What is whose.** Each group of intents has its own object and file ([chatIntents] in
  * `ChatIntents.kt`, and so on), which holds what that group adds to the state; `ChatStates.kt`
  * already reads it. A group that must act when a chat stops adds to [stopHooks]; one that runs at
- * start-up or at close fills its `start` or `close`. Helper chats (task 15) put their tasks in
- * [helperTasks].
+ * start-up or at close fills its `start` or `close`. Helper chats put their tasks in [helperTasks].
  *
  * **State.** Every field is set once here. The mutable ones are state flows, a copy-on-write list
  * ([stopHooks]) and [switchCodexAccount], which task 13 sets once at start-up.
@@ -85,7 +84,11 @@ internal class NodeCore(val platform: NodePlatform, val scope: CoroutineScope) {
     /** `show_media`'s fetcher: files of the chat's own folder, by the file-reference rules; copies would go to the private folder. */
     val media = ChatMedia(refs, { chatId -> platform.meta.meta.value[chatId]?.folder }, File(platform.dataRoot, "media-scratch"))
 
-    /** The tools every run has. Task 15 adds the helpers' and the panels' gateways to this list. */
+    /**
+     * The tools every run has. `ChatToolGateway` offers the chat's own tools, among them
+     * `session_agents` (helpers) and `show_ui` (panels); the coordinator answers those itself,
+     * through [helpers] and [panels].
+     */
     val tools: DeviceToolGateway = CompositeDeviceToolGateway(
         listOf(ChatToolGateway(), UserMemoryToolGateway(platform.memory)) + platform.tools,
     )
@@ -108,6 +111,10 @@ internal class NodeCore(val platform: NodePlatform, val scope: CoroutineScope) {
     val engineIntents = EngineIntents(this)
     val otherIntents = OtherIntents(this)
     val queries = NodeQueries(this)
+
+    /** Helper chats (`session_agents`) and panels (`show_ui`), task 15. Made before the runs, like the groups. */
+    val helpers = Helpers(this)
+    val panels = Panels(this)
 
     val runs: AgentRuns = AgentRuns(
         scope,
@@ -146,11 +153,9 @@ internal class NodeCore(val platform: NodePlatform, val scope: CoroutineScope) {
         chatMedia = null,
         chatMediaInto = media::fetch,
         chatTitles = titles,
-        // Task 15: helper chats.
-        sessionAgents = null,
+        sessionAgents = { helpers.agents },
         fullAccess = { chatId -> permissionOf(chatId) == PermissionLevel.FULL },
-        // Task 15: panels that outlive their turn.
-        panelHost = null,
+        panelHost = panels.host,
         now = platform.clock,
         keepUnconfirmedStop = true,
         onSteered = { chatId, messageId -> runIntents.onSteered(chatId, messageId) },
@@ -219,6 +224,8 @@ internal class NodeCore(val platform: NodePlatform, val scope: CoroutineScope) {
             pickLimitIntents.start()
             engineIntents.start()
             otherIntents.start()
+            helpers.start()
+            panels.start()
             states.start()
             started.complete(true)
         } catch (e: CancellationException) {

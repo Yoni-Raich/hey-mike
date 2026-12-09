@@ -120,7 +120,10 @@ internal suspend fun NodeCore.dispatch(intent: Intent, origin: Origin): IntentRe
 
         // Task 11: RunIntents.kt.
         is Compact, is StopChat, is CheckStop, is ForceStop, is StopAll, is CancelQueued, is EditQueued,
-        is SendQueuedNow, is ResumeQueue, is AnswerApproval, is AnswerQuestion, is AnswerPanel -> runIntents.perform(intent, origin)
+        is SendQueuedNow, is ResumeQueue, is AnswerApproval, is AnswerQuestion -> runIntents.perform(intent, origin)
+
+        // Task 15: Panels.kt answers the panel it shows.
+        is AnswerPanel -> panels.answer(intent)
 
         // Task 12: PickLimitIntents.kt.
         is PickModel, is PickEffort, is SaveLimitPlan, is ContinueAtReset, is CancelLimitWait, is ContinueAfterLimit,
