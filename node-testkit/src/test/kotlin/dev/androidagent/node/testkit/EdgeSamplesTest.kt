@@ -38,6 +38,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.lang.reflect.Modifier
@@ -118,8 +119,14 @@ class EdgeSamplesTest {
             assertFalse(it.composer.canSubmit)
         }
 
-        assertEquals(LimitStage.SWITCHING, chat(SampleIds.EDGE_LIMIT_SWITCHING).limit!!.stop!!.stage)
-        assertEquals(LimitStage.CONTINUING, chat(SampleIds.EDGE_LIMIT_CONTINUING).limit!!.stop!!.stage)
+        chat(SampleIds.EDGE_LIMIT_SWITCHING).limit!!.stop!!.let {
+            assertEquals(LimitStage.SWITCHING, it.stage)
+            assertNull(it.continueAt)
+        }
+        chat(SampleIds.EDGE_LIMIT_CONTINUING).limit!!.stop!!.let {
+            assertEquals(LimitStage.CONTINUING, it.stage)
+            assertEquals(SampleNodes.NOW, it.continueAt)
+        }
 
         chat(SampleIds.EDGE_QUEUE_RESTARTED).let {
             assertEquals(ChatStatus.QUEUE_HELD, it.summary!!.status)

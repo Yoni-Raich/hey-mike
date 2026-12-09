@@ -63,31 +63,19 @@ object Inventory {
      */
     val pending: Set<String> = setOf(
         // shell (A7)
-        "shell",
         // list (B1)
-        "list",
         // status (B2)
-        "status",
         // pane (B4)
-        "pane",
         // messages (B5)
-        "messages",
         // dock (B6)
-        "dock",
         // composer (B7)
-        "composer",
         // chips (B8)
-        "chips",
         // side (B9)
-        "side",
         // firstrun (B10)
-        "firstrun",
         // settings (B11)
         "settings",
         // overlays (B12)
-        "overlays",
         // attention (B13)
-        "attention",
     )
 
     /**

@@ -42,8 +42,8 @@ import java.util.zip.Deflater
  * The project folder of [SampleIds.WORKING] gets two sub-folders and eight files, with every
  * value of [FileChange] and one file with no change; among them a 64 by 64 PNG, a text file of
  * 40 KB, a name in Hebrew and a name with spaces. A [FileChange.DELETED] file is listed but not
- * written, so `localFile` answers null for it. The image attached in [SampleIds.EDGE_IMAGE] is
- * written too.
+ * written, so `localFile` answers null for it. The image attached in [SampleIds.EDGE_IMAGE] and
+ * the guest list attached to a queued turn of [SampleIds.EDGE_QUEUE_THREE] are written too.
  */
 object SampleFiles {
     private class Sample(val path: String, val change: FileChange?, val mimeType: String?, val minutesAgo: Long, val bytes: () -> ByteArray)
@@ -90,6 +90,11 @@ object SampleFiles {
         imageFile.parentFile.mkdirs()
         imageFile.writeBytes(png())
         node.putLocalFile(image, imageFile)
+        val guests = EdgeChats.guestList
+        val guestsFile = File(folder, "${guests.chatId}/${guests.path}")
+        guestsFile.parentFile.mkdirs()
+        guestsFile.writeBytes(guestList())
+        node.putLocalFile(guests, guestsFile)
 
         val listing = entries.toList()
         node.onQuery { query ->
@@ -130,6 +135,9 @@ object SampleFiles {
         return out.toByteArray()
     }
 
+    /** The guest list of [SampleIds.EDGE_QUEUE_THREE]'s queued turn. The same bytes on every run. */
+    internal fun guestList(): ByteArray = guests.toByteArray()
+
     internal fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
     private fun chunk(out: ByteArrayOutputStream, type: String, data: ByteArray) {
@@ -153,6 +161,16 @@ object SampleFiles {
         }
         return text.substring(0, size - 1).plus("\n").toByteArray()
     }
+
+    private val guests = """
+        |Guest list, garden party
+        |
+        |Noa - no nuts
+        |Itai
+        |Maya - no milk
+        |Omer
+        |Lior - no eggs
+    """.trimMargin() + "\n"
 
     private val readme = """
         |# recipe-box

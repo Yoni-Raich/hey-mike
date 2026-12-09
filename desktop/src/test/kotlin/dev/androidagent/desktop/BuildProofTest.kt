@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -38,6 +39,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -61,7 +63,14 @@ import org.junit.Test
 class BuildProofTest {
     @Test
     fun `a composable renders to a picture`() {
-        val png = renderToPng(400, 200) { Probe() }
+        // The probe of task A1, kept here now that its main-code file is gone (task A7).
+        val png = renderToPng(400, 200) {
+            MaterialTheme {
+                Box(Modifier.fillMaxSize().background(Color(0xFF2E5AAC)), contentAlignment = Alignment.Center) {
+                    Text("Mike שלום", color = Color.White, style = MaterialTheme.typography.headlineMedium)
+                }
+            }
+        }
 
         val image = ImageIO.read(ByteArrayInputStream(png))
         assertEquals(400, image.width)

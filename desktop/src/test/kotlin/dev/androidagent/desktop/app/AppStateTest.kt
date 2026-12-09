@@ -51,6 +51,22 @@ class AppStateTest {
     }
 
     @Test
+    fun `an offered command is taken once, only by its own command and pane`() {
+        // SCROLL_TOP: a command the key router never offers, so no group takes it.
+        val state = state("a", "b")
+        state.focusedPane = 1
+        state.offer(Command.SCROLL_TOP)
+        assertEquals(Command.SCROLL_TOP, state.offered?.command)
+        assertEquals(1, state.offered?.pane)
+        assertNull("another command does not take it", state.take(Command.MODEL_MENU))
+        assertNull("another pane does not take it", state.take(Command.SCROLL_TOP, pane = 0))
+        assertEquals(Command.SCROLL_TOP, state.offered?.command)
+        assertEquals(Command.SCROLL_TOP, state.take(Command.SCROLL_TOP, pane = 1)?.command)
+        assertNull(state.offered)
+        assertNull("taken once", state.take(Command.SCROLL_TOP))
+    }
+
+    @Test
     fun `a fourth pane is refused`() {
         val state = state("a", "b", "c")
         state.focusedPane = 2

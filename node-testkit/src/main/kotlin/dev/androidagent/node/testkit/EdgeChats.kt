@@ -78,6 +78,15 @@ internal object EdgeChats {
         )
     }
 
+    /** The text file attached to a queued turn of [SampleIds.EDGE_QUEUE_THREE]. [SampleFiles.install] writes its bytes. */
+    val guestList: FileRef by lazy {
+        val bytes = SampleFiles.guestList()
+        FileRef(
+            chatId = SampleIds.EDGE_QUEUE_THREE, root = FileRoot.CHAT, path = "attachments/guest-list.txt", name = "guest-list.txt",
+            sizeBytes = bytes.size.toLong(), mimeType = "text/plain", sha256 = SampleFiles.sha256(bytes),
+        )
+    }
+
     private val limitOptions = listOf(
         LimitOptionView(target = SwitchTarget(Engine.CODEX, ACCOUNT_ID), account = ACCOUNT, freeAt = NOW + 95 * MINUTE, current = true),
         LimitOptionView(target = SwitchTarget(Engine.CODEX, WORK_ACCOUNT_ID), account = WORK_ACCOUNT),
@@ -211,10 +220,7 @@ internal object EdgeChats {
     private fun queues(): List<ChatState> {
         val restarted = SampleIds.EDGE_QUEUE_RESTARTED
         val three = SampleIds.EDGE_QUEUE_THREE
-        val packing = FileRef(
-            chatId = three, root = FileRoot.CHAT, path = "attachments/guest-list.txt", name = "guest-list.txt",
-            sizeBytes = 214, mimeType = "text/plain", sha256 = SampleFiles.sha256("guest-list".toByteArray()),
-        )
+        val packing = guestList
         return listOf(
             chat(
                 restarted, "Convert the recipes to metric", ChatStatus.QUEUE_HELD, 25,

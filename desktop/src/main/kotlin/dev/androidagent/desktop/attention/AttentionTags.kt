@@ -18,24 +18,21 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-package dev.androidagent.desktop
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+package dev.androidagent.desktop.attention
 
-/** Proves the module draws: a Material 3 text on a coloured box. Deleted again in task A7. */
-@Composable
-fun Probe() {
-    MaterialTheme {
-        Box(Modifier.fillMaxSize().background(Color(0xFF2E5AAC)), contentAlignment = Alignment.Center) {
-            Text("Mike שלום", color = Color.White, style = MaterialTheme.typography.headlineMedium)
-        }
-    }
+/**
+ * The test tags of the window title, notifications, the tray and the live regions (task B13): `<word>:<name>` or `<word>:<name>:<id>`, lower camel
+ * case, ids last. A tag is written only here; `SlotsTest` checks that no other group's tags
+ * start with the same word.
+ */
+object AttentionTags {
+    /** The root of [Announcer]. */
+    const val announcer = "attention:announcer"
+
+    /** The polite live region: run status, a chat opened. */
+    const val polite = "attention:polite"
+
+    /** The assertive live region: approvals and questions. */
+    const val assertive = "attention:assertive"
 }

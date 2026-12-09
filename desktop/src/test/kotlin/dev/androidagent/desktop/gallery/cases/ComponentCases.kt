@@ -88,6 +88,7 @@ import dev.androidagent.desktop.components.Toggle
 import dev.androidagent.desktop.components.Tooltip
 import dev.androidagent.desktop.components.glyphName
 import dev.androidagent.desktop.components.overlayAnchor
+import dev.androidagent.desktop.gallery.CaseList
 import dev.androidagent.desktop.gallery.CaseScope
 import dev.androidagent.desktop.gallery.Frame
 import dev.androidagent.desktop.gallery.ScreenCase
@@ -100,11 +101,11 @@ import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.node.ChatStatus
 
 /** The shared components of task A5, each in every state, and the overlay layer. They name no state of the inventory. */
-object ComponentCases {
+object ComponentCases : CaseList {
     private val sheet = Frame.Part(wide = DpSize(960.dp, 640.dp), narrow = DpSize(400.dp, 900.dp))
     private val overlay = Frame.Part(wide = DpSize(960.dp, 560.dp), narrow = DpSize(400.dp, 700.dp))
 
-    val all: List<ScreenCase> = listOf(
+    override val all: List<ScreenCase> = listOf(
         ScreenCase(
             "components/buttons", emptyList(),
             listOf(

@@ -22,7 +22,9 @@ package dev.androidagent.desktop.app
 
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -33,6 +35,7 @@ import dev.androidagent.desktop.components.ToastModel
 import dev.androidagent.desktop.env.UiPrefs
 import dev.androidagent.node.RefusalCode
 import dev.androidagent.node.SettingsPage
+import dev.androidagent.node.UiRequest
 
 /**
  * Everything that is only on the screen (ruling 4): the open panes and what each holds, the
@@ -75,6 +78,25 @@ class AppState(prefs: UiPrefs) {
     /** The in-app toasts, oldest first. The shell removes each when it expires. */
     val toasts: SnapshotStateList<ToastModel> = mutableStateListOf()
 
+    /** The chats the focused pane showed, the latest first, each once (Ctrl+Tab). The shell keeps it. */
+    val recent: SnapshotStateList<String> = mutableStateListOf()
+
+    /**
+     * `SeedDraft` requests of chats that exist, oldest first, waiting for the composer (task A7:
+     * the shell leaves them to it). The composer of that chat puts the text in, removes the
+     * request from here, and acknowledges it with `AcknowledgeRequest`.
+     */
+    val seedDrafts: SnapshotStateList<UiRequest.SeedDraft> = mutableStateListOf()
+
+    /**
+     * A key command that belongs to a group, offered by the shell's `KeyRouter` (pane keys such as
+     * Ctrl+F, and the global keys the shell does not run itself). The group that runs it takes it
+     * with [take]; an offer nobody takes is replaced by the next one.
+     */
+    var offered: OfferedCommand? by mutableStateOf(null)
+        private set
+    private var offers by mutableLongStateOf(0L)
+
     /** The focused pane, or null when no pane is open. */
     val focused: PaneModel? get() = panes.getOrNull(focusedPane)
 
@@ -91,6 +113,18 @@ class AppState(prefs: UiPrefs) {
      * chat takes the focused pane's place (or the first pane, when none is open).
      */
     fun openChat(chatId: String, newPane: Boolean = false) {
+        openChatIn(chatId, newPane)
+        opened++
+    }
+
+    /**
+     * Counts the calls of [openChat]. The shell moves the focus into the focused pane each time
+     * it changes (DESIGN §6, focus rule 2), whoever opened the chat.
+     */
+    var opened: Long by mutableLongStateOf(0L)
+        private set
+
+    private fun openChatIn(chatId: String, newPane: Boolean) {
         val open = paneOf(chatId)
         if (panes.isNotEmpty()) focusedPane = focusedPane.coerceIn(panes.indices)
         when {
@@ -136,6 +170,24 @@ class AppState(prefs: UiPrefs) {
             list.renaming = null
             list.renameText = TextFieldValue("")
         }
+    }
+
+    /** Offer [command] to the group that runs it, for the focused pane. */
+    fun offer(command: Command) {
+        offers++
+        offered = OfferedCommand(command, focusedPane, offers)
+    }
+
+    /**
+     * The offered command when it is [command] (and, when [pane] is given, for that pane); it is
+     * then taken and [offered] is null. Null, and nothing changes, otherwise. A group calls it
+     * from an effect keyed on [offered].
+     */
+    fun take(command: Command, pane: Int? = null): OfferedCommand? {
+        val open = offered ?: return null
+        if (open.command != command || (pane != null && open.pane != pane)) return null
+        offered = null
+        return open
     }
 
     /** Open [surface], closing the one that was open. */
@@ -189,9 +241,15 @@ class AppState(prefs: UiPrefs) {
     }
 }
 
+/** A key command offered to a group ([AppState.offer]): the [pane] focused when it was pressed, and a [serial] that tells two presses apart. */
+data class OfferedCommand(val command: Command, val pane: Int, val serial: Long)
+
 /** One chat pane and what only the screen knows of it (ruling 4). */
 @Stable
 class PaneModel(val chatId: String) {
+    /** Its share of the width among the panes shown side by side (the splitter between panes); 1 each at first. */
+    var weight: Float by mutableFloatStateOf(1f)
+
     /** The composer's text and selection. Drafts reach the node through `SaveDraft`. */
     var composer: TextFieldValue by mutableStateOf(TextFieldValue(""))
 
