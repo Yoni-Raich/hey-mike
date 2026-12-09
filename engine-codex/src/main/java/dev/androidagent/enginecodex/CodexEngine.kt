@@ -52,6 +52,14 @@ data class EngineProfile(
     val dynamicInstructions: () -> String? = { null },
     /** Take sandbox and approvals from the chat (ASK or FULL) instead of from this profile. */
     val permissionPerChat: Boolean = false,
+    /**
+     * A chat server that runs only on a ChatGPT token given from outside
+     * ([CodexEngine.ensureExternalAuth]), never on a login of its own. Each new
+     * app-server is given the last token before any other request, and a
+     * server that holds no token takes no request but `initialize` and the
+     * token's own login ([CodexEngine.NO_EXTERNAL_TOKEN]).
+     */
+    val externalAuthOnly: Boolean = false,
 ) {
     /** This profile with the sandbox and approvals of a chat's level, for a thread start or resume. */
     internal fun forChat(fullAccess: Boolean): EngineProfile =
@@ -140,7 +148,10 @@ class CodexEngine(
     private var writer: BufferedWriter? = null
     private var readerJob: Job? = null
     @Volatile private var initialized = false
-    private var externalAuth: ExternalChatgptTokens? = null
+    /** The token the running app-server holds; null after every start of a new one. */
+    @Volatile private var externalAuth: ExternalChatgptTokens? = null
+    /** With [EngineProfile.externalAuthOnly]: the last token given, for the next app-server. */
+    @Volatile private var lastExternalAuth: ExternalChatgptTokens? = null
     private var externalRefresh: (suspend (String?) -> ExternalChatgptTokens)? = null
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -205,6 +216,17 @@ class CodexEngine(
             })
             notify("initialized", buildJsonObject {})
             check(process === started && started.isAlive) { "Codex stopped during startup" }
+            // A chat server that started again holds no token: it gets the last one before anything else.
+            // When it refuses that one, the server stays without a token and takes nothing until the next supply.
+            val last = lastExternalAuth
+            if (profile.externalAuthOnly && last != null) {
+                try {
+                    loginExternal(last)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                }
+            }
             initialized = true
         } catch (error: Exception) {
             withContext(NonCancellable) { closeConnectionLocked() }
@@ -679,6 +701,10 @@ class CodexEngine(
         connect()
         externalRefresh = refresh
         if (externalAuth == tokens) return@withLock
+        loginExternal(tokens)
+    }
+
+    private suspend fun loginExternal(tokens: ExternalChatgptTokens) {
         request("account/login/start", buildJsonObject {
             put("type", "chatgptAuthTokens")
             put("accessToken", tokens.accessToken)
@@ -686,7 +712,11 @@ class CodexEngine(
             tokens.planType?.let { put("chatgptPlanType", it) }
         })
         externalAuth = tokens
+        lastExternalAuth = tokens
     }
+
+    /** Whether the engine talks to [candidate] now; for tests. */
+    internal fun isConnectedTo(candidate: Process): Boolean = process === candidate
 
     /** Refresh the phone's managed credential before handing out a new short-lived token. */
     suspend fun refreshAccountToken() {
@@ -726,6 +756,10 @@ class CodexEngine(
     }
 
     private suspend fun request(method: String, params: JsonObject): JsonObject {
+        // A chat server with no token of Mike's would answer on the computer's own login.
+        if (profile.externalAuthOnly && externalAuth == null && method != "initialize" && method != "account/login/start") {
+            throw IllegalStateException(NO_EXTERNAL_TOKEN)
+        }
         val id = ids.incrementAndGet().toString()
         val response = CompletableDeferred<JsonObject>()
         pending[id] = response
@@ -773,6 +807,7 @@ class CodexEngine(
                         params.string("previousAccountId").ifBlank { null },
                     )
                     externalAuth = updated
+                    lastExternalAuth = updated
                     respond(id, buildJsonObject {
                         put("accessToken", updated.accessToken)
                         put("chatgptAccountId", updated.accountId)
@@ -976,6 +1011,9 @@ class CodexEngine(
     }
 
     companion object {
+        /** What a chat server with [EngineProfile.externalAuthOnly] answers while it holds no token of Mike's. */
+        const val NO_EXTERNAL_TOKEN = "Sign in to ChatGPT in Mike first."
+
         /**
          * The turn stopped because the ChatGPT account is out of usage, as
          * Codex says it: `codexErrorInfo` is `usageLimitExceeded`, as a plain
