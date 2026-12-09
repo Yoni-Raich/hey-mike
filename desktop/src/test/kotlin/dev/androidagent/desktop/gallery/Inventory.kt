@@ -75,7 +75,6 @@ object Inventory {
         "dock",
         // composer (B7)
         // chips (B8)
-        "chips",
         // side (B9)
         "side",
         // firstrun (B10)
