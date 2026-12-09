@@ -65,9 +65,9 @@ import java.util.UUID
  *   A steer is offered only where ruling 10 lets it through (`composerOf`).
  * Engine, model, effort, plan mode and skill are read at submit and go into the `QueuedTurn`.
  * Every staged file goes in `imagePaths`, so the message and the queued item list each of
- * them; the files that are not images are also named by absolute path in the prompt, with the
- * user's own words as `displayPrompt`, and the router gives an engine only the images
- * ([onlyImages]). After an accepted submit that sent text, the staged list and the draft's
+ * them; the turn's prompt is the user's own words, and when the turn starts the router names
+ * the files that are not images by absolute path at its end ([withFiles]) and gives an engine
+ * only the images ([onlyImages]). After an accepted submit that sent text, the staged list and the draft's
  * text are empty; a refused one gives its text back to an empty draft (or one that still holds
  * it) with a new version, and leaves the staged files.
  *
@@ -124,9 +124,14 @@ internal class SubmitIntents(private val core: NodeCore) {
 
         // A card that waits for typed text takes it, and nothing else happens (contract: no message is added).
         if (composer.answersRequest) {
+            val card = core.runs.stateOf(chatId)?.let { it.pendingApproval?.requestId ?: it.pendingQuestion?.id ?: it.pendingPanel?.id }
             val answered = core.runs.answerApprovalByReply(intent.text, record = false, sessionId = chatId) ||
                 core.runs.answerQuestionByReply(intent.text, chatId)
-            if (answered) return accepted(intent, sentText = true, used = emptyList())
+            if (answered) {
+                // The run clears its card a moment later: the answer waits for that (task 11).
+                core.runIntents.awaitCardGone(chatId, card)
+                return accepted(intent, sentText = true, used = emptyList())
+            }
             // Never steered past the card: a run that waits on it would not read it.
             return refused(RefusalCode.INVALID, "Answer the card first: yes or no, or use its buttons.")
         }
@@ -196,19 +201,17 @@ internal class SubmitIntents(private val core: NodeCore) {
             skillOf(chatId, session.engine, name) ?: return Built.No(RefusalCode.INVALID, "This chat has no such skill.")
         }
         val paths = used.map { it.file.absolutePath }
-        val others = used.map { it.file }.filterNot(::isImageFile)
-        val prompt = if (others.isEmpty()) text else text + "\n\nAttached files in this session:\n" + others.joinToString("\n") { it.absolutePath }
         return Built.Turn(
             QueuedTurn(
                 sessionId = chatId,
-                prompt = prompt,
+                // The user's words only: the router names the files that are not images when the turn starts.
+                prompt = text,
                 imagePaths = paths,
                 model = model,
                 effort = session.reasoningEffort,
                 skill = skill,
                 planMode = planMode,
                 engine = session.engine,
-                displayPrompt = text.takeIf { prompt != text },
             ),
         )
     }

@@ -39,6 +39,7 @@ import dev.androidagent.core.ToolDefinition
 import dev.androidagent.core.ToolResult
 import dev.androidagent.core.label
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.transform
 import java.io.File
@@ -59,12 +60,16 @@ import java.util.concurrent.ConcurrentHashMap
  * - `connect(kind, …)` and `account(kind, …)` go to that engine. A kind with no engine fails with
  *   "<Engine> is not available on this computer."
  * - A turn's `images` may hold every file the user attached (task 10): an engine is given only
- *   the images ([onlyImages]); the node named the other files in the prompt.
+ *   the images ([onlyImages]), and the other files are named by path at the end of the prompt
+ *   ([withFiles]), so a queued turn keeps only the user's own words and an edit keeps the files.
+ * - [inject] sends an event as if the engine of its thread had: the node ends the runs of the
+ *   other Codex chats this way when a force stop closes Codex's one app-server.
+ * - [modelOf] is the model a thread was last opened with: the model of its running turn.
  * - Catalogs and sign-in belong to one engine: callers ask it through [engineOf]. Called here,
  *   with no kind, the catalog calls answer every engine's models and no skill or command, and a
  *   sign-in fails.
  *
- * State: [threads] is a concurrent map; nothing else is kept.
+ * State: [threads] and [models] are concurrent maps; [injected] a shared flow.
  */
 internal class NodeEngineRouter(
     private val engines: Map<EngineKind, AgentEngine>,
@@ -72,13 +77,28 @@ internal class NodeEngineRouter(
     private val sessions: () -> List<ChatSession> = { emptyList() },
 ) : AgentEngine {
     private val threads = ConcurrentHashMap<String, EngineKind>()
+    /** The model each thread was last opened with, null for the engine's default. */
+    private val models = ConcurrentHashMap<String, OpenedWith>()
+    private val injected = MutableSharedFlow<EngineEvent>(extraBufferCapacity = 256)
 
     /** The engine of [kind]; null when the platform has none. Catalogs and sign-in ask the engine itself. */
     fun engineOf(kind: EngineKind): AgentEngine? = engines[kind]
 
-    override val events: Flow<EngineEvent> = engines.map { (kind, engine) ->
-        engine.events.transform { event -> for (one in fromEngine(kind, event)) emit(one) }
-    }.merge()
+    override val events: Flow<EngineEvent> = (
+        engines.map { (kind, engine) -> engine.events.transform { event -> for (one in fromEngine(kind, event)) emit(one) } } +
+            injected
+        ).merge()
+
+    /** Send [event], already in the node's form, to whoever collects [events], as if an engine had. */
+    fun inject(event: EngineEvent) {
+        injected.tryEmit(event)
+    }
+
+    /** Whether [threadId] was opened since start-up, and with which model (null: the engine's default). */
+    fun modelOf(threadId: String): Pair<Boolean, String?> {
+        val opened = models[threadId] ?: return false to null
+        return true to opened.model
+    }
 
     override suspend fun connect() = notOneKind()
     override suspend fun account(): AccountStatus = notOneKind()
@@ -107,36 +127,43 @@ internal class NodeEngineRouter(
     /** With no chat, only a thread Mike knows can be opened again, on its own engine. */
     override suspend fun openSession(workspace: File, threadId: String?, model: String?, tools: List<ToolDefinition>): String {
         val kind = threadId?.let(::kindOrNull) ?: throw IllegalStateException("Mike does not know which engine this chat runs on.")
-        return engine(kind).openSession(workspace, threadId, model, tools).also { threads[it] = kind }
+        return engine(kind).openSession(workspace, threadId, model, tools).also { opened(it, kind, model) }
     }
 
     override suspend fun openSession(chat: ChatContext, workspace: File, threadId: String?, model: String?, tools: List<ToolDefinition>): String =
-        engine(chat.kind).openSession(chat, workspace, threadId, model, tools).also { threads[it] = chat.kind }
+        engine(chat.kind).openSession(chat, workspace, threadId, model, tools).also { opened(it, chat.kind, model) }
+
+    private class OpenedWith(val model: String?)
+
+    private fun opened(thread: String, kind: EngineKind, model: String?) {
+        threads[thread] = kind
+        models[thread] = OpenedWith(model)
+    }
 
     override suspend fun renameThread(threadId: String, title: String) = forThread(threadId).renameThread(threadId, title)
     override suspend fun threadName(threadId: String): String? = forThread(threadId).threadName(threadId)
 
     override suspend fun startTurn(threadId: String, prompt: String, images: List<File>): String =
-        forThread(threadId).startTurn(threadId, prompt, images.onlyImages())
+        forThread(threadId).startTurn(threadId, prompt.withFiles(images), images.onlyImages())
 
     override suspend fun startTurn(threadId: String, prompt: String, images: List<File>, reasoningEffort: String?): String =
-        forThread(threadId).startTurn(threadId, prompt, images.onlyImages(), reasoningEffort)
+        forThread(threadId).startTurn(threadId, prompt.withFiles(images), images.onlyImages(), reasoningEffort)
 
     override suspend fun startTurn(threadId: String, prompt: String, images: List<File>, reasoningEffort: String?, skill: AgentSkill?): String =
-        forThread(threadId).startTurn(threadId, prompt, images.onlyImages(), reasoningEffort, skill)
+        forThread(threadId).startTurn(threadId, prompt.withFiles(images), images.onlyImages(), reasoningEffort, skill)
 
     override suspend fun startTurn(
         threadId: String, prompt: String, images: List<File>, reasoningEffort: String?, skill: AgentSkill?, adbStatus: AdbStatus,
-    ): String = forThread(threadId).startTurn(threadId, prompt, images.onlyImages(), reasoningEffort, skill, adbStatus)
+    ): String = forThread(threadId).startTurn(threadId, prompt.withFiles(images), images.onlyImages(), reasoningEffort, skill, adbStatus)
 
     override suspend fun startTurn(
         threadId: String, prompt: String, images: List<File>, reasoningEffort: String?, skill: AgentSkill?, capabilities: DeviceCapabilities,
-    ): String = forThread(threadId).startTurn(threadId, prompt, images.onlyImages(), reasoningEffort, skill, capabilities)
+    ): String = forThread(threadId).startTurn(threadId, prompt.withFiles(images), images.onlyImages(), reasoningEffort, skill, capabilities)
 
     override suspend fun startTurn(
         threadId: String, prompt: String, images: List<File>, reasoningEffort: String?, skill: AgentSkill?,
         capabilities: DeviceCapabilities, planModel: String?,
-    ): String = forThread(threadId).startTurn(threadId, prompt, images.onlyImages(), reasoningEffort, skill, capabilities, planModel)
+    ): String = forThread(threadId).startTurn(threadId, prompt.withFiles(images), images.onlyImages(), reasoningEffort, skill, capabilities, planModel)
 
     override suspend fun compact(threadId: String): CompactResult? = forThread(threadId).compact(threadId)
     override suspend fun seedHistory(threadId: String, turns: List<HandoffTurn>): Boolean = forThread(threadId).seedHistory(threadId, turns)

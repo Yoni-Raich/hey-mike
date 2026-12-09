@@ -44,6 +44,17 @@ internal fun isImageFile(file: File): Boolean =
 internal fun List<File>.onlyImages(): List<File> = filter(::isImageFile)
 
 /**
+ * [this] prompt with the files of [attached] that are not images named by absolute path at its
+ * end, as the phone names them; unchanged when every file is an image. The router adds it when
+ * the turn starts, so a queued turn holds only the user's words and an edit keeps the files.
+ */
+internal fun String.withFiles(attached: List<File>): String {
+    val others = attached.filterNot(::isImageFile)
+    if (others.isEmpty()) return this
+    return this + "\n\nAttached files in this session:\n" + others.joinToString("\n") { it.absolutePath }
+}
+
+/**
  * The files that wait to go with each chat's next message (rows 12–14 of facts §1).
  *
  * - `StageFiles` copies each file to `privateFolder/attachments/<uuid>/<name>`, never into the

@@ -23,6 +23,7 @@ package dev.androidagent.node.local
 
 import dev.androidagent.core.AgentEngine
 import dev.androidagent.core.ChatMessage
+import dev.androidagent.core.CompactResult
 import dev.androidagent.core.ChatMeta
 import dev.androidagent.core.ChatMetaStore
 import dev.androidagent.core.ChatSession
@@ -39,11 +40,16 @@ import dev.androidagent.node.NodeInfo
 import dev.androidagent.node.NodeKind
 import dev.androidagent.node.conformance.FakeAgentEngine
 import dev.androidagent.node.conformance.NodeHarness
-import dev.androidagent.node.conformance.workScope
 import dev.androidagent.node.testkit.ScriptedRun
 import dev.androidagent.remote.SecretBox
 import dev.androidagent.store.JvmSessionStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.job
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
@@ -61,8 +67,15 @@ import java.io.File
  * - The node's context and clock are the test's scheduler.
  * - [script] gives the script to the engine of the chat for its next turn: to the chat's thread
  *   when it has one, else to the next new thread of that engine.
- * - [quiet] is the scheduler's idle plus `node.settled()`; [restart] closes node and store and
- *   opens both again on the same folders.
+ * - [quiet] runs every timer due within [QUIET_HORIZON] and waits for `node.settled()`, until
+ *   none is due: a turn that waits for the user stays waiting, as the suites' harness contract
+ *   says, though core ends an unanswered `ask_user` after 8 minutes (the scheduler's own idle
+ *   would jump there). The node's work runs on a [TimedTestDispatcher] that knows its timers.
+ *   [restart] closes node and store and opens both again on the same folders.
+ * - Each engine takes [ENGINE_ANSWER_MS] of virtual time to answer an interrupt or a compact, as a
+ *   real one does, so a UI sees STOPPING and the compaction ([EngineTimes]). With [stopConfirms]
+ *   false an interrupt is never answered: core counts an interrupt that returns as confirmed, so
+ *   only one that does not return leaves a stop unconfirmed.
  *
  * The store's writes run on its own threads. So that "quiet" means what it says, the node is
  * given the store through [SyncStore], which waits for each call on the caller's thread: no
@@ -75,8 +88,11 @@ internal class LocalNodeHarness(
     var secrets: SecretBox = FakeSecretBox(),
     /** What the node is given for each fake engine; a test may put a wrapper around it. */
     private val wrap: (FakeAgentEngine) -> AgentEngine = { it },
+    /** What the node tells when a chat needs the user. */
+    private val notifier: NodeNotifier = NodeNotifier.None,
 ) : NodeHarness {
-    private val work = test.workScope()
+    private val dispatcher = TimedTestDispatcher(StandardTestDispatcher(test.testScheduler), test.testScheduler)
+    private val work = CoroutineScope(SupervisorJob(test.backgroundScope.coroutineContext.job) + dispatcher)
     val storeRoot = File(root, "צומת node")
     val dataRoot = File(root, "צומת data")
     val codex = FakeAgentEngine(EngineKind.CODEX, work)
@@ -120,6 +136,7 @@ internal class LocalNodeHarness(
             clock = ::now,
             context = work.coroutineContext,
             storeRoot = storeRoot,
+            notifier = notifier,
         )
         node = LocalMikeNode(platform)
     }
@@ -145,12 +162,23 @@ internal class LocalNodeHarness(
         }
 
     override suspend fun quiet() {
-        test.testScheduler.advanceUntilIdle()
-        node.settled()
+        val scheduler = test.testScheduler
+        repeat(MAX_QUIET_STEPS) {
+            scheduler.runCurrent()
+            node.settled()
+            scheduler.runCurrent()
+            val next = dispatcher.nextDeadline() ?: return
+            val now = scheduler.currentTime
+            if (next > now + QUIET_HORIZON) return
+            if (next > now) scheduler.advanceTimeBy(next - now)
+        }
+        throw AssertionError("The node never went quiet: a timer is set again and again within ${QUIET_HORIZON} ms.")
     }
 
     override suspend fun restart(): Boolean {
         node.close()
+        // What the closed node still does as it is cancelled (a run's last words) goes to the store before it closes.
+        test.testScheduler.runCurrent()
         store.close()
         open()
         return true
@@ -162,8 +190,35 @@ internal class LocalNodeHarness(
         work.cancel()
     }
 
+    /**
+     * [inner] as an engine that takes a moment to answer: an interrupt or a compact answers after
+     * [ENGINE_ANSWER_MS], and an interrupt that [fake] does not confirm never returns (core gives
+     * up on it after its grace, and the stop stays unconfirmed).
+     */
+    private class EngineTimes(private val inner: AgentEngine, private val fake: FakeAgentEngine) : AgentEngine by inner {
+        override suspend fun interrupt(threadId: String, turnId: String) {
+            delay(ENGINE_ANSWER_MS)
+            inner.interrupt(threadId, turnId)
+            if (!fake.confirmsInterrupt) awaitCancellation()
+        }
+
+        override suspend fun compact(threadId: String): CompactResult? {
+            delay(ENGINE_ANSWER_MS)
+            return inner.compact(threadId)
+        }
+    }
+
+    internal companion object {
+        /** How long an engine of the harness takes to answer an interrupt or a compact, virtual milliseconds. */
+        const val ENGINE_ANSWER_MS = 100L
+
+        /** How far [quiet] runs time on: past any scripted step, short of a wait on the user (8 minutes for a question). */
+        const val QUIET_HORIZON = 5 * 60_000L
+        const val MAX_QUIET_STEPS = 100_000
+    }
+
     private fun ready(engine: FakeAgentEngine) =
-        NodeEngine(wrap(engine), MutableStateFlow(RuntimeStatus(RuntimePhase.READY, "Ready")), prepare = {}, forgetChat = { forgotten += engine.kind to it })
+        NodeEngine(EngineTimes(wrap(engine), engine), MutableStateFlow(RuntimeStatus(RuntimePhase.READY, "Ready")), prepare = {}, forgetChat = { forgotten += engine.kind to it })
 }
 
 /**

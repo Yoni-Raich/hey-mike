@@ -183,12 +183,26 @@ internal class ChatStates(private val core: NodeCore) {
      */
     fun caughtUp(): Boolean {
         if (failed) return true
+        if (!runsCaughtUp()) return false
         val b = built.value
         val from = b.from ?: return false
         if (from != sources.map { it.value }) return false
         if (projectorSaw !== b.facts) return false
         val node = nodeFrom ?: return false
         return node == nodeSources.map { it.value }
+    }
+
+    /**
+     * Whether `AgentRuns`' combined flows ([AgentRuns.sessionStates], [AgentRuns.outcomes]) show
+     * what each coordinator holds now. They are built from the coordinators' own states a dispatch
+     * later, so a change a handler just made in a run (a stop, an answered card) is not in them yet.
+     */
+    private fun runsCaughtUp(): Boolean {
+        val slots = core.runs.slots
+        val states = slots.map { it.state.value }.filter { it.sessionId != null }.sortedBy { it.active }.associateBy { it.sessionId!! }
+        if (states != core.runs.sessionStates.value) return false
+        val outcomes = slots.fold(emptyMap<String, RunState>()) { all, slot -> all + slot.outcomes.value }
+        return outcomes == core.runs.outcomes.value
     }
 
     /**

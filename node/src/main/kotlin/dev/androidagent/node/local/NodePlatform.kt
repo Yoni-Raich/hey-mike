@@ -67,6 +67,11 @@ class NodePlatform(
     val wake: (id: String, atMillis: Long?) -> Unit = { _, _ -> },
     val defaults: NodeSettings = NodeSettings(),
     val clock: () -> Long = System::currentTimeMillis,
+    /**
+     * Where the node's work runs, the runs' coordinators included. It must have more than one
+     * thread (`Dispatchers.Default` has): a force stop bounds the engine's `endProcess` with a
+     * timer on this dispatcher, which an engine call that blocks the only thread would hold back.
+     */
     val context: CoroutineContext = Dispatchers.Default,
     /**
      * The store's own folder, where [sessions] keeps its database and each chat's private folder.

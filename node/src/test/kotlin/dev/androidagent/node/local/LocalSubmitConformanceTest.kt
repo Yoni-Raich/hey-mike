@@ -51,7 +51,7 @@ import java.io.File
  *   the store, only while the node itself answers them "Not built yet.". Once their tasks are
  *   merged the node answers them and the stand-ins do nothing.
  * - [notBuiltYet] reports a test that still fails on an intent the node answers "Not built yet."
- *   (`StopChat` of task 11, `/compact` through task 11's `Compact`) as skipped, not passed.
+ *   as skipped, not passed. Since task 11 (`StopChat`, `Compact`) no test of this suite does.
  *
  * The terms are accepted in the node's settings file before it starts, as `AcceptConsent`
  * (task 14) would leave them: the suite never sends it.

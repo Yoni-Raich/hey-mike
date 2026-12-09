@@ -29,30 +29,27 @@ import org.junit.rules.TestRule
 import org.junit.runners.model.Statement
 
 /**
- * The chat list suite against [LocalMikeNode]. The tests that send a message need `Submit`
- * (task 10); until it is built they are skipped by name here, so the rest of the suite runs.
- * Task 16 removes [NEEDS_SUBMIT].
+ * The chat list suite against [LocalMikeNode], with the terms accepted (the suite sends
+ * `Submit`, which needs them). One test still waits and is skipped by name ([WAITS]): a refused
+ * `Submit` does not give its text back through `ChatIntents.setDraftByNode` yet (task 9's note to
+ * task 10). Task 16 removes [WAITS].
  */
 class LocalChatListConformanceTest : ChatListConformance() {
-    override fun harness(scope: TestScope): NodeHarness = LocalNodeHarness(scope, temp.root)
+    override fun harness(scope: TestScope): NodeHarness = consentedHarness(scope, temp)
 
     @get:Rule
-    val waitsForSubmit = TestRule { base, description ->
-        if (description.methodName !in NEEDS_SUBMIT) {
+    val waitsForTask10 = TestRule { base, description ->
+        if (description.methodName !in WAITS) {
             base
         } else {
             object : Statement() {
-                override fun evaluate() = throw AssumptionViolatedException("Needs Submit, task 10.")
+                override fun evaluate() = throw AssumptionViolatedException("A refused Submit does not restore the draft through setDraftByNode yet.")
             }
         }
     }
 
     private companion object {
-        val NEEDS_SUBMIT = setOf(
-            "closing a blank chat removes it, closing a started chat keeps it",
-            "rename shows at once and clears titlePending",
-            "a finished run makes the chat unread, MarkSeen clears it, MarkUnread sets it",
-            "delete is BUSY while the chat runs and works after",
+        val WAITS = setOf(
             "a draft comes back with a new version",
         )
     }

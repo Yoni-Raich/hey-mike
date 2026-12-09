@@ -62,11 +62,14 @@ internal fun ownStatusOf(facts: ChatFacts): ChatStatus {
 }
 
 /**
- * Why the chat's queue is held, as a UI reads it; null when it is not. A hold is reported only
- * while the run is not live: a stopping chat shows STOPPING and its items read `held = false`
- * until the run ends, and a held chat that sent a new turn shows its hold again after it.
+ * Why the chat's queue is held, as a UI reads it; null when it is not. As the fake and the
+ * conformance suite say: a stop holds the chat's queued turns from the moment it is accepted, so
+ * a stopping chat already shows its hold (and QUEUE_HELD, declared before STOPPING), and a held
+ * chat that sent a new turn shows its hold while that turn runs. A hold with no turn behind it
+ * (a stop of a chat with an empty queue) is not shown: it only waits to hold a turn queued
+ * during the stop.
  */
-internal fun queueHoldOf(facts: ChatFacts): QueueHoldReason? = facts.hold?.takeIf { facts.liveRun == null }?.toReason()
+internal fun queueHoldOf(facts: ChatFacts): QueueHoldReason? = facts.hold?.takeIf { facts.queued.isNotEmpty() }?.toReason()
 
 /** The chat has a helper that waits for the user. */
 private val ChatFacts.helperWaits: Boolean get() = helpers.any { it.state == AgentTaskStatus.WAITING_FOR_USER }

@@ -136,7 +136,8 @@ class StatusRulesTest {
                 hold = QueueHold.STOPPED.takeIf { held },
                 helpers = if (need != null) listOf(helper(HelperStatus.WAITING_FOR_USER)) else emptyList(),
             )
-            val chatOwn = listOfNotNull(own, card.takeIf { takesCards }, ChatStatus.QUEUE_HELD.takeIf { held && !live })
+            // A held queue with turns shows, live run or not (a stop holds from the moment it is accepted).
+            val chatOwn = listOfNotNull(own, card.takeIf { takesCards }, ChatStatus.QUEUE_HELD.takeIf { held })
             val applies = chatOwn + listOfNotNull(need)
             val expected = applies.minBy { it.ordinal }
             val shown = statusOf(facts, need)
@@ -173,21 +174,26 @@ class StatusRulesTest {
     }
 
     @Test
-    fun `a held queue shows QUEUE_HELD only when the queue is not empty and the run is not live`() {
+    fun `a held queue shows QUEUE_HELD when the queue is not empty, from the moment of the stop`() {
         val held = idle.copy(queued = listOf(turn("t1")), hold = QueueHold.RESTARTED)
         assertEquals(ChatStatus.QUEUE_HELD, status(held))
         assertEquals(QueueHoldReason.RESTARTED, queueHoldOf(held))
+        // A hold with no turn behind it is not shown.
         assertEquals(ChatStatus.IDLE, status(held.copy(queued = emptyList())))
+        assertNull(queueHoldOf(held.copy(queued = emptyList())))
 
-        // While a stop is under way the chat is STOPPING and its items are not held yet.
+        // As the fake and the conformance suite say: a stop holds the turns from the moment it is
+        // accepted, so a stopping chat already shows them held, and QUEUE_HELD wins over STOPPING.
         val stopping = held.copy(run = live(RunPhase.STOPPING), hold = QueueHold.STOPPED)
-        assertEquals(ChatStatus.STOPPING, status(stopping))
-        assertNull(queueHoldOf(stopping))
+        assertEquals(ChatStatus.QUEUE_HELD, status(stopping))
+        assertEquals(QueueHoldReason.STOPPED, queueHoldOf(stopping))
         val state = chatStateOf(stopping)
-        assertFalse(state.queueHeld)
-        assertTrue(state.queued.none { it.held })
-        // A held chat that sent a new turn runs it: the hold shows again when it ends.
-        assertEquals(ChatStatus.WORKING, status(held.copy(run = live(RunPhase.THINKING))))
+        assertTrue(state.queueHeld)
+        assertTrue(state.queued.all { it.held })
+        // An unconfirmed stop needs the user more than a held queue does.
+        assertEquals(ChatStatus.STOP_UNCONFIRMED, status(held.copy(run = live(RunPhase.STOPPING, stopConfirmed = false), hold = QueueHold.STOPPED)))
+        // A held chat that sent a new turn shows its hold while that turn runs, and after.
+        assertEquals(ChatStatus.QUEUE_HELD, status(held.copy(run = live(RunPhase.THINKING))))
         assertEquals(ChatStatus.QUEUE_HELD, status(held.copy(outcome = completed())))
         assertEquals(QueueHoldReason.STOPPED, queueHoldOf(held.copy(hold = QueueHold.STOPPED, outcome = stopped())))
     }

@@ -36,7 +36,6 @@ import dev.androidagent.node.RefreshModels
 import dev.androidagent.node.RefusalCode
 import dev.androidagent.node.RenameChat
 import dev.androidagent.node.RunResult
-import dev.androidagent.node.StopChat
 import dev.androidagent.node.UiRequest
 import dev.androidagent.node.testkit.nodeViolations
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -136,7 +135,6 @@ class LocalMikeNodeStartTest {
         val h = harness()
         h.withChats(mapOf("c1" to 1_000L))
         val oneOfEachFile: List<Intent> = listOf(
-            StopChat("i3", "c1"), // RunIntents.kt
             PickEffort("i4", "c1", "high"), // PickLimitIntents.kt
             RefreshModels("i5"), // EngineIntents.kt
         )
