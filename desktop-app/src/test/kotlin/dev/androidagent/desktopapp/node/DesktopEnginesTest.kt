@@ -94,6 +94,12 @@ class DesktopEnginesTest {
         assertEquals(0, setup.chat.starts.get())
     }
 
+    @Test fun `the chat engine runs only on Mike's token and the account engine on its own login`() {
+        DesktopEngines.codex(hosts, parts, memory, "Desk", recordingCodex)
+        assertTrue(built[1].profile.externalAuthOnly)
+        assertFalse(built[0].profile.externalAuthOnly)
+    }
+
     @Test fun `the chat profile's dynamic instructions are the memory block`() {
         DesktopEngines.codex(hosts, parts, memory, "Desk", recordingCodex)
         val dynamic = built[1].profile.dynamicInstructions

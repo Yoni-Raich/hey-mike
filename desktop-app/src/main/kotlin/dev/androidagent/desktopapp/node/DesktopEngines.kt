@@ -51,7 +51,7 @@ object DesktopEngines {
     internal const val CHAT_APPROVALS = "on-request"
     internal const val MAX_LIVE_CLAUDE_CHATS = 4
 
-    /** The account engine (on codexAccount, EngineProfile(developerInstructions = "")) and the chat engine (on codexChat, plan 2C's chat profile with codexInstructions(nodeName) and memory::promptBlock), joined by parts.codexPair with PhoneAccountTokens(account, <codexHome>\auth.json)::current and chat::ensureExternalAuth. */
+    /** The account engine (on codexAccount, EngineProfile(developerInstructions = "")) and the chat engine (on codexChat, plan 2C's chat profile with codexInstructions(nodeName), memory::promptBlock and externalAuthOnly), joined by parts.codexPair with PhoneAccountTokens(account, <codexHome>\auth.json)::current and chat::ensureExternalAuth. */
     fun codex(
         hosts: DesktopHosts,
         parts: NodeParts,
@@ -68,6 +68,9 @@ object DesktopEngines {
                 approvalPolicy = CHAT_APPROVALS,
                 permissionPerChat = true,
                 dynamicInstructions = memory::promptBlock,
+                // A chat server started again gets Mike's last token before any thread or turn request,
+                // and one that holds none refuses them: it never answers on the computer's own login.
+                externalAuthOnly = true,
             ),
         )
         // Mike's own sign-in, read from Mike's own Codex home only.
