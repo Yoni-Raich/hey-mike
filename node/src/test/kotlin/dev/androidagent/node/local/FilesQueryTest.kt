@@ -58,6 +58,8 @@ class FilesQueryTest {
 
     /** A chat [id]; with [project] it works in that folder. */
     private suspend fun LocalNodeHarness.chat(id: String, project: File? = null): String {
+        // The node removes blank chats when it starts: let it start before the chat is made.
+        quiet()
         store.createSession(EngineKind.CODEX, id)
         if (project != null) store.update(id) { it.copy(folder = project.absolutePath) }
         quiet()
