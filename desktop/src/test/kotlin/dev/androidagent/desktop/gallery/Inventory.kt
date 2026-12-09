@@ -82,7 +82,6 @@ object Inventory {
         // settings (B11)
         "settings",
         // overlays (B12)
-        "overlays",
         // attention (B13)
         "attention",
     )
