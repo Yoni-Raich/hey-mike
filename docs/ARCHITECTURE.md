@@ -1493,7 +1493,9 @@ drives the phone, the coordinator awaits `DeviceToolGateway.screenInUse`; a
 member that fails to clear the screen stops the caller. The phone host publishes
 a panel-dismissal version and awaits UI detachment (up to 3s), so the panel's
 bar and dialogs cannot cover a phone action or approval. The page stays alive
-in its hidden window. A visible page still owned by the user refuses screen
+in its hidden window. Android composites that window at zero opacity, so a
+display rotation cannot reveal it over another app. The WebView stays attached
+at its normal layout size. A visible page still owned by the user refuses screen
 work until the user gives it back or leaves the panel, including other chats.
 Browser profiles are app-owned and separate from Chrome, but all chats share
 the app's cookies.

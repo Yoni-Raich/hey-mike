@@ -4,6 +4,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
+import android.view.WindowManager
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -125,6 +126,11 @@ class AndroidBrowserHostTest {
         assertEquals(0, frame.childCount)
         assertNotNull("the WebView is kept, in its hidden window", view.parent)
         assertNotSame(frame, view.parent)
+        val hiddenWindow = view.parent as View
+        val params = hiddenWindow.layoutParams as WindowManager.LayoutParams
+        assertEquals("the surface cannot bleed into another app after rotation", 0f, params.alpha, 0f)
+        assertEquals(View.VISIBLE, view.visibility)
+        assertTrue(params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0)
         // A second frame cannot be detached by the first one's disposal.
         val other = BrowserFrame(activity)
         host.attach(key, other)

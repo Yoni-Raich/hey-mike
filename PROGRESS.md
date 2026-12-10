@@ -1,5 +1,19 @@
 # Progress
 
+### Background browser visible after rotation — 2026-12-10
+
+- Reproduced on dev build 1244: a page opened in portrait rendered faint text
+  over a paused landscape video in Android's screen recording. Closing the
+  test page removed its text.
+- Background browser windows now use zero opacity at the window level. The
+  WebView stays attached at its normal layout size. The host test checks that
+  leaving the visible panel returns the page to a transparent, non-touchable
+  window.
+- `:web:testDebugUnitTest :web:lintDebug :app:assembleDevDebug --no-daemon`
+  passed on Windows (39 browser tests). `git diff --check` passed.
+- Still to verify on a physical phone with this change: rotate with a page
+  open, check the video, and take a browser screenshot while the page is hidden.
+
 ### Live cards in the chat (mike-card) — 2026-12-05
 
 - A fenced `mike-card` JSON block in an assistant reply is drawn inside the

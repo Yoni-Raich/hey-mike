@@ -561,8 +561,9 @@ class AndroidBrowserHost(
     }
 
     /**
-     * Phone-sized and out of sight: the page lays out as it would on screen
-     * and keeps drawing, so the agent can work while the user is elsewhere.
+     * Keep a phone-sized WebView attached for layout and browser captures.
+     * Make the window surface fully transparent: an off-screen offset based
+     * on the old display width can put the page over another app after rotation.
      */
     private fun hidden(): WindowManager.LayoutParams {
         val bounds = windows.currentWindowMetrics.bounds
@@ -570,8 +571,7 @@ class AndroidBrowserHost(
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             android.graphics.PixelFormat.TRANSLUCENT).apply {
                 gravity = Gravity.TOP or Gravity.LEFT
-                x = bounds.width() - 1
-                alpha = 0.01f
+                alpha = 0f
                 title = "Hey Mike browser"
             }
     }
