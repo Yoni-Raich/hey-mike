@@ -20,19 +20,9 @@
 
 package dev.androidagent.node.local
 
-import dev.androidagent.core.PanelHost
-import dev.androidagent.core.SavedPanel
-import dev.androidagent.core.toolRefusal
 import dev.androidagent.node.AnswerPanel
 import dev.androidagent.node.IntentResult
 import dev.androidagent.node.RefusalCode
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
 
 /**
  * `show_ui` panels.
@@ -42,40 +32,19 @@ import kotlinx.coroutines.launch
  *   buttons), and the chat's `NEEDS_PANEL`. [answer] is `AnswerPanel`: the button and values go
  *   to the waiting call (`AgentRuns.answerPanel`), which gives them to the engine as the tool's
  *   result and takes the card down.
- * - A panel that outlives its turn goes to [host], `:core`'s [PanelHost], with the platform's
- *   `savedPanels`, the node's scope and clock, and `screenOn = { true }`. No saved panel reaches a
- *   tool on this node: a tap runs outside any run, and this node has no gateway of its own for
- *   that, so a panel that binds a tool is refused when it is proposed. Its clock runs only while a
- *   saved panel is active.
+ * - A panel that would outlive its turn (saved panels) is refused when it is proposed: the
+ *   coordinator has no `PanelHost` on this node ([host] is null), so the model is told at once
+ *   that panels stay in the chat. Such a panel waits for an approval in "Saved panels", which the
+ *   contract has no intent for and no UI of this node shows (review M7).
  *
- * State: [host] keeps its own. The clock is one coroutine in the node's scope.
+ * No state of its own.
  */
 internal class Panels(private val core: NodeCore) {
-    val host = PanelHost(
-        scope = core.scope,
-        vault = core.platform.savedPanels,
-        sessions = core.platform.sessions,
-        invoke = { tool, _ -> toolRefusal("unsupported", "$tool cannot run from a saved panel on this computer.") },
-        checkCall = { tool, _ -> "$tool cannot run from a saved panel on this computer." },
-        clock = core.clock,
-        runActive = { core.runs.anyActive },
-        screenOn = { true },
-        io = core.platform.context[CoroutineDispatcher] ?: Dispatchers.IO,
-    )
+    /** The coordinator's `panelHost`: none, so no panel outlives its turn on this node. */
+    val host: dev.androidagent.core.PanelHost? = null
 
-    /** Called once at start-up: the saved panels' clock, while one is active. */
-    fun start() {
-        core.scope.launch {
-            host.panels.map { list -> list.any { it.status == SavedPanel.Status.ACTIVE } }
-                .distinctUntilChanged()
-                .collectLatest { active ->
-                    while (active) {
-                        host.tick()
-                        delay(TICK_MS)
-                    }
-                }
-        }
-    }
+    /** Called once at start-up; nothing to start. */
+    fun start() = Unit
 
     /** `AnswerPanel`: the panel must be the one waiting in that chat; a button or values it does not take are `INVALID`. */
     fun answer(intent: AnswerPanel): IntentResult {
@@ -90,9 +59,5 @@ internal class Panels(private val core: NodeCore) {
             else IntentResult.Refused(intent.id, RefusalCode.NOT_FOUND, "This panel is gone.")
         }
         return IntentResult.Accepted(intent.id)
-    }
-
-    private companion object {
-        const val TICK_MS = 1_000L
     }
 }
