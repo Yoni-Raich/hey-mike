@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -91,6 +92,7 @@ import dev.androidagent.desktop.status.NoChatScreen
 import dev.androidagent.desktop.status.StatusSurfaces
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
+import dev.androidagent.desktop.theme.MikeDimens
 import dev.androidagent.node.ChatState
 import dev.androidagent.node.NodeState
 
@@ -363,7 +365,8 @@ private fun PaneRegion(
                     if (composerShown) {
                         Composer(node, ready, pane, index, chips = { ComposerChips(node, ready, pane, index, client, ui, env) }, client, ui, env)
                     } else {
-                        EngineNotice(node, ready, client, ui, env)
+                        // Where the composer was, with its bottom margin.
+                        EngineNotice(node, ready, client, ui, env, Modifier.padding(bottom = MikeDimens.space16))
                     }
                 } else {
                     Spacer(Modifier.weight(1f))

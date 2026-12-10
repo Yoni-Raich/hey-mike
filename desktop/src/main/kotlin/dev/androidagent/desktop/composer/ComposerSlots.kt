@@ -343,8 +343,9 @@ fun Composer(node: NodeState, chat: ChatState, pane: PaneModel, paneIndex: Int, 
                         onKey = ::onKey,
                         modifier = Modifier
                             .onFocusChanged {
+                                // Ctrl is forgotten when the field loses the focus it had (not on the first call, so a picture keeps it).
+                                if (!it.isFocused && pane.focusIn == PaneFocus.COMPOSER) pane.ctrlHeld = false
                                 pane.noteFocus(PaneFocus.COMPOSER, it.isFocused)
-                                if (!it.isFocused) pane.ctrlHeld = false
                             }
                             // Ctrl held or let go: the note says what Ctrl+Enter does instead while it is held.
                             .onPreviewKeyEvent {
