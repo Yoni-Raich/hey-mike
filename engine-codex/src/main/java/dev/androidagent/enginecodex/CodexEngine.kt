@@ -60,10 +60,17 @@ data class EngineProfile(
      * token's own login ([CodexEngine.NO_EXTERNAL_TOKEN]).
      */
     val externalAuthOnly: Boolean = false,
+    /**
+     * With [permissionPerChat]: a chat at ASK runs in the `read-only` sandbox (approvals `on-request`), so every
+     * write asks first, instead of `workspace-write`, which lets an agent change files in the project folder
+     * that an engine later loads as its settings (`.claude\settings.json`, `.mcp.json`, a new `.codex\`). Off by
+     * default: the phone and `:remote` send what they always sent. The desktop turns it on.
+     */
+    val askReadOnly: Boolean = false,
 ) {
     /** This profile with the sandbox and approvals of a chat's level, for a thread start or resume. */
     internal fun forChat(fullAccess: Boolean): EngineProfile =
-        copy(sandbox = ChatAccess.sandboxMode(fullAccess), approvalPolicy = ChatAccess.APPROVAL_POLICY)
+        copy(sandbox = ChatAccess.sandboxMode(fullAccess, askReadOnly), approvalPolicy = ChatAccess.APPROVAL_POLICY)
 
     fun effectiveInstructions(): String {
         val extra = dynamicInstructions()?.trim()?.takeIf { it.isNotEmpty() } ?: return developerInstructions
@@ -81,12 +88,22 @@ data class EngineProfile(
 internal object ChatAccess {
     const val APPROVAL_POLICY = "on-request"
 
-    fun sandboxMode(fullAccess: Boolean): String = if (fullAccess) "danger-full-access" else "workspace-write"
+    fun sandboxMode(fullAccess: Boolean, askReadOnly: Boolean = false): String = when {
+        fullAccess -> "danger-full-access"
+        askReadOnly -> "read-only"
+        else -> "workspace-write"
+    }
 
-    /** The turn's policy. ASK keeps `workspace-write`'s defaults: the working folder only, no network. */
-    fun sandboxPolicy(fullAccess: Boolean): JsonObject = buildJsonObject {
+    /**
+     * The turn's policy. ASK keeps `workspace-write`'s defaults: the working folder only, no network; with
+     * [askReadOnly] it is `readOnly` with no network.
+     */
+    fun sandboxPolicy(fullAccess: Boolean, askReadOnly: Boolean = false): JsonObject = buildJsonObject {
         if (fullAccess) {
             put("type", "dangerFullAccess")
+        } else if (askReadOnly) {
+            put("type", "readOnly")
+            put("networkAccess", false)
         } else {
             put("type", "workspaceWrite")
             put("writableRoots", JsonArray(emptyList()))
@@ -511,7 +528,7 @@ class CodexEngine(
         val result = request(
             "turn/start",
             turnStartParams(threadId, prompt, images, reasoningEffort, skill, capabilities, planModel, profile.inlineImages,
-                selectedModels[threadId], if (profile.permissionPerChat) chatAccess[threadId] else null),
+                selectedModels[threadId], if (profile.permissionPerChat) chatAccess[threadId] else null, profile.askReadOnly),
         )
         return result["turn"]?.jsonObject?.string("id")?.takeIf { it.isNotBlank() } ?: error("Codex returned no turn ID")
     }
@@ -1251,6 +1268,8 @@ class CodexEngine(
             selectedModel: String? = null,
             /** The chat's level (true for FULL), or null to leave the thread's own. */
             fullAccess: Boolean? = null,
+            /** [EngineProfile.askReadOnly]: with [fullAccess] false, the turn's sandbox is `readOnly`. */
+            askReadOnly: Boolean = false,
         ): JsonObject = buildJsonObject {
             put("threadId", threadId)
             put("input", buildJsonArray {
@@ -1281,7 +1300,7 @@ class CodexEngine(
             // A turn names its sandbox as a SandboxPolicy, not the thread's SandboxMode.
             if (fullAccess != null) {
                 put("approvalPolicy", ChatAccess.APPROVAL_POLICY)
-                put("sandboxPolicy", ChatAccess.sandboxPolicy(fullAccess))
+                put("sandboxPolicy", ChatAccess.sandboxPolicy(fullAccess, askReadOnly))
             }
             // Omitting effort keeps the app-server's model default in control.
             if (!reasoningEffort.isNullOrBlank()) put("effort", reasoningEffort)

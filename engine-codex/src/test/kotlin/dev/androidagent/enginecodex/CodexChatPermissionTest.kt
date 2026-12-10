@@ -173,6 +173,48 @@ class CodexChatPermissionTest {
         wire.assertThread("thread/fork", "danger-full-access", "never")
     }
 
+    // ---- askReadOnly: the desktop's switch; off by default, so the phone and :remote send what they sent ----
+
+    private val readOnlyAsk = EngineProfile("desktop rules", permissionPerChat = true, askReadOnly = true)
+
+    @Test fun `the read-only switch is off by default`() {
+        assertFalse(EngineProfile("phone rules").askReadOnly)
+        assertFalse(desktop.askReadOnly)
+    }
+
+    @Test fun `with the read-only switch ASK opens read-only and on-request`() = withWire(readOnlyAsk) { wire ->
+        val opened = wire.engine.openSession(ask(), work, null, null, emptyList())
+        wire.assertThread("thread/start", "read-only", "on-request")
+        wire.engine.openSession(ask(), work, opened, null, emptyList())
+        wire.assertThread("thread/resume", "read-only", "on-request")
+        wire.engine.startTurn(opened, "Hello", emptyList())
+        wire.assertTurn(readOnly, "on-request")
+        wire.engine.forkThreadAt("D:\\work", opened)
+        wire.assertThread("thread/fork", "read-only", "on-request")
+    }
+
+    @Test fun `with the read-only switch FULL is unchanged, and a level change goes both ways`() = withWire(readOnlyAsk) { wire ->
+        val thread = wire.engine.openSession(full(), work, null, null, emptyList())
+        wire.assertThread("thread/start", "danger-full-access", "on-request")
+        wire.engine.startTurn(thread, "First", emptyList())
+        wire.assertTurn(dangerFullAccess, "on-request")
+
+        wire.engine.openSession(ask(), work, thread, null, emptyList())
+        wire.assertThread("thread/resume", "read-only", "on-request")
+        wire.engine.startTurn(thread, "Second", emptyList())
+        wire.assertTurn(readOnly, "on-request")
+    }
+
+    @Test fun `the turn's read-only policy has the app-server's shape`() {
+        assertEquals(readOnly, ChatAccess.sandboxPolicy(fullAccess = false, askReadOnly = true))
+        assertEquals(workspaceWrite, ChatAccess.sandboxPolicy(fullAccess = false))
+        assertEquals(dangerFullAccess, ChatAccess.sandboxPolicy(fullAccess = true, askReadOnly = true))
+        assertEquals("read-only", ChatAccess.sandboxMode(fullAccess = false, askReadOnly = true))
+        assertEquals("danger-full-access", ChatAccess.sandboxMode(fullAccess = true, askReadOnly = true))
+    }
+
+    private val readOnly = Json.parseToJsonElement("""{"type":"readOnly","networkAccess":false}""")
+
     /** Runs [block] with stderr captured, and returns what was written there. */
     private suspend fun quietStderr(block: suspend () -> Unit): String {
         val captured = java.io.ByteArrayOutputStream()
