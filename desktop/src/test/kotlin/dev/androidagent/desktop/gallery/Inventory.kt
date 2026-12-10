@@ -91,7 +91,6 @@ object Inventory {
         "K09" to "Several approvals at once, 1 of 3, Back: needs a list of cards in RunView.",
         "K13" to "Several questions at once, multi-choice, Recommended: needs a list of cards in RunView, a multi-choice question, a recommended option.",
         "O03" to "The offline bar: needs a connectivity field in NodeState.",
-        "G09" to "Settings: Advanced. The design does not say what is on it; plan 2E.",
         "T04" to "The taskbar badge: plan 2E, behind the interfaces of ruling 14.",
         "R01" to "Other devices: the phone as a node, moving a chat, takeover. Later stages.",
     )
