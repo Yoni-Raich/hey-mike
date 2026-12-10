@@ -166,7 +166,7 @@ object FirstRunCases : CaseList {
         engines(
             "engines-failed", listOf("F09"),
             listOf(
-                "Codex: 'Sign-in failed' tag, a warning and the node's English message left to right, 'Try again'",
+                "Codex: 'Sign-in failed' tag, a warning and the node's English message left to right, 'Try again'; in Hebrew the message sits right beside its warning icon at the right edge, not across the card",
                 "Claude signed in: 'Claude is ready · signed in'; 'Continue' enabled",
             ),
         ) {
