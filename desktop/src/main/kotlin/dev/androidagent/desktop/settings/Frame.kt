@@ -46,6 +46,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import dev.androidagent.desktop.components.focusRing
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -321,6 +322,7 @@ private fun NavRow(ctx: SettingsContext, selected: SettingsTab) {
             .testTag(SettingsTags.nav)
             .semantics { contentDescription = s.pages }
             .selectableGroup()
+            .focusRing(RoundedCornerShape(MikeDimens.radius8))
             .horizontalScroll(rememberScrollState())
             .padding(horizontal = MikeDimens.space8, vertical = MikeDimens.space8),
         horizontalArrangement = Arrangement.spacedBy(MikeDimens.space4),

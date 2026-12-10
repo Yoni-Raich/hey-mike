@@ -120,6 +120,9 @@ interface DockStrings {
     /** The accessible name of the field that edits a queued message. */
     val queuedMessage: String
 
+    /** Said when a queued message ran while it was being edited: the edit closes. */
+    val queuedSent: String
+
     /** A queued message's attachments: `1 file`. */
     fun files(n: Int): String
     val effortLow: String
@@ -178,6 +181,7 @@ object DockStringsEn : DockStrings {
     override val sendNowOff = "The running turn cannot take it now; it waits its turn"
     override val queueHint = "Alt+↑ edits the last · Ctrl+Enter sends the first now"
     override val queuedMessage = "Queued message"
+    override val queuedSent = "That message was sent"
     override fun files(n: Int) = if (n == 1) "1 file" else "$n files"
     override val effortLow = "Low"
     override val effortMedium = "Medium"
@@ -245,6 +249,7 @@ object DockStringsHe : DockStrings {
     override val sendNowOff = "התור הרץ לא יכול לקבל אותה עכשיו, אז היא ממתינה לתורה"
     override val queueHint = "עריכת האחרונה ${Bidi.ltr("Alt+↑", true)} · שליחה עכשיו ${Bidi.ltr("Ctrl+Enter", true)}"
     override val queuedMessage = "הודעה בתור"
+    override val queuedSent = "ההודעה נשלחה"
     override fun files(n: Int) = when (n) { 1 -> "קובץ אחד"; 2 -> "שני קבצים"; else -> "$n קבצים" }
     override val effortLow = "נמוך"
     override val effortMedium = "בינוני"

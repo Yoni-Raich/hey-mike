@@ -105,6 +105,7 @@ internal fun PhaseScreen(node: NodeState, client: NodeClient, ui: AppState, env:
         Column(
             Modifier
                 .align(Alignment.Center)
+                .focusRing(RoundedCornerShape(MikeDimens.radius8))
                 .verticalScroll(rememberScrollState())
                 .widthIn(max = PHASE_WIDTH)
                 .padding(MikeDimens.space24),

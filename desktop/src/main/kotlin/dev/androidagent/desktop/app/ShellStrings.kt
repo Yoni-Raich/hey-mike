@@ -29,6 +29,9 @@ interface ShellStrings {
     /** The side region. */
     val sideArea: String
 
+    /** The region of the pane that shows the chat titled [title] (what a screen reader names it). */
+    fun paneRegion(title: String): String
+
     /** The list button of a narrow window (DESIGN §3.3), which opens the list as a drawer. */
     val showChatList: String
 
@@ -51,6 +54,7 @@ interface ShellStrings {
 object ShellStringsEn : ShellStrings {
     override val chatList = "Chat list"
     override val sideArea = "Side area"
+    override fun paneRegion(title: String) = "Chat $title"
     override val showChatList = "Show the chat list"
     override val closeChatList = "Close the chat list"
     override val listWidth = "Chat list width"
@@ -62,6 +66,7 @@ object ShellStringsEn : ShellStrings {
 object ShellStringsHe : ShellStrings {
     override val chatList = "רשימת הצ'אטים"
     override val sideArea = "האזור הצדדי"
+    override fun paneRegion(title: String) = "צ'אט $title"
     override val showChatList = "הצגת רשימת הצ'אטים"
     override val closeChatList = "סגירת רשימת הצ'אטים"
     override val listWidth = "רוחב רשימת הצ'אטים"

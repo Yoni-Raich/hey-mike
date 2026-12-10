@@ -103,7 +103,7 @@ fun appCase(
  * [language] (the system's: a language picked in the app's preferences takes its place), on the node [node] makes on the test's node scope ([SampleNodes.live] unless
  * given; its time is the test's virtual time). The client runs on the UI's own scope, as in the
  * real window. The environment is [testEnvironment] with
- * [platform], [notifier], [control], the clock at [SampleNodes.NOW] and the preferences [prefs]; the app's
+ * [platform], [notifier], [control], the [clock] (at [SampleNodes.NOW] unless given) and the preferences [prefs]; the app's
  * state is made from them as a real start would make it. The rules of [UiTest] hold: after a
  * click, a key or a change, call `advance(0)` before asserting.
  */
@@ -115,12 +115,13 @@ fun appTest(
     density: Float = 1f,
     prefs: UiPrefs = UiPrefs(),
     control: AppControl = AppControl.None,
+    clock: () -> Long = { SampleNodes.NOW },
     block: AppTest.() -> Unit,
 ) = uiTest(widthPx, heightPx, density) {
     val platform = FakePlatform()
     val notifier = RecordingNotifier()
     val env = testEnvironment(
-        clock = { SampleNodes.NOW },
+        clock = clock,
         platform = platform,
         notifier = notifier,
         look = FakeSystemLook(language = language),

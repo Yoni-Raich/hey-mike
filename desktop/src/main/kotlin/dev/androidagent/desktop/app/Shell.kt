@@ -63,6 +63,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
+import dev.androidagent.desktop.attention.chatTitle
 import dev.androidagent.desktop.chips.ChipSurfaces
 import dev.androidagent.desktop.chips.ComposerChips
 import dev.androidagent.desktop.components.ToastStack
@@ -311,12 +312,15 @@ private fun PaneRegion(
     val pane = ui.panes[index]
     val colors = LocalMikeColors.current
     val focused = index == ui.focusedPane
+    val strings = LocalStrings.current
+    val label = strings.shell.paneRegion(chatTitle(node.chats.firstOrNull { it.id == pane.chatId }?.title, strings, PANE_LABEL_MAX))
     // The region itself got the focus (F6, the start, a chat opened): it goes on to the composer's field (B2).
     var regionFocused by remember { mutableStateOf(false) }
     val drop = remember(client, env) { FileDrop(client, env) }
     Box(
         modifier
             .overlayAnchor(ShellTags.pane(index))
+            .semantics { contentDescription = label }
             .pointerInput(index) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -385,6 +389,9 @@ private fun PaneRegion(
         if (pane.dropping) PaneDropZone(index, Modifier.matchParentSize())
     }
 }
+
+/** The longest chat title a pane region's name holds. */
+private const val PANE_LABEL_MAX = 64
 
 /** Frames a pane region waits for its composer's field to be laid out before it hands the focus on. */
 private const val FIELD_FRAMES = 4

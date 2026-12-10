@@ -53,7 +53,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
@@ -126,6 +131,7 @@ fun MikeTextField(
     val colors = LocalMikeColors.current
     val source = interactionSource ?: remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
+    val focusManager = LocalFocusManager.current
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
@@ -138,7 +144,11 @@ fun MikeTextField(
             }
             .onPreviewKeyEvent {
                 val submit = onSubmit
-                if (submit != null && singleLine && it.type == KeyEventType.KeyDown && (it.key == Key.Enter || it.key == Key.NumPadEnter)) {
+                if (!singleLine && it.type == KeyEventType.KeyDown && it.key == Key.Tab && !it.isShiftPressed && !it.isCtrlPressed && !it.isAltPressed) {
+                    // A many-line field would write a tab; Tab leaves the field, as Shift+Tab does (no keyboard trap).
+                    focusManager.moveFocus(FocusDirection.Next)
+                    true
+                } else if (submit != null && singleLine && it.type == KeyEventType.KeyDown && (it.key == Key.Enter || it.key == Key.NumPadEnter)) {
                     submit()
                     true
                 } else {

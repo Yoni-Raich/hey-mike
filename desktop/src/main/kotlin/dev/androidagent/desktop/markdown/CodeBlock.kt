@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.shape.RoundedCornerShape
+import dev.androidagent.desktop.components.focusRing
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material3.Text
@@ -168,7 +169,7 @@ internal fun CodeView(code: String, language: String?, onCopy: () -> Unit, marks
                 val scroll = rememberScrollState()
                 val viewport = maxWidth
                 var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
-                Box(Modifier.horizontalScroll(scroll)) {
+                Box(Modifier.focusRing(RoundedCornerShape(MikeDimens.radius8)).horizontalScroll(scroll)) {
                     BasicText(
                         text,
                         modifier = Modifier

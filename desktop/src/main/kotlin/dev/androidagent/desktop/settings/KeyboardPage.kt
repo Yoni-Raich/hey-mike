@@ -35,6 +35,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -170,6 +172,7 @@ private fun KeyRow(ctx: SettingsContext, command: Command) {
                 },
                 modifier = Modifier
                     .testTag(SettingsTags.chord(command))
+                    .semantics { contentDescription = name }
                     .onFocusChanged {
                         // Leaving a chord that waits stops the wait; the first report (not focused) does not.
                         if (had && !it.isFocused && model.capturing == command) model.capturing = null
@@ -182,7 +185,7 @@ private fun KeyRow(ctx: SettingsContext, command: Command) {
             QuietButton(s.reset, {
                 ctx.ui.keyMap = keys.rebind(command, command.default)
                 if (model.keyRefusal?.command == command) model.keyRefusal = null
-            }, Modifier.testTag(SettingsTags.resetKey(command)), enabled = chord != command.default && keys.holderOf(command.default, command) == null, small = true)
+            }, Modifier.testTag(SettingsTags.resetKey(command)).semantics { contentDescription = "${s.reset} $name" }, enabled = chord != command.default && keys.holderOf(command.default, command) == null, small = true)
         }
     }
     val refusal = model.keyRefusal
