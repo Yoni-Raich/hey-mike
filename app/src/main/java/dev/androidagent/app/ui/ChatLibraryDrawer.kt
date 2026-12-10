@@ -104,6 +104,10 @@ import dev.androidagent.core.ChatSession
 import dev.androidagent.core.SetupChecklist
 import dev.androidagent.remote.RemoteComputer
 import dev.androidagent.remote.RemoteSetup
+import dev.androidagent.uilogic.ChatLibrary
+import dev.androidagent.uilogic.PcChatEntry
+import dev.androidagent.uilogic.PcChats
+import dev.androidagent.uilogic.PcProject
 
 // A warm, quiet ground: the list is the content, the chrome recedes. One
 // accent (amber) says "live"; teal only marks a reachable computer.

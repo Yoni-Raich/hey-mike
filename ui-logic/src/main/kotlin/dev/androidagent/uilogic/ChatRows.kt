@@ -1,0 +1,265 @@
+/*
+ * Hey Mike - an on-device Android AI agent.
+ * Copyright (C) 2025-2026 Yoni Raich
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ *
+ * This file is part of Hey Mike, which is dual-licensed. You may use it under
+ * the terms of the GNU Affero General Public License, version 3, as published
+ * by the Free Software Foundation, or under a commercial license from the
+ * copyright holder. See LICENSE, LICENSE-COMMERCIAL.md and NOTICE.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License
+ * for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+
+package dev.androidagent.uilogic
+
+import dev.androidagent.core.AgentPanels
+import dev.androidagent.core.ChatMessage
+
+/** One row of the conversation: a message, or a run of device or computer actions folded together. */
+sealed interface ChatRow {
+    val key: String
+}
+
+/**
+ * [copyText] is what a long press on an agent block copies: the whole reply of
+ * its turn, from after the user's prompt to the end, however many blocks the
+ * activity between them split it into.
+ */
+data class MessageRow(
+    val message: ChatMessage,
+    val copyText: String? = null,
+    val showCopyAction: Boolean = false,
+) : ChatRow {
+    override val key: String get() = message.id
+}
+
+/**
+ * Back-to-back tool messages. [live] while the run that produced them is
+ * still going and nothing has been said since.
+ */
+data class ActionsRow(val steps: List<ChatMessage>, val live: Boolean) : ChatRow {
+    // Keyed by the first step, so the row keeps its place and state as it grows.
+    override val key: String get() = "actions-${steps.first().id}"
+}
+
+/**
+ * Back-to-back `remote_activity` messages: the commands, file changes and
+ * thinking Codex did on a computer. [live] as for [ActionsRow].
+ */
+data class RemoteActivityRow(val steps: List<ChatMessage>, val live: Boolean) : ChatRow {
+    override val key: String get() = "remote-${steps.first().id}"
+}
+
+/**
+ * Folds consecutive `tool` messages into one [ActionsRow], and consecutive
+ * `remote_activity` messages into one [RemoteActivityRow], so five device
+ * actions read as one line instead of five identical "Device activity" rows,
+ * and a computer's seven steps as one row instead of seven. The two kinds do
+ * not merge: what ran on the computer stays apart from what ran on the phone.
+ * [running] marks a trailing group as live.
+ */
+internal fun chatRows(messages: List<ChatMessage>, running: Boolean): List<ChatRow> {
+    val copyTexts = turnCopyTexts(messages)
+    val copyActions = replyCopyActions(messages, running)
+    val rows = mutableListOf<ChatRow>()
+    var pending = mutableListOf<ChatMessage>()
+    var pendingRemote = false
+    fun flush(live: Boolean) {
+        if (pending.isEmpty()) return
+        rows += if (pendingRemote) RemoteActivityRow(pending, live) else ActionsRow(pending, live)
+        pending = mutableListOf()
+    }
+    for (message in messages) {
+        val remote = message.role.equals("remote_activity", ignoreCase = true)
+        if (remote || message.role.equals("tool", ignoreCase = true)) {
+            if (pending.isNotEmpty() && pendingRemote != remote) flush(live = false)
+            pendingRemote = remote
+            pending += message
+        } else {
+            flush(live = false)
+            rows += MessageRow(message, copyTexts[message.id], message.id in copyActions)
+        }
+    }
+    flush(live = running)
+    return rows
+}
+
+/** One shortcut under the last text block of each finished reply. */
+private fun replyCopyActions(messages: List<ChatMessage>, running: Boolean): Set<String> {
+    val result = mutableSetOf<String>()
+    var last: ChatMessage? = null
+    fun close(live: Boolean) {
+        last?.takeIf { !live && !it.state.equals("streaming", true) }?.let { result += it.id }
+        last = null
+    }
+    for (message in messages) {
+        when {
+            message.role.equals("user", true) -> close(live = false)
+            message.role.equals("assistant", true) && message.text.isNotBlank() -> last = message
+        }
+    }
+    close(live = running)
+    return result
+}
+
+/**
+ * Agent message id to the text a long press on it copies: every agent block of
+ * its turn joined, a turn being everything after one user prompt up to the next.
+ */
+internal fun turnCopyTexts(messages: List<ChatMessage>): Map<String, String> {
+    val result = mutableMapOf<String, String>()
+    var blocks = mutableListOf<ChatMessage>()
+    fun close() {
+        if (blocks.isNotEmpty()) {
+            val whole = blocks.joinToString("\n\n") { it.text.trim() }
+            blocks.forEach { result[it.id] = whole }
+        }
+        blocks = mutableListOf()
+    }
+    for (m in messages) {
+        val role = m.role.lowercase()
+        when {
+            role == "user" -> close()
+            role == "assistant" && m.text.isNotBlank() -> blocks += m
+        }
+    }
+    close()
+    return result
+}
+
+/** What the "Suggest workflows" chip sends. Visible as the user's message, so the model's answer reads in context. */
+const val SUGGEST_WORKFLOWS_PROMPT =
+    "Suggest workflows from this chat: read the workflows skill, look at what you just did on the " +
+        "phone, and propose up to 3 workflows worth saving — a name, what it does, and which values " +
+        "should be parameters. Write and test one only after I pick it."
+
+/** Tools that operate the screen. Reading it or looking things up is not a sequence worth saving. */
+private val SEQUENCE_TOOLS = setOf(
+    "tap", "tap_node", "swipe", "scroll_node", "type_text", "set_text", "key",
+    "open_app", "open_intent", "act_and_observe", "act_plan",
+)
+
+private const val MIN_ACTIONS_FOR_SUGGESTION = 4
+
+/**
+ * Whether to offer "Suggest workflows" under the last reply.
+ *
+ * Decided without the model, because asking it costs a turn: only after a
+ * finished reply whose run operated the phone several times, the case where a
+ * saved workflow would have saved turns. A question answered in words, or a
+ * run that was itself one workflow call, offers nothing.
+ */
+fun offersWorkflowSuggestion(messages: List<ChatMessage>, running: Boolean): Boolean {
+    if (running) return false
+    val last = messages.lastOrNull() ?: return false
+    if (!last.role.equals("assistant", ignoreCase = true) || !last.state.equals("complete", ignoreCase = true)) return false
+    val lastUser = messages.indexOfLast { it.role.equals("user", ignoreCase = true) }
+    if (lastUser >= 0 && messages[lastUser].text.trim() == SUGGEST_WORKFLOWS_PROMPT) return false
+    val actions = messages.drop(lastUser + 1).count { message ->
+        message.role.equals("tool", ignoreCase = true) && toolKey(toolNameOf(message)) in SEQUENCE_TOOLS
+    }
+    return actions >= MIN_ACTIONS_FOR_SUGGESTION
+}
+
+fun actionsLabel(count: Int, live: Boolean): String = when {
+    live -> if (count > 0) "Working on your phone · $count" else "Working on your phone"
+    count == 1 -> "1 action on your phone"
+    else -> "$count actions on your phone"
+}
+
+/** The tool a stored tool message came from; it is saved as "name: result". */
+fun toolNameOf(message: ChatMessage): String = message.text.substringBefore(':').trim()
+
+private val TOOL_ACTIONS = mapOf(
+    // tool name to (done, in progress)
+    "tap" to ("Tapped" to "Tapping"),
+    "tap_node" to ("Tapped" to "Tapping"),
+    "swipe" to ("Swiped" to "Swiping"),
+    "scroll_node" to ("Scrolled" to "Scrolling"),
+    "type_text" to ("Typed text" to "Typing"),
+    "set_text" to ("Typed text" to "Typing"),
+    "key" to ("Pressed a key" to "Pressing a key"),
+    "read_ui" to ("Read the screen" to "Reading the screen"),
+    "screenshot" to ("Looked at the screen" to "Looking at the screen"),
+    "open_app" to ("Opened an app" to "Opening an app"),
+    "open_intent" to ("Opened a link" to "Opening a link"),
+    "resolve_intent" to ("Found the right app" to "Finding the right app"),
+    "wait_for_change" to ("Waited for the screen" to "Waiting for the screen"),
+    "act_and_observe" to ("Acted on the screen" to "Working on the screen"),
+    "shell" to ("Ran a command" to "Running a command"),
+    "copy_file" to ("Copied a file" to "Copying a file"),
+    "install_apk" to ("Installed an app" to "Installing an app"),
+    "device_status" to ("Checked the phone" to "Checking the phone"),
+    "run_workflow" to ("Ran a workflow" to "Running a workflow"),
+    "workflow_runner" to ("Ran a workflow" to "Running a workflow"),
+    "act_plan" to ("Ran a sequence" to "Working through a sequence"),
+)
+
+/** "read_ui" as a finished step: "Read the screen". Unknown tools read as their name. */
+fun toolStepLabel(name: String): String =
+    TOOL_ACTIONS[toolKey(name)]?.first ?: plainName(name)
+
+/**
+ * The run status as the composer shows it. The coordinator reports a tool by
+ * its name ("read ui"); anything else it reports is already a sentence.
+ */
+fun runStatusLabel(status: String): String =
+    TOOL_ACTIONS[toolKey(status)]?.second ?: status
+
+private fun toolKey(name: String): String = name.trim().lowercase().replace(' ', '_')
+
+private fun plainName(name: String): String =
+    name.trim().replace('_', ' ').replaceFirstChar { it.uppercase() }.ifEmpty { "Device action" }
+
+/**
+ * What the open chat shows of a run, worked out once. The chat's Working line
+ * and the composer's Stop come from [statusLine] together, so one cannot show
+ * a run the other has already let go. They used to be two conditions, and a
+ * chat whose children still worked showed a Working line under the last
+ * message beside a composer offering Send.
+ */
+data class ChatRunView(
+    /** A run shows for this chat: its own, or its children's on its behalf. */
+    val busy: Boolean,
+    /** This chat's own run is going; its trailing actions read as live. */
+    val ownRun: Boolean,
+    /** The Working line under the last message, and Stop in the composer. */
+    val statusLine: Boolean,
+)
+
+/**
+ * The rows the chat list draws. An agent message still empty is never drawn:
+ * while the run works the Working line stands in for it, and once the run is
+ * over an empty "streaming" message is only a leftover, which used to draw a
+ * Working orb of its own under the final answer.
+ */
+fun chatListRows(messages: List<ChatMessage>, view: ChatRunView): List<ChatRow> =
+    chatRows(messages.filterNot(::isEmptyStreamingReply), view.ownRun)
+
+private fun isEmptyStreamingReply(message: ChatMessage): Boolean =
+    message.role.equals("assistant", true) && message.text.isBlank() && message.state.equals("streaming", true)
+
+/**
+ * The receipt line of a chat panel that closed with no answer, or null for
+ * any other message. The panel is gone for good: the receipt has no fields
+ * and no buttons, so nothing in it can be sent.
+ */
+fun expiredPanelNote(message: ChatMessage): String? {
+    if (!message.role.equals("assistant", true)) return null
+    return when (message.state) {
+        AgentPanels.EXPIRED -> "Expired, not sent."
+        AgentPanels.EXPIRED_AFTER_TAPS -> "Expired, not sent. Taps already made stay done."
+        else -> null
+    }
+}
+
+/** True when an expired panel's receipt mirrors: its title holds a Hebrew or Arabic letter. */
+fun expiredReceiptRtl(title: String): Boolean = containsRtl(title)

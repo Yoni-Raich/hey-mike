@@ -157,11 +157,14 @@ class LocalSessionStore(context: Context) : SessionStore {
         changed
     }
     override suspend fun deleteSession(sessionId: String) = mutate {
-        val folder = workspace(sessionId).parentFile!!
+        // Not workspace(): that seeds the folder, which writes into it and
+        // removes files there, before the check below.
+        val folder = workspaceDirectory(sessionId).parentFile!!
         require(folder.canonicalFile.parentFile == base.canonicalFile)
         db.beginTransaction()
         try { db.delete("messages", "session=?", arrayOf(sessionId)); db.delete("sessions", "id=?", arrayOf(sessionId)); db.setTransactionSuccessful() } finally { db.endTransaction() }
-        folder.deleteRecursively()
+        // Only the chat's own folder; a link inside it is removed, never followed.
+        runCatching { base.toPath().toRealPath() }.getOrNull()?.let { LinkSafeFiles.removeTree(folder.toPath(), it) }
         streams.remove(sessionId)?.value = emptyList()
         refresh()
     }

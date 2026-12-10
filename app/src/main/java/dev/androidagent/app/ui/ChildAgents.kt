@@ -29,6 +29,8 @@ import dev.androidagent.core.AgentTaskStatus
 import dev.androidagent.core.SessionAgentTask
 import dev.androidagent.remote.ComputerTask
 import dev.androidagent.remote.RemoteState
+import dev.androidagent.uilogic.effortLabel
+import dev.androidagent.uilogic.shortModelName
 
 data class ChildAgentItem(
     val id: String,

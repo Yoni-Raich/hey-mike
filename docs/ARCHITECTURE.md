@@ -1,5 +1,333 @@
 # Architecture
 
+### Mike Desktop — 2026-12-10
+
+Mike Desktop (`Mike.exe`, Windows) is the first node and UI that are not the
+phone: a Compose window over the real node. Plans: 2A contract, 2B-1 store,
+2B-2 `:runtime-desktop`, 2C `:node`, 2D `:desktop`, 2E `:desktop-app`
+(`docs/superpowers/plans/`; facts of 2E in `...-stage2e-facts.md`). The phone
+app is unchanged by it, with the two small exceptions at the end.
+
+**Modules and what depends on what** (arrow = depends on):
+
+- `:node-contract` (no dependency) is the wire. `:node-testkit` -> it: the
+  scripted fake node and sample data.
+- `:text-rules` (no dependency): right-to-left text rules, moved out of
+  `:ui-logic`'s `ChatRows.kt`.
+- `:node` -> `:node-contract`, `:core`, `:remote` (`api`), `:ui-logic`
+  (`implementation`): the real `MikeNode` (`LocalMikeNode`). It knows no
+  platform; the platform comes in through `NodePlatform`.
+- `:node-conformance` -> `:node-testkit`, `:core`: the fake engine, the harness
+  and the one suite. `ScriptedNode` and `LocalMikeNode` pass it; the phone's
+  node will.
+- `:store-jvm` -> `:core`: `SessionStore` on SQLite.
+- `:runtime-desktop` -> `:core`, `:remote`: Mike's Codex runtime, the Codex and
+  Claude hosts, one job object per engine process, the DPAPI secret box,
+  PowerShell, Mike's folders (`DesktopPaths`).
+- `:desktop` -> `:node-contract`, `:text-rules` only (main code): the screens,
+  the app state, the key map, strings in English and Hebrew. Its tests also use
+  `:node-testkit`, `:node`, `:node-conformance` and `:store-jvm`
+  (`RealNodeAppTest` runs the whole UI on the real node with scripted engines).
+- `:desktop-app` -> `:desktop`, `:node`, `:runtime-desktop`, `:store-jvm`, JNA:
+  the program. `main`, the shell (start, stop, logs, one instance, the window's
+  place), `windows/` (registry, title bar, start with Windows, Claude terminal
+  sign-in), `tray/`, `update/`, `node/` (the desktop's `NodePlatform`, hosts and
+  engines). Nothing imports it.
+
+**Rulings that change how code is written** (the plan that made each one):
+
+- 2B-2: Mike's Codex runtime is `<root>\runtime\codex\<version>\`, pinned to the
+  `WindowsHost` version and sha256 of `:remote`; there is no "latest".
+- 2B-2: Claude on the desktop uses the "computer" path of `ClaudeCodeEngine`,
+  tools over stdio, no loopback server. `claude.exe` is the user's: found,
+  never bundled, downloaded or updated; only a real `.exe` is started.
+- 2B-2: every engine process is in a job object with kill-on-close, so an
+  ended process, a force stop, a lowered level, a quit and a crash of Mike all
+  end the whole tree.
+- 2B-2: two Codex hosts of one class. The account host has
+  `codexHome = <root>\codex-home` (Mike's own sign-in); the chat host has
+  `codexHome = null` and runs in the user's own Codex setup. Mike never reads,
+  copies or changes the user's own Codex or Claude credential files, and never
+  changes the login of the user's own Codex CLI.
+- 2B-2: secrets are sealed with Windows DPAPI (current user), through JNA.
+- 2C: `:node` has no platform code. Every change to `:core` or an engine is
+  additive and off by default; no phone test is edited.
+- 2C: where the fake node and the spec differ from the phone's behaviour, the
+  node follows the fake and the spec. One suite runs against every node.
+- 2C: a stop may stay unconfirmed (`keepUnconfirmedStop`); `ForceStop` is always
+  carried out and ends that chat's engine process (for Codex, every running
+  Codex chat ends `UNCERTAIN`). Mike never claims it undid a step.
+- 2C: queue holds are per chat and are not saved; a steer that cannot be
+  delivered becomes a queued turn.
+- 2C: the node routes engines itself (`NodeEngineRouter`). The engine learns
+  which chat it opens (`ChatContext`, `openSession`).
+- 2C: permission is a real engine setting per chat and is signed with a key
+  sealed by the platform; a value that does not verify, or a key that cannot be
+  read, means ASK.
+- 2C: intents run in the node's own scope, in order, once; cancelling the
+  caller cancels only the wait. An answer `Accepted` never arrives before the
+  state shows its effect.
+- 2C: Mike's own files (generated images, staged attachments, traces) go to
+  `SessionStore.privateFolder(id)`, never into the user's project folder.
+- 2D: Compose Multiplatform 1.8.2 is applied in `:desktop` only.
+- 2D: every overlay (menu, dialog, palette, toast, tooltip) is drawn by the app
+  in one layer; no platform `Popup` or `Dialog`.
+- 2D: nothing a picture needs lives in `remember`; it is in `AppState`.
+- 2D: strings are Kotlin groups with an English and a Hebrew object; Hebrew
+  buttons are action nouns, so no text addresses a gender.
+- 2D: where the contract cannot hold what the design draws, the UI draws what
+  the contract has (no Undo, no counts in the stop note, one card at a time).
+- 2D: engines other than Codex and Claude are offered nowhere.
+- 2D: one-line labels go through `Bidi.auto`; data values (paths, commands)
+  through `Bidi.ltr`. Text a person can click or select must not hold the
+  isolate marks U+2066..U+2069.
+- 2D: no image goldens; pictures are for people, tests read the semantics tree.
+- 2E: one new module `:desktop-app`; `--root <folder>` is a launch option and
+  every manual run uses its own root; one instance per root.
+- 2E: one shutdown sequence for every way out, within 5 s, then the process
+  halts. A step never waits on the UI thread.
+- 2E: no network request of Mike's own before consent (runtime download,
+  update check, engine prepare). The Codex runtime is fetched when consent is
+  accepted and it is missing.
+- 2E: a crashed app-server is not restarted by itself; the next turn starts it.
+- 2E: Claude Code signs in in a terminal, inside `claude`
+  (`claude auth login --claudeai`); Mike shows signed in when `claude` says so.
+- 2E: notifications are tray balloons (AWT) planned by the UI's rules; the tray
+  is AWT's own, with a native menu. The "shown once" flag is
+  `UiPrefs.trayNoticeShown`; the pause is `NotificationPrefs.pausedUntil`.
+- 2E: Start with Windows is off by default; on, it writes the value `HeyMike`
+  under `HKCU\...\Run` with `--background`, only from an installed launcher.
+- 2E: updates are checked by Mike (30 s after consent, then every 24 h) and
+  installed on the user's click, only from a release that has the `.msi` and
+  its `.sha256`; hosts are an exact list; the hash is re-checked before
+  `msiexec`. The checksum proves integrity, not origin: the installer is
+  unsigned. The user sees SmartScreen's "More info", "Run anyway".
+- 2E: the log redacts every record (facts §10); no chat text, prompt, token or
+  environment is logged. The Codex hosts do not inherit `RUST_LOG`.
+- 2E hardening: on the desktop a Codex chat at ASK runs read-only and every
+  edit asks (`DesktopEngines.codex`, `askReadOnly`). A Claude chat at ASK gets
+  `--settings` ask rules for `.mcp.json`, `.claude`, `.codex` and `.agents`.
+  Reason: writes there run later without a card. `CLAUDE.md` and `AGENTS.md`
+  are not covered; a script that writes those files itself shows only as a
+  command card.
+- 2E: memory review is unsupported on the desktop node (`:core`'s engine
+  interface has no one-shot call); the UI shows it as unavailable.
+- 2E: the packaging JDK is the property `mike.packagingJdk` (a JDK with
+  `jpackage`). It was Oracle jdk-26 on the build machine, whose licence is the
+  Oracle No-Fee Terms; a release should choose Temurin.
+
+**Start** (`ProductApp.start`, in order): 1 the folders (`--root`, else
+`%LOCALAPPDATA%\HeyMike`; a relative root, one inside the temp folder, and one
+that holds or is inside the program's folder are refused); 2 the process (native
+libraries go under `<root>\runtime`); 3 the log; 4 the lifecycle (the stop
+steps, the uncaught-error handler, a shutdown hook); 5 one Mike per root (a
+second start asks the first to come to the front and exits); 6 the environment
+and the UI's saved state; 7 the window, and in it, off the UI thread, the
+updater and `DesktopNode.start`. A node that cannot start becomes a stand-in
+whose state is `FAILED` with one sentence; a failure before the window is a
+native message box and exit code 2. From the first `READY` state: the engines
+are prepared and the update schedule starts only when consent is accepted; the
+tray, the notification driver and Start with Windows follow the state.
+
+**Shutdown** (Quit, the close button when it quits, an update, Windows signing
+out, a crash of the UI thread): the steps run once, in reverse order of start,
+each guarded: the tray, the update schedule, the node (bounded to 4.3 s: the
+node, the hosts, the store), the window's place, the UI preferences, the system
+look, the instance lock, the log flush. After 5 s in all, the process halts. If
+Mike dies in any other way, Windows closes the job handles and every engine
+process ends.
+
+**The data root** (`%LOCALAPPDATA%\HeyMike`, or `--root`; uninstalling never
+removes it; facts §9 has the owner of each row):
+
+- `node\`: `mike.db`, `chats\<id>\` (private chat folders), `settings.json`,
+  `permission.key`, `limit-recovery.json`, `*-usage.json`, `memory\`, `node-id`,
+  `claude-chats\<id>\`, `scratch\`.
+- `codex-home\`, `codex-accounts\`: Mike's own Codex sign-in.
+- `runtime\codex\<version>\` (the pinned Codex), `runtime\jna\`,
+  `runtime\sqlite\`, `runtime\skiko\` (native libraries).
+- `logs\mike-<n>.log`: 2 MB x 5 files.
+- `desktop\`: `ui-prefs.json`, `window.json`, `instance.lock`, `instance.json`,
+  `pastes\` (paste files before they are staged).
+- `updates\` (a downloaded installer and its checksum), `diagnostics\`
+  (bundles the user asked for).
+
+**Touches on the phone's modules** (the phone behaves as before; its tests
+pass unchanged): `:engine-codex` has a read-only ASK switch (`askReadOnly` on
+the engine profile) that is off by default; only `DesktopEngines.codex` turns
+it on. `:core` gained, for the shared node and all with phone-safe defaults:
+queue holds and edit/send-now (`trySteer`, `onSteered`), a stop that can stay
+unconfirmed and a force, `privateFolder`, a chosen chat id and a run's start
+time, `ChatContext` with `openSession`, and the per-chat permission level.
+
+**Not done** (the contract round and later plans): native Windows toasts,
+code signing, Narrator (the Java Access Bridge reaches NVDA and JAWS only),
+Windows contrast themes, ARM64, macOS and Linux packages, a Codex app-server
+per chat, the phone on the shared node.
+
+### The Mike node and its contract — 2026-12-08
+
+A Mike node is everything that is not UI: chats, runs, the queue, engines,
+approvals. A UI sees and drives a node only through `MikeNode`, in the new
+JVM module `:node-contract` (package `dev.androidagent.node`). The desktop app
+is built on it; in a later stage the phone's UI and a UI on another machine
+use the same interface. Design:
+`docs/superpowers/specs/2026-12-07-mike-node-contract-design.md`, with its
+"Amendments after plan 2A". Nothing in the phone app uses these modules yet.
+
+- `MikeNode`: `info`, `state: StateFlow<NodeState>` (the chat list with a
+  status per chat, the queue, engines and sign-in, settings, update),
+  `chat(id): Flow<ChatState>` (one chat in full, with its composer state
+  decided by the node), `requests` (what the node asks a UI to show),
+  `perform(intent)` and `ask(query)`. `LocalNode` adds what only a UI on the
+  same machine may have (a local file for a `FileRef`).
+- 66 intents. Each has an id made by the caller and acts once; each declares
+  whether any UI may send it or only a UI on the node's machine (sign-in,
+  accounts, anything with a secret). `forRemote` strips sign-in material from
+  state that leaves the node.
+- The contract owns every type on its wire and depends on no other module.
+  The node maps `:core`'s types to it. `:core`'s types change with the app; a
+  wire format between two app versions cannot.
+- Two versions can read each other: every wire enum ends with `UNKNOWN` and
+  reads an unknown name as it; `SignIn`, `UiRequest`, `QueryResult` and
+  `IntentResult` read an unknown kind as `Unrecognized`; unknown fields are
+  skipped. A test fails for a new enum or sealed type with no fallback. The
+  rules of the wire are in the KDoc of `ContractJson`.
+- A file is a `FileRef` (chat, root, relative path), never a path of the
+  node's machine. The one path that travels is a project folder the user
+  chose. The contract checks a path's shape; the node checks where it leads.
+- Every time is epoch milliseconds. Text the node writes is English and is a
+  fallback; a status is an enum plus data and the UI makes the sentence.
+- `:node-testkit` holds `ScriptedNode`, a fake node that a UI and a test
+  script (a run step by step, approvals, questions, a stop that is not
+  confirmed, a usage limit), `SampleNodes` with a chat for every state of the
+  product design, and `nodeViolations`, the rules of a consistent state. The
+  desktop UI (plan 2D) is built against the fake; the real node (plan 2C) is
+  checked with the same rules.
+- Not in the first contract, each addable later as a field with a default:
+  several approvals or questions at once, multiple-choice questions, usage
+  per account, download progress in bytes, structured activity steps, an
+  offline state.
+
+### API-level check for the JVM modules in the APK — 2026-12-08
+
+`:connect-protocol`, `:core`, `:engine-codex`, `:engine-claude`,
+`:mcp-loopback`, `:remote` and `:ui-logic` are plain Kotlin JVM modules that
+ship in the APK. They compile against the JDK, so a JDK method that Android
+only has from a newer API level compiles fine and throws `NoSuchMethodError`
+on an older phone.
+
+- Each of them applies Animal Sniffer (`ru.vyarus.animalsniffer`) with the
+  gummy-bears Android API 30 signature (`minSdk`, no desugaring, as the app
+  has no core library desugaring). `animalsnifferMain` fails on a call that
+  API 30 does not have. Only main code is checked (`defaultTargets`): tests
+  run on the JVM, never on a phone. CI and the full gate run the seven tasks;
+  they are not part of `assembleDevDebug`, so a debug build is not slower.
+- Android lint does not do this: with `com.android.lint` on these modules and
+  `checkDependencies = true` in `:app`, lint analysed them but its NewApi
+  check skipped them (tried on 2026-12-08; the two known API 33 calls were not
+  reported).
+- It checks the modules' own classes, not the libraries they depend on.
+- The Android library modules get NewApi through `:app`'s lint:
+  `lint { checkDependencies = true }` makes `:app:lintDevDebug` report the
+  library modules too, against the app's `minSdk`.
+- CI lints only `:app`, with its library modules.
+- The full gate command in `AGENTS.md` lints `:voice` (`:voice:lintDebug`).
+
+### A session store for the desktop node — 2026-12-07
+
+`:store-jvm` holds `JvmSessionStore`, the chats of a Mike node that runs on a
+computer. It implements `:core`'s `SessionStore`, like the phone's
+`LocalSessionStore`, over one SQLite file through `sqlite-jdbc`. Nothing in the
+phone app uses it yet; the desktop node (plan 2C) will.
+
+- Under the store's root: `mike.db`, its lock `mike.lock`, and one private
+  folder per chat, `chats/<id>/workspace`. The caller chooses the root; the
+  desktop node will use `%LOCALAPPDATA%\HeyMike\`.
+- The tables are the phone's, schema version 9, so a chat means the same on
+  both. One table is new, for what a desktop chat has and a phone chat does
+  not yet (`ChatMeta` in `:core`: pin and its order, plan mode, the project
+  folder, a pending model pick, seen-until, the signed permission level):
+  `CREATE TABLE IF NOT EXISTS chat_meta(session TEXT PRIMARY KEY REFERENCES
+  sessions(id) ON DELETE CASCADE, payload TEXT NOT NULL)`. The payload is JSON,
+  read field by field, so one field a build does not understand does not cost
+  the others.
+- A chat with a project folder works there (`workspace(id)` answers it). The
+  store never writes into a project folder and never deletes anything in one.
+  It refuses a project folder inside its own root. Deleting a chat removes its
+  private folder without following directory links: a recursive delete that
+  followed a Windows junction would have removed the user's project files.
+- One store per root. A second one, in this process or another, is refused
+  until the first closes. A closed store refuses every call.
+- WAL with `synchronous=NORMAL`: a power cut may lose the last moments of a
+  reply that was streaming, never the database. A message left `streaming` by
+  a process that died reads as `interrupted` at the next open.
+- `:store-testkit` holds `SessionStoreContract`, the tests of a `SessionStore`.
+  Both stores run them: `:store-jvm:test` on the JVM and
+  `:workspace:testDebugUnitTest` (Robolectric) for the phone's.
+- Known and not done: `:core` still writes a chat's images and trace
+  artifacts into `workspace(id)`, which for a project chat is the user's
+  folder. Plan 2C adds `SessionStore.privateFolder(id)` and moves those two
+  writers. (The phone's `LocalSessionStore` also deleted with
+  `File.deleteRecursively()`, which follows directory links, and seeded the
+  workspace first, whose `WorkspaceSeeder` also deleted through links. Since
+  2026-12-08 deleting does not seed, both remove files with `LinkSafeFiles`,
+  the same walk as `JvmSessionStore`, and the shared test runs on both
+  stores. The seeder also writes `AGENTS.md` and `preferences.json` by
+  moving a new file over the name, and installs skills only into a real
+  folder inside its home, so it never writes through a link either.)
+- For packaging (plan 2E): a trimmed runtime image needs the `java.sql`
+  module; a shrinker must keep `org.sqlite.**` and the driver's service file;
+  `org.sqlite.tmpdir` can move the native library out of `%TEMP%`; sqlite-jdbc
+  (Apache-2.0) needs a NOTICE entry.
+
+### Presentation logic shared by every UI — 2026-12-07
+
+`:ui-logic` (package `dev.androidagent.uilogic`) is a plain Kotlin JVM module
+for the presentation logic that needs no Android: folding chat messages into
+rows, right-to-left helpers, approval summaries, composer commands and
+delivery, Codex activity steps, context and token labels, file kinds, model
+labels and groups, limit clocks, and the chat list filters (`PcChats`,
+`ChatLibrary`, `EngineChoices`). It depends on `:core` and `:remote`. The phone
+app uses it; a desktop UI can use the same code.
+
+- Rule: a declaration lives here only if the module compiles with no
+  `android.*`, no `androidx.*` and no type of `:app`. Nothing was rewritten to
+  fit; what failed the rule stayed in `:app`. Names and signatures did not
+  change; a declaration used from `:app` went from `internal` to public.
+- Stayed in `:app`, because they take `AgentUiState`: `voiceHere` and
+  `chatRunView` (now `app/.../ui/ChatRunView.kt`), `queuedTurnDetail`,
+  `engineCommands`, `claudeModelName`, `displayModelName`, `modelLabel`,
+  `modelNote`, `statusSummary`. `workspaceListing`, `FileEntry` and
+  `WorkspaceListing` stayed because they use `WorkspaceFileItem`, an `:app`
+  type. Composables, colours and icons stay in `:app`.
+- `folderName` moved from `ComputersSheet.kt`, because `PcChats` and the
+  activity steps need it.
+- Tests moved with the code: `:ui-logic:test` runs them on the JVM, and CI
+  runs it.
+
+### Engine modules are JVM modules — 2026-12-07
+
+`:engine-codex`, `:engine-claude`, `:mcp-loopback` and `:remote` are plain
+Kotlin JVM modules (`kotlin("jvm")`, JVM 17), like `:core`. They were Android
+libraries only by their build files. A desktop Mike node will run the same
+engines on a computer, so they must build without the Android SDK.
+
+- Packages and public API are unchanged. The phone app links them as before.
+- `KeystoreSecretBox` needs the Android Keystore, so it moved to `:app`
+  (`dev.androidagent.app.KeystoreSecretBox`). `SecretBox` stays in `:remote`.
+- The two `android.util.Log` calls (`CodexEngine` diagnostics, `MikeSsh` in
+  `RemoteHub`) now use `java.util.logging`. Android's runtime routes
+  `java.util.logging` to logcat, with the logger name as the tag; this has
+  not been seen on a phone yet.
+- A JVM module cannot ship consumer ProGuard rules. The JSch keep rules moved
+  from `remote/consumer-rules.pro` to `app/jsch-rules.pro`, named in the
+  release build type. Minify is off today; the rules are ready for when it is on.
+- `:app` declares `kotlinx-coroutines-android` itself (`Dispatchers.Main`),
+  since these modules no longer bring it.
+- Their unit tests run as `:<module>:test`, not `testDebugUnitTest`; CI
+  (`android.yml`) uses the new names.
+
 ### Phone-owned cross-engine user memory — 2026-11-25
 
 Personal facts, communication preferences, family/people context and ongoing

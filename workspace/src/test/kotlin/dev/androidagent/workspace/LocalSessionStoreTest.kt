@@ -295,6 +295,29 @@ class LocalSessionStoreTest {
         assertEquals(EngineKind.CODEX, LocalSessionStore(context).getSession(session.id)!!.engine)
     }
 
+    @Test
+    fun deletingAChatDoesNotFollowALinkAtAManagedSkillName() = runBlocking {
+        // Deleting used to seed the workspace first, and the seed removed old
+        // managed skill copies with a delete that follows links.
+        val store = LocalSessionStore(context)
+        val chat = store.createSession()
+        val outside = java.nio.file.Files.createTempDirectory("chat-delete-outside").toFile()
+        try {
+            val kept = java.io.File(outside, "keep.txt").apply { writeText("keep") }
+            val link = java.io.File(store.workspace(chat.id), "skills/device-automation")
+            makeDirectoryLink(link, outside)
+
+            store.deleteSession(chat.id)
+
+            assertTrue("The file the link points to was deleted.", kept.isFile)
+            assertEquals("keep", kept.readText())
+            assertFalse(existsNoFollow(link))
+            assertNull(store.getSession(chat.id))
+        } finally {
+            outside.deleteRecursively()
+        }
+    }
+
     private companion object {
         const val OLD_ID = "0f8c3a52-6f7e-4d8a-9b1c-2d3e4f5a6b7c"
     }

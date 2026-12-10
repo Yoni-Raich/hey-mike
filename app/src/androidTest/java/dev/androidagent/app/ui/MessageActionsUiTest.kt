@@ -31,6 +31,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
+import dev.androidagent.uilogic.withRtlLines
 
 class MessageActionsUiTest {
     @get:Rule val compose = createComposeRule()

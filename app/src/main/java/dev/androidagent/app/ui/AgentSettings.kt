@@ -127,6 +127,7 @@ import dev.androidagent.core.SetupRow
 import dev.androidagent.core.SetupState
 import dev.androidagent.core.UsageSummary
 import kotlin.math.roundToInt
+import dev.androidagent.uilogic.contextFill
 
 // Settings are two levels: a hub that answers "what still needs doing", and one
 // page per thing. The old single scroll mixed one-time setup with everyday

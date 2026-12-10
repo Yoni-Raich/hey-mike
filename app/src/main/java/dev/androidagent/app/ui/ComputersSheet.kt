@@ -84,6 +84,7 @@ import androidx.compose.ui.unit.sp
 import dev.androidagent.remote.RemoteAccess
 import dev.androidagent.remote.RemoteComputer
 import dev.androidagent.remote.RemoteSetup
+import dev.androidagent.uilogic.folderName
 
 private val SheetFill = Color(0xFF1B1B1B)
 private val Ink = Color(0xFFEDEDED)
@@ -775,6 +776,3 @@ internal fun childPath(parent: String, name: String): String {
     val separator = if (parent.startsWith("/")) "/" else "\\"
     return if (parent.endsWith("\\") || parent.endsWith("/")) parent + name else "$parent$separator$name"
 }
-
-internal fun folderName(path: String): String =
-    path.trimEnd('\\', '/').substringAfterLast('\\').substringAfterLast('/').ifBlank { path }

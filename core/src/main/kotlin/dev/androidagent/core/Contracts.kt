@@ -127,6 +127,11 @@ interface SessionStore {
     suspend fun setAutomaticTitle(sessionId: String, title: String, complete: Boolean): Boolean = false
     suspend fun deleteSession(sessionId: String)
     fun workspace(sessionId: String): File
+    /** Where Mike keeps its own files for a chat. Never the user's project folder. */
+    fun privateFolder(sessionId: String): File = workspace(sessionId)
+    /** A new chat with the id the caller (the node) chose. Fails when the id is taken or is not a plain id. */
+    suspend fun createSession(engine: EngineKind, id: String): ChatSession =
+        throw UnsupportedOperationException("This store does not take a chosen id.")
     /** Append one visible, ordered session event to the user's private workspace. */
     suspend fun appendTrace(sessionId: String, entry: JsonObject) {}
     /** Exact, unsent composer text. Kept per chat across navigation and restarts. */
@@ -154,6 +159,14 @@ interface RecoverableConnection {
 /** Which agent engine runs a turn. A chat can change it between turns. */
 @Serializable
 enum class EngineKind { CODEX, CLAUDE, ANTIGRAVITY }
+
+/**
+ * The chat a thread is opened for: its id, the engine it runs on, and
+ * whether the user gave it full access. An engine that takes the level from
+ * the chat sets its own sandbox or permission mode from [fullAccess]; one
+ * that does not ignores it.
+ */
+data class ChatContext(val sessionId: String, val kind: EngineKind, val fullAccess: Boolean)
 
 /** The engine's short name in the app's own words: "Codex", "Claude", or "Antigravity". */
 val EngineKind.label: String
@@ -443,6 +456,13 @@ interface AgentEngine {
      */
     suspend fun commandCatalog(workspace: File, forceReload: Boolean = false): List<AgentCommand> = emptyList()
     suspend fun openSession(workspace: File, threadId: String?, model: String?, tools: List<ToolDefinition>): String
+    /**
+     * [openSession] for [chat]. The engine may take the chat's permission
+     * level from it; it is read here, when a thread is opened or resumed,
+     * and applies from the next turn. The default is today's call.
+     */
+    suspend fun openSession(chat: ChatContext, workspace: File, threadId: String?, model: String?, tools: List<ToolDefinition>): String =
+        openSession(workspace, threadId, model, tools)
     /** Persist a name where the engine keeps the thread, when supported. */
     suspend fun renameThread(threadId: String, title: String) {}
     /** An explicitly saved name, excluding the engine's first-message preview. */
@@ -513,6 +533,8 @@ interface AgentEngine {
     suspend fun answerTool(requestId: String, result: ToolResult)
     suspend fun answerApproval(requestId: String, allow: Boolean)
     suspend fun close()
+    /** End the process that runs [threadId], without waiting for it. The default closes the whole engine. */
+    suspend fun endProcess(threadId: String) { close() }
 }
 
 /** Lifecycle phase for the experimental Codex Realtime voice session. */
@@ -591,6 +613,7 @@ enum class RunInteraction { NONE, APPROVAL, QUESTION, PANEL }
  * How a run ended. Code reads this; [RunState.status] is text for the user and
  * may be reworded. [UNKNOWN] means the work may have happened: inspect, never replay.
  */
+@Serializable
 enum class RunOutcome { COMPLETED, FAILED, STOPPED, UNKNOWN }
 data class RunState(
     val phase: RunPhase = RunPhase.IDLE, val sessionId: String? = null, val status: String = "Ready", val controlling: Boolean = false, val approval: EngineEvent.Approval? = null, val toolName: String? = null,
@@ -612,6 +635,8 @@ data class RunState(
     val limit: LimitReached? = null,
     /** The user's Stop or an engine interruption ended this run, not its own last step. */
     val stopped: Boolean = false,
+    /** Epoch millis, set when the run starts and kept until it ends; null on a state that is not a live run. */
+    val startedAt: Long? = null,
 ) {
     val active: Boolean get() = phase !in setOf(RunPhase.IDLE, RunPhase.ERROR)
 

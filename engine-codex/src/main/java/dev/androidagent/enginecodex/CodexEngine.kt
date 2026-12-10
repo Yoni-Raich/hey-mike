@@ -50,10 +50,67 @@ data class EngineProfile(
     val disableAccountApps: Boolean = false,
     /** Dynamic background block (such as phone-owned user memory) read on every session open/resume. */
     val dynamicInstructions: () -> String? = { null },
+    /** Take sandbox and approvals from the chat (ASK or FULL) instead of from this profile. */
+    val permissionPerChat: Boolean = false,
+    /**
+     * A chat server that runs only on a ChatGPT token given from outside
+     * ([CodexEngine.ensureExternalAuth]), never on a login of its own. Each new
+     * app-server is given the last token before any other request, and a
+     * server that holds no token takes no request but `initialize` and the
+     * token's own login ([CodexEngine.NO_EXTERNAL_TOKEN]).
+     */
+    val externalAuthOnly: Boolean = false,
+    /**
+     * With [permissionPerChat]: a chat at ASK runs in the `read-only` sandbox (approvals `on-request`), so every
+     * write asks first, instead of `workspace-write`, which lets an agent change files in the project folder
+     * that an engine later loads as its settings (`.claude\settings.json`, `.mcp.json`, a new `.codex\`). Off by
+     * default: the phone and `:remote` send what they always sent. The desktop turns it on.
+     */
+    val askReadOnly: Boolean = false,
 ) {
+    /** This profile with the sandbox and approvals of a chat's level, for a thread start or resume. */
+    internal fun forChat(fullAccess: Boolean): EngineProfile =
+        copy(sandbox = ChatAccess.sandboxMode(fullAccess, askReadOnly), approvalPolicy = ChatAccess.APPROVAL_POLICY)
+
     fun effectiveInstructions(): String {
         val extra = dynamicInstructions()?.trim()?.takeIf { it.isNotEmpty() } ?: return developerInstructions
         return "$developerInstructions\n\n$extra"
+    }
+}
+
+/**
+ * A chat's level as Codex takes it, the values `:remote` already sends to a
+ * computer. ASK: sandbox `workspace-write`, approvals `on-request`. FULL:
+ * `danger-full-access`, `on-request`. A thread start or resume names the
+ * sandbox as a SandboxMode (`sandbox`); a turn start as a SandboxPolicy
+ * object (`sandboxPolicy`), as the pinned app-server 0.153.4 takes them.
+ */
+internal object ChatAccess {
+    const val APPROVAL_POLICY = "on-request"
+
+    fun sandboxMode(fullAccess: Boolean, askReadOnly: Boolean = false): String = when {
+        fullAccess -> "danger-full-access"
+        askReadOnly -> "read-only"
+        else -> "workspace-write"
+    }
+
+    /**
+     * The turn's policy. ASK keeps `workspace-write`'s defaults: the working folder only, no network; with
+     * [askReadOnly] it is `readOnly` with no network.
+     */
+    fun sandboxPolicy(fullAccess: Boolean, askReadOnly: Boolean = false): JsonObject = buildJsonObject {
+        if (fullAccess) {
+            put("type", "dangerFullAccess")
+        } else if (askReadOnly) {
+            put("type", "readOnly")
+            put("networkAccess", false)
+        } else {
+            put("type", "workspaceWrite")
+            put("writableRoots", JsonArray(emptyList()))
+            put("networkAccess", false)
+            put("excludeTmpdirEnvVar", false)
+            put("excludeSlashTmp", false)
+        }
     }
 }
 
@@ -66,7 +123,7 @@ class CodexEngine(
     private val runtime: RuntimeHost,
     private val profile: EngineProfile = PHONE_PROFILE,
     /** Process diagnostics have no turn scope; keep them out of conversation failures. */
-    private val diagnosticSink: (String) -> Unit = { android.util.Log.w("CodexEngine", it) },
+    private val diagnosticSink: (String) -> Unit = { java.util.logging.Logger.getLogger("CodexEngine").warning(it) },
     private val compactWaitMs: Long = COMPACT_WAIT_MS,
     private val accountReadBridge: Boolean = false,
 ) : AgentEngine, RealtimeVoiceEngine, dev.androidagent.core.connections.AccountConnectorSource {
@@ -86,6 +143,13 @@ class CodexEngine(
     /** Dynamic tool calls not yet answered, with their thread and turn, so a server cancel reaches the app. */
     private val pendingToolCalls = ConcurrentHashMap<String, Pair<String, String>>()
     private val selectedModels = ConcurrentHashMap<String, String>()
+    /**
+     * With [EngineProfile.permissionPerChat]: each thread's level as its chat
+     * last opened it, true for FULL. A thread not in it gets the profile's
+     * values. Never pruned, like [selectedModels]: one Boolean per thread this
+     * engine opened for a chat while it lives (or copied from one).
+     */
+    private val chatAccess = ConcurrentHashMap<String, Boolean>()
     private val compactions = ConcurrentHashMap<String, Compaction>()
     private val ids = AtomicLong()
     private val stream = MutableSharedFlow<EngineEvent>(extraBufferCapacity = 128)
@@ -101,7 +165,10 @@ class CodexEngine(
     private var writer: BufferedWriter? = null
     private var readerJob: Job? = null
     @Volatile private var initialized = false
-    private var externalAuth: ExternalChatgptTokens? = null
+    /** The token the running app-server holds; null after every start of a new one. */
+    @Volatile private var externalAuth: ExternalChatgptTokens? = null
+    /** With [EngineProfile.externalAuthOnly]: the last token given, for the next app-server. */
+    @Volatile private var lastExternalAuth: ExternalChatgptTokens? = null
     private var externalRefresh: (suspend (String?) -> ExternalChatgptTokens)? = null
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -166,6 +233,17 @@ class CodexEngine(
             })
             notify("initialized", buildJsonObject {})
             check(process === started && started.isAlive) { "Codex stopped during startup" }
+            // A chat server that started again holds no token: it gets the last one before anything else.
+            // When it refuses that one, the server stays without a token and takes nothing until the next supply.
+            val last = lastExternalAuth
+            if (profile.externalAuthOnly && last != null) {
+                try {
+                    loginExternal(last)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                }
+            }
             initialized = true
         } catch (error: Exception) {
             withContext(NonCancellable) { closeConnectionLocked() }
@@ -248,15 +326,20 @@ class CodexEngine(
      */
     suspend fun forkThreadAt(cwd: String, threadId: String): String {
         connect()
+        // A copy of a thread a chat opened gets that chat's level, and keeps it.
+        val level = if (profile.permissionPerChat) chatAccess[threadId] else null
+        val forkProfile = level?.let(profile::forChat) ?: profile
         val result = request("thread/fork", buildJsonObject {
             put("threadId", threadId)
             put("cwd", cwd)
-            put("approvalPolicy", profile.approvalPolicy)
-            put("sandbox", profile.sandbox)
-            put("developerInstructions", profile.effectiveInstructions())
+            put("approvalPolicy", forkProfile.approvalPolicy)
+            put("sandbox", forkProfile.sandbox)
+            put("developerInstructions", forkProfile.effectiveInstructions())
             put("excludeTurns", true)
         })
-        return result["thread"]?.jsonObject?.string("id")?.takeIf { it.isNotBlank() } ?: error("Codex returned no thread for the copy")
+        val copy = result["thread"]?.jsonObject?.string("id")?.takeIf { it.isNotBlank() } ?: error("Codex returned no thread for the copy")
+        if (level != null) chatAccess[copy] = level
+        return copy
     }
 
     /**
@@ -278,6 +361,21 @@ class CodexEngine(
 
     override suspend fun openSession(workspace: File, threadId: String?, model: String?, tools: List<ToolDefinition>): String =
         openSessionAt(workspace.absolutePath, threadId, model, tools)
+
+    /**
+     * [openSession] for [chat]. With [EngineProfile.permissionPerChat] the
+     * thread is started or resumed with the chat's level, which every turn
+     * start of that thread then carries; without it, today's call.
+     */
+    override suspend fun openSession(
+        chat: ChatContext,
+        workspace: File,
+        threadId: String?,
+        model: String?,
+        tools: List<ToolDefinition>,
+    ): String =
+        if (!profile.permissionPerChat) openSession(workspace, threadId, model, tools)
+        else openSessionWith(workspace.absolutePath, threadId, model, tools, freshIfLost = true, fullAccess = chat.fullAccess)
 
     override suspend fun renameThread(threadId: String, title: String) {
         connect()
@@ -302,10 +400,42 @@ class CodexEngine(
         model: String?,
         tools: List<ToolDefinition>,
         freshIfLost: Boolean = true,
+    ): String = openSessionWith(
+        cwd, threadId, model, tools, freshIfLost,
+        // Not opened for a chat: a thread a chat opened keeps that chat's level.
+        fullAccess = if (profile.permissionPerChat) threadId?.let(chatAccess::get) else null,
+    )
+
+    /**
+     * [openSessionAt] with the level of the chat ([fullAccess]; null for the
+     * profile's values). The level is remembered for the thread it returns,
+     * also when that is a new thread because the old one would not resume.
+     */
+    private suspend fun openSessionWith(
+        cwd: String,
+        threadId: String?,
+        model: String?,
+        tools: List<ToolDefinition>,
+        freshIfLost: Boolean,
+        fullAccess: Boolean?,
+    ): String {
+        val opened = openThread(cwd, threadId, model, tools, freshIfLost, fullAccess)
+        if (fullAccess != null) chatAccess[opened] = fullAccess
+        return opened
+    }
+
+    private suspend fun openThread(
+        cwd: String,
+        threadId: String?,
+        model: String?,
+        tools: List<ToolDefinition>,
+        freshIfLost: Boolean,
+        fullAccess: Boolean?,
     ): String {
         connect()
         var lastError: Exception? = null
         val sessionProfile = profile.copy(disableAccountApps = profile.disableAccountApps || accountReadBridge)
+            .let { base -> fullAccess?.let(base::forChat) ?: base }
         // The pinned runtime keeps the original dynamic tools on resume. Keep local chat history,
         // but start a new phone-owned native thread when its original catalog is missing or changed.
         val catalog = if (accountReadBridge && freshIfLost) CodexToolCatalog(File(cwd)) else null
@@ -398,7 +528,7 @@ class CodexEngine(
         val result = request(
             "turn/start",
             turnStartParams(threadId, prompt, images, reasoningEffort, skill, capabilities, planModel, profile.inlineImages,
-                selectedModels[threadId]),
+                selectedModels[threadId], if (profile.permissionPerChat) chatAccess[threadId] else null, profile.askReadOnly),
         )
         return result["turn"]?.jsonObject?.string("id")?.takeIf { it.isNotBlank() } ?: error("Codex returned no turn ID")
     }
@@ -588,6 +718,10 @@ class CodexEngine(
         connect()
         externalRefresh = refresh
         if (externalAuth == tokens) return@withLock
+        loginExternal(tokens)
+    }
+
+    private suspend fun loginExternal(tokens: ExternalChatgptTokens) {
         request("account/login/start", buildJsonObject {
             put("type", "chatgptAuthTokens")
             put("accessToken", tokens.accessToken)
@@ -595,7 +729,11 @@ class CodexEngine(
             tokens.planType?.let { put("chatgptPlanType", it) }
         })
         externalAuth = tokens
+        lastExternalAuth = tokens
     }
+
+    /** Whether the engine talks to [candidate] now; for tests. */
+    internal fun isConnectedTo(candidate: Process): Boolean = process === candidate
 
     /** Refresh the phone's managed credential before handing out a new short-lived token. */
     suspend fun refreshAccountToken() {
@@ -635,6 +773,10 @@ class CodexEngine(
     }
 
     private suspend fun request(method: String, params: JsonObject): JsonObject {
+        // A chat server with no token of Mike's would answer on the computer's own login.
+        if (profile.externalAuthOnly && externalAuth == null && method != "initialize" && method != "account/login/start") {
+            throw IllegalStateException(NO_EXTERNAL_TOKEN)
+        }
         val id = ids.incrementAndGet().toString()
         val response = CompletableDeferred<JsonObject>()
         pending[id] = response
@@ -682,6 +824,7 @@ class CodexEngine(
                         params.string("previousAccountId").ifBlank { null },
                     )
                     externalAuth = updated
+                    lastExternalAuth = updated
                     respond(id, buildJsonObject {
                         put("accessToken", updated.accessToken)
                         put("chatgptAccountId", updated.accountId)
@@ -885,6 +1028,9 @@ class CodexEngine(
     }
 
     companion object {
+        /** What a chat server with [EngineProfile.externalAuthOnly] answers while it holds no token of Mike's. */
+        const val NO_EXTERNAL_TOKEN = "Sign in to ChatGPT in Mike first."
+
         /**
          * The turn stopped because the ChatGPT account is out of usage, as
          * Codex says it: `codexErrorInfo` is `usageLimitExceeded`, as a plain
@@ -1120,6 +1266,10 @@ class CodexEngine(
             planModel: String? = null,
             inlineImages: Boolean = false,
             selectedModel: String? = null,
+            /** The chat's level (true for FULL), or null to leave the thread's own. */
+            fullAccess: Boolean? = null,
+            /** [EngineProfile.askReadOnly]: with [fullAccess] false, the turn's sandbox is `readOnly`. */
+            askReadOnly: Boolean = false,
         ): JsonObject = buildJsonObject {
             put("threadId", threadId)
             put("input", buildJsonArray {
@@ -1147,6 +1297,11 @@ class CodexEngine(
                     })
                 }
             })
+            // A turn names its sandbox as a SandboxPolicy, not the thread's SandboxMode.
+            if (fullAccess != null) {
+                put("approvalPolicy", ChatAccess.APPROVAL_POLICY)
+                put("sandboxPolicy", ChatAccess.sandboxPolicy(fullAccess, askReadOnly))
+            }
             // Omitting effort keeps the app-server's model default in control.
             if (!reasoningEffort.isNullOrBlank()) put("effort", reasoningEffort)
             if (!selectedModel.isNullOrBlank()) put("model", selectedModel)

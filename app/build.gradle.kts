@@ -39,11 +39,14 @@ android {
         debug {
             if (nightlyKeystorePath != null) signingConfig = signingConfigs.getByName("devNightly")
         }
-        release { isMinifyEnabled = false; proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro") }
+        release { isMinifyEnabled = false; proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro", "jsch-rules.pro") }
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true; buildConfig = true }
+    // Lint the Android library modules this app uses too, so NewApi checks
+    // them against this app's minSdk. JVM modules: see animalsniffer.
+    lint { checkDependencies = true }
     sourceSets.getByName("main") {
         jniLibs.srcDir(layout.buildDirectory.dir("generated/runtime/jniLibs"))
         assets.srcDir(layout.buildDirectory.dir("generated/runtime/assets"))
@@ -79,8 +82,10 @@ dependencies {
     implementation(project(":connect-host"))
     implementation(project(":web"))
     implementation(project(":core")); implementation(project(":workspace")); implementation(project(":runtime"))
-    implementation(project(":engine-codex")); implementation(project(":engine-claude")); implementation(project(":mcp-loopback")); implementation(project(":adb")); implementation(project(":device-tools")); implementation(project(":overlay")); implementation(project(":voice")); implementation(project(":a11y")); implementation(project(":automations")); implementation(project(":remote"))
+    implementation(project(":engine-codex")); implementation(project(":engine-claude")); implementation(project(":mcp-loopback")); implementation(project(":adb")); implementation(project(":device-tools")); implementation(project(":overlay")); implementation(project(":voice")); implementation(project(":a11y")); implementation(project(":automations")); implementation(project(":remote")); implementation(project(":ui-logic"))
     implementation("androidx.core:core-ktx:1.15.0")
+    // Dispatchers.Main. Declared here so no change in a library module can drop it.
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")

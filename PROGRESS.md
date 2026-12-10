@@ -1,5 +1,350 @@
 # Progress
 
+### Mike Desktop, the first release (stage 2) — 2026-12-10
+
+- **To continue this work, read `docs/MIKE_DESKTOP_HANDOFF.md` first**: how to
+  run the app, the checks a person still has to do, the decisions that wait,
+  the open findings and the next stages. The task reports of the build were
+  working files outside the repository; what they held is there.
+- New modules `:node`, `:node-conformance`, `:runtime-desktop`, `:text-rules`,
+  `:desktop` and `:desktop-app` (with the earlier `:node-contract`,
+  `:node-testkit` and `:store-jvm`) give a Windows program, `Mike.exe`: chats
+  with Codex and Claude Code on this computer, a tray, notifications,
+  close-to-tray, Start with Windows (off by default), update checks, an MSI.
+  See `docs/ARCHITECTURE.md`. The phone app is unchanged except for one
+  off-by-default switch in `:engine-codex` and the additive `:core` changes
+  named there.
+- **Gate commands** (this is the full gate of `AGENTS.md` for the stage):
+  `./gradlew.bat test :node:test :node-conformance:test :runtime-desktop:test
+  :text-rules:test :desktop:test :desktop-app:test assembleDevRelease
+  assembleDevDebugAndroidTest :voice:lintDebug :connect-protocol:animalsnifferMain
+  :core:animalsnifferMain :engine-codex:animalsnifferMain
+  :engine-claude:animalsnifferMain :mcp-loopback:animalsnifferMain
+  :remote:animalsnifferMain :ui-logic:animalsnifferMain
+  :text-rules:animalsnifferMain :app:assembleDevDebug :app:lintDevDebug
+  :desktop-app:createDistributable "-Pmike.packagingJdk=<JDK with jpackage>"
+  --no-daemon`, then `Mike.exe --self-check <file>` from the packaged app (exit
+  0), `python -m unittest tools.test_prepare_runtime tools.test_codex_runtime`,
+  `python .agents/skills/repo-maintenance/scripts/test_ci_history.py` and
+  `git diff --check`.
+- **Gate evidence, on the final tree** (`feat/mike-desktop-2e` at `234136a9`,
+  2026-12-10, Windows 11, counts read from the result files):
+  - `gradlew.bat :desktop:test :desktop-app:test :text-rules:test :node:test
+    :node-conformance:test :runtime-desktop:test :store-jvm:test :core:test
+    :app:assembleDevDebug :app:lintDevDebug --no-daemon`: BUILD SUCCESSFUL.
+    `:desktop` 766, `:desktop-app` 340 (1 skipped), `:text-rules` 14, `:node`
+    414 (2 skipped), `:node-conformance` 68 (1 skipped), `:runtime-desktop` 138
+    (6 skipped), `:store-jvm` 81 (1 skipped), `:core` 1187; 0 failed.
+  - On `697c68d4`, before the last UI merges (none of them touches these
+    modules): `:node-testkit` 155, `:node-contract` 48, `:engine-codex` 92,
+    `:engine-claude` 148, `:mcp-loopback` 15, `:remote` 196 (7 skipped),
+    `:ui-logic` 87, `:app:testDevDebugUnitTest` 123; 0 failed.
+  - The repository's full gate, `gradlew.bat test assembleDevRelease
+    assembleDevDebugAndroidTest :voice:lintDebug` with the eight
+    `animalsnifferMain` tasks, `:app:assembleDevDebug` and `:app:lintDevDebug`:
+    BUILD SUCCESSFUL; 5554 tests in the result files of 27 modules (debug and
+    release variants both counted), 59 skipped, 0 failed.
+  - `gradlew.bat :desktop-app:createDistributable :desktop-app:packageMsi
+    "-Pmike.packagingJdk=C:\Program Files\Java\jdk-26" --no-daemon`: built
+    `Mike-0.17.1232.msi`, 124.6 MB. `Mike.exe --self-check <file>` from the
+    distributable: exit 0, 8 lines PASS (version, jna, dpapi, sqlite, skia,
+    http, tls, accessibility).
+  - `python -m unittest tools.test_prepare_runtime tools.test_codex_runtime`:
+    28 tests OK. `test_ci_history.py`: 8 tests OK. `git diff --check` against
+    `feat/mike-desktop`: clean.
+  - The first whole run of `:desktop:test` on the merged tree had failures that
+    came from the merges, all in tests: the keys table of the rule tests read
+    the list after a key press (an opened chat is now marked seen and a failed
+    chat leaves Needs you); the inventory still listed Settings Advanced as
+    left out. Both fixed in the tests; one app fix came with the merge (the
+    message hover bar's place, from the picture pass).
+  - **One start of the final product with a window that was looked at**
+    (`:desktop-app:runFakeEngines`, a fresh root under `desktop-app\build\qa`,
+    scripted engines): the log has the start line, the single-instance line and
+    `The node is ready: phase READY, 0 chats, consent false`, no exception. The
+    window was captured once: first run in Hebrew (the system's language), dark,
+    the title bar dark, the orb, the title, `התחלה`, the language picker and the
+    step dots, nothing cut. Nothing was clicked. After the launcher was ended
+    no Java process of it was left within 6 s.
+- **What ran earlier, during the work** (on earlier states of the branch; the
+  counts of the final tree are above):
+  - `RealNodeAppTest`, the whole UI on the real node with scripted engines:
+    11 tests, three green runs in a row.
+  - The process-tree tests on Windows (a hidden `ping` under each engine host;
+    killed by the engine, and ending some other way): 4 tests, all failed when
+    the kill was removed, green again with it.
+  - The fake-engine launcher was started in English and in Hebrew on a root
+    under `desktop-app\build\qa\`. The log had the start line and the
+    single-instance line and no exception, a window titled "Mike" was
+    responding, and after the launcher was ended no Java process of it was
+    left within 8 s. Nobody clicked anything.
+  - The 1 MB redaction timing test (`RedactorTest`) had 0.9 s of a 1 s limit;
+    the limit is now 5 s (it guards against a runaway pattern, not speed). The
+    class passed (20 tests) after the change.
+- **The QA round on the built app by hand was not done, and nobody has used
+  the real window.** The workstation was locked all night; the one picture of
+  the first screen above is all that was seen. No agent started the real app
+  with the real hosts. What is
+  proven without a person is what is listed above and nothing else: unit and
+  integration tests, scripted engines, the self-check and the kill tests.
+  Build and packaging alone prove nothing about the window.
+- **The user's checklist** (16 steps on the installed MSI, with the real root
+  and real engines, at most three short turns per engine) **has not been run.**
+  Results: none yet. They go here when the user reports them.
+- **No real engine turn was run**, by Codex or by Claude. Not seen on a real
+  run (`docs/MIKE_DESKTOP_HANDOFF.md`, section 3, says how to look):
+  - the window at 1280 x 800 centred on the first start, the first-run
+    screens, the tinted title bar and its change with the theme, high-DPI
+    placement, the error and crash boxes;
+  - the Codex runtime downloading by itself after consent, on a real node;
+  - a second start bringing the first window forward; the close button and
+    Quit leaving no `codex-app-server.exe` within 5 s;
+  - the tray: the icon, the left click (it may only bring the window up, not
+    hide it), the right-click menu in English and Hebrew, the balloon and its
+    click, the icon leaving the tray at quit, the stale pause text after the
+    hour;
+  - a notification for a chat that is not in front, when Mike is minimised;
+  - Start with Windows, including a log-in with it on (the tray may not be
+    ready then); `Open a terminal to sign in` for Claude; a real update;
+  - the Claude `--settings` ask rules and Codex's read-only setting: whether
+    Codex 0.153.4 accepts `readOnly`, whether an edit comes as a card, whether
+    Claude on Windows honours the rules (the three-minute check in
+    `docs/MIKE_DESKTOP_HANDOFF.md`, section 3c);
+  - whether the pinned Codex keeps Mike's tokens in memory only, and whether
+    Windows log-off runs the shutdown hooks.
+- **Decisions to know** (details in `docs/ARCHITECTURE.md`): a Codex chat at
+  ASK is read-only and every edit asks; Claude at ASK asks for `.mcp.json`,
+  `.claude`, `.codex` and `.agents`, but not for `CLAUDE.md` or `AGENTS.md`, and
+  a script that writes those files itself shows only as a command card. Mike
+  never changes the user's own Codex CLI login. The official `claude` is used,
+  never bundled, and signs in inside `claude`. Memory review is unsupported on
+  the desktop node. The installer is **unsigned**: SmartScreen shows "More info",
+  "Run anyway"; the `.sha256` proves integrity, not origin. The packaging JDK
+  here was Oracle jdk-26 (Oracle No-Fee Terms); a release should build with
+  Temurin.
+- **CI is untested on GitHub.** The new lines of `android.yml` (the six desktop
+  test tasks and `:text-rules:animalsnifferMain` in `check`, and the new
+  `windows` job) were checked only as YAML and against the task names of
+  `gradlew.bat tasks --all`; nothing was pushed. `:desktop:test` takes over
+  twenty minutes locally, so `check` will be slower. The `windows` job's
+  self-check step uses `Start-Process -Wait`, as the local run did; the
+  `JAVA_HOME_21_X64` variable is the runner's, not checked here.
+- **Gaps:**
+  - no native Windows toasts (tray balloons only); no taskbar badge or flash;
+  - no code signing; no automatic or delta updates;
+  - screen readers reach the app through the Java Access Bridge only: NVDA
+    and JAWS, not Narrator;
+  - Windows contrast themes are not designed;
+  - no run on Windows ARM64; no macOS or Linux package;
+  - `:desktop` tests run on Linux in CI for the first time; its rendering there
+    is whatever CI shows (the pictures are not compared pixel by pixel);
+  - the contract round is not done: no undo of a delete, no counts in the stop
+    note, one card at a time, no offline bar, no `Restart Codex`, download in
+    percent only, usage per engine only; "Review now" in Memory fails once per
+    window with the node's sentence until the contract says "unsupported" up
+    front; mark-seen on open needs a hand check against window focus;
+  - the Devices page and the place picker show the first release's text;
+  - left open by the security review's fixes (each with its file in
+    `docs/MIKE_DESKTOP_HANDOFF.md`, section 5): a
+    silent local connection can block a second start's "show" for 2 s; the
+    install script waits on a pid that could be reused and starts Mike again
+    after a failed `msiexec`; `PowerShell.start` runs outside the engine start
+    lock; no e-mail rule in the redaction; the ACL of a `--root` outside the
+    profile is not checked; four small notes. Redaction does not join a secret
+    split across two log calls and misses a bare token with no telling name;
+  - MSI 125 MB, distributable about 195 MB (38 MB of it the extended Material icons).
+- Release steps for the desktop are in `AGENTS.md`: `:desktop-app:releaseMsi`,
+  then attach `hey-mike-desktop-X.Y.Z.msi` and its `.sha256` to the tag.
+
+### The node contract and a scripted fake node — 2026-12-08
+
+- New JVM modules `:node-contract` (`MikeNode`, `NodeState`, `ChatState`, 66
+  intents, queries, UI requests; no dependency on another module) and
+  `:node-testkit` (`ScriptedNode`, `SampleNodes`, `nodeViolations`). See
+  `docs/ARCHITECTURE.md`. The phone app does not use them; `:core` is
+  unchanged by them.
+- On the contract's branch: `gradlew.bat :core:test :node-contract:test
+  :node-testkit:test :app:assembleDevDebug :app:lintDevDebug --no-daemon`
+  passed: core 1078, node-contract 48, node-testkit 129. `git diff --check`
+  clean.
+- Reviews found and the branch fixed, among others: one enum value a reader
+  did not know made a whole state unreadable (proved with hand-written JSON,
+  now a test); the contract leaned on `:core` types; a stop in the fake never
+  ended when the chat's queue was held (a test that failed first).
+- Gaps: no real node implements the contract yet, so its rules were run only
+  against the fake. The wire format was read back only by the same build that
+  wrote it; no two versions exist yet. Nothing was run on Linux or macOS.
+
+### API-level check for the JVM modules, phone store delete — 2026-12-08
+
+- CI now runs Animal Sniffer (`animalsnifferMain`, main code only) on
+  `:connect-protocol`, `:core`, `:engine-codex`, `:engine-claude`,
+  `:mcp-loopback`, `:remote` and `:ui-logic` against the Android API 30
+  signature (see `docs/ARCHITECTURE.md`).
+- Proof, before the fixes: of the first six tasks, two failed (`:core`,
+  `:remote`), on exactly the two known calls: `PanelState.kt:297`
+  `URLEncoder.encode(String, Charset)` and `SshLink.kt:204`
+  `ByteArrayOutputStream.toString(Charset)`. The other four passed. After the
+  fixes (`String(bytes, UTF_8)`, `encode(text, "UTF-8")`) all pass, and
+  `:connect-protocol` passed when it was added.
+- Lint with `com.android.lint` on the JVM modules was tried first and
+  dropped: lint's NewApi check skips plain JVM modules, so it reported neither
+  call.
+- `:app` now has `lint { checkDependencies = true }`, so `:app:lintDevDebug`
+  checks the Android library modules too. It found two errors, both fixed:
+  `NewApi` at `AdbServiceDiscovery.kt:228` (`unregisterServiceInfoCallback`,
+  API 34; now under `SDK_INT >= 34`, as the other call; the map is only filled
+  on 34+) and `BidiSpoofing` at `SendApproval.kt:78`. The source now holds
+  ASCII `‎`...`⁩` escapes (a first attempt had left the raw
+  characters in the file; fixed in `fix(core): write the direction marks as
+  escapes`), and a new test pins the eleven code points, written as numbers.
+  `git grep -nP` for those characters in `core/ app/ adb/ workspace/` finds
+  nothing. Lint `0 errors, 96 warnings` (was 24), no BidiSpoofing.
+  New warning kinds: ClickableViewAccessibility, DrawAllocation, Recycle,
+  RtlHardcoded, SdCardPath, SetTextI18n, UsableSpace; more of GradleDependency,
+  InlinedApi, ObsoleteSdkInt, TrustAllX509TrustManager, UnusedResources.
+  `:app:lintDevDebug` with all lint outputs removed: 130.5 s before, 111.2 s
+  after (one run each; another build may have shared the machine).
+- Deleting a chat on the phone no longer follows directory links:
+  `LocalSessionStore.deleteSession` does not seed the workspace any more, and
+  `WorkspaceSeeder` removes managed skill copies without following a link
+  (shared helper `LinkSafeFiles`); it does nothing in a skills folder that is
+  a link out of the workspace.
+- `WorkspaceSeeder` no longer writes or installs through a link: `AGENTS.md`
+  and `$HOME/preferences.json` are written to a temporary file and moved over
+  the name, which replaces a link itself; before installing skills, a link on
+  the way to the skills folder (the folder or a parent) is removed and a real
+  folder made inside its home (`$HOME`, or Claude's home).
+- Eleven tests cover the links (the shared link test and ten new ones); each
+  failed on the old code.
+- `gradlew.bat :core:test :remote:test :engine-codex:test :engine-claude:test
+  :mcp-loopback:test :ui-logic:test :store-jvm:test
+  :workspace:testDebugUnitTest :app:testDevDebugUnitTest` plus the seven
+  `animalsnifferMain` tasks and `:app:assembleDevDebug :app:lintDevDebug
+  --no-daemon` passed: core 1081, remote 196 (7 skipped), engine-codex 74,
+  engine-claude 128, mcp-loopback 15, ui-logic 94, store-jvm 58, workspace 82
+  (14 skipped), app 123. After the last fixes, `gradlew.bat :core:test
+  :workspace:testDebugUnitTest :app:testDevDebugUnitTest :core:animalsnifferMain
+  :app:assembleDevDebug :app:lintDevDebug --no-daemon` passed: core 1081,
+  workspace 86 (14 skipped), app 123; lint `0 errors, 96 warnings`.
+  `git diff --check` clean.
+- Gaps: Animal Sniffer checks the modules' own classes, not the libraries
+  they bring (jsch, kotlinx). The link-safe walk is not atomic: a link swapped
+  in during a delete can still be listed one level deep and the files directly
+  in its target deleted. The new code ran on Windows (Robolectric and JUnit)
+  only; nothing was installed or run on a phone.
+
+### Session store for the desktop node (`:store-jvm`) — 2026-12-07
+
+- New JVM modules `:store-jvm` (`JvmSessionStore`, SQLite through sqlite-jdbc
+  3.54.1.0) and `:store-testkit` (the shared `SessionStore` tests). `:core`
+  gains `ChatMeta` and `ChatMetaStore`. See `docs/ARCHITECTURE.md`. The phone
+  app does not use the new store.
+- `gradlew.bat :core:test :store-jvm:test :workspace:testDebugUnitTest
+  :app:assembleDevDebug :app:lintDevDebug --no-daemon` passed: core 1078,
+  store-jvm 58, workspace 76 (15 skipped: 14 as before, plus the shared
+  link test below). `git diff --check` clean.
+- Together with the stage 1 branches (the three entries below), on the
+  integration branch: `gradlew.bat :core:test :store-jvm:test
+  :workspace:testDebugUnitTest :remote:test :ui-logic:test :engine-codex:test
+  :engine-claude:test :mcp-loopback:test :app:testDevDebugUnitTest
+  :app:assembleDevDebug :app:lintDevDebug --no-daemon` passed: core 1078,
+  store-jvm 58, workspace 76 (15 skipped), remote 196 (7 skipped), ui-logic 94,
+  engine-codex 74, engine-claude 128, mcp-loopback 15, app 123.
+- Found while testing, in the phone's store: `LocalSessionStore` deleted a
+  chat's folder with `File.deleteRecursively()`, which follows directory
+  links. The shared test for it failed there ("The file the link points to
+  was deleted"). Fixed on 2026-12-08; the test now runs on the phone's store
+  too (see the top entry).
+- Gaps: run on Windows only; the file lock and the link handling were not run
+  on Linux or macOS. No real engine wrote to this store. Nothing reads it yet.
+
+### Stage 1 of the desktop work, the full gate — 2026-12-07
+
+- On the stage 1 branch (the three entries below): `gradlew.bat test
+  assembleDevRelease assembleDevDebugAndroidTest :voice:lintDebug
+  :app:lintDevDebug --no-daemon --continue` passed on the second run, with
+  `python -m unittest tools.test_prepare_runtime` and a clean
+  `git diff --check`.
+- The first run failed in `:remote:test` only: two `CodexRelayHostTest` tests
+  ("Relay condition timed out"; `expected:<[X]> but was:<[E -1]>`). The
+  branch changes nothing they touch. `:remote:test` alone passed twice (196
+  tests, 7 skipped) and the whole gate passed when run again. These tests
+  start child processes with short waits; they failed while a full build
+  shared the machine.
+- Gaps: the relay tests are sensitive to load and can fail a full gate; the
+  cause was not looked for. Nothing here was installed or run on a phone.
+- Found in old code: `SshLink.kt` called
+  `ByteArrayOutputStream.toString(Charset)` and `PanelState.kt` called
+  `URLEncoder.encode(String, Charset)`. Both are Android API 33 and `minSdk`
+  is 30, so they would throw on Android 11 and 12. Fixed on 2026-12-08, with
+  an API-level check in CI (see the top entry).
+
+### Presentation logic in `:ui-logic` — 2026-12-07
+
+- New JVM module `:ui-logic` holds the pure chat presentation logic and its
+  tests (see `docs/ARCHITECTURE.md`). The phone app imports it; no function
+  body changed.
+- Before: `gradlew.bat :app:testDevDebugUnitTest --no-daemon` ran 217 tests,
+  all passed.
+- After: `gradlew.bat :ui-logic:test :app:testDevDebugUnitTest --no-daemon`
+  ran 94 + 123 = 217 tests, all passed. Split test classes: ComposerCommands
+  18 = 10 + 8, ModelMenu 5 = 3 (`ModelLabelsTest`) + 2, SteerQueueComposer
+  4 = 2 (`ComposerDeliveryTest`) + 2, WorkspaceFiles 7 = 5 + 2.
+- `gradlew.bat :app:assembleDevDebug :app:lintDevDebug --no-daemon` passed;
+  lint `0 errors, 24 warnings`, as before. `:app:compileDevDebugAndroidTestKotlin`
+  compiled. `git diff --check` clean.
+- Gaps: not installed or run on a phone; the androidTest classes compile but
+  were not run.
+- Gap: the changed CI line (`.github/workflows/android.yml`) has run only on
+  this Windows machine with JDK 21, not yet on GitHub's Linux runner with
+  JDK 17.
+
+### Runtime downloads time out and retry — 2026-12-07
+
+- `tools/prepare_runtime.py`: `download_package` (its only `urlopen`) passes
+  `timeout=60` and tries up to 3 times, 5 s apart, removing the `.part` file
+  after each failure. After the third it fails closed, naming the URL and the
+  error. Checksum checks are unchanged. Three new `DownloadTest` tests patch
+  `urlopen` and `time.sleep`; no network.
+- `python -m unittest tools.test_prepare_runtime`: Ran 16, OK before. The new
+  tests against the old script: Ran 19, FAILED (failures=2, errors=1). After:
+  Ran 19, OK; with `tools.test_codex_runtime`: Ran 27, OK. `git diff --check`
+  clean.
+- Follow-up: the two download progress lines flush (Gradle reads a pipe), and
+  a cached download whose hash does not match is deleted before the error, so
+  the next run fetches it again. `python -m unittest tools.test_prepare_runtime`:
+  Ran 20, OK (the new test failed first); `python -u tools/prepare_runtime.py`
+  ended `OK version=0.172.0` from the cache.
+- Gaps: not run against a real failing network. The 60 s is per socket
+  operation, not per download, so a slow trickle is not cut off. A host that
+  never answers now fails after about 3 x 60 s + 2 x 5 s, about 3 minutes;
+  `git.musl-libc.org` (IPv4 and IPv6 both tried, each up to 60 s) about
+  6 minutes. Both are estimates, not measured.
+
+### Engine modules are JVM modules — 2026-12-07
+
+- `:engine-codex`, `:engine-claude`, `:mcp-loopback`, `:remote` are now JVM
+  modules (see `docs/ARCHITECTURE.md`). `KeystoreSecretBox` moved to `:app`,
+  the JSch rules to `app/jsch-rules.pro`, and the two log calls use
+  `java.util.logging`.
+- Before the change, the `android.yml` Gradle line with `gradlew.bat
+  --no-daemon` passed (after two tries that failed on downloads in
+  `prepare_runtime.py`: `git.musl-libc.org` cannot be reached over IPv4 from
+  this machine; the file was fetched over IPv6 and its pinned hash matched).
+  Tests: core 1078, engine-codex 74, engine-claude 128, mcp-loopback 15,
+  remote 196 (7 skipped), app 217, runtime 86, workspace 48, device-tools 124,
+  web 39, automations 15.
+- After: the new `android.yml` line (`:<module>:test` for the four modules)
+  passed with the same test counts per module, including
+  `:app:testDevDebugUnitTest`, `:app:assembleDevDebug` and `:app:lintDevDebug`
+  (`0 errors, 24 warnings`; again `0 errors, 24 warnings` after the
+  `:ui-logic` move below).
+  `gradlew.bat assembleDevRelease --no-daemon` passed; the release APK still
+  holds `:remote`'s resources. `git diff --check` clean.
+- Gaps: not installed or run on a phone; the `CodexEngine` and `MikeSsh` log
+  lines were not seen in logcat; the JSch rules are untested with minify on.
+
 ### Live cards in the chat (mike-card) — 2026-12-05
 
 - A fenced `mike-card` JSON block in an assistant reply is drawn inside the

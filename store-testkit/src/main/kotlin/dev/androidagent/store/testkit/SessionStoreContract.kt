@@ -1,0 +1,479 @@
+/*
+ * Hey Mike - an on-device Android AI agent.
+ * Copyright (C) 2025-2026 Yoni Raich
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ *
+ * This file is part of Hey Mike, which is dual-licensed. You may use it under
+ * the terms of the GNU Affero General Public License, version 3, as published
+ * by the Free Software Foundation, or under a commercial license from the
+ * copyright holder. See LICENSE, LICENSE-COMMERCIAL.md and NOTICE.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License
+ * for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+
+package dev.androidagent.store.testkit
+
+import dev.androidagent.core.ChatMessage
+import dev.androidagent.core.ChatTitles
+import dev.androidagent.core.EngineKind
+import dev.androidagent.core.QueuedTurn
+import dev.androidagent.core.SessionAgentTask
+import dev.androidagent.core.SessionStore
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.util.UUID
+
+/**
+ * The behaviour every [SessionStore] of Hey Mike shares, written once. The
+ * phone's store and the desktop's store each run it through a subclass.
+ */
+abstract class SessionStoreContract {
+    /** A store over [root]. Called again with the same folder to reopen it. */
+    protected abstract fun open(root: File): SessionStore
+    /** Release [store] so that [open] can be called again on the same folder. */
+    protected abstract fun close(store: SessionStore)
+
+    private lateinit var root: File
+    private val opened = mutableListOf<SessionStore>()
+    /** Folders a test made outside [root]. */
+    private val outside = mutableListOf<File>()
+
+    @Before fun makeRoot() {
+        root = Files.createTempDirectory("session-store-contract").toFile()
+    }
+
+    @After fun removeRoot() {
+        opened.forEach(::close)
+        opened.clear()
+        root.deleteRecursively()
+        outside.forEach { it.deleteRecursively() }
+    }
+
+    private fun store(): SessionStore = open(root).also { opened += it }
+
+    /** Close [store] and open the same folder again, as an app restart does. */
+    private fun reopen(store: SessionStore): SessionStore {
+        close(store)
+        opened -= store
+        return store()
+    }
+
+    @Test fun aNewChatRunsOnCodexByDefaultAndIsBlank() = runBlocking {
+        val store = store()
+        val chat = store.createSession()
+        assertEquals(EngineKind.CODEX, chat.engine)
+        assertFalse(chat.hasMessages)
+        assertTrue(chat.titlePending)
+        assertEquals("New chat", chat.title)
+        assertEquals(chat, store.sessions.value.single { it.id == chat.id })
+        assertEquals(chat, store.getSession(chat.id))
+    }
+
+    @Test fun `the private folder of a general chat is its workspace`() = runBlocking {
+        val store = store()
+        val chat = store.createSession()
+        val private = store.privateFolder(chat.id)
+        assertEquals(store.workspace(chat.id).canonicalFile, private.canonicalFile)
+        assertTrue(private.isDirectory)
+    }
+
+    @Test fun sessionsAreListedByLatestActivity() = runBlocking {
+        val store = store()
+        val older = store.createSession()
+        val newer = store.createSession()
+        store.append(ChatMessage("m1", newer.id, "user", "first", System.currentTimeMillis() + 1_000))
+        assertEquals(listOf(newer.id, older.id), store.sessions.value.map { it.id })
+        store.append(ChatMessage("m2", older.id, "user", "second", System.currentTimeMillis() + 2_000))
+        assertEquals(listOf(older.id, newer.id), store.sessions.value.map { it.id })
+        assertTrue(store.getSession(older.id)!!.hasMessages)
+    }
+
+    @Test fun aMessageIsAppendedUpdatedAndReadBackInOrder() = runBlocking {
+        val store = store()
+        val chat = store.createSession()
+        store.append(ChatMessage("b", chat.id, "user", "question", 10))
+        store.append(ChatMessage("a", chat.id, "assistant", "", 10, state = "streaming"))
+        assertEquals(listOf("b", "a"), store.messages(chat.id).first().map { it.id })
+        store.updateMessage("a", "answer", "complete")
+        val messages = store.messages(chat.id).first()
+        assertEquals(listOf("question", "answer"), messages.map { it.text })
+        assertEquals(listOf("complete", "complete"), messages.map { it.state })
+        assertEquals(messages, reopen(store).messages(chat.id).first())
+    }
+
+    @Test fun updateMessageDoesNotReorderChats() = runBlocking {
+        val store = store()
+        val first = store.createSession()
+        val second = store.createSession()
+        val now = System.currentTimeMillis()
+        store.append(ChatMessage("m1", first.id, "assistant", "", now + 1_000, state = "streaming"))
+        store.append(ChatMessage("m2", second.id, "user", "later", now + 2_000))
+        val before = store.sessions.value
+        store.updateMessage("m1", "streamed text", "complete")
+        assertEquals(before, store.sessions.value)
+        assertEquals(listOf(second.id, first.id), store.sessions.value.map { it.id })
+        assertEquals(now + 1_000, store.getSession(first.id)!!.updatedAt)
+    }
+
+    @Test fun attachmentPathsSurviveAReopen() = runBlocking {
+        val store = store()
+        val chat = store.createSession()
+        val paths = listOf("/files/a.png", "/files/b c.jpg")
+        store.append(ChatMessage("m", chat.id, "user", "look", 5, attachmentPaths = paths))
+        assertEquals(paths, reopen(store).messages(chat.id).first().single().attachmentPaths)
+    }
+
+    @Test fun aStreamingMessageReadsInterruptedAfterAReopen() = runBlocking {
+        val store = store()
+        val chat = store.createSession()
+        store.append(ChatMessage("m", chat.id, "assistant", "half a reply", 5, state = "streaming"))
+        val message = reopen(store).messages(chat.id).first().single()
+        assertEquals("interrupted", message.state)
+        assertEquals("half a reply", message.text)
+    }
+
+    @Test fun theEngineOfAChatSurvivesAReopen() = runBlocking {
+        val store = store()
+        val claude = store.createSession(EngineKind.CLAUDE)
+        val codex = store.createSession(EngineKind.CODEX)
+        assertEquals(EngineKind.CLAUDE, claude.engine)
+        val reopened = reopen(store)
+        assertEquals(EngineKind.CLAUDE, reopened.getSession(claude.id)!!.engine)
+        assertEquals(EngineKind.CODEX, reopened.getSession(codex.id)!!.engine)
+        assertEquals(EngineKind.CLAUDE, reopened.sessions.value.first { it.id == claude.id }.engine)
+    }
+
+    @Test fun aChatKeepsOneThreadPerEngineAcrossSwitchesAndReopens() = runBlocking {
+        var store = store()
+        val chat = store.createSession(EngineKind.CODEX)
+        store.setThread(chat.id, "codex-thread")
+        store.append(ChatMessage("m1", chat.id, "user", "hello", 10))
+
+        store.setEngine(chat.id, EngineKind.CLAUDE)
+        store = reopen(store)
+        val onClaude = store.getSession(chat.id)!!
+        assertEquals(EngineKind.CLAUDE, onClaude.engine)
+        assertNull(onClaude.engineThreadId)
+        assertEquals("codex-thread", onClaude.parked[EngineKind.CODEX]?.threadId)
+        // Claude has no thread in this chat yet, so it has seen nothing.
+        assertEquals(0L, onClaude.catchUpFrom)
+
+        store.setThread(chat.id, "claude-thread")
+        store.markCaughtUp(chat.id)
+        assertNull(store.getSession(chat.id)!!.catchUpFrom)
+
+        store.setEngine(chat.id, EngineKind.CODEX)
+        store = reopen(store)
+        val back = store.getSession(chat.id)!!
+        assertEquals(EngineKind.CODEX, back.engine)
+        assertEquals("codex-thread", back.engineThreadId)
+        assertEquals("claude-thread", back.parked[EngineKind.CLAUDE]?.threadId)
+        // Codex missed what was said while the chat ran on Claude.
+        assertEquals(onClaude.parked[EngineKind.CODEX]?.seenUntil, back.catchUpFrom)
+    }
+
+    @Test fun anEmptyChatChangesEngineWithNothingToCatchUp() = runBlocking {
+        val store = store()
+        val chat = store.createSession(EngineKind.CODEX)
+        store.setEngine(chat.id, EngineKind.CLAUDE)
+        val moved = store.getSession(chat.id)!!
+        assertEquals(EngineKind.CLAUDE, moved.engine)
+        assertNull(moved.catchUpFrom)
+        assertEquals(emptyMap<EngineKind, Any>(), moved.parked)
+    }
+
+    @Test fun setEngineClearsTheModelChoice() = runBlocking {
+        val store = store()
+        val chat = store.createSession(EngineKind.CODEX)
+        store.setModelChoice(chat.id, "model-a", "high")
+        store.setEngine(chat.id, EngineKind.CLAUDE)
+        val moved = reopen(store).getSession(chat.id)!!
+        assertEquals(EngineKind.CLAUDE, moved.engine)
+        assertNull(moved.model)
+        assertNull(moved.reasoningEffort)
+    }
+
+    @Test fun markCaughtUpClearsCatchUpFrom() = runBlocking {
+        val store = store()
+        val chat = store.createSession(EngineKind.CODEX)
+        store.append(ChatMessage("m1", chat.id, "user", "hello", 10))
+        store.setEngine(chat.id, EngineKind.CLAUDE)
+        assertEquals(0L, store.getSession(chat.id)!!.catchUpFrom)
+        store.markCaughtUp(chat.id)
+        assertNull(store.getSession(chat.id)!!.catchUpFrom)
+        assertNull(reopen(store).getSession(chat.id)!!.catchUpFrom)
+    }
+
+    @Test fun provisionalAndChosenTitlesSurviveAReopenAndManualNamesAreProtected() = runBlocking {
+        var store = store()
+        val chat = store.createSession()
+        assertTrue(chat.titlePending)
+        assertTrue(store.setAutomaticTitle(chat.id, "First request", complete = false))
+        store = reopen(store)
+        assertEquals("First request", store.getSession(chat.id)!!.title)
+        assertTrue(store.getSession(chat.id)!!.titlePending)
+        assertTrue(store.setAutomaticTitle(chat.id, "A short topic", complete = true))
+        store = reopen(store)
+        assertFalse(store.getSession(chat.id)!!.titlePending)
+        assertFalse(store.setAutomaticTitle(chat.id, "A later topic", complete = true))
+        store.rename(chat.id, "שם שבחרתי")
+        assertFalse(store.setAutomaticTitle(chat.id, "An automatic override", complete = true))
+        assertEquals("שם שבחרתי", reopen(store).getSession(chat.id)!!.title)
+    }
+
+    @Test fun renameNormalizesAndNeverStoresABlankTitle() = runBlocking {
+        val store = store()
+        val chat = store.createSession()
+        store.rename(chat.id, "  two   words \n")
+        assertEquals("two words", store.getSession(chat.id)!!.title)
+        assertFalse(store.getSession(chat.id)!!.titlePending)
+        store.rename(chat.id, "   ")
+        assertEquals("New chat", store.getSession(chat.id)!!.title)
+        store.rename(chat.id, "x".repeat(ChatTitles.MAX_LENGTH + 20))
+        assertEquals("x".repeat(ChatTitles.MAX_LENGTH), reopen(store).getSession(chat.id)!!.title)
+    }
+
+    @Test fun childLinksAndTaskReceiptsSurviveAReopen() = runBlocking {
+        val store = store()
+        val parent = store.createSession()
+        val child = store.createChildSession(parent.id, EngineKind.CLAUDE, "Read notes")
+        assertEquals(parent.id, child.parentSessionId)
+        assertFalse(child.titlePending)
+        val task = SessionAgentTask("t1", "request", parent.id, "Read notes", "  exact task\n  ",
+            EngineKind.CLAUDE, sessionId = child.id, createdAt = 10, status = "running")
+        store.saveAgentTask(task)
+        val other = task.copy(id = "t2", requestId = "request-2", createdAt = 11)
+        store.saveAgentTask(other)
+        store.saveAgentTask(task.copy(status = "completed", result = "done"))
+        store.setThread(child.id, "child-thread")
+        val reopened = reopen(store)
+        val read = reopened.getSession(child.id)!!
+        assertEquals(parent.id, read.parentSessionId)
+        assertEquals("Read notes", read.title)
+        assertFalse(read.titlePending)
+        assertEquals(EngineKind.CLAUDE, read.engine)
+        assertEquals("child-thread", read.engineThreadId)
+        assertEquals(setOf(task.copy(status = "completed", result = "done"), other), reopened.loadAgentTasks().toSet())
+    }
+
+    @Test fun aChildOfAMissingParentIsRefused() = runBlocking {
+        val store = store()
+        val missing = UUID.randomUUID().toString()
+        assertTrue(runCatching { store.createChildSession(missing, EngineKind.CODEX, "Orphan") }.isFailure)
+        assertTrue(store.sessions.value.isEmpty())
+    }
+
+    @Test fun aParentLinkThatWouldFormACycleIsRefused() = runBlocking {
+        val store = store()
+        val parent = store.createSession()
+        val child = store.createChildSession(parent.id, EngineKind.CODEX, "Child")
+        val grandchild = store.createChildSession(child.id, EngineKind.CODEX, "Grandchild")
+        assertTrue(runCatching { store.setParent(parent.id, child.id) }.isFailure)
+        assertTrue(runCatching { store.setParent(parent.id, grandchild.id) }.isFailure)
+        assertTrue(runCatching { store.setParent(parent.id, parent.id) }.isFailure)
+        assertNull(store.getSession(parent.id)!!.parentSessionId)
+    }
+
+    @Test fun aChildKeepsItsFirstParent() = runBlocking {
+        val store = store()
+        val parent = store.createSession()
+        val child = store.createChildSession(parent.id, EngineKind.CODEX, "Child")
+        val other = store.createSession()
+        assertTrue(runCatching { store.setParent(child.id, other.id) }.isFailure)
+        assertEquals(parent.id, store.getSession(child.id)!!.parentSessionId)
+        // Linking it again to the same parent is allowed and changes nothing.
+        store.setParent(child.id, parent.id)
+        assertEquals(parent.id, store.getSession(child.id)!!.parentSessionId)
+        // A chat that has no parent yet can be given one.
+        store.setParent(other.id, parent.id)
+        assertEquals(parent.id, store.getSession(other.id)!!.parentSessionId)
+    }
+
+    @Test fun deletingAParentKeepsTheChildWithoutAParent() = runBlocking {
+        val store = store()
+        val parent = store.createSession()
+        val child = store.createChildSession(parent.id, EngineKind.CODEX, "Child")
+        store.append(ChatMessage("c1", child.id, "user", "Continue here", 12))
+        store.deleteSession(parent.id)
+        assertNull(store.getSession(parent.id))
+        assertNull(store.getSession(child.id)!!.parentSessionId)
+        assertEquals("Continue here", store.messages(child.id).first().single().text)
+        assertNull(reopen(store).getSession(child.id)!!.parentSessionId)
+    }
+
+    @Test fun modelChoiceSurvivesAReopen() = runBlocking {
+        val store = store()
+        val chat = store.createSession()
+        store.setModelChoice(chat.id, "model-a", "high")
+        val reopened = reopen(store)
+        var read = reopened.getSession(chat.id)!!
+        assertEquals("model-a", read.model)
+        assertEquals("high", read.reasoningEffort)
+        reopened.setModelChoice(chat.id, null, null)
+        read = reopen(reopened).getSession(chat.id)!!
+        assertNull(read.model)
+        assertNull(read.reasoningEffort)
+    }
+
+    @Test fun draftsSurviveAReopenKeepExactWhitespaceAndAnEmptyDraftIsRemoved() = runBlocking {
+        val store = store()
+        val first = store.createSession()
+        val second = store.createSession()
+        val text = "  שלום\nreview this exactly  "
+        store.saveComposerDraft(first.id, text)
+        store.saveComposerDraft(second.id, "Other")
+        val reopened = reopen(store)
+        assertEquals(text, reopened.composerDraft(first.id))
+        assertEquals("Other", reopened.composerDraft(second.id))
+        assertTrue(reopened.messages(first.id).first().isEmpty())
+        reopened.saveComposerDraft(first.id, "")
+        assertNull(reopened.composerDraft(first.id))
+        assertEquals("Other", reopened.composerDraft(second.id))
+        assertNull(reopen(reopened).composerDraft(first.id))
+    }
+
+    @Test fun queuedTurnsSurviveAReopenInOrderAndAreReplacedAsAWhole() = runBlocking {
+        val store = store()
+        val chat = store.createSession()
+        val turns = listOf(
+            QueuedTurn(id = "q1", sessionId = chat.id, prompt = "first"),
+            QueuedTurn(id = "q2", sessionId = chat.id, prompt = "second", imagePaths = listOf("/a.png"), engine = EngineKind.CLAUDE),
+            QueuedTurn(id = "q3", sessionId = chat.id, prompt = "third", planMode = true),
+        )
+        store.saveQueuedTurns(turns)
+        val reopened = reopen(store)
+        assertEquals(turns, reopened.loadQueuedTurns())
+        reopened.saveQueuedTurns(listOf(turns[2], turns[0]))
+        assertEquals(listOf(turns[2], turns[0]), reopened.loadQueuedTurns())
+        reopened.saveQueuedTurns(emptyList())
+        assertTrue(reopen(reopened).loadQueuedTurns().isEmpty())
+    }
+
+    @Test fun deletingAChatRemovesItsMessagesDraftAndFolder() = runBlocking {
+        val store = store()
+        val chat = store.createSession()
+        val kept = store.createSession()
+        store.append(ChatMessage("m1", chat.id, "user", "hello", 10))
+        store.append(ChatMessage("k1", kept.id, "user", "keep me", 11))
+        store.saveComposerDraft(chat.id, "draft")
+        store.saveComposerDraft(kept.id, "kept draft")
+        val folder = store.workspace(chat.id)
+        File(folder, "note.txt").writeText("chat file")
+        assertTrue(folder.isDirectory)
+
+        store.deleteSession(chat.id)
+
+        assertNull(store.getSession(chat.id))
+        assertTrue(store.messages(chat.id).first().isEmpty())
+        assertNull(store.composerDraft(chat.id))
+        assertFalse(folder.exists())
+        assertEquals(listOf(kept.id), store.sessions.value.map { it.id })
+        val reopened = reopen(store)
+        assertNull(reopened.getSession(chat.id))
+        assertTrue(reopened.messages(chat.id).first().isEmpty())
+        assertNull(reopened.composerDraft(chat.id))
+        assertEquals("keep me", reopened.messages(kept.id).first().single().text)
+        assertEquals("kept draft", reopened.composerDraft(kept.id))
+    }
+
+    @Test fun aChatIdThatIsNotAUuidIsRefused() {
+        val store = store()
+        assertThrows(IllegalArgumentException::class.java) { store.workspace("..") }
+        assertThrows(IllegalArgumentException::class.java) { store.workspace("") }
+        assertThrows(IllegalArgumentException::class.java) { store.workspace("a/b") }
+    }
+
+    @Test fun theTraceIsOneJsonLinePerEvent() = runBlocking {
+        val store = store()
+        val chat = store.createSession()
+        store.appendTrace(chat.id, buildJsonObject { put("event", JsonPrimitive("start")); put("n", JsonPrimitive(1)) })
+        store.appendTrace(chat.id, buildJsonObject { put("event", JsonPrimitive("end")); put("text", JsonPrimitive("line\nbreak")) })
+        val lines = File(store.workspace(chat.id), "session-trace.jsonl").readLines()
+        assertEquals(listOf("""{"event":"start","n":1}""", """{"event":"end","text":"line\nbreak"}"""), lines)
+    }
+
+    @Test fun getSessionOfAnUnknownIdIsNull() = runBlocking {
+        val store = store()
+        store.createSession()
+        assertNull(store.getSession(UUID.randomUUID().toString()))
+    }
+
+    @Test fun aHeldMessagesFlowSeesLaterWrites() = runBlocking {
+        val store = store()
+        val chat = store.createSession()
+        // Taken before any message exists, as a chat screen opened on a new chat does.
+        val held = store.messages(chat.id)
+        assertTrue(held.first().isEmpty())
+        store.append(ChatMessage("m", chat.id, "assistant", "", 5, state = "streaming"))
+        assertEquals(listOf("m"), held.first().map { it.id })
+        store.updateMessage("m", "the answer", "complete")
+        val updated = held.first().single()
+        assertEquals("the answer", updated.text)
+        assertEquals("complete", updated.state)
+        store.deleteSession(chat.id)
+        assertTrue(held.first().isEmpty())
+    }
+
+    @Test fun updatingAnUnknownMessageChangesNothing() = runBlocking {
+        val store = store()
+        val chat = store.createSession()
+        store.append(ChatMessage("m", chat.id, "user", "hello", 5))
+        val messages = store.messages(chat.id).first()
+        val sessions = store.sessions.value
+        store.updateMessage("no-such-message", "changed", "complete")
+        assertEquals(messages, store.messages(chat.id).first())
+        assertEquals(sessions, store.sessions.value)
+        assertEquals(messages, reopen(store).messages(chat.id).first())
+    }
+
+    // Open so that a store which differs can record it with @Ignore in its subclass.
+    @Test open fun deletingAChatDoesNotFollowALinkOutOfItsFolder(): Unit = runBlocking {
+        val store = store()
+        val chat = store.createSession()
+        val target = Files.createTempDirectory("session-store-target").toFile().also { outside += it }
+        val kept = File(target, "keep.txt").apply { writeText("keep") }
+        val link = File(store.workspace(chat.id), "outside-link")
+        assumeTrue("This system lets the test make neither a link nor a junction.", makeDirectoryLink(link, target))
+        assertTrue(File(link, "keep.txt").exists())
+
+        store.deleteSession(chat.id)
+
+        assertTrue("The file the link points to was deleted.", kept.exists())
+        assertEquals("keep", kept.readText())
+        assertFalse(Files.exists(link.toPath(), LinkOption.NOFOLLOW_LINKS))
+    }
+
+    /**
+     * A symbolic link where the system lets this account make one. Otherwise,
+     * on Windows, a directory junction, which needs no special right and
+     * which Java reports as a plain folder.
+     */
+    private fun makeDirectoryLink(link: File, target: File): Boolean {
+        if (runCatching { Files.createSymbolicLink(link.toPath(), target.toPath()) }.isSuccess) return true
+        if (!System.getProperty("os.name").startsWith("Windows")) return false
+        return runCatching {
+            ProcessBuilder("cmd", "/c", "mklink", "/J", link.path, target.path).redirectErrorStream(true).start().waitFor() == 0
+        }.getOrDefault(false)
+    }
+}

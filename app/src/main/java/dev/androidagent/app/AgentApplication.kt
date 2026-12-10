@@ -64,6 +64,7 @@ import dev.androidagent.voice.AndroidRealtimeVoiceController
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.withLock
 import java.io.File
+import dev.androidagent.uilogic.ChatEngines
 
 class AgentApplication : Application(), AutomationHostOwner {
     lateinit var graph: AgentGraph
@@ -112,7 +113,7 @@ class AgentGraph(private val app: Application) {
     /** Computers the user added, sealed with a Keystore key the agent's shell cannot use. */
     val computers = dev.androidagent.remote.RemoteStore(
         java.io.File(app.filesDir, "remote/computers.bin"),
-        dev.androidagent.remote.KeystoreSecretBox(),
+        KeystoreSecretBox(),
     )
     /** Dev channel only: the official release never ships delta APK transfer. */
     private val deltaEnabled = BuildConfig.DELTA_TRANSFER

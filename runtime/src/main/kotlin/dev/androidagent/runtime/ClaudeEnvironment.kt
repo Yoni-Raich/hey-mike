@@ -20,6 +20,7 @@
 
 package dev.androidagent.runtime
 
+import dev.androidagent.core.ClaudeEnvScrub
 import java.io.File
 
 /**
@@ -32,26 +33,16 @@ import java.io.File
  * own `claude auth login`.
  */
 object ClaudeEnvironment {
-    /** Exact keys removed from the child env (compliance rule 5, plus header and entrypoint spoofing). */
-    val SCRUBBED_KEYS: Set<String> = setOf(
-        "ANTHROPIC_API_KEY",
-        "ANTHROPIC_AUTH_TOKEN",
-        "ANTHROPIC_BASE_URL",
-        "ANTHROPIC_CUSTOM_HEADERS",
-        "CLAUDE_CODE_OAUTH_TOKEN",
-        "CLAUDE_CODE_ENTRYPOINT",
-    )
+    /** Exact keys removed from the child env; see [ClaudeEnvScrub.SCRUBBED_KEYS]. */
+    val SCRUBBED_KEYS: Set<String> get() = ClaudeEnvScrub.SCRUBBED_KEYS
 
-    /** Every `ANTHROPIC_*` and `CLAUDE_CODE_USE_*` (Bedrock, Vertex, ...) key is removed too. */
-    val SCRUBBED_PREFIXES: List<String> = listOf("ANTHROPIC_", "CLAUDE_CODE_USE_")
+    /** Key prefixes removed from the child env; see [ClaudeEnvScrub.SCRUBBED_PREFIXES]. */
+    val SCRUBBED_PREFIXES: List<String> get() = ClaudeEnvScrub.SCRUBBED_PREFIXES
 
     const val NO_PROXY_VALUE = "127.0.0.1,localhost"
     const val CLAUDEAI_CONNECTORS = "ENABLE_CLAUDEAI_MCP_SERVERS"
 
-    fun isScrubbed(key: String): Boolean {
-        val upper = key.uppercase()
-        return upper in SCRUBBED_KEYS || SCRUBBED_PREFIXES.any { upper.startsWith(it) }
-    }
+    fun isScrubbed(key: String): Boolean = ClaudeEnvScrub.isScrubbed(key)
 
     fun configDirectory(homeDirectory: File): File = File(homeDirectory, ".claude")
 

@@ -36,6 +36,37 @@ jobs:
       - run: chmod +x gradlew
       - run: python -m unittest tools.test_prepare_runtime tools.test_codex_runtime
       - run: python .agents/skills/repo-maintenance/scripts/test_ci_history.py
-      - run: ./gradlew :web:testDebugUnitTest :core:test :automations:testDebugUnitTest :engine-codex:testDebugUnitTest :engine-claude:testDebugUnitTest :mcp-loopback:testDebugUnitTest :runtime:testDebugUnitTest :workspace:testDebugUnitTest :remote:testDebugUnitTest :device-tools:testDebugUnitTest :app:testDevDebugUnitTest :app:assembleDevDebug :app:lintDevDebug
+      # animalsniffer* checks the JVM modules that ship in the APK against the
+      # Android API 30 (minSdk) signature; they compile against the JDK, so nothing
+      # else notices a JDK method Android only has from a newer API level.
+      - run: ./gradlew :web:testDebugUnitTest :core:test :automations:testDebugUnitTest :engine-codex:test :engine-claude:test :mcp-loopback:test :runtime:testDebugUnitTest :workspace:testDebugUnitTest :remote:test :ui-logic:test :store-jvm:test :node-contract:test :node-testkit:test :node:test :node-conformance:test :runtime-desktop:test :text-rules:test :text-rules:animalsnifferMain :desktop:test :desktop-app:test :device-tools:testDebugUnitTest :app:testDevDebugUnitTest :connect-protocol:animalsnifferMain :core:animalsnifferMain :engine-codex:animalsnifferMain :engine-claude:animalsnifferMain :mcp-loopback:animalsnifferMain :remote:animalsnifferMain :ui-logic:animalsnifferMain :app:assembleDevDebug :app:lintDevDebug
         env:
           HEYMIKE_TEST_CHROME: /usr/bin/google-chrome
+
+  # Mike Desktop on Windows: the modules that touch the real system (job
+  # objects, DPAPI, the registry, PowerShell), then the packaged app's own
+  # self-check. Temurin 17 is installed last so it is JAVA_HOME (the build's
+  # JDK); Temurin 21 has jpackage and packages the app.
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+      - run: ./gradlew.bat :runtime-desktop:test :store-jvm:test :node:test :desktop:test :desktop-app:test :desktop-app:createDistributable "-Pmike.packagingJdk=$env:JAVA_HOME_21_X64" --no-daemon
+      # Mike.exe is a windowed program: Start-Process -Wait is what waits for it
+      # and gives its exit code.
+      - name: Self-check of the packaged app
+        shell: pwsh
+        run: |
+          $app = 'desktop-app\build\compose\binaries\main\app\Mike\Mike.exe'
+          $run = Start-Process -FilePath $app -ArgumentList '--self-check', 'self-check.txt' -Wait -PassThru
+          Get-Content self-check.txt
+          if ($run.ExitCode -ne 0) { throw "Mike.exe --self-check exited with $($run.ExitCode)" }
