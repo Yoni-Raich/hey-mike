@@ -46,6 +46,18 @@ import org.junit.Test
 
 class FooterTest {
     @Test
+    fun `in Hebrew the account line reads the engine first and the account in its own direction (task W, A6)`() {
+        val node = SampleNodes.busy().state.value
+        val hebrew = footerAccount(node, StatusStringsHe, rtl = true).title
+        assertEquals("the line starts with a right-to-left mark", '\u200F', hebrew.first())
+        assertEquals("Codex · personal", spoken(hebrew))
+        assertEquals("\u200F\u202Apersonal\u202C\u200F", hebrew.substringAfter(" · "))
+        val english = footerAccount(node, StatusStringsEn).title
+        assertEquals("Codex · personal", spoken(english))
+        assertFalse(english.any { it in '\u2066'..'\u2069' })
+    }
+
+    @Test
     fun `the text is built from the windows the node gives`() = appTest {
         // busy(): Codex's 5-hour window is 82 % used (18 left), its weekly one 41.5 % used
         // (58.5 left, shown 58: the footer never says more is left than there is).

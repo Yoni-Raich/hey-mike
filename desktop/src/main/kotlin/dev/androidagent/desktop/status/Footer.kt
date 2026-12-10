@@ -21,6 +21,8 @@
 
 package dev.androidagent.desktop.status
 
+import dev.androidagent.uilogic.RLM
+import dev.androidagent.desktop.text.Bidi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -77,13 +79,14 @@ internal class FooterAccount(
 )
 
 /** The footer's account and usage of the node's default engine (DESIGN §4.1, §8; facts L32). */
-internal fun footerAccount(node: NodeState, s: StatusStrings): FooterAccount {
+/** [rtl]: the line reads right to left (Hebrew): a right-to-left mark leads it, so the engine stands first, at the right, and the account, a value from the node, keeps its own direction after it. */
+internal fun footerAccount(node: NodeState, s: StatusStrings, rtl: Boolean = false): FooterAccount {
     val kind = node.settings.defaultEngine
     val name = engineName(kind) ?: return FooterAccount(s.engineNotKnown, null, signedOut = false, left = null, canRefresh = false)
     val engine: EngineState? = node.engines.firstOrNull { it.kind == kind }
     if (engine == null || kind !in OFFERED_ENGINES) return FooterAccount(name, null, signedOut = false, left = null, canRefresh = false)
     val signIn = engine.signIn
-    val title = if (signIn is SignIn.SignedIn && signIn.label.isNotBlank()) "$name · ${nodeLine(signIn.label, ACCOUNT_MAX)}" else name
+    val title = if (signIn is SignIn.SignedIn && signIn.label.isNotBlank()) "${if (rtl) RLM.toString() else ""}$name · ${Bidi.auto(nodeLine(signIn.label, ACCOUNT_MAX), rtl)}" else name
     if (signIn is SignIn.SignedOut) return FooterAccount(title, s.signedOut, signedOut = true, left = null, canRefresh = false)
     val windows = usageWindows(engine.usage)
     val line = usageLine(windows, s)
@@ -101,7 +104,7 @@ internal fun Footer(node: NodeState, client: NodeClient, ui: AppState, env: AppE
     val colors = LocalMikeColors.current
     val strings = LocalStrings.current
     val s = strings.status
-    val account = footerAccount(node, s)
+    val account = footerAccount(node, s, LocalStrings.current.language.rtl)
     Column(modifier.fillMaxWidth().testTag(StatusTags.listFooter)) {
         UpdatePill(node, client, ui, env)
         Divider()

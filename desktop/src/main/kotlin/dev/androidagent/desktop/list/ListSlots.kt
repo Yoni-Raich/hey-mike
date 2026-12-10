@@ -292,7 +292,7 @@ private fun SearchButton(ui: AppState) {
     ) {
         Icon(MikeIcons.search, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconRow))
         Text(
-            Bidi.auto(label),
+            Bidi.auto(label, LocalStrings.current.language),
             modifier = Modifier.weight(1f),
             style = MikeType.label.copy(fontWeight = FontWeight.Normal),
             color = colors.text3,

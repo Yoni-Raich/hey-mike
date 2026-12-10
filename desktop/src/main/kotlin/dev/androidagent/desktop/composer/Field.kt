@@ -20,6 +20,7 @@
 
 package dev.androidagent.desktop.composer
 
+import dev.androidagent.desktop.components.clickSafe
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -88,7 +89,7 @@ internal fun ComposerField(
         contentPadding = PaddingValues(end = MikeDimens.space4 + MikeDimens.space2),
         bordered = false,
         fill = Color.Transparent,
-        visualTransformation = LineDirections,
+        visualTransformation = clickSafe(LineDirections),
         interactionSource = source,
         focusRing = false,
     )

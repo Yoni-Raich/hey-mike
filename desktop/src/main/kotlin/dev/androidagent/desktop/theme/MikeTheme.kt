@@ -50,6 +50,13 @@ val LocalReducedMotion: ProvidableCompositionLocal<Boolean> = staticCompositionL
 val LocalStrings: ProvidableCompositionLocal<MikeStrings> =
     staticCompositionLocalOf { error("LocalStrings is read outside MikeTheme") }
 
+/**
+ * The message text size of the settings (`UiPrefs.messageTextSize`, 14 to 17), in sp. The
+ * messages list provides it from the preferences; the Markdown renderer and the message rows
+ * draw their text with `MikeType.forMessage` at this size.
+ */
+val LocalMessageTextSize: ProvidableCompositionLocal<Int> = staticCompositionLocalOf { MikeType.MESSAGE_SIZE_DEFAULT }
+
 /** The smallest and the largest [MikeTheme] scale. */
 val MikeScales = 0.8f..2.0f
 

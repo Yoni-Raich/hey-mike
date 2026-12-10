@@ -35,7 +35,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -57,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import dev.androidagent.desktop.app.AppActions
 import dev.androidagent.desktop.app.AppState
 import dev.androidagent.desktop.app.NodeClient
+import dev.androidagent.desktop.components.SelectableArea
 import dev.androidagent.desktop.components.LazyScrollArea
 import dev.androidagent.desktop.components.SecondaryButton
 import dev.androidagent.desktop.components.control
@@ -165,7 +165,7 @@ internal fun ActivityTab(chat: ChatState?, client: NodeClient, ui: AppState, env
 private fun TurnHeader(ask: String, first: Boolean) {
     val colors = LocalMikeColors.current
     Text(
-        Bidi.auto(ask),
+        Bidi.auto(ask, LocalStrings.current.language),
         modifier = Modifier
             .fillMaxWidth()
             .padding(
@@ -247,9 +247,9 @@ private fun StepDetail(step: ChatMessageView, onCopy: () -> Unit) {
                     .padding(horizontal = MikeDimens.space12, vertical = MikeDimens.space8),
                 contentAlignment = Alignment.TopStart,
             ) {
-                SelectionContainer {
+                SelectableArea {
                     Text(
-                        shown,
+                        Bidi.safe(shown),
                         modifier = Modifier.testTag(SideTags.stepText),
                         style = MikeType.codeSm.copy(textDirection = TextDirection.Ltr),
                         color = colors.text,

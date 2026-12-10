@@ -150,7 +150,9 @@ class StringsTest {
         return Regex("(?i)undone").find(outsideTheSentence)?.value
     }
 
-    private fun withoutIsolates(text: String): String = Regex("[\u2066\u2067\u2068][^\u2069]*\u2069").replace(text, "")
+    // What `Bidi` wraps (an embedding, LRE or RLE to PDF; isolates in older text) is a value, not a word of the sentence.
+    private fun withoutIsolates(text: String): String =
+        Regex("[\u202A\u202B][^\u202C]*\u202C|[\u2066\u2067\u2068][^\u2069]*\u2069").replace(text, "")
 
     companion object {
         private val numbers = listOf(0, 1, 2, 3, 11)

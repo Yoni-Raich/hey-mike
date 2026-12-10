@@ -58,7 +58,7 @@ class ChatRowTest {
     /** The line reads [expected], and [isolated] sits in it inside a left-to-right isolate. */
     private fun assertLine(expected: String, model: RowModel, isolated: String? = null, tone: LineTone? = null) {
         assertEquals(expected, model.line.plain)
-        if (isolated != null) assertTrue("'$isolated' is isolated left to right in '${model.line.text}'", Bidi.ltr(isolated) in model.line.text)
+        if (isolated != null) assertTrue("'$isolated' is isolated left to right in '${model.line.text}'", Bidi.ltr(isolated, rtl = false) in model.line.text)
         if (tone != null) assertEquals(tone, model.line.tone)
     }
 
@@ -73,7 +73,7 @@ class ChatRowTest {
     fun `L07 question asks, the question in its own direction`() {
         val model = row(SampleIds.QUESTION)
         assertLine("Asks: באיזה חודש אתם מתכננים לצאת?", model, tone = LineTone.NEEDS)
-        assertTrue(Bidi.auto("באיזה חודש אתם מתכננים לצאת?") in model.line.text)
+        assertTrue(Bidi.auto("באיזה חודש אתם מתכננים לצאת?", rtl = false) in model.line.text)
         assertLine("Asks: Which module should own the cache?", row(chat(SampleIds.QUESTION).copy(statusDetail = "Which module should own the cache?")))
     }
 
@@ -240,7 +240,7 @@ class ChatRowTest {
         }
     }) {
         val line = compose.onNodeWithTag(ListTags.line(SampleIds.IDLE), useUnmergedTree = true).fetchSemanticsNode()
-        assertEquals("Last words.", line.config[SemanticsProperties.Text].joinToString("").filterNot { it.code in 0x2066..0x2069 })
+        assertEquals("Last words.", Bidi.clean(line.config[SemanticsProperties.Text].joinToString("")))
         val row = compose.onNodeWithTag(ListTags.chatRow(SampleIds.IDLE)).fetchSemanticsNode()
         val described = row.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
         assertTrue("the glyph names the status: $described", "Unknown status" in described)

@@ -20,6 +20,7 @@
 
 package dev.androidagent.desktop.gallery.cases
 
+import dev.androidagent.desktop.theme.LocalStrings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -96,7 +97,7 @@ private fun CaseScope.Colours() {
                                 .border(1.dp, colors.lineStrong, RoundedCornerShape(4.dp)),
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text(Bidi.ltr(name), style = MikeType.body, color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(Bidi.ltr(name, LocalStrings.current.language), style = MikeType.body, color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
@@ -126,7 +127,7 @@ private fun CaseScope.Type() {
         typeStyles.forEach { (name, style) ->
             val overline = style == MikeType.overline
             Column(Modifier.fillMaxWidth()) {
-                Text(Bidi.ltr(name), style = MikeType.caption, color = colors.text3)
+                Text(Bidi.ltr(name, LocalStrings.current.language), style = MikeType.caption, color = colors.text3)
                 Text(
                     if (overline) MikeType.overlineText("Chats in progress, 2 steps", language) else "Chats in progress, 2 steps",
                     style = style, color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -155,7 +156,7 @@ private fun CaseScope.Icons() {
                         Icon(icon, contentDescription = null, tint = if (mirrored) colors.accent else colors.text, modifier = Modifier.size(24.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            Bidi.ltr(if (mirrored) "$name (mirrored)" else name),
+                            Bidi.ltr(if (mirrored) "$name (mirrored)" else name, LocalStrings.current.language),
                             style = MikeType.caption,
                             color = if (mirrored) colors.accent else colors.text2,
                             maxLines = 1,

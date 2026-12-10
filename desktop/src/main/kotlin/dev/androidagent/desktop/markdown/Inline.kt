@@ -64,52 +64,12 @@ internal object Marks {
 
     /** Word joiner: no line break on either side. */
     const val WJ = '\u2060'
-    private const val ALM = '\u061C'
-    private const val LRI = '\u2066'
-    private const val RLI = '\u2067'
-    private const val FSI = '\u2068'
-    private const val PDI = '\u2069'
 
-    /** [text] with each isolate turned into the embedding of the same direction; the length stays. */
-    fun safe(text: String): String {
-        if (text.none { it in LRI..PDI }) return text
-        val out = StringBuilder(text.length)
-        text.forEachIndexed { i, c ->
-            out.append(
-                when (c) {
-                    LRI -> LRE
-                    RLI -> RLE
-                    FSI -> if (firstStrongIsRtl(text, i + 1)) RLE else LRE
-                    PDI -> PDF
-                    else -> c
-                },
-            )
-        }
-        return out.toString()
-    }
+    /** [text] with each isolate turned into the embedding of the same direction; the length stays (`Bidi.safe`). */
+    fun safe(text: String): String = Bidi.safe(text)
 
-    /** [text] as a person wants it on the clipboard: no direction marks, ordinary spaces. */
-    fun clean(text: String): String {
-        val out = StringBuilder(text.length)
-        for (c in text) {
-            when (c) {
-                LRM, RLM, ALM, WJ, in '\u202A'..'\u202E', in LRI..PDI -> Unit
-                NBSP -> out.append(' ')
-                else -> out.append(c)
-            }
-        }
-        return out.toString()
-    }
-
-    private fun firstStrongIsRtl(text: String, from: Int): Boolean {
-        for (i in from until text.length) {
-            val c = text[i]
-            if (c == PDI) return false
-            if (containsRtl(c.toString())) return true
-            if (c.isLetter()) return false
-        }
-        return false
-    }
+    /** [text] as a person wants it on the clipboard: no direction marks, ordinary spaces (`Bidi.clean`). */
+    fun clean(text: String): String = Bidi.clean(text)
 }
 
 /**

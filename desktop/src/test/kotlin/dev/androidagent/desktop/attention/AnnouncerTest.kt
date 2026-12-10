@@ -30,7 +30,6 @@ import dev.androidagent.desktop.attention.Chats.chat
 import dev.androidagent.desktop.attention.Chats.node
 import dev.androidagent.desktop.attention.Chats.set
 import dev.androidagent.desktop.testing.appTest
-import dev.androidagent.desktop.text.Bidi
 import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.node.ChatStatus
@@ -54,13 +53,13 @@ class AnnouncerTest {
         val live = LiveAnnouncer(en)
         assertEquals(emptyList<Announcement>(), live.observe(start, T0))
         val asked = start.set("a", ChatStatus.NEEDS_APPROVAL, "git push")
-        assertEquals(listOf(Announcement("a", "Approval needed in ${Bidi.auto("Release v0.9.0")}", assertive = true)), live.observe(asked, T0 + 1))
+        assertEquals(listOf(Announcement("a", "Approval needed in ${fsi("Release v0.9.0")}", assertive = true)), live.observe(asked, T0 + 1))
         assertEquals(emptyList<Announcement>(), live.observe(asked, T0 + 2))
         assertEquals(emptyList<Announcement>(), live.observe(asked.set("a", ChatStatus.NEEDS_APPROVAL, "git push", since = T0 + 3), T0 + 3))
         assertEquals(emptyList<Announcement>(), live.due(T0 + 60_000))
         // A question is assertive too.
         val question = asked.set("b", ChatStatus.NEEDS_ANSWER, "Which module?")
-        assertEquals(listOf(Announcement("b", "Mike asks in ${Bidi.auto("Module question")}", assertive = true)), live.observe(question, T0 + 4))
+        assertEquals(listOf(Announcement("b", "Mike asks in ${fsi("Module question")}", assertive = true)), live.observe(question, T0 + 4))
         // A second approval in the same chat is a new request.
         assertEquals(1, live.observe(question.set("a", ChatStatus.NEEDS_APPROVAL, "git tag v1"), T0 + 5).size)
     }
@@ -77,7 +76,7 @@ class AnnouncerTest {
         assertEquals(emptyList<Announcement>(), live.observe(done, T0 + 3_000))
         assertEquals(T0 + 5_000, live.nextDueAt)
         assertEquals(emptyList<Announcement>(), live.due(T0 + 4_999))
-        assertEquals(listOf(polite("a", "${Bidi.auto("Release v0.9.0")}: Done")), live.due(T0 + 5_000))
+        assertEquals(listOf(polite("a", "${fsi("Release v0.9.0")}: Done")), live.due(T0 + 5_000))
         assertEquals(emptyList<Announcement>(), live.due(T0 + 20_000))
         assertEquals(null, live.nextDueAt)
     }
@@ -90,8 +89,8 @@ class AnnouncerTest {
         val ab = a.set("b", ChatStatus.STARTING)
         live.observe(a, T0)
         live.observe(ab, T0 + 2_000)
-        assertEquals(listOf(polite("a", "${Bidi.auto("Release v0.9.0")}: Working")), live.due(T0 + 5_000))
-        assertEquals(listOf(polite("b", "${Bidi.auto("Module question")}: Starting…")), live.due(T0 + 7_000))
+        assertEquals(listOf(polite("a", "${fsi("Release v0.9.0")}: Working")), live.due(T0 + 5_000))
+        assertEquals(listOf(polite("b", "${fsi("Module question")}: Starting…")), live.due(T0 + 7_000))
     }
 
     @Test
@@ -112,7 +111,7 @@ class AnnouncerTest {
         assertEquals(emptyList<Announcement>(), live.due(T0 + 5_000))
         // After the answer, the work goes on and is said.
         live.observe(start.set("a", ChatStatus.WORKING), T0 + 6_000)
-        assertEquals(listOf(polite("a", "${Bidi.auto("Release v0.9.0")}: Working")), live.due(T0 + 11_000))
+        assertEquals(listOf(polite("a", "${fsi("Release v0.9.0")}: Working")), live.due(T0 + 11_000))
     }
 
     @Test
@@ -137,22 +136,25 @@ class AnnouncerTest {
         node.setChat(SampleIds.IDLE) { it.copy(summary = it.summary!!.copy(status = ChatStatus.NEEDS_APPROVAL, statusDetail = "git push")) }
         advance(0)
         val title = node.state.value.chats.single { it.id == SampleIds.IDLE }.title
-        assertEquals("Approval needed in ${Bidi.auto(title)}", description(AttentionTags.assertive))
+        assertEquals("Approval needed in ${fsi(title)}", description(AttentionTags.assertive))
 
         node.setChat(SampleIds.STOPPED) { it.copy(summary = it.summary!!.copy(status = ChatStatus.WORKING)) }
         advance(0)
         advance(5_000)
         val working = node.state.value.chats.single { it.id == SampleIds.STOPPED }.title
-        assertTrue(description(AttentionTags.polite), "${Bidi.auto(working)}: Working" in description(AttentionTags.polite))
+        assertTrue(description(AttentionTags.polite), "${fsi(working)}: Working" in description(AttentionTags.polite))
 
         // X06: a chat the node (or anyone) opens is said, once.
         ui.openChat(SampleIds.DONE)
         advance(0)
         val done = node.state.value.chats.single { it.id == SampleIds.DONE }.title
-        assertEquals("Opened ${Bidi.auto(done)}", description(AttentionTags.polite))
+        assertEquals("Opened ${fsi(done)}", description(AttentionTags.polite))
     }
 
     private fun dev.androidagent.desktop.testing.AppTest.description(tag: String): String =
         compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().config
             .getOrElse(SemanticsProperties.ContentDescription) { emptyList() }.joinToString(" ")
 }
+
+/** What `OsText.isolated` writes: text for the system keeps a first-strong isolate (it is never drawn by Compose). */
+private fun fsi(text: String): String = "\u2068$text\u2069"

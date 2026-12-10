@@ -155,7 +155,7 @@ private fun EngineBlock(engine: EngineState, accounts: CodexAccounts, formats: F
                         StatusText(s.windowLeft(label, window.left), MikeType.note, colors.text, Modifier.weight(1f))
                         if (window.resetsAt != null) {
                             Spacer(Modifier.width(MikeDimens.space8))
-                            StatusText(s.resetsAt(Bidi.ltr(formats.resetTime(window.resetsAt, now))), MikeType.caption, colors.text3)
+                            StatusText(s.resetsAt(Bidi.ltr(formats.resetTime(window.resetsAt, now), formats.language)), MikeType.caption, colors.text3)
                         }
                     }
                     ProgressLine(window.left, if (window.left <= LOW) colors.needs else colors.accent, Modifier.fillMaxWidth().height(MikeDimens.space4))
@@ -163,7 +163,7 @@ private fun EngineBlock(engine: EngineState, accounts: CodexAccounts, formats: F
             }
             val readAt = engine.usageReadAt
             if (readAt != null && windows.isNotEmpty()) {
-                StatusText(s.readAt(Bidi.ltr(formats.clock(readAt))), MikeType.caption, colors.text3)
+                StatusText(s.readAt(Bidi.ltr(formats.clock(readAt), formats.language)), MikeType.caption, colors.text3)
             }
         }
         if (engine.kind == Engine.CODEX && accounts.accounts.isNotEmpty()) {

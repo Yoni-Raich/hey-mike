@@ -21,6 +21,8 @@
 
 package dev.androidagent.desktop.chips
 
+import dev.androidagent.desktop.text.Bidi
+
 /**
  * The texts of the composer chips and their menus (task B8), read through `LocalStrings.current.chips`. A member is
  * added to the interface and to both objects at once; `StringsTest` checks them. A text with a
@@ -128,7 +130,7 @@ object ChipsStringsEn : ChipsStrings {
     override val skillsChip = "/ Skills"
     override val skillsAndCommands = "Skills and commands"
     override val modelAndEffort = "Model and effort"
-    override fun pendingPick(name: String) = "→ $name"
+    override fun pendingPick(name: String) = "→ ${Bidi.ltr(name, false)}"
     override val permission = "Permission"
     override val permissionUnknown = "Permission unknown"
     override val plan = "Plan"
@@ -199,7 +201,7 @@ object ChipsStringsHe : ChipsStrings {
     override val skillsAndCommands = "כישורים ופקודות"
     override val modelAndEffort = "מודל ומאמץ חשיבה"
     // A right-to-left mark first, so the arrow leads at the right edge; the Latin name stays isolated after it.
-    override fun pendingPick(name: String) = "\u200F← \u2066$name\u2069"
+    override fun pendingPick(name: String) = "\u200F← ${Bidi.ltr(name, true)}"
     override val permission = "הרשאה"
     override val permissionUnknown = "הרשאה לא ידועה"
     override val plan = "תכנון"

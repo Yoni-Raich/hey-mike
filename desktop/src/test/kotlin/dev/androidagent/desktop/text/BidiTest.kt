@@ -66,7 +66,7 @@ class BidiTest {
     @Test
     fun `a path inside a Hebrew line keeps its order`() {
         val path = "C:\\Users\\me\\a b\\x.kt"
-        val text = "קובץ " + Bidi.ltr(path) + " נשמר"
+        val text = "קובץ " + Bidi.ltr(path, rtl = true) + " נשמר"
         val layout = measure(text, LayoutDirection.Rtl)
 
         val saved = layout.box(text.indexOf("קובץ"), 4)
@@ -89,9 +89,9 @@ class BidiTest {
 
     @Test
     fun `a trailing neutral stays with its code`() {
-        // Without the isolate, the two dots resolve to the Hebrew direction and jump to the
+        // Without the embedding, the two dots resolve to the Hebrew direction and jump to the
         // other side of `cd`.
-        val text = "הרצתי " + Bidi.ltr("cd ..") + " בתיקייה"
+        val text = "הרצתי " + Bidi.ltr("cd ..", rtl = true) + " בתיקייה"
         val layout = measure(text, LayoutDirection.Rtl)
 
         val cd = layout.box(text.indexOf("cd"), 2)
@@ -101,7 +101,7 @@ class BidiTest {
 
     @Test
     fun `a full stop after code at the end of a Hebrew line sits at the line's left end`() {
-        val text = "את השינויים שלחתי עם " + Bidi.ltr("git push") + "."
+        val text = "את השינויים שלחתי עם " + Bidi.ltr("git push", rtl = true) + "."
         val layout = measure(text, LayoutDirection.Rtl)
 
         val hebrew = layout.box(text.indexOf("עם"), 2)
@@ -141,7 +141,7 @@ class BidiTest {
 
     @Test
     fun `an English title in a Hebrew window starts at the right edge but reads left to right`() {
-        val title = Bidi.auto("Release v0.9.0")
+        val title = Bidi.auto("Release v0.9.0", rtl = true)
 
         uiTest(400, 60) {
             var layout: TextLayoutResult? = null
@@ -198,9 +198,63 @@ class BidiTest {
     }
 
     @Test
-    fun `ltr and auto wrap in the isolates`() {
-        assertEquals("\u2066C:\\x\u2069", Bidi.ltr("C:\\x"))
-        assertEquals("\u2068Release\u2069", Bidi.auto("Release"))
+    fun `ltr and auto write an embedding closed with the line's mark, never an isolate`() {
+        assertEquals("\u200F\u202AC:\\x\u202C\u200F", Bidi.ltr("C:\\x", rtl = true))
+        assertEquals("\u200E\u202AC:\\x\u202C\u200E", Bidi.ltr("C:\\x", Language.ENGLISH))
+        assertEquals("\u200F\u202ARelease\u202C\u200F", Bidi.auto("Release", Language.HEBREW))
+        assertEquals("\u200E\u202Bשלום?\u202C\u200E", Bidi.auto("שלום?", rtl = false))
+        assertEquals("a \u202Ab\u202C", Bidi.safe("a \u2066b\u2069"))
+        assertEquals("a b", Bidi.clean("\u200Fa\u00A0\u2066b\u2069\u202C"))
+    }
+
+    @Test
+    fun `a path inside a Hebrew sentence is not turned around (task W, A6)`() {
+        // The first-run note of the Codex card: `~/.codex` was drawn `codex./~`.
+        val text = "\u200Fהכניסה שלך ל-" + Bidi.ltr("Codex CLI", rtl = true) + " בתיקייה " + Bidi.ltr("~/.codex", rtl = true) + " לא משתנה."
+        val layout = measure(text, LayoutDirection.Rtl)
+
+        val tilde = layout.box(text.indexOf("~"), 1)
+        val slash = layout.box(text.indexOf("/"), 1)
+        val codex = layout.box(text.indexOf(".codex") + 1, 5)
+        val folder = layout.box(text.indexOf("בתיקייה"), 7)
+        val stays = layout.box(text.indexOf("לא"), 2)
+        assertTrue("~ $tilde is not left of / $slash", tilde.right <= slash.left)
+        assertTrue("/ $slash is not left of codex $codex", slash.right <= codex.left)
+        assertTrue("the path is not left of the word before it", codex.right <= folder.left)
+        assertTrue("the path is not right of the word after it", stays.right <= tilde.left)
+    }
+
+    @Test
+    fun `the first-run vault note draws ~ slash codex in that order in a Hebrew window`() = uiTest(900, 60) {
+        val text = dev.androidagent.desktop.firstrun.FirstRunStringsHe.vaultNote
+        var layout: TextLayoutResult? = null
+        setContent {
+            MikeTheme(ThemeMode.LIGHT, Language.HEBREW) {
+                androidx.compose.material3.Text(text, style = MikeType.caption, onTextLayout = { layout = it })
+            }
+        }
+        val l = layout!!
+        val at = text.indexOf("~/.codex")
+        val boxes = (at until at + 8).map { l.getBoundingBox(it).left }
+        assertTrue("~/.codex drawn in order: $boxes", boxes.zipWithNext().all { (a, b) -> a < b })
+    }
+
+    @Test
+    fun `a Hebrew question inside an English line keeps its question mark at its own end (task W, A6)`() {
+        // The list's status line: `Asks: ?באיזה חודש…` had the mark on the wrong side.
+        val question = "באיזה חודש אתם מתכננים לצאת?"
+        val text = "Asks: " + Bidi.auto(question, rtl = false) + " · 3 min"
+        val layout = measure(text, LayoutDirection.Ltr)
+
+        val asks = layout.box(text.indexOf("Asks"), 4)
+        val first = layout.box(text.indexOf("באיזה"), 5)
+        val last = layout.box(text.indexOf("לצאת"), 4)
+        val mark = layout.box(text.indexOf('?'), 1)
+        val three = layout.box(text.indexOf('3'), 1)
+        assertTrue("the question is not right of Asks", asks.right <= mark.left)
+        assertTrue("the question's first word $first is not at its right end", last.right <= first.left)
+        assertTrue("? $mark is not at the question's left end, after its last word $last", mark.right <= last.left)
+        assertTrue("the time $three is not after the question", first.right <= three.left)
     }
 
     @Test

@@ -20,6 +20,7 @@
 
 package dev.androidagent.desktop.components
 
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -282,8 +283,11 @@ private fun ButtonBase(
         horizontalArrangement = Arrangement.spacedBy(MikeDimens.gapIconText),
     ) {
         if (icon != null) Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(MikeDimens.iconRow))
-        Label(text, if (small) MikeType.labelSm else MikeType.label, ink)
-        if (key != null) KeyCap(key, inButton = true, color = ink)
+        // A button's words are never part of a selection of the text around it (a reply, a card).
+        DisableSelection {
+            Label(text, if (small) MikeType.labelSm else MikeType.label, ink)
+            if (key != null) KeyCap(key, inButton = true, color = ink)
+        }
     }
 }
 

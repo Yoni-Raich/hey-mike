@@ -20,6 +20,7 @@
 
 package dev.androidagent.desktop.components
 
+import dev.androidagent.desktop.theme.LocalStrings
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
@@ -56,13 +57,13 @@ fun KeyCap(keys: String, modifier: Modifier = Modifier, inButton: Boolean = fals
                 .alpha(MikeColors.keyCapInButtonAlpha)
                 .border(MikeDimens.border, ink, shape)
                 .padding(horizontal = MikeDimens.keyCapSmallPadding),
-        ) { Text(Bidi.ltr(keys), style = MikeType.keyCapSm, color = ink, maxLines = 1) }
+        ) { Text(Bidi.ltr(keys, LocalStrings.current.language), style = MikeType.keyCapSm, color = ink, maxLines = 1) }
     } else {
         val ink = color ?: colors.text3
         Box(
             modifier
                 .border(MikeDimens.border, colors.lineStrong, shape)
                 .padding(horizontal = MikeDimens.keyCapPadding),
-        ) { Text(Bidi.ltr(keys), style = MikeType.keyCap, color = ink, maxLines = 1) }
+        ) { Text(Bidi.ltr(keys, LocalStrings.current.language), style = MikeType.keyCap, color = ink, maxLines = 1) }
     }
 }

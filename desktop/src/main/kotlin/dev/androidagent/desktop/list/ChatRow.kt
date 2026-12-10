@@ -20,6 +20,8 @@
 
 package dev.androidagent.desktop.list
 
+import dev.androidagent.uilogic.RLM
+import dev.androidagent.uilogic.LRM
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -391,13 +393,14 @@ private fun RowTitle(model: RowModel, modifier: Modifier) {
     val colors = LocalMikeColors.current
     val style = if (model.bold) MikeType.listTitle.copy(fontWeight = FontWeight.SemiBold) else MikeType.listTitle
     val measurer = rememberTextMeasurer()
+    val rtl = LocalStrings.current.language.rtl
     BoxWithConstraints(modifier) {
         val room = constraints.maxWidth
-        val shown = remember(model.title, room, style) {
-            fitMiddle(model.title) { candidate -> measurer.measure(Bidi.auto(candidate), style, maxLines = 1, softWrap = false).size.width <= room }
+        val shown = remember(model.title, room, style, rtl) {
+            fitMiddle(model.title) { candidate -> measurer.measure(Bidi.auto(candidate, rtl), style, maxLines = 1, softWrap = false).size.width <= room }
         }
         Text(
-            Bidi.auto(shown),
+            Bidi.auto(shown, rtl),
             modifier = Modifier.testTag(ListTags.title(model.chatId)),
             style = style,
             color = colors.text,
@@ -444,17 +447,17 @@ private fun LineText(model: RowModel, modifier: Modifier) {
         LineTone.DONE -> colors.done
         LineTone.QUIET -> colors.text3
     }
-    // The whole line in one isolate: its words keep their own direction, and it aligns with the layout's start, as a label.
-    val isolate = Bidi.auto("")
+    // The line reads in the layout's direction and aligns with its start, as a label: a mark of that direction leads it,
+    // and the values in it (a question, a command, a preview) come wrapped in their own direction by `Bidi`.
+    val rtl = LocalStrings.current.language.rtl
     val text = buildAnnotatedString {
-        append(isolate.first())
+        append(if (rtl) RLM else LRM)
         if (line.lead != null) {
             withStyle(SpanStyle(color = colors.failed)) { append(line.lead) }
             if (line.text.isNotEmpty()) append(SecondLine.SEPARATOR)
         }
         append(line.text)
         if (line.resume != null) append(SecondLine.SEPARATOR.trimEnd())
-        append(isolate.last())
     }
     Text(
         text,
@@ -484,7 +487,7 @@ private fun FolderMark(model: RowModel, modifier: Modifier = Modifier) {
     ) {
         Icon(if (missing) MikeIcons.warning else MikeIcons.folder, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconChip))
         Text(
-            if (missing) s.folderMissing else Bidi.auto(name),
+            if (missing) s.folderMissing else Bidi.auto(name, LocalStrings.current.language),
             style = MikeType.caption,
             color = colors.text3,
             maxLines = 1,

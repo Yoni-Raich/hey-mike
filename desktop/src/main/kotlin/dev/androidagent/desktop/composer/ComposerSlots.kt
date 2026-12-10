@@ -355,7 +355,7 @@ fun Composer(node: NodeState, chat: ChatState, pane: PaneModel, paneIndex: Int, 
                     )
                     if (message != null) {
                         Text(
-                            Bidi.ltr(message), style = MikeType.caption, color = colors.failed,
+                            Bidi.ltr(message, strings.language), style = MikeType.caption, color = colors.failed,
                             modifier = Modifier
                                 .testTag(ComposerTags.refusal(paneIndex))
                                 .semantics { liveRegion = LiveRegionMode.Polite }

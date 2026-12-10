@@ -191,7 +191,7 @@ internal fun DetailsTab(node: NodeState, chat: ChatState?, client: NodeClient, u
                     val known = engine == Engine.CODEX || engine == Engine.CLAUDE
                     Column(Modifier.weight(1f)) {
                         Value(engineName(engine, strings), color = if (known) colors.text else colors.text2)
-                        Text(Bidi.auto(modelText(chat, node, strings)), style = MikeType.caption, color = colors.text3)
+                        Text(Bidi.auto(modelText(chat, node, strings), strings.language), style = MikeType.caption, color = colors.text3)
                     }
                 }
                 Field(strings.side.threadId) {
@@ -255,7 +255,7 @@ private fun Field(label: String, last: Boolean = false, value: @Composable andro
 @Composable
 private fun Value(text: String, modifier: Modifier = Modifier, color: Color? = null) {
     Text(
-        Bidi.auto(text),
+        Bidi.auto(text, LocalStrings.current.language),
         modifier = modifier.clearAndSetSemantics { this.text = AnnotatedString(text) },
         style = MikeType.body,
         color = color ?: LocalMikeColors.current.text,
@@ -281,8 +281,8 @@ private fun HelperRow(helper: HelperView, onStop: () -> Unit) {
     ) {
         Box(Modifier.size(MikeDimens.space8).background(helperColor(helper.status, colors), MikeDimens.radiusFull))
         Column(Modifier.weight(1f)) {
-            Text(Bidi.auto(helper.title), style = MikeType.label, color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val line = listOfNotNull(helperStatusText(helper.status, strings), helper.progress?.let { Bidi.auto(it) }).joinToString(" · ")
+            Text(Bidi.auto(helper.title, strings.language), style = MikeType.label, color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val line = listOfNotNull(helperStatusText(helper.status, strings), helper.progress?.let { Bidi.auto(it, strings.language) }).joinToString(" · ")
             Text(line, style = MikeType.caption, color = colors.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (helper.canStop()) {
