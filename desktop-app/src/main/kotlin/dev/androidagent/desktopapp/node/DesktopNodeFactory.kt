@@ -43,6 +43,10 @@ import kotlinx.coroutines.withContext
 class DesktopNodeFactory(
     private val codex: (DesktopHosts, UserMemoryStore, nodeName: String) -> AgentEngine,
     private val claude: (DesktopHosts, UserMemoryStore, nodeName: () -> String) -> AgentEngine,
+    /** The environment the engines inherit, for [DesktopEngineSettings]; only its paths are used. */
+    private val environment: () -> Map<String, String> = System::getenv,
+    /** Java's `user.home`, for [DesktopEngineSettings]. */
+    private val userHome: () -> String? = { System.getProperty("user.home") },
 ) {
     /**
      * Opens the session store on `paths.node` and builds the platform. [secrets] is handed to the node as it is: a
@@ -94,6 +98,10 @@ class DesktopNodeFactory(
                 clock = clock,
                 // The store's own folder: its database and each chat's private folder (`JvmSessionStore(paths.node)`).
                 storeRoot = paths.node,
+                engineSettings = DesktopEngineSettings.folders(environment(), userHome(), paths),
+                // The node's context stays `Dispatchers.Default` (many threads): `DesktopNode.close` runs on the stop's
+                // own thread, never on it. See DesktopNode.CLOSE_WAIT_MILLIS for the arithmetic.
+                closeWaitMillis = DesktopNode.CLOSE_WAIT_MILLIS,
             )
             return DesktopPlatform(platform, store, hosts)
         } catch (failure: Throwable) {

@@ -388,7 +388,7 @@ class ProductSession internal constructor(
             val updater = deps.updater(folders, scope, ::install)
             val running = deps.startNode(folders, updater)
             // Bounded, so a slow close cannot cost the window's place and the preferences, which run after it.
-            lifecycle.onStop("node") { BoundedStep("node").run { running.close() } }
+            lifecycle.onStop("node") { BoundedStep("node", DesktopNode.CLOSE_BOUND_MILLIS).run { running.close() } }
             val updates = UpdateSchedule(updater, scope)
             lifecycle.onStop("updates") {
                 updates.stop()

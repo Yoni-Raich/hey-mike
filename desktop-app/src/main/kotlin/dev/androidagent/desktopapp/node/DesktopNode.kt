@@ -58,6 +58,26 @@ class DesktopNode private constructor(val node: LocalMikeNode, val desktop: Desk
         /** How long [close] waits for the hosts to stop their processes. */
         const val STOP_WAIT_MILLIS = 3_000L
 
+        /**
+         * `NodePlatform.closeWaitMillis` on this computer: the bound of each of the node's close waits. The node's
+         * close waits at most [NODE_CLOSE_WAITS] times this (the running intent, the groups, the engines, its last
+         * work), so with the hosts' [STOP_WAIT_MILLIS] the whole [close] takes at most
+         * 4 x 250 ms + 3 000 ms = 4 000 ms before the store closes.
+         */
+        const val CLOSE_WAIT_MILLIS = 250L
+
+        /** How many bounded waits `LocalMikeNode.close` has at most. */
+        const val NODE_CLOSE_WAITS = 4
+
+        /** Time left for closing the store after the node and the hosts. */
+        const val STORE_CLOSE_MILLIS = 300L
+
+        /**
+         * How long the product's stop waits for [close]: the node's worst, the hosts' bound and the store, 4 300 ms.
+         * The stop's own cap is 5 000 ms (`Lifecycle`), which leaves 700 ms for the steps after this one.
+         */
+        const val CLOSE_BOUND_MILLIS = NODE_CLOSE_WAITS * CLOSE_WAIT_MILLIS + STOP_WAIT_MILLIS + STORE_CLOSE_MILLIS
+
         val PARTS: NodeParts = NodeParts(
             codexPair = { account, chat, signIn, supply -> CodexPair(account, chat, signIn, supply = supply) },
             codexInstructions = NodeInstructions::codex,
@@ -119,7 +139,11 @@ class DesktopNode private constructor(val node: LocalMikeNode, val desktop: Desk
         private const val MAX_SETTINGS_BYTES = 1L shl 20
     }
 
-    /** node.close(); then hosts.stopAll() bounded to 3 s; then the store. Idempotent; never throws. */
+    /**
+     * node.close() (at most 4 x [CLOSE_WAIT_MILLIS]); then hosts.stopAll() bounded to [stopWaitMillis]; then the
+     * store, only after node.close() returned. Idempotent; never throws. Call it on a thread of its own (the product's
+     * stop step), never on the node's context.
+     */
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         runCatching { node.close() }

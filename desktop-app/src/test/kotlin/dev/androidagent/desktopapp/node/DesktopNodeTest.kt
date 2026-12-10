@@ -35,6 +35,7 @@ import dev.androidagent.node.MessageState
 import dev.androidagent.node.NodeKind
 import dev.androidagent.node.NodePhase
 import dev.androidagent.node.NodeState
+import dev.androidagent.node.RefusalCode
 import dev.androidagent.node.RenameNode
 import dev.androidagent.node.Submit
 import dev.androidagent.node.conformance.FakeAgentEngine
@@ -90,11 +91,23 @@ class DesktopNodeTest {
     private val computers = CopyOnWriteArrayList<ClaudeComputer>()
 
     /** Codex is the fake itself; Claude goes through the real DesktopEngines.claude, recording its computer. */
+    private companion object {
+        /** The node's own sentences (`FolderSentences`, internal to `:node`). */
+        const val IN_ENGINE_SETTINGS = "This folder is part of Codex's or Claude's own settings. Choose a folder outside them."
+        const val HOLDS_ENGINE_SETTINGS =
+            "This folder holds Codex's or Claude's own settings. Choose a folder that does not, for example a folder inside it."
+    }
+
+    /** The user's home in these tests: a temporary folder, never the real one. */
+    private val home = File(base, "בית user").apply { mkdirs() }
+
     private val factory = DesktopNodeFactory(
         codex = { _, _, name -> codexNames += name; codex },
         claude = { h, m, n ->
             DesktopEngines.claude(h, DesktopNode.PARTS, m, n) { _, computer, _ -> computers += computer; claude }
         },
+        environment = { emptyMap() },
+        userHome = { home.path },
     )
     private val version = AppVersion("0.17.0-test", 1232, "0.17.1232")
     private val opened = mutableListOf<DesktopNode>()
@@ -239,6 +252,33 @@ class DesktopNodeTest {
         assertEquals(listOf(stray), forgotten.toList())
         readyState(second)
         await(second.node.state, "the live chat after a restart") { state -> state.chats.any { it.id == live } }
+    }
+
+    @Test fun `a chat in the home folder or in Mike's Codex home is refused with the node's sentence`() {
+        val node = start()
+        readyState(node)
+        assertEquals(
+            IntentResult.Refused("h1", RefusalCode.INVALID, HOLDS_ENGINE_SETTINGS),
+            perform(node, CreateChat("h1", engine = Engine.CLAUDE, folder = home.path)),
+        )
+        val codexHome = paths.codexHome.apply { mkdirs() }
+        assertEquals(
+            IntentResult.Refused("h2", RefusalCode.INVALID, IN_ENGINE_SETTINGS),
+            perform(node, CreateChat("h2", engine = Engine.CODEX, folder = codexHome.path)),
+        )
+        // A folder inside the home that holds no settings is a fine project folder.
+        val project = File(home, "project שלום").apply { mkdirs() }
+        assertTrue(perform(node, CreateChat("h3", engine = Engine.CODEX, folder = project.path)) is IntentResult.Accepted)
+    }
+
+    @Test fun `the product's stop waits long enough for close, and close fits in the stop's cap`() {
+        // The node's four bounded waits, then the hosts, then the store.
+        assertEquals(4_300L, DesktopNode.CLOSE_BOUND_MILLIS)
+        assertTrue(
+            DesktopNode.NODE_CLOSE_WAITS * DesktopNode.CLOSE_WAIT_MILLIS + DesktopNode.STOP_WAIT_MILLIS <
+                DesktopNode.CLOSE_BOUND_MILLIS,
+        )
+        assertTrue(DesktopNode.CLOSE_BOUND_MILLIS <= 5_000L - 500L)
     }
 
     @Test(timeout = 10_000) fun `close is bounded when a host does not stop`() {

@@ -61,9 +61,21 @@ class DesktopNodeFactoryTest {
     private val codexEngine: AgentEngine = DesktopEngines.claude(hosts, NodeParts({ _, c, _, _ -> c }, { it }, { it }), UserMemoryStore(File(setup.root, "m1")), { "x" })
     private val claudeEngine: AgentEngine = DesktopEngines.claude(hosts, NodeParts({ _, c, _, _ -> c }, { it }, { it }), UserMemoryStore(File(setup.root, "m2")), { "x" })
 
+    /** Stand-ins for the user's home and environment: temporary paths, never the real ones. */
+    private val home = File(setup.root, "בית user")
+    private val profile = File(setup.root, "profile home")
+    private val environment = mapOf(
+        "codex_home" to File(setup.root, "my codex").path,
+        "CLAUDE_CONFIG_DIR" to File(setup.root, "my claude").path,
+        "USERPROFILE" to profile.path,
+        "ProgramFiles" to File(setup.root, "Program Files").path,
+    )
+
     private val factory = DesktopNodeFactory(
         codex = { _, memory, name -> codexNames += name; memories += memory; codexEngine },
         claude = { _, memory, name -> claudeNames += name; memories += memory; claudeEngine },
+        environment = { environment },
+        userHome = { home.path },
     )
 
     private fun build(
@@ -87,6 +99,29 @@ class DesktopNodeFactoryTest {
         assertEquals(info.id, UUID.fromString(info.id).toString())
         first.close()
         assertEquals(info.id, build().platform.info.id)
+    }
+
+    @Test fun `the platform names every place the engines read their settings from`() {
+        val settings = build().platform.engineSettings.toSet()
+        val expected = setOf(
+            File(setup.root, "my codex"),
+            File(setup.root, "my claude"),
+            File(home, ".codex"), File(home, ".claude"), File(home, ".claude.json"), File(home, ".agents"),
+            File(profile, ".codex"), File(profile, ".claude"), File(profile, ".claude.json"), File(profile, ".agents"),
+            setup.paths.codexHome,
+            setup.paths.codexAccounts,
+            File(File(setup.root, "Program Files"), "ClaudeCode"),
+        )
+        assertEquals(expected, settings)
+        // Only paths: nothing was created there.
+        assertFalse(home.exists())
+        assertFalse(profile.exists())
+    }
+
+    @Test fun `the node's close waits at most the desktop's bound, on a context with more than one thread`() {
+        val platform = build().platform
+        assertEquals(DesktopNode.CLOSE_WAIT_MILLIS, platform.closeWaitMillis)
+        assertSame(kotlinx.coroutines.Dispatchers.Default, platform.context)
     }
 
     @Test fun `dataRoot is paths_node and the store is opened there`() {
