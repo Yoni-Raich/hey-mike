@@ -170,25 +170,35 @@ class KeyboardRulesTest {
             press(Command.FOCUS_COMPOSER)
             assertTrue("Ctrl+L brings it back", focused(ComposerTags.field(0)))
         }
-        // Chats opened by number and by the neighbour keys follow the list's order.
+        // Chats opened by number and by the neighbour keys follow the list's order. The order is read at each key
+        // press: an opened chat is seen (task E10), and a seen failed chat leaves Needs you, so the rows move.
         val order = { listedChats(node.state.value, ui).map { it.id } }
         for ((i, command) in Command.openChat.withIndex()) {
-            row(command) { press(command); assertEquals(order()[i], ui.focused?.chatId) }
+            row(command) { val nth = order()[i]; press(command); assertEquals(nth, ui.focused?.chatId) }
         }
         row(Command.NEXT_CHAT) {
             press(Command.OPEN_CHAT_2)
+            val now = order()
+            val next = now[now.indexOf(ui.focused?.chatId) + 1]
             press(Command.NEXT_CHAT)
-            assertEquals(order()[2], ui.focused?.chatId)
+            assertEquals(next, ui.focused?.chatId)
         }
-        row(Command.PREVIOUS_CHAT) { press(Command.PREVIOUS_CHAT); assertEquals(order()[1], ui.focused?.chatId) }
+        row(Command.PREVIOUS_CHAT) {
+            val now = order()
+            val previous = now[now.indexOf(ui.focused?.chatId) - 1]
+            press(Command.PREVIOUS_CHAT)
+            assertEquals(previous, ui.focused?.chatId)
+        }
+        var usedBefore: String? = null
         row(Command.RECENT_NEXT) {
+            usedBefore = ui.focused?.chatId
             press(Command.OPEN_CHAT_4)
             press(Command.RECENT_NEXT)
-            assertEquals("the chat used before", order()[1], ui.focused?.chatId)
+            assertEquals("the chat used before", usedBefore, ui.focused?.chatId)
         }
         row(Command.RECENT_PREVIOUS) {
             press(Command.RECENT_PREVIOUS)
-            assertNotEquals(order()[1], ui.focused?.chatId)
+            assertNotEquals(usedBefore, ui.focused?.chatId)
         }
         row(Command.GO_TO_WAITING) {
             val requests = setOf(ChatStatus.NEEDS_APPROVAL, ChatStatus.NEEDS_ANSWER, ChatStatus.NEEDS_PANEL)
