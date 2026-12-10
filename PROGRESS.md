@@ -23,7 +23,45 @@
   0), `python -m unittest tools.test_prepare_runtime tools.test_codex_runtime`,
   `python .agents/skills/repo-maintenance/scripts/test_ci_history.py` and
   `git diff --check`.
-- Gate evidence: to be added by the architect after the final merge
+- **Gate evidence, on the final tree** (`feat/mike-desktop-2e` at `234136a9`,
+  2026-12-10, Windows 11, counts read from the result files):
+  - `gradlew.bat :desktop:test :desktop-app:test :text-rules:test :node:test
+    :node-conformance:test :runtime-desktop:test :store-jvm:test :core:test
+    :app:assembleDevDebug :app:lintDevDebug --no-daemon`: BUILD SUCCESSFUL.
+    `:desktop` 766, `:desktop-app` 340 (1 skipped), `:text-rules` 14, `:node`
+    414 (2 skipped), `:node-conformance` 68 (1 skipped), `:runtime-desktop` 138
+    (6 skipped), `:store-jvm` 81 (1 skipped), `:core` 1187; 0 failed.
+  - On `697c68d4`, before the last UI merges (none of them touches these
+    modules): `:node-testkit` 155, `:node-contract` 48, `:engine-codex` 92,
+    `:engine-claude` 148, `:mcp-loopback` 15, `:remote` 196 (7 skipped),
+    `:ui-logic` 87, `:app:testDevDebugUnitTest` 123; 0 failed.
+  - The repository's full gate, `gradlew.bat test assembleDevRelease
+    assembleDevDebugAndroidTest :voice:lintDebug` with the eight
+    `animalsnifferMain` tasks, `:app:assembleDevDebug` and `:app:lintDevDebug`:
+    BUILD SUCCESSFUL; 5554 tests in the result files of 27 modules (debug and
+    release variants both counted), 59 skipped, 0 failed.
+  - `gradlew.bat :desktop-app:createDistributable :desktop-app:packageMsi
+    "-Pmike.packagingJdk=C:\Program Files\Java\jdk-26" --no-daemon`: built
+    `Mike-0.17.1232.msi`, 124.6 MB. `Mike.exe --self-check <file>` from the
+    distributable: exit 0, 8 lines PASS (version, jna, dpapi, sqlite, skia,
+    http, tls, accessibility).
+  - `python -m unittest tools.test_prepare_runtime tools.test_codex_runtime`:
+    28 tests OK. `test_ci_history.py`: 8 tests OK. `git diff --check` against
+    `feat/mike-desktop`: clean.
+  - The first whole run of `:desktop:test` on the merged tree had failures that
+    came from the merges, all in tests: the keys table of the rule tests read
+    the list after a key press (an opened chat is now marked seen and a failed
+    chat leaves Needs you); the inventory still listed Settings Advanced as
+    left out. Both fixed in the tests; one app fix came with the merge (the
+    message hover bar's place, from the picture pass).
+  - **One start of the final product with a window that was looked at**
+    (`:desktop-app:runFakeEngines`, a fresh root under `desktop-app\build\qa`,
+    scripted engines): the log has the start line, the single-instance line and
+    `The node is ready: phase READY, 0 chats, consent false`, no exception. The
+    window was captured once: first run in Hebrew (the system's language), dark,
+    the title bar dark, the orb, the title, `התחלה`, the language picker and the
+    step dots, nothing cut. Nothing was clicked. After the launcher was ended
+    no Java process of it was left within 6 s.
 - **What ran, on earlier states of the branch, with the counts each report
   gives** (not the final tree):
   - `task-E9-report.md`: `gradlew.bat :desktop:test :desktop-app:test
@@ -53,8 +91,9 @@
     the limit is now 5 s (it guards against a runaway pattern, not speed). The
     class passed (20 tests) after the change.
 - **The QA round on the built app by hand was not done, and nobody has used
-  the real window.** The workstation was locked all night, and screenshots of
-  it are black. No agent started the real app with the real hosts. What is
+  the real window.** The workstation was locked all night; the one picture of
+  the first screen above is all that was seen. No agent started the real app
+  with the real hosts. What is
   proven without a person is what is listed above and nothing else: unit and
   integration tests, scripted engines, the self-check and the kill tests.
   Build and packaging alone prove nothing about the window.
@@ -122,7 +161,7 @@
     lock; no e-mail rule in the redaction; the ACL of a `--root` outside the
     profile is not checked; four small notes. Redaction does not join a secret
     split across two log calls and misses a bare token with no telling name;
-  - MSI 121 MB, distributable 192 MB (38 MB of it the extended Material icons).
+  - MSI 125 MB, distributable about 195 MB (38 MB of it the extended Material icons).
 - Release steps for the desktop are in `AGENTS.md`: `:desktop-app:releaseMsi`,
   then attach `hey-mike-desktop-X.Y.Z.msi` and its `.sha256` to the tag.
 
