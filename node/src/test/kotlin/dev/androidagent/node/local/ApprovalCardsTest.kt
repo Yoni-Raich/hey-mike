@@ -104,7 +104,7 @@ class ApprovalCardsTest {
     }
 
     @Test
-    fun `a Codex patch approval with three files, one outside - two files and the 1 path outside sentence`() {
+    fun `a Codex patch approval with three files, one outside - two files, and the outside path in full under the sentence`() {
         val card = card("applyPatchApproval") {
             put("reason", "Fix the build")
             putJsonObject("fileChanges") {
@@ -115,9 +115,14 @@ class ApprovalCardsTest {
         }
         assertEquals(ApprovalKind.FILE_CHANGE, card.kind)
         assertEquals(listOf("src/main.kt", "docs/read me.md"), card.files)
-        assertTrue(card.summary, card.summary.endsWith("and 1 path outside this chat's folders"))
-        assertFalse(card.summary.contains("secrets"))
-        assertFalse(card.summary.contains(outside.path))
+        // I4 of the review: the card shows where the write goes, in full, on this computer's own screen.
+        assertTrue(card.summary, card.summary.endsWith("and 1 path outside this chat's folders:\n" + File(outside, "secrets.txt").path))
+        // A UI on another machine gets the count only.
+        val remote = card.forRemoteUi()
+        assertTrue(remote.summary, remote.summary.endsWith("and 1 path outside this chat's folders"))
+        assertFalse(remote.summary.contains("secrets"))
+        assertFalse(remote.summary.contains(outside.path))
+        assertEquals(card.copy(summary = remote.summary), remote)
 
         val two = card("item/permissions/requestApproval") {
             putJsonObject("permissions") {
@@ -128,7 +133,8 @@ class ApprovalCardsTest {
             }
         }
         assertEquals(listOf("b"), two.files)
-        assertTrue(two.summary, two.summary.endsWith("and 2 paths outside this chat's folders"))
+        assertTrue(two.summary, two.summary.endsWith("and 2 paths outside this chat's folders:\n" + File(outside, "a").path + "\n" + File(outside, "c").path))
+        assertTrue(two.forRemoteUi().summary.endsWith("and 2 paths outside this chat's folders"))
         // Nothing outside: no sentence.
         assertFalse(card("item/commandExecution/requestApproval") { put("command", "ls") }.summary.contains("outside"))
     }
@@ -152,7 +158,7 @@ class ApprovalCardsTest {
         val away = claude("Write", "file") { put("path", File(outside, "x.txt").path) }
         assertEquals(ApprovalKind.FILE_CHANGE, away.kind)
         assertTrue(away.files.isEmpty())
-        assertTrue(away.summary, away.summary.endsWith("and 1 path outside this chat's folders"))
+        assertTrue(away.summary, away.summary.endsWith("and 1 path outside this chat's folders:\n" + File(outside, "x.txt").path))
     }
 
     @Test
@@ -168,7 +174,8 @@ class ApprovalCardsTest {
     fun `no absolute path appears in files or workingFolder for any of them`() {
         card("item/commandExecution/requestApproval") { put("command", "dir"); put("cwd", outside.path) }.also {
             assertNull(it.workingFolder)
-            assertTrue(it.summary.endsWith("and 1 path outside this chat's folders"))
+            assertTrue(it.summary.endsWith("and 1 path outside this chat's folders:\n" + outside.path))
+            assertTrue(it.forRemoteUi().summary.endsWith("and 1 path outside this chat's folders"))
         }
         card("item/fileChange/requestApproval") { put("grantRoot", "C:\\Windows") }
         card("item/fileChange/requestApproval") { put("grantRoot", File(project, "src").path) }.also { assertEquals(listOf("src"), it.files) }
