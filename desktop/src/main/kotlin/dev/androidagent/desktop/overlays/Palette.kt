@@ -83,6 +83,7 @@ import dev.androidagent.desktop.app.AppState
 import dev.androidagent.desktop.app.Command
 import dev.androidagent.desktop.app.KeyMap
 import dev.androidagent.desktop.app.KeyRouter
+import dev.androidagent.desktop.app.LocalKeyRouter
 import dev.androidagent.desktop.app.NodeClient
 import dev.androidagent.desktop.app.Screen
 import dev.androidagent.desktop.app.Surface
@@ -145,8 +146,8 @@ internal fun searchText(query: String): String? =
 /**
  * The actions the palette offers, in this order; those that act on a chat only while a pane is
  * open ([withPane]). Not offered: the keys that only make sense held down or in a place
- * (Ctrl+Tab, F6, the list and card keys), and showing or hiding the list, which the shell's
- * router decides by the window's width (see the report).
+ * (Ctrl+Tab, Shift+F6, the list and card keys). Showing or hiding the list and Next region (F6)
+ * run through the shell's own router ([LocalKeyRouter]), which knows the layout (task W, B9).
  */
 internal fun paletteCommands(withPane: Boolean): List<Command> = buildList {
     add(Command.NEW_CHAT)
@@ -165,10 +166,12 @@ internal fun paletteCommands(withPane: Boolean): List<Command> = buildList {
         add(Command.FOCUS_COMPOSER)
         add(Command.CLOSE_PANE)
     }
+    add(Command.TOGGLE_LIST)
     add(Command.TOGGLE_SIDE)
     add(Command.SIDE_ACTIVITY)
     add(Command.SIDE_FILES)
     add(Command.SIDE_DETAILS)
+    add(Command.FOCUS_NEXT_REGION)
     add(Command.SETTINGS)
     add(Command.KEY_MAP)
     add(Command.ZOOM_IN)
@@ -195,6 +198,7 @@ internal fun PaletteSurface(node: NodeState, client: NodeClient, ui: AppState, e
     val colors = LocalMikeColors.current
     val view = paletteView(palette)
     val keyMap = ui.keyMap
+    val router = LocalKeyRouter.current
     val withPane = ui.focused != null
     val actions = remember(strings, keyMap, withPane) { paletteActions(strings, keyMap, withPane) }
     val text = palette.query.text
@@ -241,7 +245,9 @@ internal fun PaletteSurface(node: NodeState, client: NodeClient, ui: AppState, e
                 }
             }
             is PaletteRow.Action -> {
-                view.afterClose = { KeyRouter(client, ui, env).run(row.action.command) }
+                // The shell's own router, with the live layout and region focus (B9): Show or hide the
+                // list and Next region work as their keys do. Outside the app, a fresh one.
+                view.afterClose = { (router ?: KeyRouter(client, ui, env)).run(row.action.command) }
                 close()
             }
             is PaletteRow.ShowAll -> view.expanded += row.group

@@ -67,6 +67,9 @@ import dev.androidagent.desktop.chips.ComposerChips
 import dev.androidagent.desktop.components.ToastStack
 import dev.androidagent.desktop.components.overlayAnchor
 import dev.androidagent.desktop.composer.Composer
+import dev.androidagent.desktop.composer.FileDrop
+import dev.androidagent.desktop.composer.PaneDropZone
+import dev.androidagent.desktop.composer.fileDropTarget
 import dev.androidagent.desktop.dock.Dock
 import dev.androidagent.desktop.env.AppEnvironment
 import dev.androidagent.desktop.env.UiPrefs
@@ -308,7 +311,8 @@ private fun PaneRegion(
     val focused = index == ui.focusedPane
     // The region itself got the focus (F6, the start, a chat opened): it goes on to the composer's field (B2).
     var regionFocused by remember { mutableStateOf(false) }
-    Column(
+    val drop = remember(client, env) { FileDrop(client, env) }
+    Box(
         modifier
             .overlayAnchor(ShellTags.pane(index))
             .pointerInput(index) {
@@ -332,45 +336,50 @@ private fun PaneRegion(
             .drawWithContent {
                 drawContent()
                 if (focused && focusLine) drawRect(colors.accent, Offset.Zero, Size(size.width, 2.dp.toPx()))
-            },
+            }
+            // Files dropped anywhere on the pane are staged on its chat (DESIGN §4.2, §5.8; B3).
+            .fileDropTarget(onActive = { ui.panes.getOrNull(index)?.dropping = it }, onDrop = { paths -> ui.panes.getOrNull(index)?.let { drop.dropped(paths, it.chatId) } }),
     ) {
-        // The content is keyed by the chat, so what a slot remembers (a scroll position) starts afresh for another chat.
-        key(pane) {
-            val summary = node.chats.firstOrNull { it.id == pane.chatId }
-            val chat by remember { client.chat(pane.chatId) }.collectAsState()
-            if (chat?.gone == true) LaunchedEffect(Unit) { ui.chatGone(pane.chatId) }
-            if (summary != null) {
-                PaneHeader(summary, chat, pane, index, client, ui, env)
-                PaneState(summary, chat, pane, client, ui, env)
-            }
-            val ready: ChatState? = chat?.takeUnless { it.gone }
-            // DESIGN §8: a chat whose engine is signed out shows the signed-out card in the composer's place.
-            val composerShown = summary != null && ready != null && !engineNoticeReplacesComposer(node, ready)
-            if (summary != null && ready != null) {
-                if (composerShown) EngineNotice(node, ready, client, ui, env)
-                MessageList(
-                    ready, pane, index, client, ui, env,
-                    Modifier.weight(1f).onFocusChanged { pane.noteFocus(PaneFocus.MESSAGES, it.hasFocus) },
-                )
-                Dock(ready, pane, index, client, ui, env, Modifier.onFocusChanged { pane.noteFocus(PaneFocus.DOCK, it.hasFocus) })
-                if (composerShown) {
-                    Composer(node, ready, pane, index, chips = { ComposerChips(node, ready, pane, index, client, ui, env) }, client, ui, env)
-                } else {
-                    EngineNotice(node, ready, client, ui, env)
+        Column(Modifier.fillMaxSize()) {
+            // The content is keyed by the chat, so what a slot remembers (a scroll position) starts afresh for another chat.
+            key(pane) {
+                val summary = node.chats.firstOrNull { it.id == pane.chatId }
+                val chat by remember { client.chat(pane.chatId) }.collectAsState()
+                if (chat?.gone == true) LaunchedEffect(Unit) { ui.chatGone(pane.chatId) }
+                if (summary != null) {
+                    PaneHeader(summary, chat, pane, index, client, ui, env)
+                    PaneState(summary, chat, pane, client, ui, env)
                 }
-            } else {
-                Spacer(Modifier.weight(1f))
-            }
-            LaunchedEffect(regionFocused, composerShown) {
-                if (!regionFocused || !composerShown) return@LaunchedEffect
-                // The field is drawn inside the composer's BoxWithConstraints, so it is there only
-                // after the layout of this frame: try again for a few frames.
-                repeat(FIELD_FRAMES) {
-                    if (pane.focusComposer()) return@LaunchedEffect
-                    withFrameNanos { }
+                val ready: ChatState? = chat?.takeUnless { it.gone }
+                // DESIGN §8: a chat whose engine is signed out shows the signed-out card in the composer's place.
+                val composerShown = summary != null && ready != null && !engineNoticeReplacesComposer(node, ready)
+                if (summary != null && ready != null) {
+                    if (composerShown) EngineNotice(node, ready, client, ui, env)
+                    MessageList(
+                        ready, pane, index, client, ui, env,
+                        Modifier.weight(1f).onFocusChanged { pane.noteFocus(PaneFocus.MESSAGES, it.hasFocus) },
+                    )
+                    Dock(ready, pane, index, client, ui, env, Modifier.onFocusChanged { pane.noteFocus(PaneFocus.DOCK, it.hasFocus) })
+                    if (composerShown) {
+                        Composer(node, ready, pane, index, chips = { ComposerChips(node, ready, pane, index, client, ui, env) }, client, ui, env)
+                    } else {
+                        EngineNotice(node, ready, client, ui, env)
+                    }
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+                LaunchedEffect(regionFocused, composerShown) {
+                    if (!regionFocused || !composerShown) return@LaunchedEffect
+                    // The field is drawn inside the composer's BoxWithConstraints, so it is there only
+                    // after the layout of this frame: try again for a few frames.
+                    repeat(FIELD_FRAMES) {
+                        if (pane.focusComposer()) return@LaunchedEffect
+                        withFrameNanos { }
+                    }
                 }
             }
         }
+        if (pane.dropping) PaneDropZone(index, Modifier.matchParentSize())
     }
 }
 

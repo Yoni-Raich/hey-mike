@@ -40,21 +40,22 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -70,9 +71,14 @@ import dev.androidagent.desktop.app.KeyScope
 import dev.androidagent.desktop.app.NodeClient
 import dev.androidagent.desktop.app.PaneFocus
 import dev.androidagent.desktop.app.PaneModel
+import dev.androidagent.desktop.app.Surface
 import dev.androidagent.desktop.chips.submitWithSkill
+import dev.androidagent.desktop.components.Anchored
 import dev.androidagent.desktop.components.IconButton
 import dev.androidagent.desktop.components.KeyCap
+import dev.androidagent.desktop.components.Menu
+import dev.androidagent.desktop.components.MenuItem
+import dev.androidagent.desktop.components.overlayAnchor
 import dev.androidagent.desktop.env.AppEnvironment
 import dev.androidagent.desktop.pane.PaneActions
 import dev.androidagent.desktop.text.Bidi
@@ -95,29 +101,11 @@ import dev.androidagent.node.StageFiles
 import dev.androidagent.node.StopChat
 import dev.androidagent.node.Submit
 import dev.androidagent.node.UnstageFile
-import java.util.WeakHashMap
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** How long the node's message of a refused send shows under the field (DESIGN §5.1). */
 const val REFUSAL_MILLIS = 6_000L
-
-/**
- * What only the composer of one pane shows beyond `PaneModel` (ruling 4: not in `remember`, so a
- * picture sets it): the Steer / Queue choice the user made ([chosen], null for the preference),
- * and whether files are dragged over it ([dropping]). Get it with [composerModel]; change it on
- * the UI thread.
- */
-@Stable
-class ComposerModel {
-    var chosen: Delivery? by mutableStateOf(null)
-    var dropping: Boolean by mutableStateOf(false)
-}
-
-private val models = WeakHashMap<PaneModel, ComposerModel>()
-
-/** The [ComposerModel] of [pane]: one per pane, gone with it. */
-fun composerModel(pane: PaneModel): ComposerModel = synchronized(models) { models.getOrPut(pane) { ComposerModel() } }
 
 /** A press of Send: the text sent and `PaneModel.typedSince` at that moment. */
 private class Press(val text: String, val typedMark: Long)
@@ -132,24 +120,26 @@ private class Press(val text: String, val typedMark: Long)
  * What the user may do comes from `chat.composer` only. Sending captures the turn at the key
  * press (text and delivery; the node keeps the staged files) and clears the field at once; a
  * refusal brings the text back only if nothing was typed since ([PaneModel.typedSince]). Drafts go
- * through [DraftSync]. `SeedDraft` requests of this chat (`AppState.seedDrafts`) are put in and
- * acknowledged. When the shell opens this pane's chat, the field takes the focus.
+ * through [DraftSync], which follows every change of `pane.composer`, whoever made it (the field,
+ * the chips, Quote in reply). `SeedDraft` requests of this chat (`AppState.seedDrafts`) are put in
+ * and acknowledged. The screen-only state is the pane's (`PaneModel.delivery`, `ctrlHeld`). The
+ * `+` button opens [Surface.ComposerMenu]: Attach files… and Paste from clipboard.
  */
 @Composable
 fun Composer(node: NodeState, chat: ChatState, pane: PaneModel, paneIndex: Int, chips: @Composable () -> Unit, client: NodeClient, ui: AppState, env: AppEnvironment, modifier: Modifier = Modifier) {
     val strings = LocalStrings.current
     val colors = LocalMikeColors.current
-    val model = remember(pane) { composerModel(pane) }
     val scope = rememberCoroutineScope()
     val sync = remember(pane) { DraftSync(scope, pane.chatId, env.newId, { intent, onResult -> client.perform(intent, onResult) }) }
-    val drop = remember(client, env) { FileDrop(client, env) }
+    // The text the node has, or is sent: a change of `pane.composer` to anything else is saved (B4).
+    val known = remember(pane) { arrayOf(pane.composer.text) }
     val focus = pane.composerFocus
     val escapes = remember(client, ui, env) { PaneActions(client, ui, env) }
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     val press = remember(pane) { arrayOfNulls<Press>(1) }
     val composer = chat.composer
-    val view = deliveryView(composer, model.chosen, ui.prefs.enterSteers)
+    val view = deliveryView(composer, pane.delivery, ui.prefs.enterSteers)
     val ctrlSends = ui.prefs.sendWithCtrlEnter
 
     // Leaving the pane, or showing another chat in it, sends the waiting save at once.
@@ -157,7 +147,18 @@ fun Composer(node: NodeState, chat: ChatState, pane: PaneModel, paneIndex: Int, 
 
     // The choice goes back to the preference when the run ends.
     val both = Delivery.STEER in composer.choices && Delivery.QUEUE in composer.choices
-    LaunchedEffect(both) { if (!both) model.chosen = null }
+    LaunchedEffect(both) { if (!both) pane.delivery = null }
+
+    // Any change of the text, by the field or by another group, is a draft to save (B4): one
+    // save, 150 ms after the last change, so a later write is never overtaken by an older one.
+    LaunchedEffect(sync) {
+        snapshotFlow { pane.composer.text }.collect { text ->
+            if (text != known[0]) {
+                known[0] = text
+                sync.changed(text)
+            }
+        }
+    }
 
     // The node's draft: when the pane opens, and whenever its version changes.
     LaunchedEffect(sync, chat.draft) {
@@ -165,6 +166,7 @@ fun Composer(node: NodeState, chat: ChatState, pane: PaneModel, paneIndex: Int, 
         val last = press[0]
         // A refused send the node gave back as the draft: only if nothing was typed since.
         if (last != null && last.text == text && pane.typedSince != last.typedMark) return@LaunchedEffect
+        known[0] = text
         pane.composer = TextFieldValue(text, TextRange(text.length))
     }
 
@@ -173,6 +175,7 @@ fun Composer(node: NodeState, chat: ChatState, pane: PaneModel, paneIndex: Int, 
     LaunchedEffect(seeds) {
         for (seed in seeds) {
             sync.drop()
+            known[0] = seed.text
             pane.composer = TextFieldValue(seed.text, TextRange(seed.text.length))
             ui.seedDrafts.remove(seed)
             client.perform(AcknowledgeRequest(env.newId(), seed.id))
@@ -209,9 +212,14 @@ fun Composer(node: NodeState, chat: ChatState, pane: PaneModel, paneIndex: Int, 
             }
         }
         pane.composer = value
-        // Never the same mark twice, even when the clock stands still.
+        // Never the same mark twice, even when the clock stands still. The draft follows the text (B4).
         pane.typedSince = maxOf(env.clock(), pane.typedSince + 1)
-        sync.changed(value.text)
+    }
+
+    fun paste() {
+        val text = env.platform.clipboardText()?.takeIf { it.isNotEmpty() } ?: return
+        edit(pane.composer.inserting(text))
+        pane.focusComposer()
     }
 
     fun send(delivery: Delivery) {
@@ -221,9 +229,12 @@ fun Composer(node: NodeState, chat: ChatState, pane: PaneModel, paneIndex: Int, 
         val intent = submitWithSkill(pane, Submit(env.newId(), pane.chatId, text, delivery))
         val mark = pane.typedSince
         press[0] = Press(text, mark)
+        known[0] = ""
         pane.composer = TextFieldValue("")
         sync.submit(intent) { result ->
             if (result is IntentResult.Refused && pane.typedSince == mark && pane.composer.text.isEmpty()) {
+                // The node keeps the refused text as the draft: nothing to save.
+                known[0] = text
                 pane.composer = TextFieldValue(text, TextRange(text.length))
             }
         }
@@ -240,6 +251,12 @@ fun Composer(node: NodeState, chat: ChatState, pane: PaneModel, paneIndex: Int, 
         val enter = event.key == Key.Enter || event.key == Key.NumPadEnter
         if (enter && event.isShiftPressed && !event.isCtrlPressed && !event.isAltPressed) {
             edit(pane.composer.inserting("\n"))
+            return true
+        }
+        // With Ctrl+Enter sending, Ctrl+Shift+Enter is the other choice, once (the key map's Ctrl+Enter, moved by the setting).
+        if (ctrlSends && enter && event.isCtrlPressed && event.isShiftPressed && !event.isAltPressed) {
+            if (empty && sendOldestQueued()) return true
+            send(view.other ?: view.primary)
             return true
         }
         return when (ui.keyMap.commandFor(event, KeyScope.COMPOSER)) {
@@ -277,15 +294,28 @@ fun Composer(node: NodeState, chat: ChatState, pane: PaneModel, paneIndex: Int, 
         ui.take(Command.ATTACH_FILES, pane = paneIndex)?.let { attach() }
     }
 
+    // The `+` menu (DESIGN §4.2), beside its button.
+    if (ui.surface == Surface.ComposerMenu(paneIndex)) {
+        val close = ui::closeSurface
+        Anchored(ComposerTags.attach(paneIndex), close) {
+            Menu(
+                listOf(
+                    MenuItem(strings.composer.attachFilesMenu, { close(); attach() }, key = ui.keyMap.chord(Command.ATTACH_FILES).text.replace('+', ' '), icon = MikeIcons.attach),
+                    MenuItem(strings.composer.pasteFromClipboard, { close(); paste() }, icon = MikeIcons.paste),
+                ),
+                close,
+                tag = ComposerTags.attachMenu(paneIndex),
+            )
+        }
+    }
+
     BoxWithConstraints(modifier.fillMaxWidth().testTag(ComposerTags.composer(paneIndex)), contentAlignment = Alignment.TopCenter) {
         val side = if (maxWidth < MikeDimens.messageColumnNarrowBelow) MikeDimens.messageColumnPaddingNarrow else MikeDimens.messageColumnPadding
-        val roomForHint = maxWidth - side * 2 >= HINT_FROM
         Column(
             Modifier
                 .padding(start = side, end = side, bottom = MikeDimens.space16)
                 .widthIn(max = MikeDimens.messageColumnMax - MikeDimens.messageColumnPadding * 2)
-                .fillMaxWidth()
-                .fileDropTarget(onActive = { model.dropping = it }, onDrop = { drop.dropped(it, pane.chatId) }),
+                .fillMaxWidth(),
         ) {
             val shape = RoundedCornerShape(MikeDimens.composerRadius)
             Box {
@@ -311,7 +341,16 @@ fun Composer(node: NodeState, chat: ChatState, pane: PaneModel, paneIndex: Int, 
                         source = source,
                         error = message,
                         onKey = ::onKey,
-                        modifier = Modifier.onFocusChanged { pane.noteFocus(PaneFocus.COMPOSER, it.isFocused) },
+                        modifier = Modifier
+                            .onFocusChanged {
+                                pane.noteFocus(PaneFocus.COMPOSER, it.isFocused)
+                                if (!it.isFocused) pane.ctrlHeld = false
+                            }
+                            // Ctrl held or let go: the note says what Ctrl+Enter does instead while it is held.
+                            .onPreviewKeyEvent {
+                                pane.ctrlHeld = it.isCtrlPressed && it.type == KeyEventType.KeyDown
+                                false
+                            },
                     )
                     if (message != null) {
                         Text(
@@ -324,10 +363,10 @@ fun Composer(node: NodeState, chat: ChatState, pane: PaneModel, paneIndex: Int, 
                     }
                     ComposerBar(
                         chat = chat, view = view, paneIndex = paneIndex, ui = ui,
-                        roomForHint = roomForHint,
+                        ctrlHeld = pane.ctrlHeld,
                         hasText = pane.composer.text.isNotBlank(),
-                        onAttach = ::attach,
-                        onChoose = { model.chosen = it },
+                        onAdd = { ui.open(Surface.ComposerMenu(paneIndex)) },
+                        onChoose = { pane.delivery = it },
                         onStop = { client.perform(StopChat(env.newId(), pane.chatId)) },
                         onSend = {
                             send(view.primary)
@@ -335,15 +374,11 @@ fun Composer(node: NodeState, chat: ChatState, pane: PaneModel, paneIndex: Int, 
                         },
                     )
                 }
-                if (model.dropping) DropZone(paneIndex, shape, Modifier.matchParentSize())
             }
             Box(Modifier.padding(top = MikeDimens.space8, start = MikeDimens.space4, end = MikeDimens.space4)) { chips() }
         }
     }
 }
-
-/** The narrowest composer that shows the `Ctrl Enter` hint; narrower, the note beside the switch keeps the room. */
-private val HINT_FROM = MikeDimens.messageColumnMax - MikeDimens.messageColumnPadding * 2 - MikeDimens.space56 * 2
 
 /** The row under the field (mockup `.cbar`): `+`, the switch and its note, why sending is off, the hint, Stop, the primary button. */
 @Composable
@@ -353,8 +388,8 @@ private fun ComposerBar(
     paneIndex: Int,
     ui: AppState,
     hasText: Boolean,
-    roomForHint: Boolean,
-    onAttach: () -> Unit,
+    ctrlHeld: Boolean,
+    onAdd: () -> Unit,
     onChoose: (Delivery) -> Unit,
     onStop: () -> Unit,
     onSend: () -> Unit,
@@ -376,12 +411,26 @@ private fun ComposerBar(
         horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8),
     ) {
         IconButton(
-            MikeIcons.add, strings.composer.attachFiles, onClick = onAttach,
-            modifier = Modifier.testTag(ComposerTags.attach(paneIndex)),
-            key = keys.chord(Command.ATTACH_FILES).text.replace('+', ' '),
+            MikeIcons.add, strings.composer.addFilesOrText, onClick = onAdd,
+            modifier = Modifier.overlayAnchor(ComposerTags.attach(paneIndex)),
         )
         if (view.switch) DeliverySwitch(view, chat.queued.size, note, paneIndex, onChoose)
-        if (note != null) {
+        val other = view.other
+        if (other != null && hasText && ctrlHeld && blocked == null) {
+            // While Ctrl is held the note says what Ctrl+Enter does instead (DESIGN §5.2); in a
+            // narrow composer it is shortened with `…`, never hidden.
+            Row(
+                Modifier.weight(1f).testTag(ComposerTags.hint(paneIndex)),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(MikeDimens.space4),
+            ) {
+                KeyCap(if (ctrlSends) OTHER_WITH_CTRL_SENDING else keys.chord(Command.SEND_OTHER).text.replace('+', ' '))
+                Text(
+                    if (other == Delivery.QUEUE) strings.composer.queueInstead else strings.composer.steerInstead,
+                    style = MikeType.caption, color = colors.text3, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        } else if (note != null) {
             Text(
                 note, style = MikeType.caption, color = colors.text3, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).testTag(ComposerTags.note(paneIndex)),
@@ -395,20 +444,6 @@ private fun ComposerBar(
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false).testTag(ComposerTags.blocked(paneIndex)),
             )
-        }
-        val other = view.other
-        if (other != null && hasText && roomForHint && !ctrlSends && blocked == null) {
-            Row(
-                Modifier.testTag(ComposerTags.hint(paneIndex)),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(MikeDimens.space4),
-            ) {
-                KeyCap(keys.chord(Command.SEND_OTHER).text.replace('+', ' '))
-                Text(
-                    if (other == Delivery.QUEUE) strings.composer.queueInstead else strings.composer.steerInstead,
-                    style = MikeType.caption, color = colors.text3, maxLines = 1,
-                )
-            }
         }
         val stopping = view.forced == DeliveryForce.STOPPING
         if (composer.canStop || stopping) {
@@ -444,14 +479,20 @@ fun blockedText(blocked: ComposerBlock, strings: ComposerStrings): String = when
 private val ComposerBlock.urgent: Boolean
     get() = this == ComposerBlock.NO_ENGINE_READY || this == ComposerBlock.HOME_NOT_REACHABLE || this == ComposerBlock.FOLDER_MISSING
 
-/** The drop zone (DESIGN §4.2): the composer's box outlined in `accent` on `field`, with `Drop to attach to this chat`. */
+/**
+ * The drop zone (DESIGN §4.2, §5.8): over the whole pane while files are dragged over it, outlined
+ * in `accent` on a `tint` wash, with `Drop to attach to this chat`. The shell draws it over the
+ * pane at [paneIndex] (task W, B3).
+ */
 @Composable
-private fun DropZone(paneIndex: Int, shape: RoundedCornerShape, modifier: Modifier) {
+fun PaneDropZone(paneIndex: Int, modifier: Modifier = Modifier) {
     val colors = LocalMikeColors.current
+    val shape = RoundedCornerShape(MikeDimens.radius12)
     Row(
         modifier
             .testTag(ComposerTags.dropZone(paneIndex))
-            .background(colors.field, shape)
+            .padding(MikeDimens.space8)
+            .background(colors.canvas.copy(alpha = DROP_VEIL), shape)
             .background(colors.tint, shape)
             .border(MikeDimens.focusRing, colors.accent, shape),
         verticalAlignment = Alignment.CenterVertically,
@@ -461,6 +502,12 @@ private fun DropZone(paneIndex: Int, shape: RoundedCornerShape, modifier: Modifi
         Text(LocalStrings.current.composer.dropToAttach, style = MikeType.label, color = colors.accent, maxLines = 1)
     }
 }
+
+/** How much of the pane shows through its drop zone. */
+private const val DROP_VEIL = 0.85f
+
+/** The hint's key with "send with Ctrl+Enter" on: the other choice moves to Ctrl+Shift+Enter. */
+private const val OTHER_WITH_CTRL_SENDING = "Ctrl Shift Enter"
 
 /** This node reaches [by] past its start edge (mockup `.cbar`, `margin-inline-start: -6px`), in either direction. */
 private fun Modifier.overhangStart(by: Dp): Modifier = layout { measurable, constraints ->

@@ -34,6 +34,13 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.DpRect
 import dev.androidagent.desktop.app.AppActions
+import dev.androidagent.desktop.app.Screen
+import dev.androidagent.desktop.attention.PAUSE_MILLIS
+import dev.androidagent.desktop.attention.TrayAction
+import dev.androidagent.desktop.attention.TrayActions
+import dev.androidagent.desktop.attention.TrayItem
+import dev.androidagent.desktop.attention.TrayModel
+import dev.androidagent.desktop.attention.closedToTray
 import dev.androidagent.desktop.app.ShellTags
 import dev.androidagent.desktop.app.Surface
 import dev.androidagent.desktop.components.ComponentTags
@@ -42,15 +49,29 @@ import dev.androidagent.desktop.components.isFocused
 import dev.androidagent.desktop.composer.ComposerTags
 import dev.androidagent.desktop.dock.DockCardKeys
 import dev.androidagent.desktop.dock.DockTags
+import dev.androidagent.desktop.firstrun.FirstRunStep
 import dev.androidagent.desktop.firstrun.FirstRunTags
+import dev.androidagent.desktop.list.ListTags
+import dev.androidagent.desktop.overlays.OverlaysTags
 import dev.androidagent.desktop.messages.MessagesTags
 import dev.androidagent.desktop.side.SideTags
 import dev.androidagent.desktop.status.StatusTags
 import dev.androidagent.desktop.testing.AppTest
 import dev.androidagent.desktop.testing.appTest
 import dev.androidagent.desktop.testing.lastSent
+import dev.androidagent.desktop.text.Language
+import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.desktop.theme.MikeMotion
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.text.input.TextFieldValue
 import dev.androidagent.node.ApprovalCard
+import dev.androidagent.node.ChatMessageView
+import dev.androidagent.node.Delivery
+import dev.androidagent.node.MessageRole
+import dev.androidagent.node.SaveDraft
+import dev.androidagent.node.StageFiles
+import dev.androidagent.node.Submit
 import dev.androidagent.node.ChatStatus
 import dev.androidagent.node.CloseBlankChat
 import dev.androidagent.node.CreateChat
@@ -189,6 +210,8 @@ class WiringTest {
         advance(MikeMotion.menuOut.toLong())
         // The terms accepted: the shell is drawn by the app's own theme, now right to left.
         node.setState { it.copy(consent = it.consent.copy(accepted = true, acceptedAt = SampleNodes.NOW, textVersion = 1)) }
+        // First run stays on the screen until it is left (B7); leave it as `Skip for now` does.
+        ui.screen = Screen.Main
         advance(0)
         assertEquals("the list is on the right", 1440f, bounds(ShellTags.list).right.value, 1f)
     }
@@ -296,5 +319,156 @@ class WiringTest {
         advance(0)
         key(Key.A, ctrl = true, shift = true)
         assertEquals(last, ui.focused?.chatId)
+    }
+
+    // ---- Tier B ----
+
+    private fun AppTest.typeInField(text: String, pane: Int = 0) {
+        if (!focused(ComposerTags.field(pane))) {
+            compose.onNodeWithTag(ComposerTags.field(pane)).performClick()
+            advance(0)
+        }
+        compose.onNodeWithTag(ComposerTags.field(pane)).performTextInput(text)
+        advance(0)
+    }
+
+    @Test
+    fun `B1 the plus button opens Attach files and Paste from clipboard`() = appTest(busy) {
+        platform.files = listOf("C:\\Users\\me\\notes.txt")
+        platform.clipboard = "from the clipboard"
+        open(SampleIds.IDLE)
+        compose.onNodeWithTag(ComposerTags.attach(0)).performClick()
+        advance(0)
+        assertTrue("the + menu", exists(ComposerTags.attachMenu(0)))
+        assertTrue("nothing is attached by the + itself", sent().none { it is StageFiles })
+        compose.onNodeWithTag(ComponentTags.menuItem(0, ComposerTags.attachMenu(0))).performClick()
+        advance(MikeMotion.menuOut.toLong())
+        assertEquals(platform.files, lastSent<StageFiles>().paths)
+        compose.onNodeWithTag(ComposerTags.attach(0)).performClick()
+        advance(0)
+        compose.onNodeWithTag(ComponentTags.menuItem(1, ComposerTags.attachMenu(0))).performClick()
+        advance(MikeMotion.menuOut.toLong())
+        assertEquals("from the clipboard", ui.panes[0].composer.text)
+    }
+
+    @Test
+    fun `B1 the Ctrl+Enter hint shows only while Ctrl is held, and in a narrow window too`() = appTest(busy, widthPx = 640) {
+        open(SampleIds.WORKING)
+        typeInField("then this")
+        assertFalse("not while Ctrl is up", exists(ComposerTags.hint(0)))
+        compose.onNodeWithTag(ComposerTags.field(0)).performKeyInput { keyDown(Key.CtrlLeft) }
+        advance(0)
+        assertTrue("Ctrl held: the note says what Ctrl+Enter does instead", exists(ComposerTags.hint(0)))
+        compose.onNodeWithTag(ComposerTags.field(0)).performKeyInput { keyUp(Key.CtrlLeft) }
+        advance(0)
+        assertFalse(exists(ComposerTags.hint(0)))
+    }
+
+    @Test
+    fun `B1 with Ctrl+Enter sending, Ctrl+Shift+Enter sends the other choice`() =
+        appTest(busy, prefs = dev.androidagent.desktop.env.UiPrefs(sendWithCtrlEnter = true)) {
+            open(SampleIds.WORKING)
+            typeInField("queue this one")
+            compose.onNodeWithTag(ComposerTags.field(0)).performKeyInput {
+                withKeyDown(Key.CtrlLeft) { withKeyDown(Key.ShiftLeft) { pressKey(Key.Enter) } }
+            }
+            advance(0)
+            assertEquals("queue this one", lastSent<Submit>().text)
+            assertEquals("Steer is the switch's choice; the other one is Queue", Delivery.QUEUE, lastSent<Submit>().delivery)
+        }
+
+    @Test
+    fun `B4 a write to the composer by another group is saved, and an older save never overtakes it`() = appTest(busy) {
+        open(SampleIds.IDLE)
+        typeInField("typed")
+        advance(50)
+        // Another group writes the field (the chips, Quote in reply) inside the composer's 150 ms wait.
+        ui.panes[0].composer = TextFieldValue("written elsewhere")
+        advance(500)
+        assertEquals(listOf("written elsewhere"), sent().filterIsInstance<SaveDraft>().map { it.text })
+    }
+
+    @Test
+    fun `B5 a message's hover bar does not cover the message above it`() = appTest(busy) {
+        node.setChat(SampleIds.IDLE) { chat ->
+            chat.copy(
+                messages = listOf(
+                    ChatMessageView(id = "m1", role = MessageRole.USER, text = "first", createdAt = 0),
+                    ChatMessageView(id = "m2", role = MessageRole.ASSISTANT, text = "second", createdAt = 1),
+                ),
+            )
+        }
+        open(SampleIds.IDLE)
+        compose.onNodeWithTag(MessagesTags.bubble("m1")).performMouseInput { moveTo(center) }
+        advance(0)
+        compose.onNodeWithTag(MessagesTags.actions("m2"), useUnmergedTree = true).assertDoesNotExist()
+        // The reply under the user's message: its bar stays below the bubble above.
+        compose.onAllNodesWithTag(MessagesTags.row("m2"), useUnmergedTree = true).onFirst().performMouseInput { moveTo(center) }
+        advance(0)
+        val bar = bounds(MessagesTags.actions("m2"))
+        val above = bounds(MessagesTags.bubble("m1"))
+        assertTrue("bar $bar, bubble above $above", bar.top.value >= above.bottom.value - 0.5f)
+    }
+
+    @Test
+    fun `B9 the palette shows and hides the list and moves to the next region`() = appTest(busy) {
+        open(SampleIds.IDLE)
+        key(Key.K, ctrl = true)
+        compose.onNodeWithTag(OverlaysTags.paletteInput).performTextInput("> chat list")
+        advance(0)
+        compose.onNodeWithTag(OverlaysTags.paletteInput).performKeyInput { pressKey(Key.Enter) }
+        advance(MikeMotion.menuOut.toLong())
+        assertFalse("hidden through the shell's own router", ui.listVisible)
+        ui.listVisible = true
+        advance(0)
+        key(Key.K, ctrl = true)
+        compose.onNodeWithTag(OverlaysTags.paletteInput).performTextInput("> next region")
+        advance(0)
+        compose.onNodeWithTag(OverlaysTags.paletteInput).performKeyInput { pressKey(Key.Enter) }
+        advance(MikeMotion.menuOut.toLong())
+        assertTrue("the next region after the pane: the list (F6 wraps)", focused(ShellTags.list))
+    }
+
+    @Test
+    fun `B3 files dragged over a pane show the drop zone over the whole pane`() = appTest(busy) {
+        open(SampleIds.IDLE)
+        ui.panes[0].dropping = true
+        advance(0)
+        val zone = bounds(ComposerTags.dropZone(0))
+        val pane = bounds(ShellTags.pane(0))
+        assertEquals(pane.top.value, zone.top.value, 1f)
+        assertEquals(pane.bottom.value, zone.bottom.value, 1f)
+        assertEquals(pane.left.value, zone.left.value, 1f)
+    }
+
+    @Test
+    fun `B6 the projects chip opens the projects menu, a surface of its own`() = appTest(busy) {
+        compose.onNodeWithTag(ListTags.filterProjects).performClick()
+        advance(0)
+        assertEquals(Surface.ProjectsMenu, ui.surface)
+        assertTrue(exists(ListTags.projectsMenu))
+    }
+
+    @Test
+    fun `B7 a node whose terms are not accepted shows first run from its first step`() = appTest({ SampleNodes.firstRun() }) {
+        assertEquals(Screen.FirstRun(FirstRunStep.WELCOME), ui.screen)
+        assertTrue(exists(FirstRunTags.welcome))
+    }
+
+    @Test
+    fun `B8 the tray pauses notifications for an hour, and the close-to-tray notice is kept as shown`() = appTest(busy) {
+        val words = MikeStrings.of(Language.ENGLISH)
+        fun items() = TrayModel(node.state.value, words, SampleNodes.NOW, ui.prefs.notifications).items.filterIsInstance<TrayItem.Action>()
+        val pause = items().single { it.action == TrayAction.PAUSE_NOTIFICATIONS }
+        assertEquals("Pause notifications for 1 hour", pause.label)
+        TrayActions(ui, { SampleNodes.NOW }, showWindow = {}, quit = {}).run(pause, node.state.value)
+        assertEquals(SampleNodes.NOW + PAUSE_MILLIS, ui.prefs.notifications.pausedUntil)
+        val resume = items().single { it.action == TrayAction.RESUME_NOTIFICATIONS }
+        TrayActions(ui, { SampleNodes.NOW }, showWindow = {}, quit = {}).run(resume, node.state.value)
+        assertNull(ui.prefs.notifications.pausedUntil)
+
+        assertNotNull(closedToTray(ui, words))
+        assertNull("once", closedToTray(ui, words))
+        assertTrue("kept with the preferences", ui.toPrefs().trayNoticeShown)
     }
 }

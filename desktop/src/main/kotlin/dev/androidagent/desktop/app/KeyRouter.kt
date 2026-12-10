@@ -25,6 +25,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -38,6 +39,13 @@ import dev.androidagent.node.ChatStatus
 import dev.androidagent.node.NodePhase
 import dev.androidagent.node.NodeState
 import kotlin.math.roundToInt
+
+/**
+ * The shell's own [KeyRouter], with the live layout and the regions' focus, for a group that runs
+ * a command as if its key were pressed (the palette: Show or hide the chat list, Next region).
+ * Null outside [MikeApp].
+ */
+val LocalKeyRouter = staticCompositionLocalOf<KeyRouter?> { null }
 
 /** A region of the window that F6 moves between (DESIGN §6). */
 sealed interface Region {
@@ -191,7 +199,7 @@ class KeyRouter(private val client: NodeClient, private val ui: AppState, privat
 
     private fun mainReachable(): Boolean {
         val node = client.state.value
-        return node.phase == NodePhase.READY && node.consent.accepted && ui.screen != Screen.FirstRun
+        return node.phase == NodePhase.READY && node.consent.accepted && ui.screen !is Screen.FirstRun
     }
 
     private fun open(chatId: String) {
@@ -224,7 +232,9 @@ class KeyRouter(private val client: NodeClient, private val ui: AppState, privat
         if (order.isEmpty()) return
         val at = order.indexOf(focus.current)
         val next = if (at < 0) (if (by > 0) 0 else order.size - 1) else (at + by).mod(order.size)
+        // Now, and again through the shell once a closing surface (the palette) gave its focus back.
         focus.focus(order[next])
+        focus.pending = order[next]
     }
 
     private companion object {

@@ -67,8 +67,11 @@ class TrayModelTest {
         fun actions(model: TrayModel) = model.items.filterIsInstance<TrayItem.Action>().map { it.action }
         assertTrue(TrayAction.STOP_ALL in actions(TrayModel(busy, en)))
         val quiet = node(chat("a", ChatStatus.NEEDS_APPROVAL), chat("i"))
-        assertEquals(listOf(TrayAction.OPEN, TrayAction.NEW_CHAT, TrayAction.SETTINGS, TrayAction.QUIT), actions(TrayModel(quiet, en)))
-        assertEquals(listOf(TrayAction.OPEN, TrayAction.NEW_CHAT, TrayAction.STOP_ALL, TrayAction.SETTINGS, TrayAction.QUIT), actions(TrayModel(busy, en)))
+        assertEquals(listOf(TrayAction.OPEN, TrayAction.NEW_CHAT, TrayAction.PAUSE_NOTIFICATIONS, TrayAction.SETTINGS, TrayAction.QUIT), actions(TrayModel(quiet, en)))
+        assertEquals(
+            listOf(TrayAction.OPEN, TrayAction.NEW_CHAT, TrayAction.STOP_ALL, TrayAction.PAUSE_NOTIFICATIONS, TrayAction.SETTINGS, TrayAction.QUIT),
+            actions(TrayModel(busy, en)),
+        )
         // A helper that works is something Stop all stops, though the counts leave it out.
         val helper = TrayModel(node(chat("p"), chat("h", ChatStatus.WORKING, parent = "p")), en)
         assertEquals(0, helper.working)
@@ -94,11 +97,11 @@ class TrayModelTest {
             }
         }
         assertEquals(
-            listOf("Open Mike", "---", "# Needs you", "chat:a", "chat:q", "# Working · 3", "---", "New chat", "Stop all…", "Settings", "Quit Mike"),
+            listOf("Open Mike", "---", "# Needs you", "chat:a", "chat:q", "# Working · 3", "---", "New chat", "Stop all…", "Pause notifications for 1 hour", "Settings", "Quit Mike"),
             labels,
         )
         val empty = TrayModel(node(), en).items.map { (it as? TrayItem.Action)?.label ?: it.toString() }
-        assertEquals(listOf("Open Mike", "Separator", "New chat", "Settings", "Quit Mike"), empty)
+        assertEquals(listOf("Open Mike", "Separator", "New chat", "Pause notifications for 1 hour", "Settings", "Quit Mike"), empty)
     }
 
     @Test

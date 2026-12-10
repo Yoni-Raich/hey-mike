@@ -55,8 +55,7 @@ internal fun AppTest.bounds(tag: String): DpRect = compose.onNodeWithTag(tag, us
 /** The node's consent is accepted and the window shows the engines step, with [change] applied to the node first. */
 internal fun AppTest.onEngines(change: (NodeState) -> NodeState = { it }) {
     node.setState { change(it).copy(consent = Consent(accepted = true, acceptedAt = SampleNodes.NOW, textVersion = 1)) }
-    ui.screen = Screen.FirstRun
-    ui.firstRunScreen.step = FirstRunStep.ENGINES
+    ui.screen = Screen.FirstRun(FirstRunStep.ENGINES)
     advance(0)
     shows(FirstRunTags.engines)
 }
@@ -64,8 +63,7 @@ internal fun AppTest.onEngines(change: (NodeState) -> NodeState = { it }) {
 /** The node's consent is accepted and the window shows the place step. */
 internal fun AppTest.onPlace(change: (NodeState) -> NodeState = { it }) {
     node.setState { change(it).copy(consent = Consent(accepted = true, acceptedAt = SampleNodes.NOW, textVersion = 1)) }
-    ui.screen = Screen.FirstRun
-    ui.firstRunScreen.step = FirstRunStep.PLACE
+    ui.screen = Screen.FirstRun(FirstRunStep.PLACE)
     advance(0)
     shows(FirstRunTags.place)
 }

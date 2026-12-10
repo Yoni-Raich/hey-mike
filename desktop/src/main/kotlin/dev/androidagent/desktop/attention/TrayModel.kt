@@ -20,14 +20,16 @@
 
 package dev.androidagent.desktop.attention
 
+import dev.androidagent.desktop.app.AppState
 import dev.androidagent.desktop.env.Notification
+import dev.androidagent.desktop.env.NotificationPrefs
 import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.node.ChatStatus
 import dev.androidagent.node.ChatSummary
 import dev.androidagent.node.NodeState
 
 /** What a tray menu item does. Plan 2E draws the menu; [TrayActions] runs an item in the window. */
-enum class TrayAction { OPEN, NEW_CHAT, STOP_ALL, SETTINGS, QUIT }
+enum class TrayAction { OPEN, NEW_CHAT, STOP_ALL, PAUSE_NOTIFICATIONS, RESUME_NOTIFICATIONS, SETTINGS, QUIT }
 
 /** One line of the tray menu. Every label is final text for the system: one line, in the interface's direction. */
 sealed interface TrayItem {
@@ -52,12 +54,11 @@ sealed interface TrayItem {
  * - [tooltip]: `Mike`, `Mike — 2 need you`, `Mike — 3 working`, `Mike — 2 need you · 3 working`.
  * - [items]: `Open Mike`; the chats that need the user, oldest request first (`statusSince`),
  *   under `Needs you`; `Working · 3` when chats work; `New chat`; `Stop all…` only when
- *   something works (a helper too) (it opens the confirmation in the window); `Settings`; `Quit Mike`.
- *
- * `Pause notifications for 1 hour` of the design is not here: nothing holds a pause yet (see the
- * task report).
+ *   something works (a helper too) (it opens the confirmation in the window); `Pause
+ *   notifications for 1 hour`, or `Resume notifications` while [notifications] are paused at
+ *   [now]; `Settings`; `Quit Mike`.
  */
-class TrayModel(node: NodeState, strings: MikeStrings) {
+class TrayModel(node: NodeState, strings: MikeStrings, now: Long = 0L, notifications: NotificationPrefs = NotificationPrefs()) {
     val needYou: Int = needYouCount(node)
     val working: Int = workingCount(node)
 
@@ -90,6 +91,11 @@ class TrayModel(node: NodeState, strings: MikeStrings) {
         add(TrayItem.Action(TrayAction.NEW_CHAT, line(core.newChat)))
         // Any run, a helper's too: Stop all stops them all.
         if (node.chats.any { it.inProgress }) add(TrayItem.Action(TrayAction.STOP_ALL, line(core.stopAll + "…")))
+        if (notifications.paused(now)) {
+            add(TrayItem.Action(TrayAction.RESUME_NOTIFICATIONS, line(words.resumeNotifications)))
+        } else {
+            add(TrayItem.Action(TrayAction.PAUSE_NOTIFICATIONS, line(words.pauseNotifications)))
+        }
         add(TrayItem.Action(TrayAction.SETTINGS, line(core.settings)))
         add(TrayItem.Action(TrayAction.QUIT, line(words.quitMike)))
     }
@@ -116,8 +122,8 @@ class TrayModel(node: NodeState, strings: MikeStrings) {
 
 /**
  * The notice the first time the window closes to the tray (DESIGN §7: `Mike is still running in
- * the tray`). The "shown once" preference is [shown]: plan 2E keeps it with the other
- * preferences (see the task report) and passes it in; [closedToTray] sets it.
+ * the tray`). The "shown once" preference is [shown]; [closedToTray] sets it. The window keeps
+ * it in the preferences with [closedToTray] of an `AppState` (`UiPrefs.trayNoticeShown`).
  */
 class TrayNotice(private val strings: MikeStrings, shown: Boolean = false) {
     /** The notice has been shown; keep it across starts. */
@@ -133,4 +139,14 @@ class TrayNotice(private val strings: MikeStrings, shown: Boolean = false) {
         // The system already names the app above the title; the sentence is the whole notice.
         return Notification(null, OsText.line(strings.attention.stillRunningInTray, strings), "")
     }
+}
+
+/**
+ * The window closed to the tray: the notice the first time ever, kept in the preferences
+ * (`UiPrefs.trayNoticeShown`, which the window saves), null every time after. UI thread only.
+ */
+fun closedToTray(ui: AppState, strings: MikeStrings): Notification? {
+    if (ui.prefs.trayNoticeShown) return null
+    ui.prefs = ui.prefs.copy(trayNoticeShown = true)
+    return TrayNotice(strings).closedToTray()
 }

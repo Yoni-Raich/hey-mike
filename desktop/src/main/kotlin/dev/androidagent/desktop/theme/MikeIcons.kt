@@ -37,6 +37,7 @@ import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Create
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
@@ -113,6 +114,7 @@ object MikeIcons {
     val edit: ImageVector = Icons.Outlined.Edit
     val delete: ImageVector = Icons.Outlined.Delete
     val copy: ImageVector = Icons.Outlined.ContentCopy
+    val paste: ImageVector = Icons.Outlined.ContentPaste
     /** Not mirrored: the mockups draw it the same way in both directions. */
     @Suppress("DEPRECATION") // Material deprecates it for the mirrored twin, which flips.
     val openExternal: ImageVector = Icons.Outlined.OpenInNew

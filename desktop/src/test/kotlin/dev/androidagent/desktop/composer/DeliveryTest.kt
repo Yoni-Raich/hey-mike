@@ -32,6 +32,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import dev.androidagent.desktop.testing.AppTest
 import dev.androidagent.desktop.testing.appTest
 import dev.androidagent.desktop.testing.lastSent
@@ -98,7 +99,12 @@ class DeliveryTest {
     fun `Ctrl+Enter sends the other choice once and the switch stays`() = appTest(busy) {
         open(SampleIds.WORKING)
         type("once queued")
+        // The hint shows while Ctrl is held (task W, B1).
+        field().performKeyInput { keyDown(Key.CtrlLeft) }
+        advance(0)
         node(ComposerTags.hint(0)).assertExists()
+        field().performKeyInput { keyUp(Key.CtrlLeft) }
+        advance(0)
         press(Key.Enter, ctrl = true)
         advance(0)
         assertEquals(Delivery.QUEUE, lastSent<Submit>().delivery)
@@ -192,10 +198,10 @@ class DeliveryTest {
         open(SampleIds.WORKING)
         node(ComposerTags.queue(0)).performClick()
         advance(0)
-        assertEquals(Delivery.QUEUE, composerModel(ui.panes[0]).chosen)
+        assertEquals(Delivery.QUEUE, ui.panes[0].delivery)
         node.setChat(SampleIds.WORKING) { it.copy(composer = ComposerState()) }
         advance(0)
-        assertNull(composerModel(ui.panes[0]).chosen)
+        assertNull(ui.panes[0].delivery)
     }
 
     @Test

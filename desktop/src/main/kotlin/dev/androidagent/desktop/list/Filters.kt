@@ -29,7 +29,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import dev.androidagent.desktop.app.AppState
-import dev.androidagent.desktop.app.DialogKind
 import dev.androidagent.desktop.app.Surface
 import dev.androidagent.desktop.components.Chip
 import dev.androidagent.desktop.components.ChipStyle
@@ -44,13 +43,6 @@ import dev.androidagent.desktop.theme.MikeDimens
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.node.ChatSummary
-
-/**
- * The projects menu under the `Projects ▾` chip: one entry per folder with its count, and
- * `General chats`. A menu, opened as a dialog kind of this group because `Surface` is sealed in
- * the shell's file; [ListSurfaces] draws it beside its chip, as a menu.
- */
-data object ProjectsMenu : DialogKind
 
 /**
  * The filter chips under the search button (DESIGN §4.1, mockup 04): `All`, `Projects ▾` (or the
@@ -77,9 +69,9 @@ internal fun FilterChips(ui: AppState, modifier: Modifier = Modifier) {
         val project = filter as? ListFilter.Project
         Chip(
             project?.let { projectName(it, strings) } ?: strings.list.projects,
-            onClick = { ui.open(Surface.Dialog(ProjectsMenu)) },
+            onClick = { ui.open(Surface.ProjectsMenu) },
             modifier = Modifier.overlayAnchor(ListTags.filterProjects),
-            selected = project != null || (ui.surface as? Surface.Dialog)?.kind == ProjectsMenu,
+            selected = project != null || ui.surface == Surface.ProjectsMenu,
             trailing = MikeIcons.expand,
             style = ChipStyle.FILTER,
         )

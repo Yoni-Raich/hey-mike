@@ -51,12 +51,14 @@ import dev.androidagent.node.NodeState
 /**
  * First run (DESIGN §4.5), the whole window while `node.consent.accepted` is false; nothing of
  * the shell is behind it. Four steps, one centred column each, with the step line and Back:
- * [Welcome], [Consent], [Engines], [FirstPlaceStep]. The step shown is `ui.firstRunScreen.step`.
+ * [Welcome], [Consent], [Engines], [FirstPlaceStep]. The step shown is the screen's,
+ * `Screen.FirstRun(step)` (also `ui.firstRunScreen.step`).
  *
  * - The texts follow the language of the preferences at once, so the welcome step's language
  *   menu changes the step under it in the same frame, whatever language the caller gave.
- * - From `I agree` on, the window stays here (`Screen.FirstRun`) until the place step is done or
- *   skipped; before it, `ui.screen` is not touched, and the consent alone keeps first run up.
+ * - A node whose terms are not accepted shows first run from its first step (`Screen.FirstRun()`,
+ *   set by `MikeApp`); after `I agree` the window stays here until the place step is done or
+ *   skipped.
  * - If the consent is withdrawn elsewhere while a later step shows, the consent step comes back.
  */
 @Composable

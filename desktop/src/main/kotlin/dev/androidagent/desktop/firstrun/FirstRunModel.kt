@@ -49,13 +49,17 @@ sealed interface FirstPlace {
  * the language menu, the pasted sign-in code, the place chosen, and what is on its way to the
  * node. A picture or a test sets it before the first frame; change it on the UI thread.
  *
- * It belongs to one [AppState] ([firstRunScreen]): this group may not add fields to `AppState`
- * (whose `Screen.FirstRun` holds no step), so it hangs them on it here. "Wanted in shared code"
- * of task B10 asks to move them into `AppState` as `Screen.FirstRun(step)` and a model beside it.
+ * It belongs to one [AppState] ([firstRunScreen]). The step is the screen's own,
+ * `Screen.FirstRun(step)` (task W, B7): [step] reads and writes it.
  */
 @Stable
-class FirstRunScreen internal constructor() {
-    var step: FirstRunStep by mutableStateOf(FirstRunStep.WELCOME)
+class FirstRunScreen internal constructor(private val ui: AppState) {
+    /** The step shown: `ui.screen`'s when it is first run, else the first one. Setting it shows first run on that step. */
+    var step: FirstRunStep
+        get() = (ui.screen as? Screen.FirstRun)?.step ?: FirstRunStep.WELCOME
+        set(value) {
+            ui.screen = Screen.FirstRun(value)
+        }
 
     /** The three statements of the consent step, ticked or not. They survive Back. */
     val ticks: SnapshotStateList<Boolean> = mutableStateListOf(false, false, false)
@@ -90,9 +94,8 @@ class FirstRunScreen internal constructor() {
     /** The node's message for a refused `CreateChat`. */
     var placeRefusal: String? by mutableStateOf(null)
 
-    /** Back to the start, for a first run shown again later. */
+    /** Back to the start, for a first run shown again later. The step goes with the screen. */
     internal fun reset() {
-        step = FirstRunStep.WELCOME
         for (i in ticks.indices) ticks[i] = false
         languageMenuOpen = false
         consentSending = false
@@ -111,7 +114,7 @@ private val screens = WeakHashMap<AppState, FirstRunScreen>()
 
 /** First run's own screen state of this window. */
 val AppState.firstRunScreen: FirstRunScreen
-    get() = synchronized(screens) { screens.getOrPut(this) { FirstRunScreen() } }
+    get() = synchronized(screens) { screens.getOrPut(this) { FirstRunScreen(this) } }
 
 /** The engines first run offers, in the order of their cards (ruling 12). */
 val firstRunEngines: List<Engine> = listOf(Engine.CODEX, Engine.CLAUDE)
@@ -130,11 +133,11 @@ internal const val RECENT_FOLDERS = 5
 fun defaultPlace(node: NodeState): FirstPlace =
     node.recentFolders.maxByOrNull { it.lastUsedAt }?.let { FirstPlace.Folder(it.path) } ?: FirstPlace.General
 
-/** End first run: the window shows the chats. The screen state starts afresh for a later first run. */
 /** First run is what the window shows: the node's terms are not accepted, or the screen is first run (`MikeApp`). */
 internal fun firstRunShown(client: NodeClient, ui: AppState): Boolean =
     !client.state.value.consent.accepted || ui.screen is Screen.FirstRun
 
+/** End first run: the window shows the chats. The screen state starts afresh for a later first run. */
 internal fun leaveFirstRun(ui: AppState) {
     ui.screen = Screen.Main
     ui.firstRunScreen.reset()

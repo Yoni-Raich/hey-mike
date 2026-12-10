@@ -49,6 +49,12 @@ interface Platform {
      * one group and the clipboard is the operating system's.
      */
     fun copyText(text: String)
+
+    /**
+     * The text on the clipboard, or null when it holds none or cannot be read. The composer's
+     * `+` menu, `Paste from clipboard` (DESIGN §4.2), reads it; added by task W.
+     */
+    fun clipboardText(): String? = null
 }
 
 /**

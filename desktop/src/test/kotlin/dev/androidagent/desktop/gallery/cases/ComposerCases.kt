@@ -33,7 +33,6 @@ import dev.androidagent.desktop.app.RefusalNote
 import dev.androidagent.desktop.chips.ComposerChips
 import dev.androidagent.desktop.composer.Composer
 import dev.androidagent.desktop.composer.PASTE_FILE_NAME
-import dev.androidagent.desktop.composer.composerModel
 import dev.androidagent.desktop.gallery.CaseList
 import dev.androidagent.desktop.gallery.Frame
 import dev.androidagent.desktop.gallery.ScreenCase
@@ -127,18 +126,29 @@ object ComposerCases : CaseList {
             "running-steer", listOf("C02"),
             listOf(
                 "Running: placeholder gone (text typed); the switch [Steer | Queue · 1] on a bubble track, Steer chosen in primary.",
-                "The note `Joins the running turn` in text-3 after the switch; at the end `Ctrl Enter` Queue instead, Stop (outlined, square) and Steer (bolt) round buttons.",
+                "The note `Joins the running turn` in text-3 after the switch; at the end Stop (outlined, square) and Steer (bolt) round buttons.",
                 "Narrow: the note shortens with … before anything else moves.",
             ),
             SampleIds.WORKING,
         ) { text(ENGLISH) },
         part(
-            "running-queue", listOf("C02"),
-            listOf("Queue chosen: Queue · 1 in primary, the note `Runs after this turn`, the hint `Ctrl Enter` Steer instead; the primary button shows the list-plus icon (mirrored in Hebrew)."),
+            "running-ctrl-held", listOf("C02"),
+            listOf(
+                "Ctrl held while text is typed (DESIGN §5.2): in the note's place `Ctrl Enter` Queue instead, in text-3.",
+                "Narrow: the hint shortens with …, it is never hidden.",
+            ),
             SampleIds.WORKING,
         ) {
             text(ENGLISH)
-            composerModel(ui.panes[0]).chosen = Delivery.QUEUE
+            ui.panes[0].ctrlHeld = true
+        },
+        part(
+            "running-queue", listOf("C02"),
+            listOf("Queue chosen: Queue · 1 in primary, the note `Runs after this turn`; the primary button shows the list-plus icon (mirrored in Hebrew)."),
+            SampleIds.WORKING,
+        ) {
+            text(ENGLISH)
+            ui.panes[0].delivery = Delivery.QUEUE
         },
         part(
             "running-empty", listOf("C02"),
@@ -244,11 +254,14 @@ object ComposerCases : CaseList {
             }
             text("Look at these")
         },
-        part(
-            "drop-zone", listOf("C16", "L37"),
-            listOf("Files dragged over the composer: the box outlined 2 dp in accent on a tint wash, `Drop to attach to this chat` with the clip icon, centred."),
-            SampleIds.IDLE,
-        ) { composerModel(ui.panes[0]).dropping = true },
+        appCase(
+            "composer/drop-zone", listOf("C16", "L37"),
+            listOf("Files dragged over the pane (task W, B3): the whole pane outlined 2 dp in accent on a tint wash, `Drop to attach to this chat` with the clip icon, centred."),
+            arrange = {
+                ui.openChat(SampleIds.IDLE)
+                ui.panes[0].dropping = true
+            },
+        ),
         part(
             "refusal", listOf("C17"),
             listOf(

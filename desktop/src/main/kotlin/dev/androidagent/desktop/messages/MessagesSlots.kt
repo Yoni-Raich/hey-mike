@@ -293,7 +293,8 @@ private fun RowFrame(row: Row, gap: Dp, side: Dp, pane: PaneModel, actions: AppA
                 content()
             }
             if (shown) {
-                HoverActions(message, pane, actions, Modifier.align(Alignment.TopEnd).offset(y = -MikeDimens.space20))
+                // Raised into this row's own gap, never over the message above it (task W, B5).
+                HoverActions(message, pane, actions, Modifier.align(Alignment.TopEnd).offset(y = -gap))
             }
         }
     }

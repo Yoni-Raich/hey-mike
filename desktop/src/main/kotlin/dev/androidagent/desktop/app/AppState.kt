@@ -34,6 +34,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.input.TextFieldValue
 import dev.androidagent.desktop.components.ToastModel
 import dev.androidagent.desktop.env.UiPrefs
+import dev.androidagent.desktop.firstrun.FirstRunStep
+import dev.androidagent.node.Delivery
 import dev.androidagent.node.RefusalCode
 import dev.androidagent.node.SettingsPage
 import dev.androidagent.node.UiRequest
@@ -331,6 +333,15 @@ class PaneModel(val chatId: String) {
 
     /** When Esc was pressed once in an empty composer (`AppEnvironment.clock`); a second Esc soon after stops the chat. */
     var escArmedAt: Long? by mutableStateOf(null)
+
+    /** The Steer / Queue choice the user made in the composer; null follows the preference (DESIGN §5.2). */
+    var delivery: Delivery? by mutableStateOf(null)
+
+    /** Files are dragged over the pane: its drop zone shows (DESIGN §4.2, §5.8). */
+    var dropping: Boolean by mutableStateOf(false)
+
+    /** Ctrl is held while the composer's field has the focus: the note says what Ctrl+Enter does instead (DESIGN §5.2). */
+    var ctrlHeld: Boolean by mutableStateOf(false)
 }
 
 /** The find bar of a pane: what is searched, and which match is current (0 is the first). */
@@ -379,7 +390,11 @@ class SideModel(open: Boolean = false, width: Int = UiPrefs.DEFAULT_SIDE_WIDTH) 
 /** The page the window shows. */
 sealed interface Screen {
     data object Main : Screen
-    data object FirstRun : Screen
+    /**
+     * First run (DESIGN §4.5), on [step]. A node whose terms are not accepted shows it from its
+     * first step (`MikeApp`); from `I agree` on it stays until the place step is done or skipped.
+     */
+    data class FirstRun(val step: FirstRunStep = FirstRunStep.WELCOME) : Screen
     data class Settings(val page: SettingsSection = SettingsSection.GENERAL) : Screen
 }
 
@@ -429,6 +444,14 @@ sealed interface Surface {
     data class SlashMenu(override val pane: Int) : PaneSurface {
         override fun atPane(pane: Int) = copy(pane = pane)
     }
+
+    /** The composer's `+` menu: Attach files… and Paste from clipboard (DESIGN §4.2). */
+    data class ComposerMenu(override val pane: Int) : PaneSurface {
+        override fun atPane(pane: Int) = copy(pane = pane)
+    }
+
+    /** The list's projects filter, a menu under its chip. */
+    data object ProjectsMenu : Surface
 
     /** The usage popover of the list footer. */
     data object UsagePopover : Surface

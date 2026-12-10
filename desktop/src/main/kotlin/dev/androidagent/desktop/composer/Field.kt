@@ -21,23 +21,13 @@
 package dev.androidagent.desktop.composer
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.AbsoluteAlignment
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.style.TextOverflow
-import dev.androidagent.desktop.components.contentDirection
-import dev.androidagent.desktop.theme.LocalMikeColors
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -51,6 +41,7 @@ import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
+import dev.androidagent.desktop.components.MikeTextField
 import dev.androidagent.desktop.theme.MikeDimens
 import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.uilogic.containsRtl
@@ -59,9 +50,10 @@ import dev.androidagent.uilogic.containsRtl
 const val FIELD_MAX_LINES = 8
 
 /**
- * The composer's field (DESIGN §4.2): 15/24, from one line to [FIELD_MAX_LINES], then it
- * scrolls; no border, fill or focus ring of its own (the composer's box draws them). Its
- * direction follows its text, as `MikeTextField`'s does; in a right-to-left field, each line with no right-to-left letter is
+ * The composer's field (DESIGN §4.2): the shared [MikeTextField] with no border, fill or focus
+ * ring of its own (the composer's box draws them, its border turning `line-focus`), 15/24, from
+ * one line to [FIELD_MAX_LINES], then it scrolls. Its direction follows its text, as
+ * `MikeTextField`'s does; in a right-to-left field, each line with no right-to-left letter is
  * isolated left to right ([LineDirections]), so an English line keeps its order, as on the phone.
  * [onKey] sees each key before the field does; true takes it. [error] is said to a screen reader
  * (the composer draws it under the field).
@@ -78,47 +70,27 @@ internal fun ComposerField(
     onKey: (KeyEvent) -> Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalMikeColors.current
-    val style = MikeType.bodyLg
-    // No focus ring of its own: the composer's box shows the focus with its `line-focus` border (DESIGN §4.2).
-    BasicTextField(
+    MikeTextField(
         value = value,
         onValueChange = onValueChange,
+        placeholder = placeholder,
         modifier = modifier
             .fillMaxWidth()
             .testTag(ComposerTags.field(paneIndex))
             .focusRequester(focus)
-            .semantics {
-                contentDescription = placeholder
-                if (error != null) error(error)
-            }
+            .semantics { if (error != null) error(error) }
             .onPreviewKeyEvent { it.type == KeyEventType.KeyDown && onKey(it) },
-        textStyle = style.merge(contentDirection(value.text)).copy(color = colors.text),
-        cursorBrush = SolidColor(colors.text),
         singleLine = false,
         minLines = 1,
         maxLines = FIELD_MAX_LINES,
+        textStyle = MikeType.bodyLg,
+        minHeight = MikeDimens.space24,
+        contentPadding = PaddingValues(end = MikeDimens.space4 + MikeDimens.space2),
+        bordered = false,
+        fill = Color.Transparent,
         visualTransformation = LineDirections,
         interactionSource = source,
-        decorationBox = { inner ->
-            Box(
-                Modifier.fillMaxWidth().defaultMinSize(minHeight = MikeDimens.space24).padding(end = MikeDimens.space4 + MikeDimens.space2),
-                // The text is only as wide as itself: place it by its own direction, not the window's.
-                contentAlignment = when {
-                    value.text.isEmpty() -> Alignment.TopStart
-                    containsRtl(value.text) -> AbsoluteAlignment.TopRight
-                    else -> AbsoluteAlignment.TopLeft
-                },
-            ) {
-                if (value.text.isEmpty()) {
-                    Text(
-                        placeholder, style = style, color = colors.text3, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth().padding(start = MikeDimens.space2),
-                    )
-                }
-                inner()
-            }
-        },
+        focusRing = false,
     )
 }
 

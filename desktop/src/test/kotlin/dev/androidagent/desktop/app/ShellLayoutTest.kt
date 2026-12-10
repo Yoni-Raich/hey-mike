@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.DpRect
 import dev.androidagent.desktop.components.isFocused
 import dev.androidagent.desktop.composer.ComposerTags
 import dev.androidagent.desktop.env.UiPrefs
+import dev.androidagent.desktop.firstrun.FirstRunStep
 import dev.androidagent.desktop.firstrun.FirstRunTags
 import dev.androidagent.desktop.list.ListTags
 import dev.androidagent.desktop.messages.MessagesTags
@@ -331,7 +332,8 @@ class ShellLayoutTest {
             key(Key.Comma, ctrl = true)
             assertEquals(null, ui.surface)
             assertTrue(ui.listVisible)
-            assertEquals(Screen.Main, ui.screen)
+            // Task W, B7: a node whose terms are not accepted shows first run from its first step.
+            assertEquals(Screen.FirstRun(FirstRunStep.WELCOME), ui.screen)
             assertTrue(exists(FirstRunTags.firstRun))
         }
 

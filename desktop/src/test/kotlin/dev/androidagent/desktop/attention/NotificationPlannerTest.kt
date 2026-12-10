@@ -314,4 +314,16 @@ class NotificationPlannerTest {
         val mixed = NotificationPlanner(en).at(hebrew, hebrew.set("b", ChatStatus.STOP_UNCONFIRMED)).single()
         assertEquals("${RLM}Tel Aviv ל-בדיקה", mixed.title)
     }
+
+    @Test
+    fun `nothing is shown while notifications are paused, and what happened meanwhile is never shown later`() {
+        val paused = NotificationPrefs(pausedUntil = T0 + 60_000)
+        val after = before.set("a", ChatStatus.NEEDS_APPROVAL, detail = "git tag v0.9.0")
+        assertEquals(emptyList<Notification>(), planner.at(before, after, now = T0, prefs = paused))
+        // The pause has ended: the same state is no news.
+        assertEquals(emptyList<Notification>(), planner.at(after, after, now = T0 + 61_000, prefs = paused))
+        // A new event after the pause is shown.
+        val later = after.set("b", ChatStatus.NEEDS_ANSWER, "Which module?")
+        assertEquals(listOf("b"), planner.at(after, later, now = T0 + 62_000, prefs = paused).map { it.chatId })
+    }
 }

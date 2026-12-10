@@ -45,7 +45,9 @@ data class NotificationPlan(val show: List<Notification>, val clear: List<String
  *   its parent. A chat that is not in the state before is not an event: the first state is the
  *   starting point, not news.
  * - None for a chat that is visible while Mike is in front; none for a kind the user switched
- *   off ([NotificationPrefs]).
+ *   off ([NotificationPrefs]); none while notifications are paused (`NotificationPrefs.paused`,
+ *   the tray's `Pause notifications for 1 hour`): what happens then is noted, so it is cleared
+ *   as usual, but never shown, not even when the pause ends.
  * - Events of several chats within 5 s of the first become one notification about the app
  *   (`3 chats need you`, `chatId` null, its body the chats' titles), which takes the place of a
  *   single one shown earlier in those 5 s. Two events of one chat within 5 s: the later takes
@@ -96,7 +98,9 @@ class NotificationPlanner(private val strings: MikeStrings, private val zone: Zo
 
         val clear = mutableListOf<String>()
         val show = mutableListOf<Notification>()
-        if (events.isNotEmpty()) {
+        if (events.isNotEmpty() && prefs.paused(now)) {
+            for (event in events) noted[event.chat.id] = Noted(event.kind, event.key)
+        } else if (events.isNotEmpty()) {
             val start = windowStart
             if (start == null || now - start >= MERGE_MILLIS || now < start) {
                 windowStart = now

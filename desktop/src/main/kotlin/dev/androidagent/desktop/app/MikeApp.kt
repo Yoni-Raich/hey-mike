@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -75,31 +76,33 @@ fun MikeApp(client: NodeClient, ui: AppState, env: AppEnvironment, mode: ThemeMo
                 val router = remember(client, ui, env) { KeyRouter(client, ui, env) }
                 val regions = remember(router) { RegionFocus().also { router.regions = it } }
                 AppEffects(node, client, ui, env)
-                // The side group's keys and effects that work with none of its slots on the screen (B9).
-                if (node.phase == NodePhase.READY) SideEffects(client, ui, env)
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(LocalMikeColors.current.canvas)
-                        .onPreviewKeyEvent(router::handle)
-                        .onKeyEvent(router::handleUnhandled),
-                ) {
-                    val screen = ui.screen
-                    when {
-                        // Ruling 12: a node that is not ready is one state, with nothing of the shell.
-                        node.phase != NodePhase.READY -> NodePhaseScreen(node, client, ui, env)
-                        !node.consent.accepted || screen == Screen.FirstRun -> FirstRun(node, client, ui, env)
-                        screen is Screen.Settings -> SettingsScreen(node, screen.page, client, ui, env)
-                        else -> Shell(node, client, ui, env, router, regions, windowWidthPx)
-                    }
-                    if (node.phase == NodePhase.READY) {
-                        Announcer(node, client, ui, env)
-                        ShellSurfaces(node, client, ui, env)
-                    }
-                    // In the shell the toasts sit over the chat area; in every other screen and node phase over the window (A12).
-                    val inShell = node.phase == NodePhase.READY && node.consent.accepted && screen == Screen.Main
-                    if (!inShell) {
-                        ToastStack(ui.toasts, onAction = { ui.toasts.remove(it) }, Modifier.matchParentSize(), onExpire = { ui.toasts.remove(it) })
+                CompositionLocalProvider(LocalKeyRouter provides router) {
+                    // The side group's keys and effects that work with none of its slots on the screen (B9).
+                    if (node.phase == NodePhase.READY) SideEffects(client, ui, env)
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(LocalMikeColors.current.canvas)
+                            .onPreviewKeyEvent(router::handle)
+                            .onKeyEvent(router::handleUnhandled),
+                    ) {
+                        val screen = ui.screen
+                        when {
+                            // Ruling 12: a node that is not ready is one state, with nothing of the shell.
+                            node.phase != NodePhase.READY -> NodePhaseScreen(node, client, ui, env)
+                            !node.consent.accepted || screen is Screen.FirstRun -> FirstRun(node, client, ui, env)
+                            screen is Screen.Settings -> SettingsScreen(node, screen.page, client, ui, env)
+                            else -> Shell(node, client, ui, env, router, regions, windowWidthPx)
+                        }
+                        if (node.phase == NodePhase.READY) {
+                            Announcer(node, client, ui, env)
+                            ShellSurfaces(node, client, ui, env)
+                        }
+                        // In the shell the toasts sit over the chat area; in every other screen and node phase over the window (A12).
+                        val inShell = node.phase == NodePhase.READY && node.consent.accepted && screen == Screen.Main
+                        if (!inShell) {
+                            ToastStack(ui.toasts, onAction = { ui.toasts.remove(it) }, Modifier.matchParentSize(), onExpire = { ui.toasts.remove(it) })
+                        }
                     }
                 }
             }
@@ -131,6 +134,12 @@ private fun AppEffects(node: NodeState, client: NodeClient, ui: AppState, env: A
         )
         for (id in named.distinct()) if (id !in ids) ui.chatGone(id)
         ui.recent.removeAll { it !in ids }
+    }
+
+    // B7: a node whose terms are not accepted shows first run from its first step.
+    val firstRun = ui.screen is Screen.FirstRun
+    LaunchedEffect(node.phase, node.consent.accepted, firstRun) {
+        if (node.phase == NodePhase.READY && !node.consent.accepted && !firstRun) ui.screen = Screen.FirstRun()
     }
 
     val focusedChat = ui.focused?.chatId

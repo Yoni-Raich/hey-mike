@@ -159,13 +159,13 @@ fun ChatList(node: NodeState, client: NodeClient, ui: AppState, env: AppEnvironm
 /**
  * The list's surfaces, drawn through the overlay layer: the row menu ([Surface.RowMenu]) beside
  * its row, the list menu ([Surface.ListMenu]) under its button, and the projects menu
- * ([ProjectsMenu]) under its chip. The shell calls it whenever any surface is open; it draws
+ * ([Surface.ProjectsMenu]: one entry per folder with its count, and `General chats`) under its chip. The shell calls it whenever any surface is open; it draws
  * only its own.
  */
 @Composable
 fun ListSurfaces(node: NodeState, client: NodeClient, ui: AppState, env: AppEnvironment, modifier: Modifier = Modifier) {
     val open = ui.surface
-    val mine = open is Surface.RowMenu || open == Surface.ListMenu || (open is Surface.Dialog && open.kind == ProjectsMenu)
+    val mine = open is Surface.RowMenu || open == Surface.ListMenu || open == Surface.ProjectsMenu
     if (!mine) return
     val actions = remember(client, ui, env) { ListActions(client, ui, env) }
     Box(modifier.testTag(ListTags.listSurfaces)) {

@@ -61,8 +61,7 @@ object FirstRunCases : CaseList {
     /** First run past the consent, on [step], with [change] applied to `firstRun()`'s state. */
     private fun Arranged.at(step: FirstRunStep, change: (NodeState) -> NodeState = { it }) {
         node.setState { change(it).copy(consent = Consent(accepted = true, acceptedAt = SampleNodes.NOW, textVersion = 1)) }
-        ui.screen = Screen.FirstRun
-        ui.firstRunScreen.step = step
+        ui.screen = Screen.FirstRun(step)
     }
 
     private fun engines(

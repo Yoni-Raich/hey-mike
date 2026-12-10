@@ -38,9 +38,20 @@ enum class ThemeChoice { SYSTEM, DARK, LIGHT }
 /** The Show work setting (DESIGN §4.6). */
 enum class ShowWork { ALL_STEPS, SUMMARY, ANSWERS_ONLY }
 
-/** The three notification switches of DESIGN §4.6 and §7. */
+/**
+ * The three notification switches of DESIGN §4.6 and §7, and the tray's `Pause notifications for
+ * 1 hour`: none is shown before [pausedUntil] (`AppEnvironment.clock`), null when not paused.
+ */
 @Serializable
-data class NotificationPrefs(val needsYou: Boolean = true, val finished: Boolean = true, val failed: Boolean = true)
+data class NotificationPrefs(
+    val needsYou: Boolean = true,
+    val finished: Boolean = true,
+    val failed: Boolean = true,
+    val pausedUntil: Long? = null,
+) {
+    /** Notifications are paused at [now]. */
+    fun paused(now: Long): Boolean = pausedUntil?.let { now < it } == true
+}
 
 /**
  * What the app remembers that is only the UI's: settings that are not the node's, and the
@@ -66,6 +77,8 @@ data class UiPrefs(
     val closeToTray: Boolean = true,
     val startWithWindows: Boolean = false,
     val notifications: NotificationPrefs = NotificationPrefs(),
+    /** The notice "Mike is still running in the tray" was shown once; it is not shown again (DESIGN §7). */
+    val trayNoticeShown: Boolean = false,
     /** The chat list groups chats by project folder. */
     val groupByProject: Boolean = false,
     /** The chat list shows helper chats under their parents. */

@@ -126,7 +126,7 @@ internal fun ListMenus(node: NodeState, ui: AppState, actions: ListActions) {
         Surface.ListMenu -> Anchored(ListTags.listMenuButton, ui::closeSurface) {
             Menu(listMenuItems(node.chats, ui, actions, strings), ui::closeSurface, tag = ListTags.listMenu)
         }
-        is Surface.Dialog -> if (open.kind == ProjectsMenu) {
+        Surface.ProjectsMenu -> {
             val view = ui.listView
             Anchored(ListTags.filterProjects, ui::closeSurface) {
                 Menu(projectsMenuItems(node.chats, view.filter, strings) { view.filter = it }, ui::closeSurface, tag = ListTags.projectsMenu)
