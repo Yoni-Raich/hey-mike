@@ -248,6 +248,7 @@ internal class EngineTestNode(
             defaults = NodeSettings(),
             clock = ::now,
             context = work.coroutineContext,
+            engineSettings = EngineSettingsFolders.standard(emptyMap(), File(root, "בית המשתמש")),
         )
         node = LocalMikeNode(platform)
     }

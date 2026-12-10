@@ -148,6 +148,7 @@ class ConsentAndUpdateTest {
             NodePlatform(
                 info = p.info, dataRoot = p.dataRoot, sessions = p.sessions, meta = p.meta, engines = p.engines,
                 secrets = p.secrets, memory = p.memory, updater = updater, clock = p.clock, context = p.context,
+                engineSettings = p.engineSettings,
             ),
         ).also { own = it }
     }

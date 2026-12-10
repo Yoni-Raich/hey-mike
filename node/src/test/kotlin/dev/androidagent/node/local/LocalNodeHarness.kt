@@ -98,6 +98,9 @@ internal class LocalNodeHarness(
     private val work = CoroutineScope(SupervisorJob(test.backgroundScope.coroutineContext.job) + dispatcher)
     val storeRoot = File(root, "צומת node")
     val dataRoot = File(root, "צומת data")
+
+    /** Stands for the user's home: the engines' standard settings folders are under it. Never the real home. */
+    val userHome = File(root, "בית המשתמש")
     val codex = FakeAgentEngine(EngineKind.CODEX, work)
     val claude = FakeAgentEngine(EngineKind.CLAUDE, work)
 
@@ -151,6 +154,7 @@ internal class LocalNodeHarness(
             context = work.coroutineContext,
             storeRoot = storeRoot,
             notifier = notifier,
+            engineSettings = EngineSettingsFolders.standard(emptyMap(), userHome),
         )
         node = LocalMikeNode(platform)
     }

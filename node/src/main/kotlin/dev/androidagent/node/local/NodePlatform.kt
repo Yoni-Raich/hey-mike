@@ -79,6 +79,14 @@ class NodePlatform(
      * cannot name it: then only [dataRoot] is checked here, and the store refuses a folder inside itself.
      */
     val storeRoot: File? = null,
+    /**
+     * Where the engines keep their own settings on this computer (the chat engine's `CODEX_HOME`,
+     * Claude's config folder): a project folder may neither be, lie in nor hold one of them. A
+     * computer passes [EngineSettingsFolders.standard] of its environment and the user's home, plus
+     * any other place its engines read; the node itself reads neither. Only the paths are compared;
+     * the node reads nothing in them. Empty: none is protected.
+     */
+    val engineSettings: List<File> = emptyList(),
 )
 
 /** One engine of the platform: the engine, its runtime, and what prepares and forgets for it. */

@@ -63,7 +63,9 @@ import java.util.UUID
  *   thread, no parked thread, no parent, nothing queued, not running) goes on `CloseBlankChat`,
  *   and at start-up every blank chat from the last run goes unless it holds a saved draft.
  * - **Folders.** A project folder must be absolute, exist, be a folder, and neither lie in nor
- *   hold Mike's own folders (the store's and the node's data folder); see [checkProjectFolder].
+ *   hold Mike's own folders (the store's and the node's data folder), nor be, lie in or hold a
+ *   folder of an engine's own settings (`NodePlatform.engineSettings`); see [checkProjectFolder].
+ *   A chat saved with such a folder before this rule takes no new turn ([folderRefusal]).
  *   It is kept by its canonical path and joins `recentFolders` (the latest [MAX_RECENT_FOLDERS],
  *   newest first). It changes only before the first message, or while it is missing. Whether a
  *   chat's folder is missing is read at start-up and again on every intent of this group about
@@ -97,6 +99,12 @@ internal class ChatIntents(private val core: NodeCore) {
 
     /** Mike's own folders, which no project folder may lie in or hold. */
     private val ownFolders: List<File> = listOfNotNull(platform.dataRoot, platform.storeRoot)
+
+    /** Why the chat's saved project folder may not be used now (it holds an engine's settings); null when it may. */
+    fun folderRefusal(chatId: String): String? =
+        platform.meta.meta.value[chatId]?.folder
+            ?.let { engineSettingsRefusal(it, platform.engineSettings) }
+            ?.let { FolderSentences.CHAT_IN_ENGINE_SETTINGS }
 
     /**
      * Called once at start-up, after the node fixed the runs Mike closed under, before the first
@@ -185,7 +193,7 @@ internal class ChatIntents(private val core: NodeCore) {
             return IntentResult.Refused(intent.id, RefusalCode.UNSUPPORTED, "Mike cannot run this engine here.")
         }
         val folder = intent.folder?.let { path ->
-            when (val check = checkProjectFolder(path, ownFolders)) {
+            when (val check = checkProjectFolder(path, ownFolders, platform.engineSettings)) {
                 is FolderCheck.Refused -> return IntentResult.Refused(intent.id, RefusalCode.INVALID, check.message)
                 is FolderCheck.Taken -> check.path
             }
@@ -241,7 +249,7 @@ internal class ChatIntents(private val core: NodeCore) {
             return IntentResult.Refused(intent.id, RefusalCode.CONFLICT, "The folder can change only before the first message.")
         }
         val folder = intent.folder?.let { path ->
-            when (val check = checkProjectFolder(path, ownFolders)) {
+            when (val check = checkProjectFolder(path, ownFolders, platform.engineSettings)) {
                 is FolderCheck.Refused -> return IntentResult.Refused(intent.id, RefusalCode.INVALID, check.message)
                 is FolderCheck.Taken -> check.path
             }

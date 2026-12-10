@@ -129,6 +129,74 @@ class ChatIntentsTest {
         assertNull(h.chat(chatId).summary!!.folder)
     }
 
+    /**
+     * C2 of the review: a project folder that is, lies in or holds an engine's own settings (the
+     * standard places under the user's home, and those the platform names) is refused with one
+     * sentence. The home here is a temporary folder; nothing of the user's own is touched.
+     */
+    @Test
+    fun `a folder that is, lies in or holds Codex's or Claude's settings is INVALID`() = runTest {
+        val h = harness()
+        h.quiet()
+        val codexHome = File(h.userHome, ".codex").apply { mkdirs() }
+        val claudeHome = File(h.userHome, ".claude").apply { mkdirs() }
+        val bad = mapOf(
+            h.userHome.apply { mkdirs() }.path to FolderSentences.HOLDS_ENGINE_SETTINGS,
+            codexHome.path to FolderSentences.IN_ENGINE_SETTINGS,
+            claudeHome.path to FolderSentences.IN_ENGINE_SETTINGS,
+            File(codexHome, "תוספים").apply { mkdirs() }.path to FolderSentences.IN_ENGINE_SETTINGS,
+            File(claudeHome, "projects").apply { mkdirs() }.path to FolderSentences.IN_ENGINE_SETTINGS,
+        )
+        for ((path, sentence) in bad) {
+            val refused = h.refusal(CreateChat(id(), folder = path))
+            assertEquals(path, RefusalCode.INVALID, refused.code)
+            assertEquals(path, sentence, refused.message)
+        }
+        val chatId = h.newChat()
+        for ((path, sentence) in bad) {
+            assertEquals(path, sentence, h.refusal(SetChatFolder(id(), chatId, path)).message)
+        }
+        // A folder inside the home that holds neither is taken.
+        val project = File(h.userHome, "פרויקט שלי").apply { mkdirs() }
+        h.newChat(folder = project.path)
+        assertEquals(
+            "This folder holds Codex's or Claude's own settings. Choose a folder that does not, for example a folder inside it.",
+            FolderSentences.HOLDS_ENGINE_SETTINGS,
+        )
+    }
+
+    @Test
+    fun `a chat saved with such a folder before the rule takes no new turn`() = runTest {
+        val h = harness()
+        h.quiet()
+        h.accepted(dev.androidagent.node.AcceptConsent(id(), 1))
+        val chatId = h.newChat(folder = folder("פרויקט").path)
+        // As a chat made before the rule: its saved folder is the home that holds .codex.
+        File(h.userHome, ".codex").mkdirs()
+        h.platform.meta.update(chatId) { it.copy(folder = h.userHome.canonicalPath) }
+        h.quiet()
+        val refused = h.refusal(dev.androidagent.node.Submit(id(), chatId, "Hello"))
+        assertEquals(RefusalCode.INVALID, refused.code)
+        assertEquals(FolderSentences.CHAT_IN_ENGINE_SETTINGS, refused.message)
+        assertTrue("No turn ran", h.codex.turns.isEmpty() && h.claude.turns.isEmpty())
+    }
+
+    @Test
+    fun `the folders the platform names, the standard places and the environment's are all protected`() {
+        val home = File(temp.root, "בית")
+        val env = mapOf("CODEX_HOME" to File(temp.root, "codex אחר").path, "CLAUDE_CONFIG_DIR" to File(temp.root, "claude אחר").path)
+        val folders = EngineSettingsFolders.standard(env, home)
+        assertEquals(
+            setOf(File(home, ".codex"), File(home, ".claude"), File(home, ".claude.json"), File(temp.root, "codex אחר"), File(temp.root, "claude אחר")),
+            folders.toSet(),
+        )
+        val other = File(temp.root, "codex אחר").apply { mkdirs() }
+        val check = checkProjectFolder(other.path, emptyList(), folders)
+        assertEquals(FolderCheck.Refused(FolderSentences.IN_ENGINE_SETTINGS), check)
+        // A folder beside them is taken.
+        assertTrue(checkProjectFolder(File(temp.root, "פרויקט").apply { mkdirs() }.path, emptyList(), folders) is FolderCheck.Taken)
+    }
+
     @Test
     fun `a folder with spaces and Hebrew letters is taken, and the chat's workspace is that folder while its private folder is not`() = runTest {
         val h = harness()

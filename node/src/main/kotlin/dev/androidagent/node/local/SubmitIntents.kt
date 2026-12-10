@@ -120,6 +120,8 @@ internal class SubmitIntents(private val core: NodeCore) {
         // A project folder deleted outside Mike since the last look is noticed here, before any turn (FOLDER_MISSING).
         core.chatIntents.refreshFolder(chatId)
         val facts = core.states.factsNow(chatId) ?: return refused(RefusalCode.NOT_FOUND, "This chat does not exist.")
+        // A folder saved before the rule about the engines' settings: no turn runs in it.
+        core.chatIntents.folderRefusal(chatId)?.let { return refused(RefusalCode.INVALID, it) }
         val composer = composerOf(facts)
         if (!composer.canSubmit) return refused(RefusalCode.NOT_READY, "This chat cannot take a message now.")
         if (core.settings.state.value.consentVersion == null) return refused(RefusalCode.NOT_ALLOWED, "Accept the terms first.")
