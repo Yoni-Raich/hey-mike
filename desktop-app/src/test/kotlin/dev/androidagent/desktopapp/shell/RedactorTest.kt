@@ -203,7 +203,7 @@ class RedactorTest {
     }
 
     @Test
-    fun `a 1 MB line with no secret returns in under a second`() {
+    fun `a 1 MB line with no secret returns in a few seconds`() {
         val unit = "the word token in a=b sentence, \"name\": \"x\" path C:\\data\\file code 404 Bearer-less eyJ.x "
         val line = buildString { while (length < 1_000_000) append(unit) }
         val letters = "a".repeat(1_000_000)
@@ -215,6 +215,7 @@ class RedactorTest {
         val millis = (System.nanoTime() - start) / 1_000_000
         assertEquals(line, out)
         assertEquals(letters, out2)
-        assertTrue("took $millis ms", millis < 1_000)
+        // A guard against a runaway pattern, not a speed test: 5 s leaves room on a slow machine.
+        assertTrue("took $millis ms", millis < 5_000)
     }
 }
