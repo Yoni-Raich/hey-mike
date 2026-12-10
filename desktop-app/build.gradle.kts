@@ -100,6 +100,27 @@ tasks.test {
     systemProperty("mike.versionProperties", versionFile.absolutePath)
 }
 
+// ---- QA: the real product with scripted engines (task E13) ------------------------------------
+// gradlew :desktop-app:runFakeEngines -Pqa.root=<absolute folder under desktop-app\build\qa> [-Pqa.signedOut=true]
+// [-Pqa.update=true] [-Pqa.lang=he]. No real engine is started and no real folder is read. Opens a real window.
+tasks.register<JavaExec>("runFakeEngines") {
+    group = "verification"
+    description = "Starts Mike on a scratch root (-Pqa.root, required) with scripted engines, for QA."
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("dev.androidagent.desktopapp.qa.QaMainKt")
+    jvmArgs("-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8")
+    outputs.upToDateWhen { false }
+    doFirst {
+        val root = providers.gradleProperty("qa.root").orNull
+            ?: throw GradleException("runFakeEngines needs -Pqa.root=<absolute folder>, for example desktop-app\\build\\qa\\one.")
+        val options = mutableListOf("--root", root)
+        if (providers.gradleProperty("qa.signedOut").orNull == "true") options += "--signed-out"
+        if (providers.gradleProperty("qa.update").orNull == "true") options += "--update"
+        providers.gradleProperty("qa.lang").orNull?.let { options += listOf("--lang", it) }
+        args(options)
+    }
+}
+
 // ---- The icon --------------------------------------------------------------------------------
 tasks.register<JavaExec>("exportIcons") {
     group = "build"
