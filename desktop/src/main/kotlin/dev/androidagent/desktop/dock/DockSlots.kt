@@ -121,12 +121,14 @@ fun Dock(chat: ChatState, pane: PaneModel, paneIndex: Int, client: NodeClient, u
 @Composable
 private fun CardArrival(cardId: String?, dock: DockScope) {
     val seen = remember { arrayOf(cardId) }
+    // Read before the old card leaves the tree: a card taken away by the node (answered on another device) with the focus on it.
+    val heldFocus = dock.focus.focusedCard != null && dock.focus.focusedCard == seen[0]
     LaunchedEffect(cardId) {
         val before = seen[0]
         seen[0] = cardId
         if (cardId == before) return@LaunchedEffect
         val focus = dock.focus
-        if (focus.answeredWithFocus) {
+        if (focus.answeredWithFocus || heldFocus) {
             focus.answeredWithFocus = false
             if (cardId != null) runCatching { focus.card(cardId).requestFocus() } else focus.toComposer(dock.focusManager)
             return@LaunchedEffect
