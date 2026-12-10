@@ -432,35 +432,49 @@ first use):
 | `node\claude-chats\<id>\`, `node\scratch\` | `DesktopClaudeHost`, hosts | Mike's files for a Claude chat; working folders |
 | `codex-home\`, `codex-accounts\` | account host, `CodexAccountVault` | Mike's own Codex sign-in |
 | `runtime\codex\<version>\` | `CodexPackageInstaller` | the pinned Codex |
-| `runtime\jna\` | **2E** | JNA's extracted native library |
+| `runtime\jna\`, `runtime\sqlite\`, `runtime\skiko\` | **2E** | the native libraries of JNA, sqlite-jdbc and Skiko, never the shared temp folder |
 | `logs\mike-<n>.log` | **2E** | the log, 2 MB × 5 files |
 | `desktop\ui-prefs.json`, `desktop\window.json` | **2E** | UI preferences (`FileUiPrefsStore`), the window's place |
 | `desktop\instance.lock`, `desktop\instance.json` | **2E** | one instance per root |
+| `desktop\pastes\` | **2E** | paste files: a long paste before it is staged (`AppEnvironment.tempDir`) |
 | `updates\` | **2E** | a downloaded installer and its checksum |
 | `diagnostics\` | **2E** | diagnostics bundles the user asked for |
+
+There is no file `desktop\tray-notice-shown` (an early plan had one): the "shown once" flag of the tray
+balloon is `UiPrefs.trayNoticeShown`, and the tray's pause is `NotificationPrefs.pausedUntil`; both are saved
+with the preferences in `desktop\ui-prefs.json`.
 
 The root is `%LOCALAPPDATA%\HeyMike`, or the folder `--root` names (QA and tests only by convention).
 The installed program is elsewhere (`packageName` "Mike"; ruling 5). Uninstalling never removes the root.
 
 ## §10 What the log must never hold
 
-The redaction patterns of task E2, applied to every log record and again to every file of a diagnostics
-bundle. Each is case-insensitive where it names a word. The replacement keeps the name and puts `<redacted>`
-for the value.
+The redaction rules of `Redactor` (task E2, widened by its review), applied to every log record and again to
+every file of a diagnostics bundle. Each is case-insensitive where it names a word. A rule keeps the name and
+puts `<redacted>` for the value. Over-redaction is accepted; a leak is not. Every pattern is linear on any
+input (a test runs a 1 MB line).
 
-| # | Pattern (Java regex) | Example it catches |
+| # | What it removes | Example it catches |
 |---|---|---|
-| 1 | `(authorization|bearer)(\s*[:=]?\s*)("?)[^\s",}]+` | `Authorization: Bearer abc…` |
-| 2 | `eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}` | a JWT (ChatGPT access and id tokens) |
-| 3 | `sk-(ant-)?[A-Za-z0-9_-]{16,}` | OpenAI and Anthropic API keys |
-| 4 | `gh[pousr]_[A-Za-z0-9]{20,}` | GitHub tokens |
-| 5 | `"(access_?token|refresh_?token|id_?token|api_?key|password|secret|client_secret|code|user_?code|device_?code|authorization_code)"\s*:\s*"[^"]*"` | JSON fields |
-| 6 | `\b(accessToken|refreshToken|idToken|apiKey|password|secret)=[^,)\s]+` | Kotlin `toString` of a data class (`ExternalChatgptTokens`) |
-| 7 | `([?&](code|token|access_token|refresh_token|id_token|state|code_verifier)=)[^&\s"]+` | query strings |
-| 8 | `(ANTHROPIC_[A-Z_]*|CLAUDE_CODE_OAUTH_TOKEN|OPENAI_API_KEY|CODEX_[A-Z_]*TOKEN)=\S+` | environment dumps |
+| 1 | The credential after `Authorization` or `Bearer`: the scheme word (`Bearer`, `Basic`, `token`, `Digest`, `Negotiate`) stays, the token after it goes; quotes and escaped quotes around the separator are allowed. The word stands alone (`authorization_code` is row 5's) | `Authorization: Bearer abc…` leaves `Authorization: Bearer <redacted>` |
+| 2 | A JWT: `eyJ…` three dot-separated parts of 8 or more characters | ChatGPT access and id tokens |
+| 3 | `sk-` and `sk-ant-` keys of 16 or more characters | OpenAI and Anthropic API keys |
+| 4 | GitHub tokens `gh[pousr]_` plus 20 or more characters | `ghp_…` |
+| 5 | JSON string fields named `access_token`, `refresh_token`, `id_token`, `api_key`, `password`, `secret`, `client_secret`, `code`, `user_code`, `device_code`, `authorization_code` (either spelling with or without `_`); an escaped quote does not end the value; also inside a JSON string (`{\"access_token\":\"…\"}`); any other JSON string field whose name reads as a secret or holds `token` | `"access_token": "…"` |
+| 6 | `accessToken=`, `refreshToken=`, `idToken=`, `apiKey=`, `password=`, `secret=` | Kotlin `toString` of `ExternalChatgptTokens` |
+| 7 | Query strings and fragments: `code`, `token`, `access_token`, `refresh_token`, `id_token`, `state`, `code_verifier` after `?`, `&` or `#` | `…?code=…&state=…` |
+| 8 | Environment dumps: `ANTHROPIC_*`, `CLAUDE_CODE_OAUTH_TOKEN`, `OPENAI_API_KEY`, `CODEX_*TOKEN` | `ANTHROPIC_API_KEY=…` |
+| 9 | A private key block (`-----BEGIN … PRIVATE KEY-----` to `END`, or to the end of the text): the body goes, the armour lines stay | a PEM key |
+| 10 | The value of `X-Api-Key` / `Api-Key`, the whole rest of a `Cookie` / `Set-Cookie` line | request headers |
+| 11 | The password in a URL | `https://user:pass@host` becomes `https://user:<redacted>@host` |
+| 12 | A sign-in code in plain text (`code: ABCD-1234`); a value with no letter, such as an exit code, stays | the device-code line |
+| 13 | Whatever follows `\.codex`, `\.claude`, `codex-home` or `codex-accounts` in a path (either slash) | `~\.codex\auth.json` |
+| 14 | Any `name=value` or `name: value` whose name reads as a secret (ends in token, secret, password, passwd, pwd, apikey, credential(s), usercode, devicecode, authcode, privatekey, cookie, codeverifier, sessionkey, accesskey, auth; or holds secret or password) | `MY_SERVICE_SECRET=…` |
 
 A diagnostics bundle also replaces the user's profile path (`%USERPROFILE%`, any letter case, both slash
-directions) with `~`.
+directions, doubled slashes as in JSON) with `~`. If a pattern itself fails, the text becomes
+`<unredactable text>`. Known limits: a secret split across two log calls is not joined; a bare token with no
+telling name or shape is missed; there is no e-mail rule.
 
 ## §11 The update check
 
