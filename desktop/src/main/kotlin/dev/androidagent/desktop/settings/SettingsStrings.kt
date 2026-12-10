@@ -435,7 +435,7 @@ object SettingsStringsEn : SettingsStrings {
 }
 
 object SettingsStringsHe : SettingsStrings {
-    private fun ltr(text: String) = Bidi.ltr(text)
+    private fun ltr(text: String) = Bidi.ltr(text, rtl = true)
 
     // A sentence that starts with a Latin name starts with RLM, so it reads right to left (DESIGN §5.10).
 
@@ -754,7 +754,7 @@ private fun hebrewName(command: Command): String = when (command) {
     Command.SEND_OTHER -> "שליחה בדרך השנייה"
     Command.EDIT_LAST_QUEUED -> "עריכת ההודעה האחרונה בתור"
     Command.RECALL_LAST -> "ההודעה האחרונה שלך בחזרה לשדה"
-    Command.STOP_BY_ESCAPE -> "עצירה בשתי לחיצות ${Bidi.ltr("Esc")}"
+    Command.STOP_BY_ESCAPE -> "עצירה בשתי לחיצות ${Bidi.ltr("Esc", rtl = true)}"
     Command.SLASH_MENU -> "מיומנויות ופקודות"
     Command.SCROLL_TOP -> "לראש הצ'אט"
     Command.SCROLL_LATEST -> "להודעה האחרונה"

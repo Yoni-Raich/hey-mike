@@ -152,7 +152,7 @@ private fun UpdateState(ctx: SettingsContext) {
 private fun NoticeRow(notice: Notice) {
     val colors = LocalMikeColors.current
     Row(Modifier.fillMaxWidth().padding(vertical = MikeDimens.space4), horizontalArrangement = Arrangement.spacedBy(MikeDimens.space12)) {
-        Text(Bidi.ltr(notice.name), style = MikeType.body, color = colors.text, modifier = Modifier.weight(1f))
-        Text(Bidi.ltr(notice.licence), style = MikeType.caption, color = colors.text3)
+        Text(Bidi.ltr(notice.name, LocalStrings.current.language), style = MikeType.body, color = colors.text, modifier = Modifier.weight(1f))
+        Text(Bidi.ltr(notice.licence, LocalStrings.current.language), style = MikeType.caption, color = colors.text3)
     }
 }

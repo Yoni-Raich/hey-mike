@@ -73,8 +73,8 @@ internal enum class PillAction { NONE, ABOUT, RESTART }
 internal class PillLook(val text: String, val action: PillAction, val failed: Boolean)
 
 /** The pill of [update] (DESIGN §4.1, §8; facts L34). The version is the node's: one short line, left to right. */
-internal fun pillLook(update: AppUpdate, s: StatusStrings): PillLook? {
-    val version = update.version?.let { nodeLine(it, VERSION_MAX) }?.takeIf { it.isNotEmpty() }?.let(Bidi::ltr)
+internal fun pillLook(update: AppUpdate, s: StatusStrings, rtl: Boolean = false): PillLook? {
+    val version = update.version?.let { nodeLine(it, VERSION_MAX) }?.takeIf { it.isNotEmpty() }?.let { Bidi.ltr(it, rtl) }
     return when (update.phase) {
         UpdatePhase.AVAILABLE -> PillLook(version?.let(s::updateAvailable) ?: s.updateAvailableNoVersion, PillAction.ABOUT, failed = false)
         UpdatePhase.DOWNLOADING -> PillLook(percentOf(update.progress)?.let(s::updateDownloading) ?: s.updateDownloadingNoProgress, PillAction.NONE, failed = false)
@@ -97,7 +97,7 @@ internal fun workingChats(node: NodeState): Int = node.chats.count { it.inProgre
 internal fun UpdatePill(node: NodeState, client: NodeClient, ui: AppState, env: AppEnvironment) {
     val colors = LocalMikeColors.current
     val s = LocalStrings.current.status
-    val look = pillLook(node.update, s) ?: return
+    val look = pillLook(node.update, s, LocalStrings.current.language.rtl) ?: return
     val shape = RoundedCornerShape(PILL_RADIUS)
     val source = remember { MutableInteractionSource() }
     val wash by washColor(source, base = Color.Transparent)
