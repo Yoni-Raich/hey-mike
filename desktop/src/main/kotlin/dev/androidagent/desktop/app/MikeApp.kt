@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -38,8 +39,11 @@ import dev.androidagent.desktop.attention.Announcer
 import dev.androidagent.desktop.components.OverlayHost
 import dev.androidagent.desktop.components.ToastStack
 import dev.androidagent.desktop.env.AppEnvironment
+import dev.androidagent.desktop.env.language
+import dev.androidagent.desktop.env.themeMode
 import dev.androidagent.desktop.firstrun.FirstRun
 import dev.androidagent.desktop.settings.SettingsScreen
+import dev.androidagent.desktop.side.SideEffects
 import dev.androidagent.desktop.status.NodePhaseScreen
 import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.theme.LocalMikeColors
@@ -53,39 +57,57 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 
-/** The whole app in one composable. Plan 2E puts it in a real window on a real node. */
+/**
+ * The whole app in one composable. Plan 2E puts it in a real window on a real node.
+ *
+ * [mode] and [language] fix the colours and the interface language; null (the default) takes
+ * them from the state: the theme and language of `ui.prefs`, or else the system's
+ * (`env.themeMode`, `env.language`). So choosing a language or a theme in first run or in Settings
+ * changes the whole window at once, its direction, menus and dialogs included (task W, A8, B10).
+ */
 @Composable
-fun MikeApp(client: NodeClient, ui: AppState, env: AppEnvironment, mode: ThemeMode, language: Language) {
+fun MikeApp(client: NodeClient, ui: AppState, env: AppEnvironment, mode: ThemeMode? = null, language: Language? = null) {
     val node by client.state.collectAsState()
+    val shownLanguage = language ?: env.language(ui.prefs)
+    // Read so a change of the system's light or dark draws again; the preference decides first.
+    val systemDark by env.look.dark.collectAsState()
+    val shownMode = mode ?: run {
+        systemDark
+        env.themeMode(ui.prefs)
+    }
     val reducedMotion by env.look.reducedMotion.collectAsState()
     // Measured outside the zoomed theme, in pixels; the shell turns it into its own dp.
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val windowWidthPx = constraints.maxWidth
-        MikeTheme(mode, language, scale = ui.prefs.zoom, reducedMotion = reducedMotion) {
+        MikeTheme(shownMode, shownLanguage, scale = ui.prefs.zoom, reducedMotion = reducedMotion) {
             OverlayHost {
                 val router = remember(client, ui, env) { KeyRouter(client, ui, env) }
                 val regions = remember(router) { RegionFocus().also { router.regions = it } }
                 AppEffects(node, client, ui, env)
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(LocalMikeColors.current.canvas)
-                        .onPreviewKeyEvent(router::handle)
-                        .onKeyEvent(router::handleUnhandled),
-                ) {
-                    val screen = ui.screen
-                    when {
-                        // Ruling 12: a node that is not ready is one state, with nothing of the shell.
-                        node.phase != NodePhase.READY -> NodePhaseScreen(node, client, ui, env)
-                        !node.consent.accepted || screen == Screen.FirstRun -> FirstRun(node, client, ui, env)
-                        screen is Screen.Settings -> SettingsScreen(node, screen.page, client, ui, env)
-                        else -> Shell(node, client, ui, env, router, regions, windowWidthPx)
-                    }
-                    if (node.phase == NodePhase.READY) {
-                        Announcer(node, client, ui, env)
-                        ShellSurfaces(node, client, ui, env)
-                        // In the shell the toasts sit over the chat area; elsewhere over the window.
-                        val inShell = node.consent.accepted && screen == Screen.Main
+                CompositionLocalProvider(LocalKeyRouter provides router) {
+                    // The side group's keys and effects that work with none of its slots on the screen (B9).
+                    if (node.phase == NodePhase.READY) SideEffects(client, ui, env)
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(LocalMikeColors.current.canvas)
+                            .onPreviewKeyEvent(router::handle)
+                            .onKeyEvent(router::handleUnhandled),
+                    ) {
+                        val screen = ui.screen
+                        when {
+                            // Ruling 12: a node that is not ready is one state, with nothing of the shell.
+                            node.phase != NodePhase.READY -> NodePhaseScreen(node, client, ui, env)
+                            !node.consent.accepted || screen is Screen.FirstRun -> FirstRun(node, client, ui, env)
+                            screen is Screen.Settings -> SettingsScreen(node, screen.page, client, ui, env)
+                            else -> Shell(node, client, ui, env, router, regions, windowWidthPx)
+                        }
+                        if (node.phase == NodePhase.READY) {
+                            Announcer(node, client, ui, env)
+                            ShellSurfaces(node, client, ui, env)
+                        }
+                        // In the shell the toasts sit over the chat area; in every other screen and node phase over the window (A12).
+                        val inShell = node.phase == NodePhase.READY && node.consent.accepted && screen == Screen.Main
                         if (!inShell) {
                             ToastStack(ui.toasts, onAction = { ui.toasts.remove(it) }, Modifier.matchParentSize(), onExpire = { ui.toasts.remove(it) })
                         }
@@ -120,6 +142,12 @@ private fun AppEffects(node: NodeState, client: NodeClient, ui: AppState, env: A
         )
         for (id in named.distinct()) if (id !in ids) ui.chatGone(id)
         ui.recent.removeAll { it !in ids }
+    }
+
+    // B7: a node whose terms are not accepted shows first run from its first step.
+    val firstRun = ui.screen is Screen.FirstRun
+    LaunchedEffect(node.phase, node.consent.accepted, firstRun) {
+        if (node.phase == NodePhase.READY && !node.consent.accepted && !firstRun) ui.screen = Screen.FirstRun()
     }
 
     val focusedChat = ui.focused?.chatId

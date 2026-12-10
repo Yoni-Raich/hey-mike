@@ -21,7 +21,6 @@ import dev.androidagent.desktop.list.ChatList
 import dev.androidagent.desktop.list.ListActions
 import dev.androidagent.desktop.list.ListFilter
 import dev.androidagent.desktop.list.ListSurfaces
-import dev.androidagent.desktop.list.ProjectsMenu
 import dev.androidagent.desktop.list.listView
 import dev.androidagent.desktop.testing.Arranged
 import dev.androidagent.desktop.testing.appCase
@@ -102,7 +101,7 @@ object ListCases : CaseList {
             "list/projects-menu", listOf("L05"),
             listOf("The projects menu under its chip: old-site, recipe-box, garden-planner with counts, then General chats; none checked under All."),
             frame = half,
-            arrange = { ui.open(Surface.Dialog(ProjectsMenu)) },
+            arrange = { ui.open(Surface.ProjectsMenu) },
             content = { list() },
         ),
         appCase(

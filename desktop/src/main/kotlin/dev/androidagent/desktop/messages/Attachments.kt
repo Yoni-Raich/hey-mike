@@ -134,10 +134,10 @@ internal fun AttachmentChip(file: FileRef, client: NodeClient, env: AppEnvironme
             Spacer(Modifier.width(MikeDimens.gapIconText))
         }
         Text(
-            Bidi.auto(name), style = MikeType.labelSm, color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            Bidi.auto(name, strings.language), style = MikeType.labelSm, color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.clearAndSetSemantics { },
         )
         Spacer(Modifier.width(MikeDimens.gapIconText))
-        Text(Bidi.ltr(size), style = MikeType.caption, color = colors.text3, maxLines = 1, modifier = Modifier.heightIn(max = MikeDimens.attachmentChip).clearAndSetSemantics { })
+        Text(Bidi.ltr(size, strings.language), style = MikeType.caption, color = colors.text3, maxLines = 1, modifier = Modifier.heightIn(max = MikeDimens.attachmentChip).clearAndSetSemantics { })
     }
 }

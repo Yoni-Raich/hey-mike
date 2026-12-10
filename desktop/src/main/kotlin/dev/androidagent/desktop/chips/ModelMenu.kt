@@ -129,8 +129,8 @@ internal fun engineDetail(state: EngineState?, availability: EngineAvailability,
         val account = (state?.signIn as? SignIn.SignedIn)?.label
         val left = state?.usage?.firstOrNull { it.usedPercent != null }?.usedPercent?.let { strings.percentLeft(formats.percent((100.0 - it).coerceIn(0.0, 100.0) / 100.0)) }
         when (state?.kind) {
-            Engine.CLAUDE -> state.runtime.version?.let { Bidi.ltr("claude $it") } ?: account?.let(Bidi::auto)
-            else -> listOfNotNull(account?.let(Bidi::auto), left).joinToString(" · ").ifEmpty { null }
+            Engine.CLAUDE -> state.runtime.version?.let { Bidi.ltr("claude $it", formats.language) } ?: account?.let { Bidi.auto(it, formats.language) }
+            else -> listOfNotNull(account?.let { Bidi.auto(it, formats.language) }, left).joinToString(" · ").ifEmpty { null }
         }
     }
     EngineAvailability.SIGNED_OUT -> strings.signedOut
@@ -496,8 +496,8 @@ internal class Stops {
 }
 
 /** The two columns of DESIGN §5.7: 200 and 300. Not in `MikeDimens` yet (see the task B8 report). */
-private val START_COLUMN = 200.dp
-private val END_COLUMN = 300.dp
+private val START_COLUMN = MikeDimens.modelMenuStart
+private val END_COLUMN = MikeDimens.modelMenuEnd
 private const val SETTINGS = "settings"
 private const val DEFAULT = "default"
 private const val EFFORTS = "efforts"

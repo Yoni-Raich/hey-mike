@@ -23,7 +23,10 @@ package dev.androidagent.desktop.composer
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import dev.androidagent.desktop.components.ComponentTags
+import dev.androidagent.desktop.testing.AppTest
 import dev.androidagent.desktop.testing.appTest
+import dev.androidagent.desktop.theme.MikeMotion
 import dev.androidagent.desktop.testing.lastSent
 import dev.androidagent.node.FileRef
 import dev.androidagent.node.FileRoot
@@ -46,8 +49,7 @@ class StagedTest {
     fun `picked files send one StageFiles with their paths`() = appTest(busy) {
         platform.files = listOf("C:\\Users\\me\\notes.txt", "C:\\Users\\me\\plan.md")
         open(SampleIds.IDLE)
-        compose.onNodeWithTag(ComposerTags.attach(0)).performClick()
-        advance(0)
+        attachFiles()
         val stage = sent().filterIsInstance<StageFiles>().single()
         assertEquals(SampleIds.IDLE, stage.chatId)
         assertEquals(platform.files, stage.paths)
@@ -58,8 +60,7 @@ class StagedTest {
     fun `a closed picker sends nothing`() = appTest(busy) {
         platform.files = emptyList()
         open(SampleIds.IDLE)
-        compose.onNodeWithTag(ComposerTags.attach(0)).performClick()
-        advance(0)
+        attachFiles()
         assertEquals(1, platform.filePicks)
         assertTrue(sent().none { it is StageFiles })
     }
@@ -116,8 +117,7 @@ class StagedTest {
         val paths = listOf("C:\\Users\\me\\OneDrive\\שולחן העבודה\\דוח שנתי.pdf", "D:\\My Files\\a b.txt")
         platform.files = paths
         open(SampleIds.IDLE)
-        compose.onNodeWithTag(ComposerTags.attach(0)).performClick()
-        advance(0)
+        attachFiles()
         assertEquals(paths, lastSent<StageFiles>().paths)
         FileDrop(client, env).dropped(paths, SampleIds.IDLE)
         advance(0)
@@ -132,5 +132,13 @@ class StagedTest {
         override fun getTransferDataFlavors() = arrayOf(java.awt.datatransfer.DataFlavor.javaFileListFlavor)
         override fun isDataFlavorSupported(flavor: java.awt.datatransfer.DataFlavor) = flavor == java.awt.datatransfer.DataFlavor.javaFileListFlavor
         override fun getTransferData(flavor: java.awt.datatransfer.DataFlavor): Any = files
+    }
+
+    /** `+`, then Attach files… in its menu (task W, B1). */
+    private fun AppTest.attachFiles() {
+        compose.onNodeWithTag(ComposerTags.attach(0)).performClick()
+        advance(0)
+        compose.onNodeWithTag(ComponentTags.menuItem(0, ComposerTags.attachMenu(0))).performClick()
+        advance(MikeMotion.menuOut.toLong())
     }
 }

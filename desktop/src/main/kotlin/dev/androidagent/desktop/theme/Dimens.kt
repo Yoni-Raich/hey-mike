@@ -221,4 +221,28 @@ object MikeDimens {
     val border = 1.dp
     /** Status glyphs (DESIGN §4.1): 16. */
     val glyph = 16.dp
+
+    // Sizes the groups kept as private constants until task W (tier C3).
+
+    /** The model menu's columns (DESIGN §5.7): engines 200, models 300. */
+    val modelMenuStart = 200.dp
+    val modelMenuEnd = 300.dp
+
+    /** The permission menu (mockup 07-D). */
+    val permissionMenu = 340.dp
+
+    /** The slash menu, and the most its list grows before it scrolls. */
+    val slashMenu = 360.dp
+    val slashListMax = 360.dp
+
+    /** The column of the place picker and of first run (mockups 08, 11). */
+    val placePicker = 560.dp
+    val firstRunColumn = 560.dp
+
+    /** The find bar (mockup 14 `.find`): the field 180 plus its icon, radius 10. */
+    val findField = 204.dp
+    val findBarRadius = 10.dp
+
+    /** The run pill's mini orb (DESIGN §4.2). */
+    val runPillGlyph = 14.dp
 }

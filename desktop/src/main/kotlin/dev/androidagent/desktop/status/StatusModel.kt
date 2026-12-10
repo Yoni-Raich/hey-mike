@@ -21,6 +21,7 @@
 
 package dev.androidagent.desktop.status
 
+import dev.androidagent.desktop.theme.LocalStrings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
@@ -103,7 +104,7 @@ internal fun nodeLine(text: String, max: Int = LINE_MAX): String = cut(clean(tex
 internal fun nodeParagraph(text: String, max: Int = PARAGRAPH_MAX): String = cut(clean(text, keepLines = true), max)
 
 /** [text] as a screen reader and a test read it: without the direction isolates and marks. */
-internal fun spoken(text: String): String = text.replace(MARKS, "")
+internal fun spoken(text: String): String = Bidi.clean(text)
 
 private fun clean(text: String, keepLines: Boolean): String {
     val out = StringBuilder(text.length)
@@ -128,14 +129,14 @@ private fun cut(text: String, max: Int): String {
 }
 
 /**
- * A line of this group's text: isolated in its own direction ([Bidi.auto]), one line with `…`
- * unless [maxLines] says more. Screen readers and tests read it without the isolates inside it
- * (a version wrapped in `Bidi.ltr`).
+ * A line of this group's text: in its own direction ([Bidi.auto]), one line with `…`
+ * unless [maxLines] says more. Screen readers and tests read it without the direction marks inside
+ * it (a version wrapped in `Bidi.ltr`).
  */
 @Composable
 internal fun StatusText(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier, maxLines: Int = 1) {
     Text(
-        Bidi.auto(text),
+        Bidi.auto(text, LocalStrings.current.language),
         modifier = modifier.clearAndSetSemantics { this.text = AnnotatedString(spoken(text)) },
         style = style,
         color = color,
@@ -170,6 +171,5 @@ private const val PARAGRAPH_MAX = 600
 private const val FULL_TURN = 360f
 private const val START_AT_TOP = -90f
 private const val RING_STROKE = 0.14f
-private val MARKS = Regex("[⁦-⁩‎‏]")
 private val SPACES = Regex("[ \t ]+")
 private val EMPTY_LINES = Regex("\n{3,}")

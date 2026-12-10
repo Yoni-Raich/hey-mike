@@ -138,6 +138,7 @@ class NewChatTest {
         assertEquals(Surface.NewChat, ui.surface)
         compose.onNodeWithTag(SideTags.pickerRefusal).assertTextEquals("That folder cannot be used from here.")
         compose.onNodeWithTag(SideTags.newChatPicker).assertIsDisplayed()
+        assertEquals("said once, in the picker: no toast (task W, A7)", emptyList<String>(), ui.toasts.map { it.text })
     }
 
     @Test

@@ -153,7 +153,7 @@ class StepsTest {
         appTest(firstRun) {
             click(FirstRunTags.getStarted)
             tickAll()
-            assertEquals("nothing is accepted yet", Screen.Main, ui.screen)
+            assertEquals("nothing is accepted yet: first run, on the consent step (task W, B7)", Screen.FirstRun(FirstRunStep.CONSENT), ui.screen)
             click(FirstRunTags.agree)
             assertTrue(node.state.value.consent.accepted)
             shows(FirstRunTags.engines)

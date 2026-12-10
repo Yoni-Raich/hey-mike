@@ -144,7 +144,7 @@ object OverlaysStringsEn : OverlaysStrings {
     override val rowListHelpers = "Show / hide helpers"
 
     override fun stopAllTitle(n: Int) = if (n == 1) "Stop 1 working chat?" else "Stop $n working chats?"
-    override fun deleteTitle(title: String) = "Delete \"${Bidi.auto(title)}\"?"
+    override fun deleteTitle(title: String) = "Delete \"${Bidi.auto(title, false)}\"?"
     override val deleteText = "This removes the chat and its messages from this computer."
     override val quitTitle = "Quit Mike?"
     override fun quitText(n: Int) = when (n) {
@@ -154,7 +154,7 @@ object OverlaysStringsEn : OverlaysStrings {
     }
     override val stopAllAndQuit = "Stop all and quit"
     override val restartTitle = "Restart to update?"
-    override fun restartVersion(version: String) = "Mike ${Bidi.ltr(version)} is ready to install."
+    override fun restartVersion(version: String) = "Mike ${Bidi.ltr(version, false)} is ready to install."
     override fun restartText(n: Int) = when (n) {
         0 -> "No chat is working."
         1 -> "1 chat is working. Restarting stops it."
@@ -260,7 +260,7 @@ object OverlaysStringsHe : OverlaysStrings {
     override val keyMapList = "רשימה"
     override val keyMapNoMatch = "אין מקש שמתאים"
     override val keyMapChanged = "שונה"
-    override val keyMapNote = "האותיות הן מקשים פיזיים: גם בפריסה עברית ${Bidi.ltr("Ctrl K")} הוא אותו מקש."
+    override val keyMapNote = "האותיות הן מקשים פיזיים: גם בפריסה עברית ${Bidi.ltr("Ctrl K", true)} הוא אותו מקש."
     override val keyMapOpenSettings = "שינוי מקשים בהגדרות"
 
     override val rowNextPreviousChat = "הצ'אט הבא / הקודם"
@@ -279,7 +279,7 @@ object OverlaysStringsHe : OverlaysStrings {
         2 -> "לעצור שני צ'אטים שעובדים?"
         else -> "לעצור $n צ'אטים שעובדים?"
     }
-    override fun deleteTitle(title: String) = "למחוק את \"${Bidi.auto(title)}\"?"
+    override fun deleteTitle(title: String) = "למחוק את \"${Bidi.auto(title, true)}\"?"
     override val deleteText = "הצ'אט וההודעות שלו יימחקו מהמחשב הזה."
     override val quitTitle = "לצאת מ־Mike?"
     override fun quitText(n: Int) = when (n) {
@@ -290,7 +290,7 @@ object OverlaysStringsHe : OverlaysStrings {
     }
     override val stopAllAndQuit = "עצירת הכול ויציאה"
     override val restartTitle = "להפעיל מחדש כדי לעדכן?"
-    override fun restartVersion(version: String) = "הגרסה ${Bidi.ltr(version)} של Mike מוכנה להתקנה."
+    override fun restartVersion(version: String) = "הגרסה ${Bidi.ltr(version, true)} של Mike מוכנה להתקנה."
     override fun restartText(n: Int) = when (n) {
         0 -> "אף צ'אט לא עובד."
         1 -> "צ'אט אחד עובד. ההפעלה מחדש עוצרת אותו."

@@ -25,6 +25,7 @@ import dev.androidagent.desktop.components.ToastModel
 import dev.androidagent.desktop.env.AppEnvironment
 import dev.androidagent.node.AcknowledgeRequest
 import dev.androidagent.node.ChatIntent
+import dev.androidagent.node.DeleteChat
 import dev.androidagent.node.UiRequest
 
 /**
@@ -76,12 +77,16 @@ class Requests(private val client: NodeClient, private val ui: AppState, private
     }
 
     /**
-     * A refused intent: on the pane of its chat ([PaneModel.refusal], shown at the composer), else
-     * a toast. The node's message is shown as it is.
+     * A refused intent, shown once (task W, A7). Nothing more when the surface that sent it shows
+     * the reason itself and is still open ([AppState.showsOwnRefusal]: the picker, first run, a
+     * blank chat's folder). Else on the pane of its chat ([PaneModel.refusal], shown at the
+     * composer), except a delete, which is not the composer's; else a toast. The node's message
+     * is shown as it is.
      */
     fun refused(refusal: Refusal) {
         val intent = refusal.intent
-        val pane = (intent as? ChatIntent)?.let { ui.paneOf(it.chatId) } ?: -1
+        if (ui.refusalShownInPlace(intent.id)) return
+        val pane = (intent as? ChatIntent)?.takeUnless { it is DeleteChat }?.let { ui.paneOf(it.chatId) } ?: -1
         if (pane >= 0) {
             ui.panes[pane].refusal = RefusalNote(intent.id, refusal.result.code, refusal.result.message)
         } else {

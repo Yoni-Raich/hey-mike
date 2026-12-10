@@ -20,6 +20,7 @@
 
 package dev.androidagent.desktop.chips
 
+import dev.androidagent.desktop.theme.LocalStrings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -114,7 +115,7 @@ internal fun MenuRow(
         if (leading != null) Box(Modifier.size(MikeDimens.iconRow), contentAlignment = Alignment.Center) { leading() }
         Column(Modifier.weight(1f)) {
             Text(
-                AnnotatedString(Bidi.auto(title.text), title.spanStyles.map { it.copy(start = it.start + 1, end = it.end + 1) }),
+                AnnotatedString(Bidi.auto(title.text, LocalStrings.current.language), title.spanStyles.map { it.copy(start = it.start + Bidi.LEAD, end = it.end + Bidi.LEAD) }),
                 style = MikeType.menuItem, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             if (detail != null) Label(detail, MikeType.caption, detailColor ?: colors.text3, maxLines = 2)

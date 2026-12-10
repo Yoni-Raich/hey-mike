@@ -34,7 +34,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -48,17 +47,14 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import dev.androidagent.desktop.app.AppState
-import dev.androidagent.desktop.app.DialogKind
 import dev.androidagent.desktop.app.NodeClient
 import dev.androidagent.desktop.app.Screen
 import dev.androidagent.desktop.app.SettingsSection
 import dev.androidagent.desktop.app.Surface
-import dev.androidagent.desktop.components.DialogAction
-import dev.androidagent.desktop.components.DialogFrame
-import dev.androidagent.desktop.components.DialogText
 import dev.androidagent.desktop.components.focusRing
 import dev.androidagent.desktop.components.washColor
 import dev.androidagent.desktop.env.AppEnvironment
+import dev.androidagent.desktop.overlays.RestartToUpdateDialog
 import dev.androidagent.desktop.text.Bidi
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
@@ -70,9 +66,6 @@ import dev.androidagent.node.InstallUpdate
 import dev.androidagent.node.NodeState
 import dev.androidagent.node.UpdatePhase
 
-/** Restart to update? (DESIGN §8, mockup 14): opened by the READY pill while a chat works. */
-data object RestartForUpdateDialog : DialogKind
-
 /** What the pill does when clicked. */
 internal enum class PillAction { NONE, ABOUT, RESTART }
 
@@ -80,8 +73,8 @@ internal enum class PillAction { NONE, ABOUT, RESTART }
 internal class PillLook(val text: String, val action: PillAction, val failed: Boolean)
 
 /** The pill of [update] (DESIGN §4.1, §8; facts L34). The version is the node's: one short line, left to right. */
-internal fun pillLook(update: AppUpdate, s: StatusStrings): PillLook? {
-    val version = update.version?.let { nodeLine(it, VERSION_MAX) }?.takeIf { it.isNotEmpty() }?.let(Bidi::ltr)
+internal fun pillLook(update: AppUpdate, s: StatusStrings, rtl: Boolean = false): PillLook? {
+    val version = update.version?.let { nodeLine(it, VERSION_MAX) }?.takeIf { it.isNotEmpty() }?.let { Bidi.ltr(it, rtl) }
     return when (update.phase) {
         UpdatePhase.AVAILABLE -> PillLook(version?.let(s::updateAvailable) ?: s.updateAvailableNoVersion, PillAction.ABOUT, failed = false)
         UpdatePhase.DOWNLOADING -> PillLook(percentOf(update.progress)?.let(s::updateDownloading) ?: s.updateDownloadingNoProgress, PillAction.NONE, failed = false)
@@ -104,7 +97,7 @@ internal fun workingChats(node: NodeState): Int = node.chats.count { it.inProgre
 internal fun UpdatePill(node: NodeState, client: NodeClient, ui: AppState, env: AppEnvironment) {
     val colors = LocalMikeColors.current
     val s = LocalStrings.current.status
-    val look = pillLook(node.update, s) ?: return
+    val look = pillLook(node.update, s, LocalStrings.current.language.rtl) ?: return
     val shape = RoundedCornerShape(PILL_RADIUS)
     val source = remember { MutableInteractionSource() }
     val wash by washColor(source, base = Color.Transparent)
@@ -151,39 +144,10 @@ internal fun UpdatePill(node: NodeState, client: NodeClient, ui: AppState, env: 
 /** READY: install now, or ask first while a chat works (DESIGN §8: never restarts over running chats without saying so). */
 private fun restart(node: NodeState, client: NodeClient, ui: AppState, env: AppEnvironment) {
     if (workingChats(node) > 0) {
-        ui.open(Surface.Dialog(RestartForUpdateDialog))
+        // The one restart dialog, the overlays group's (task W, A9).
+        ui.open(Surface.Dialog(RestartToUpdateDialog))
     } else {
         client.perform(InstallUpdate(env.newId()))
-    }
-}
-
-/**
- * `Restart to update to 2.5.0?` (mockup 14): `1 chat is working. Restarting now stops it; steps
- * that already ran stay done.` `Later` (the safe default) and `Restart now` (`InstallUpdate`).
- * The design's `Restart when chats finish` has no intent in the contract and is not drawn
- * (ruling 11). It closes by itself when the update is no longer READY.
- */
-@Composable
-internal fun RestartDialog(node: NodeState, client: NodeClient, ui: AppState, env: AppEnvironment) {
-    val s = LocalStrings.current.status
-    val core = LocalStrings.current.core
-    val ready = node.update.phase == UpdatePhase.READY
-    LaunchedEffect(ready) { if (!ready) ui.closeSurface() }
-    if (!ready) return
-    val version = node.update.version?.let { nodeLine(it, VERSION_MAX) }?.takeIf { it.isNotEmpty() }?.let(Bidi::ltr)
-    val working = workingChats(node)
-    DialogFrame(
-        title = version?.let(s::restartTitle) ?: s.restartTitleNoVersion,
-        onDismiss = ui::closeSurface,
-        primary = DialogAction(s.restartNow, {
-            ui.closeSurface()
-            client.perform(InstallUpdate(env.newId()))
-        }),
-        secondary = DialogAction(core.later, ui::closeSurface),
-        destructive = working > 0,
-        tag = StatusTags.restartDialog,
-    ) {
-        if (working > 0) DialogText(s.restartBody(working))
     }
 }
 

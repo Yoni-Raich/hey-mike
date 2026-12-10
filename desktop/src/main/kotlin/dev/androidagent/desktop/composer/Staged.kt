@@ -123,10 +123,10 @@ private fun StagedChip(file: FileRef, formats: Formats, paneIndex: Int, onRemove
     ) {
         Icon(MikeIcons.file, contentDescription = null, tint = colors.text2, modifier = Modifier.size(MikeDimens.iconRow))
         Text(
-            Bidi.auto(Bidi.middle(file.name, CHIP_NAME_MAX)), style = MikeType.labelSm.copy(fontWeight = MikeType.body.fontWeight),
+            Bidi.auto(Bidi.middle(file.name, CHIP_NAME_MAX), formats.language), style = MikeType.labelSm.copy(fontWeight = MikeType.body.fontWeight),
             color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
         )
-        Text(Bidi.ltr(size), style = MikeType.caption, color = colors.text3, maxLines = 1)
+        Text(Bidi.ltr(size, formats.language), style = MikeType.caption, color = colors.text3, maxLines = 1)
         IconButton(
             MikeIcons.close, strings.removeFile(file.name), onClick = { onRemove(file) },
             modifier = Modifier.testTag(ComposerTags.unstage(paneIndex, file.path)), size = MikeDimens.denseTarget,

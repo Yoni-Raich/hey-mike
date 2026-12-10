@@ -75,7 +75,7 @@ internal fun TurnFailedBlock(row: Row.TurnFailed, chat: ChatState, pane: PaneMod
     val open = detailsKey in pane.expanded
     Block(MessagesTags.turnFailed, strings.messages.turnFailed, modifier) {
         Text(
-            Bidi.ltr(row.failure),
+            Bidi.safe(row.failure),
             modifier = Modifier.testTag(MessagesTags.failureText).fillMaxWidth(),
             style = MikeType.body.copy(textDirection = TextDirection.Ltr, textAlign = TextAlign.Left),
             color = colors.text2,
@@ -159,7 +159,7 @@ internal fun NoteLine(text: String, modifier: Modifier = Modifier) {
         // The rules are weighted, so they are measured after the text and share what it leaves: the text sits in the middle.
         Box(Modifier.weight(1f)) { Divider() }
         Text(
-            text,
+            Bidi.safe(text),
             style = MikeType.caption.copy(textAlign = TextAlign.Center),
             color = colors.text3,
         )

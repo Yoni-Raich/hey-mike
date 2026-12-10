@@ -21,6 +21,8 @@
 
 package dev.androidagent.desktop.messages
 
+import androidx.compose.foundation.text.selection.DisableSelection
+import dev.androidagent.desktop.theme.LocalMessageTextSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -106,7 +108,7 @@ private fun UserMessage(message: ChatMessageView, client: NodeClient, env: AppEn
     val colors = LocalMikeColors.current
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
         if (message.attachments.isNotEmpty()) {
-            AttachmentChips(message.attachments, client, env, Modifier.fillMaxWidth(MikeDimens.bubbleMaxFraction).padding(bottom = MikeDimens.gapIconText))
+            DisableSelection { AttachmentChips(message.attachments, client, env, Modifier.fillMaxWidth(MikeDimens.bubbleMaxFraction).padding(bottom = MikeDimens.gapIconText)) }
         }
         if (message.text.isNotEmpty()) {
             Box(Modifier.fillMaxWidth(MikeDimens.bubbleMaxFraction), contentAlignment = Alignment.TopEnd) {
@@ -116,7 +118,7 @@ private fun UserMessage(message: ChatMessageView, client: NodeClient, env: AppEn
                         .testTag(MessagesTags.bubble(message.id))
                         .background(colors.bubble, RoundedCornerShape(MikeDimens.bubbleRadius))
                         .padding(horizontal = MikeDimens.bubblePaddingHorizontal, vertical = MikeDimens.bubblePaddingVertical),
-                    style = MikeType.bodyLg,
+                    style = MikeType.forMessage(MikeType.bodyLg, LocalMessageTextSize.current),
                     color = colors.text,
                 )
             }
@@ -196,10 +198,11 @@ private fun FailedMessage(message: ChatMessageView, highlights: Highlights) {
 private fun ExpiredLine(message: ChatMessageView) {
     val colors = LocalMikeColors.current
     val strings = LocalStrings.current.messages
+    val language = LocalStrings.current.language
     val after = if (message.state == MessageState.EXPIRED_AFTER_TAPS) strings.expiredAfterTaps else strings.expired
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8)) {
         Icon(MikeIcons.clock, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconRow))
-        Text("${Bidi.auto(message.text)} · $after", style = MikeType.caption, color = colors.text3)
+        Text("${Bidi.auto(message.text, language)} · $after", style = MikeType.caption, color = colors.text3)
     }
 }
 
@@ -234,18 +237,19 @@ private fun roleName(role: String): String? = when (role) {
 private fun Paragraph(text: String, highlights: Highlights, style: TextStyle, color: Color) {
     val plain = plainText(text)
     val shown = if (plain == text) highlights else Highlights()
-    Text(highlighted(plain, shown, rtlLines = true), style = style, color = color, modifier = Modifier.fillMaxWidth())
+    Text(highlighted(plain, shown, rtlLines = true), style = MikeType.forMessage(style, LocalMessageTextSize.current), color = color, modifier = Modifier.fillMaxWidth())
 }
 
 /**
  * [text] with each line that holds Hebrew or Arabic marked right to left ([rtlLines]), and the
  * find matches painted: every match on `needs-bg`, the current one on `needs` in `on-primary`.
- * The ranges count in [text]; the marks the line rule adds move them along.
+ * The ranges count in [text]; the marks the line rule adds move them along. An isolate in the
+ * text becomes an embedding (`Bidi.safe`, same length), so a click or a selection in it is safe.
  */
 @Composable
 internal fun highlighted(text: String, highlights: Highlights, rtlLines: Boolean): AnnotatedString {
     val colors = LocalMikeColors.current
-    val shown = if (rtlLines) withRtlLines(text) else text
+    val shown = Bidi.safe(if (rtlLines) withRtlLines(text) else text)
     if (highlights.ranges.isEmpty()) return AnnotatedString(shown)
     val starts = if (rtlLines) rtlLineStarts(text) else emptyList()
     fun at(offset: Int) = offset + starts.count { it <= offset }

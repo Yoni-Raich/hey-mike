@@ -164,4 +164,4 @@ internal fun FullAccessAsk(chatId: String, client: NodeClient, ui: AppState, env
 }
 
 /** Mockup 07-D: the permission menu is 340 wide. Not in `MikeDimens` yet (see the task B8 report). */
-private val PERMISSION_MENU = 340.dp
+private val PERMISSION_MENU = MikeDimens.permissionMenu

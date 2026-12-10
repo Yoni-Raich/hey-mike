@@ -42,6 +42,7 @@ import dev.androidagent.desktop.app.PaneModel
 import dev.androidagent.desktop.app.Surface
 import dev.androidagent.desktop.env.AppEnvironment
 import dev.androidagent.desktop.env.language
+import dev.androidagent.desktop.side.BlankChatPane
 import dev.androidagent.desktop.text.Formats
 import dev.androidagent.desktop.theme.MikeDimens
 import dev.androidagent.node.ChatState
@@ -74,8 +75,7 @@ fun PaneHeader(summary: ChatSummary, chat: ChatState?, pane: PaneModel, paneInde
  * nothing in the usual state. It is drawn above the messages that follow it (`zIndex`), so the
  * find bar lies over them.
  *
- * Wiring (task N03 of the side area): the branch `summary.blank` below draws a minimal
- * "Not started" today; it is where `BlankChatPane` of the `side` group goes.
+ * A blank chat (N03) draws the side group's `BlankChatPane` here (task W, A4).
  */
 @Composable
 fun PaneState(summary: ChatSummary, chat: ChatState?, pane: PaneModel, client: NodeClient, ui: AppState, env: AppEnvironment, modifier: Modifier = Modifier) {
@@ -104,10 +104,8 @@ fun PaneState(summary: ChatSummary, chat: ChatState?, pane: PaneModel, client: N
 
 @Composable
 private fun ReadyStates(summary: ChatSummary, chat: ChatState, client: NodeClient, ui: AppState, env: AppEnvironment, actions: PaneActions) {
-    if (summary.blank) {
-        // N03: the side group's BlankChatPane replaces this line when the slots are wired together.
-        BlankState(summary.id)
-    }
+    // N03: a chat with nothing sent yet shows its place, with Change folder (the side group's).
+    if (summary.blank) BlankChatPane(summary, chat, client, ui, env)
     val parentId = summary.parentChatId
     if (parentId != null) {
         val node by client.state.collectAsState()

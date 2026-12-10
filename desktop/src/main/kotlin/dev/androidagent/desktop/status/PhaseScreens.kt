@@ -63,7 +63,6 @@ import dev.androidagent.desktop.app.Command
 import dev.androidagent.desktop.app.NodeClient
 import dev.androidagent.desktop.components.PrimaryButton
 import dev.androidagent.desktop.components.SecondaryButton
-import dev.androidagent.desktop.components.ToastStack
 import dev.androidagent.desktop.components.focusRing
 import dev.androidagent.desktop.env.AppEnvironment
 import dev.androidagent.desktop.list.ListOrb
@@ -119,8 +118,6 @@ internal fun PhaseScreen(node: NodeState, client: NodeClient, ui: AppState, env:
                 NodePhase.READY, NodePhase.UNKNOWN -> Unknown()
             }
         }
-        // The shell's toasts are not drawn while the node is not ready: `Copied` shows here.
-        ToastStack(ui.toasts, onAction = { ui.toasts.remove(it) }, Modifier.matchParentSize(), onExpire = { ui.toasts.remove(it) })
     }
 }
 
@@ -288,7 +285,7 @@ private fun NeedsLink(text: String, onClick: () -> Unit) {
 }
 
 /** The chord of [command] as a key cap shows it (`Ctrl N`), from the user's keys. */
-private fun keys(ui: AppState, command: Command): String = ui.keyMap.chord(command).text.replace('+', ' ')
+private fun keys(ui: AppState, command: Command): String = ui.keyMap.chord(command).label
 
 private val ORB = MikeDimens.space56 + MikeDimens.space8
 private val ICON = MikeDimens.space40

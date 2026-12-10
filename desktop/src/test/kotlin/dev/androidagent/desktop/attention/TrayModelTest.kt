@@ -22,7 +22,6 @@ package dev.androidagent.desktop.attention
 
 import dev.androidagent.desktop.attention.Chats.chat
 import dev.androidagent.desktop.attention.Chats.node
-import dev.androidagent.desktop.text.Bidi
 import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.node.ChatStatus
@@ -67,8 +66,11 @@ class TrayModelTest {
         fun actions(model: TrayModel) = model.items.filterIsInstance<TrayItem.Action>().map { it.action }
         assertTrue(TrayAction.STOP_ALL in actions(TrayModel(busy, en)))
         val quiet = node(chat("a", ChatStatus.NEEDS_APPROVAL), chat("i"))
-        assertEquals(listOf(TrayAction.OPEN, TrayAction.NEW_CHAT, TrayAction.SETTINGS, TrayAction.QUIT), actions(TrayModel(quiet, en)))
-        assertEquals(listOf(TrayAction.OPEN, TrayAction.NEW_CHAT, TrayAction.STOP_ALL, TrayAction.SETTINGS, TrayAction.QUIT), actions(TrayModel(busy, en)))
+        assertEquals(listOf(TrayAction.OPEN, TrayAction.NEW_CHAT, TrayAction.PAUSE_NOTIFICATIONS, TrayAction.SETTINGS, TrayAction.QUIT), actions(TrayModel(quiet, en)))
+        assertEquals(
+            listOf(TrayAction.OPEN, TrayAction.NEW_CHAT, TrayAction.STOP_ALL, TrayAction.PAUSE_NOTIFICATIONS, TrayAction.SETTINGS, TrayAction.QUIT),
+            actions(TrayModel(busy, en)),
+        )
         // A helper that works is something Stop all stops, though the counts leave it out.
         val helper = TrayModel(node(chat("p"), chat("h", ChatStatus.WORKING, parent = "p")), en)
         assertEquals(0, helper.working)
@@ -79,8 +81,8 @@ class TrayModelTest {
     fun `the needy chats come oldest first`() {
         val chats = TrayModel(busy, en).items.filterIsInstance<TrayItem.Chat>()
         assertEquals(listOf("a", "q"), chats.map { it.chatId })
-        assertEquals("${Bidi.auto("Release v0.9.0")} — Needs approval", chats[0].label)
-        assertEquals("${Bidi.auto("Module question")} — Question waiting", chats[1].label)
+        assertEquals("${fsi("Release v0.9.0")} — Needs approval", chats[0].label)
+        assertEquals("${fsi("Module question")} — Question waiting", chats[1].label)
     }
 
     @Test
@@ -94,11 +96,11 @@ class TrayModelTest {
             }
         }
         assertEquals(
-            listOf("Open Mike", "---", "# Needs you", "chat:a", "chat:q", "# Working · 3", "---", "New chat", "Stop all…", "Settings", "Quit Mike"),
+            listOf("Open Mike", "---", "# Needs you", "chat:a", "chat:q", "# Working · 3", "---", "New chat", "Stop all…", "Pause notifications for 1 hour", "Settings", "Quit Mike"),
             labels,
         )
         val empty = TrayModel(node(), en).items.map { (it as? TrayItem.Action)?.label ?: it.toString() }
-        assertEquals(listOf("Open Mike", "Separator", "New chat", "Settings", "Quit Mike"), empty)
+        assertEquals(listOf("Open Mike", "Separator", "New chat", "Pause notifications for 1 hour", "Settings", "Quit Mike"), empty)
     }
 
     @Test
@@ -147,3 +149,6 @@ class TrayModelTest {
         assertEquals("${RLM}Mike ממשיך לפעול במגש", TrayNotice(he).closedToTray()!!.title)
     }
 }
+
+/** What `OsText.isolated` writes: text for the system keeps a first-strong isolate (it is never drawn by Compose). */
+private fun fsi(text: String): String = "\u2068$text\u2069"

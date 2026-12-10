@@ -26,6 +26,7 @@ import dev.androidagent.desktop.env.isOpenableLink
 import java.awt.Component
 import java.awt.Desktop
 import java.awt.Toolkit
+import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.StringSelection
 import java.io.File
 import java.net.URI
@@ -85,4 +86,9 @@ class AwtPlatform(private val parent: () -> Component? = { null }) : Platform {
     override fun copyText(text: String) {
         runCatching { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null) }
     }
+
+    override fun clipboardText(): String? = runCatching {
+        val clipboard = Toolkit.getDefaultToolkit().systemClipboard
+        if (clipboard.isDataFlavorAvailable(DataFlavor.stringFlavor)) clipboard.getData(DataFlavor.stringFlavor) as? String else null
+    }.getOrNull()
 }

@@ -59,7 +59,7 @@ object StatusTags {
     /** The update pill above the footer, in any phase that shows one. */
     const val updatePill = "status:updatePill"
 
-    // The usage popover and the restart dialog.
+    // The usage popover.
 
     /** The usage popover. */
     const val usagePopover = "status:usagePopover"
@@ -72,9 +72,6 @@ object StatusTags {
 
     /** The row of the saved Codex account [accountId]. */
     fun usageAccount(accountId: String): String = "status:usageAccount:$accountId"
-
-    /** The dialog `Restart to update?`. */
-    const val restartDialog = "status:restartDialog"
 
     // The node's phases and no chat open.
 

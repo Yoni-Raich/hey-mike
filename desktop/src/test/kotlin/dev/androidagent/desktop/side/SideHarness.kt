@@ -57,8 +57,8 @@ import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 
 /**
- * [dev.androidagent.desktop.testing.appTest] with this group's always-on part, [SideEffects], drawn
- * beside the app, as the shell will draw it once it calls it ("Wanted in shared code" of task B9):
+ * [dev.androidagent.desktop.testing.appTest] with the preferences' language left as the system's:
+ * the app with this group's always-on part, [SideEffects], which `MikeApp` draws (task W, A4):
  * Ctrl+Shift+N, Ctrl+O with the picker closed, the new chat that opens when it arrives, and a
  * blank chat's pane that closes.
  */
@@ -94,8 +94,8 @@ fun sideAppTest(
     test.setContent {
         val uiScope = rememberCoroutineScope()
         val client = remember { NodeClient(made, uiScope, env).also { uiClient = it } }
-        MikeApp(client, state, env, ThemeMode.DARK, language)
-        SideEffects(client, state, env)
+        // MikeApp draws SideEffects itself now (task W, A4).
+        MikeApp(client, state, env)
     }
     test.block()
 }

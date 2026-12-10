@@ -76,7 +76,6 @@ object PaneTags {
     fun folderGone(chatId: String): String = "pane:folderGone:$chatId"
     fun chooseFolder(chatId: String): String = "pane:chooseFolder:$chatId"
     fun parentBanner(chatId: String): String = "pane:parentBanner:$chatId"
-    fun blank(chatId: String): String = "pane:blank:$chatId"
 
     /** A helper card in the parent's pane, by `HelperView.id`, and its Stop. */
     fun helper(helperId: String): String = "pane:helper:$helperId"

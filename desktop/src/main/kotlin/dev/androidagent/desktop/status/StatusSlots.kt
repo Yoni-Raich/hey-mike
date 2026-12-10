@@ -42,14 +42,10 @@ fun ListFooter(node: NodeState, client: NodeClient, ui: AppState, env: AppEnviro
     Footer(node, client, ui, env, modifier)
 }
 
-/** The usage popover ([Surface.UsagePopover]) and the restart dialog through the overlay layer. Called whenever a surface is open; draws only its own. */
+/** The usage popover ([Surface.UsagePopover]) through the overlay layer. Called whenever a surface is open; draws only its own. The restart dialog is the overlays group's `RestartToUpdateDialog`. */
 @Composable
 fun StatusSurfaces(node: NodeState, client: NodeClient, ui: AppState, env: AppEnvironment, modifier: Modifier = Modifier) {
-    val open = ui.surface
-    when {
-        open == Surface.UsagePopover -> UsagePopover(node, client, ui, env)
-        open is Surface.Dialog && open.kind == RestartForUpdateDialog -> RestartDialog(node, client, ui, env)
-    }
+    if (ui.surface == Surface.UsagePopover) UsagePopover(node, client, ui, env)
 }
 
 /**
@@ -67,8 +63,18 @@ fun NoChatScreen(node: NodeState, client: NodeClient, ui: AppState, env: AppEnvi
     NoChat(node, client, ui, env, modifier)
 }
 
-/** A notice in the pane above the messages when [chat]'s engine cannot run it (signed out, runtime missing). Draws nothing when all is well. */
+/**
+ * A notice in the pane when [chat]'s engine cannot run it (signed out, runtime missing), above the
+ * messages; the signed-out card stands in the composer's place instead ([engineNoticeReplacesComposer]).
+ * Draws nothing when all is well.
+ */
 @Composable
 fun EngineNotice(node: NodeState, chat: ChatState, client: NodeClient, ui: AppState, env: AppEnvironment, modifier: Modifier = Modifier) {
     EngineNoticeBlock(node, chat, client, env, modifier)
 }
+
+/**
+ * The chat's engine is signed out (DESIGN §8): the shell hides the composer and draws [EngineNotice]
+ * in its place, so the card and the composer never say the same thing twice.
+ */
+fun engineNoticeReplacesComposer(node: NodeState, chat: ChatState): Boolean = noticeFor(node, chat) is Notice.SignedOut

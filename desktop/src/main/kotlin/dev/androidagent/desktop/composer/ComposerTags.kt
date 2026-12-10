@@ -42,6 +42,9 @@ object ComposerTags {
     /** The attach button (`+`). */
     fun attach(paneIndex: Int): String = "composer:attach:$paneIndex"
 
+    /** The `+` button's menu: item 0 Attach files…, item 1 Paste from clipboard. */
+    fun attachMenu(paneIndex: Int): String = "composer:attachMenu:$paneIndex"
+
     /** The Steer / Queue switch, and its two choices. */
     fun switch(paneIndex: Int): String = "composer:switch:$paneIndex"
     fun steer(paneIndex: Int): String = "composer:steer:$paneIndex"

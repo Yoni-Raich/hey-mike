@@ -86,7 +86,7 @@ import kotlin.math.sqrt
 // Sizes of mockup 11 that the theme has no token for ("Wanted in shared code" of task B10).
 
 /** DESIGN §4.5: the first-run column is 560 wide. */
-internal val COLUMN_WIDTH = 560.dp
+internal val COLUMN_WIDTH = MikeDimens.firstRunColumn
 
 /** DESIGN §4.5: the welcome orb is 120. */
 internal val ORB_SIZE = 120.dp

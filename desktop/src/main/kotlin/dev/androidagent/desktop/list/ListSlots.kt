@@ -159,13 +159,13 @@ fun ChatList(node: NodeState, client: NodeClient, ui: AppState, env: AppEnvironm
 /**
  * The list's surfaces, drawn through the overlay layer: the row menu ([Surface.RowMenu]) beside
  * its row, the list menu ([Surface.ListMenu]) under its button, and the projects menu
- * ([ProjectsMenu]) under its chip. The shell calls it whenever any surface is open; it draws
+ * ([Surface.ProjectsMenu]: one entry per folder with its count, and `General chats`) under its chip. The shell calls it whenever any surface is open; it draws
  * only its own.
  */
 @Composable
 fun ListSurfaces(node: NodeState, client: NodeClient, ui: AppState, env: AppEnvironment, modifier: Modifier = Modifier) {
     val open = ui.surface
-    val mine = open is Surface.RowMenu || open == Surface.ListMenu || (open is Surface.Dialog && open.kind == ProjectsMenu)
+    val mine = open is Surface.RowMenu || open == Surface.ListMenu || open == Surface.ProjectsMenu
     if (!mine) return
     val actions = remember(client, ui, env) { ListActions(client, ui, env) }
     Box(modifier.testTag(ListTags.listSurfaces)) {
@@ -292,7 +292,7 @@ private fun SearchButton(ui: AppState) {
     ) {
         Icon(MikeIcons.search, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconRow))
         Text(
-            Bidi.auto(label),
+            Bidi.auto(label, LocalStrings.current.language),
             modifier = Modifier.weight(1f),
             style = MikeType.label.copy(fontWeight = FontWeight.Normal),
             color = colors.text3,
@@ -343,6 +343,6 @@ private fun EmptyList(ui: AppState, actions: ListActions, modifier: Modifier) {
 }
 
 /** The chord of [command] as a key cap shows it (`Ctrl K`), from the user's keys. */
-private fun keys(ui: AppState, command: Command): String = ui.keyMap.chord(command).text.replace('+', ' ')
+private fun keys(ui: AppState, command: Command): String = ui.keyMap.chord(command).label
 
 private const val TICK = 1_000L

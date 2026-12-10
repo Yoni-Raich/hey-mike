@@ -124,11 +124,11 @@ class SlashMenuTest {
         assertTrue(tagged(ChipsTags.skillChip(0)).allText().contains("Book notes"))
         assertEquals("the skill's default prompt fills the empty field", "Write notes on ", text())
         assertEquals("book-notes", chipsModel(ui.panes[0]).skill)
-        // The next Submit carries it. The composer builds its Submit through submitWithSkill (see the report).
+        // The next Submit carries it: the composer builds its Submit through submitWithSkill.
         type("Dune")
         press(Key.Enter)
         advance(0)
-        val sent = submitWithSkill(ui.panes[0], lastSent<Submit>())
+        val sent = lastSent<Submit>()
         assertEquals("book-notes", sent.skill)
         assertEquals("Write notes on Dune", sent.text)
         advance(0)

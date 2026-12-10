@@ -305,7 +305,7 @@ private fun PlaceLine(summary: ChatSummary, selection: ModelSelection?, paneInde
     val strings = LocalStrings.current
     val s = strings.pane
     val style = MikeType.caption
-    val parts = placeParts(summary, selection, strings.core.generalChat, s)
+    val parts = placeParts(summary, selection, strings.core.generalChat, s, strings.language.rtl)
     Row(
         Modifier.testTag(PaneTags.place(paneIndex)).fillMaxWidth().height(PLACE_HEIGHT),
         verticalAlignment = Alignment.CenterVertically,
@@ -327,7 +327,7 @@ private fun PlaceLine(summary: ChatSummary, selection: ModelSelection?, paneInde
                     .tooltip(folder.path)
                     .focusRing(RoundedCornerShape(MikeDimens.radius6))
                     .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button, onClickLabel = strings.core.files) { actions.showFiles() },
-                description = s.folder(Bidi.ltr(folder.path)),
+                description = s.folder(Bidi.ltr(folder.path, strings.language)),
                 textTag = PaneTags.path(paneIndex),
             )
         } else {
@@ -344,9 +344,10 @@ private fun PlaceLine(summary: ChatSummary, selection: ModelSelection?, paneInde
  * The words after the folder on the place line: the engine's name (ruling 12: another engine's
  * name as the contract gives it; an unknown one in plain words), then the model and its effort
  * when the chat names a model. A pick that applies to the next message (`pending`, not waiting
- * for the chat to be free) is what the next message uses, so it is shown. Pure.
+ * for the chat to be free) is what the next message uses, so it is shown. A model's name before
+ * its effort keeps its own direction in a line that reads right to left when [rtl]. Pure.
  */
-internal fun placeParts(summary: ChatSummary, selection: ModelSelection?, generalChat: String, s: PaneStrings): List<String> {
+internal fun placeParts(summary: ChatSummary, selection: ModelSelection?, generalChat: String, s: PaneStrings, rtl: Boolean = false): List<String> {
     val pending = selection?.pending?.takeUnless { it.waitsForIdle }
     val engine = pending?.engine ?: selection?.engine ?: summary.engine
     val model = (if (pending != null) pending.model else selection?.model)
@@ -354,7 +355,7 @@ internal fun placeParts(summary: ChatSummary, selection: ModelSelection?, genera
     val parts = mutableListOf(engineName(engine, s))
     if (model != null) {
         val name = selection?.catalog?.firstOrNull { it.id == model && it.engine == engine }?.displayName ?: model
-        parts += if (effort != null) "$name · ${effortName(effort, s)}" else name
+        parts += if (effort != null) "${Bidi.auto(name, rtl)} · ${effortName(effort, s)}" else name
     }
     return parts
 }
@@ -377,7 +378,7 @@ internal fun effortName(effort: String, s: PaneStrings): String = when (effort) 
 }
 
 /**
- * [text] on one line, left to right (isolated with `Bidi.ltr`), shortened in the middle
+ * [text] on one line, left to right (wrapped with `Bidi.ltr`), shortened in the middle
  * (`C:\Users\…\hey-mike`) to the longest form that fits the width it gets. Its text node holds
  * the text as drawn, tagged [textTag]; [description] is read to a screen reader.
  */
@@ -385,16 +386,17 @@ internal fun effortName(effort: String, s: PaneStrings): String = when (effort) 
 internal fun MiddleText(text: String, style: TextStyle, modifier: Modifier = Modifier, description: String? = null, textTag: String? = null) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
+    val rtl = LocalStrings.current.language.rtl
     BoxWithConstraints(modifier) {
         val max = constraints.maxWidth
-        val shown = remember(text, style, max, density) {
+        val shown = remember(text, style, max, density, rtl) {
             shortenToFit(text) { candidate ->
                 max == Constraints.Infinity ||
-                    measurer.measure(Bidi.ltr(candidate), style, maxLines = 1, softWrap = false).size.width <= max
+                    measurer.measure(Bidi.ltr(candidate, rtl), style, maxLines = 1, softWrap = false).size.width <= max
             }
         }
         BasicText(
-            Bidi.ltr(shown),
+            Bidi.ltr(shown, rtl),
             style = style,
             maxLines = 1,
             overflow = TextOverflow.Clip,

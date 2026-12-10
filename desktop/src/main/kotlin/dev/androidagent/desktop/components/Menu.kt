@@ -20,6 +20,7 @@
 
 package dev.androidagent.desktop.components
 
+import dev.androidagent.desktop.text.Bidi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -276,11 +277,8 @@ private val keyLetters: Map<Key, Char> = listOf(
     Key.Zero, Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine,
 ).mapIndexed { i, key -> key to '0' + i }.toMap()
 
-/** Direction isolates and marks (LRI, RLI, FSI, PDI, LRM, RLM), which a label may start with. */
-private val directionMarks = Regex("[\u2066-\u2069\u200E\u200F]")
-
-/** True when [text] starts with [letter], ignoring case and direction marks. */
+/** True when [text] starts with [letter], ignoring case and direction marks (`Bidi.clean`), which a label may start with. */
 internal fun startsWith(text: String, letter: Char): Boolean {
-    val first = text.replace(directionMarks, "").trimStart().firstOrNull() ?: return false
+    val first = Bidi.clean(text).trimStart().firstOrNull() ?: return false
     return first.lowercase(Locale.ROOT) == letter.lowercase(Locale.ROOT)
 }

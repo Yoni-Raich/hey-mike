@@ -96,7 +96,10 @@ internal fun FirstPlaceStep(node: NodeState, client: NodeClient, ui: AppState, e
         val engine: Engine? = state.settings.defaultEngine.takeIf { it in ready } ?: ready.firstOrNull()
         model.starting = true
         model.placeRefusal = null
-        client.perform(CreateChat(env.newId(), engine, folder)) { result ->
+        val intent = CreateChat(env.newId(), engine, folder)
+        // The step shows a refusal itself: no toast while first run is on the screen (task W, A7).
+        ui.showsOwnRefusal(intent.id) { firstRunShown(client, ui) }
+        client.perform(intent) { result ->
             when (result) {
                 is IntentResult.Accepted -> {
                     val id = result.value

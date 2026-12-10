@@ -83,6 +83,7 @@ import dev.androidagent.desktop.app.AppState
 import dev.androidagent.desktop.app.Command
 import dev.androidagent.desktop.app.KeyMap
 import dev.androidagent.desktop.app.KeyRouter
+import dev.androidagent.desktop.app.LocalKeyRouter
 import dev.androidagent.desktop.app.NodeClient
 import dev.androidagent.desktop.app.Screen
 import dev.androidagent.desktop.app.Surface
@@ -145,8 +146,8 @@ internal fun searchText(query: String): String? =
 /**
  * The actions the palette offers, in this order; those that act on a chat only while a pane is
  * open ([withPane]). Not offered: the keys that only make sense held down or in a place
- * (Ctrl+Tab, F6, the list and card keys), and showing or hiding the list, which the shell's
- * router decides by the window's width (see the report).
+ * (Ctrl+Tab, Shift+F6, the list and card keys). Showing or hiding the list and Next region (F6)
+ * run through the shell's own router ([LocalKeyRouter]), which knows the layout (task W, B9).
  */
 internal fun paletteCommands(withPane: Boolean): List<Command> = buildList {
     add(Command.NEW_CHAT)
@@ -165,10 +166,12 @@ internal fun paletteCommands(withPane: Boolean): List<Command> = buildList {
         add(Command.FOCUS_COMPOSER)
         add(Command.CLOSE_PANE)
     }
+    add(Command.TOGGLE_LIST)
     add(Command.TOGGLE_SIDE)
     add(Command.SIDE_ACTIVITY)
     add(Command.SIDE_FILES)
     add(Command.SIDE_DETAILS)
+    add(Command.FOCUS_NEXT_REGION)
     add(Command.SETTINGS)
     add(Command.KEY_MAP)
     add(Command.ZOOM_IN)
@@ -195,6 +198,7 @@ internal fun PaletteSurface(node: NodeState, client: NodeClient, ui: AppState, e
     val colors = LocalMikeColors.current
     val view = paletteView(palette)
     val keyMap = ui.keyMap
+    val router = LocalKeyRouter.current
     val withPane = ui.focused != null
     val actions = remember(strings, keyMap, withPane) { paletteActions(strings, keyMap, withPane) }
     val text = palette.query.text
@@ -241,7 +245,9 @@ internal fun PaletteSurface(node: NodeState, client: NodeClient, ui: AppState, e
                 }
             }
             is PaletteRow.Action -> {
-                view.afterClose = { KeyRouter(client, ui, env).run(row.action.command) }
+                // The shell's own router, with the live layout and region focus (B9): Show or hide the
+                // list and Next region work as their keys do. Outside the app, a fresh one.
+                view.afterClose = { (router ?: KeyRouter(client, ui, env)).run(row.action.command) }
                 close()
             }
             is PaletteRow.ShowAll -> view.expanded += row.group
@@ -359,7 +365,7 @@ private fun GroupHeader(kind: PaletteGroupKind) {
         PaletteGroupKind.ACTIONS -> strings.groupActions
     }
     Text(
-        Bidi.auto(MikeType.overlineText(text, all.language)),
+        Bidi.auto(MikeType.overlineText(text, all.language), all.language),
         modifier = Modifier
             .fillMaxWidth()
             .testTag(OverlaysTags.paletteGroup(kind.key))
@@ -444,7 +450,7 @@ private fun PaletteRowView(
             is PaletteRow.ShowAll -> {
                 Lead { RowIcon(MikeIcons.expand, colors.accent) }
                 Text(
-                    Bidi.auto(strings.showAll(row.hidden)),
+                    Bidi.auto(strings.showAll(row.hidden), LocalStrings.current.language),
                     modifier = Modifier.weight(1f).clearAndSetSemantics { text = AnnotatedString(strings.showAll(row.hidden)) },
                     style = MikeType.menuItem,
                     color = colors.accent,
@@ -469,9 +475,10 @@ private fun RowIcon(icon: ImageVector, tint: Color? = null) {
 @Composable
 private fun RowScope.Texts(title: String, titleMatch: IntRange?, line: String?, lineMatch: IntRange?, ltrLine: Boolean) {
     val colors = LocalMikeColors.current
+    val rtl = LocalStrings.current.language.rtl
     Column(Modifier.weight(1f)) {
         Text(
-            marked(title, titleMatch, colors.text),
+            marked(title, titleMatch, colors.text, rtl),
             modifier = Modifier.clearAndSetSemantics { text = AnnotatedString(title) },
             style = MikeType.menuItem,
             color = colors.text,
@@ -480,7 +487,7 @@ private fun RowScope.Texts(title: String, titleMatch: IntRange?, line: String?, 
         )
         if (line != null) {
             Text(
-                if (ltrLine) AnnotatedString(Bidi.ltr(line)) else marked(line, lineMatch, colors.text),
+                if (ltrLine) AnnotatedString(Bidi.ltr(line, rtl)) else marked(line, lineMatch, colors.text, rtl),
                 modifier = Modifier.clearAndSetSemantics { text = AnnotatedString(line) },
                 style = MikeType.caption,
                 color = colors.text3,
@@ -494,7 +501,7 @@ private fun RowScope.Texts(title: String, titleMatch: IntRange?, line: String?, 
 @Composable
 private fun Trailing(text: String) {
     Text(
-        Bidi.auto(text),
+        Bidi.auto(text, LocalStrings.current.language),
         modifier = Modifier.clearAndSetSemantics { this.text = AnnotatedString(text) },
         style = MikeType.caption,
         color = LocalMikeColors.current.text3,
@@ -579,14 +586,14 @@ private fun Hint(keys: String, text: String) {
     }
 }
 
-/** [text] isolated in its own direction, with [match] in SemiBold and [ink] (the query's letters, mockup `<b>`). */
-private fun marked(text: String, match: IntRange?, ink: Color): AnnotatedString {
-    val isolated = Bidi.auto(text)
-    if (match == null || match.isEmpty() || match.last >= text.length) return AnnotatedString(isolated)
-    // Bidi.auto puts one mark before the text: the range moves by one.
+/** [text] in its own direction in a line that reads right to left when [rtl], with [match] in SemiBold and [ink] (the query's letters, mockup `<b>`). */
+private fun marked(text: String, match: IntRange?, ink: Color, rtl: Boolean): AnnotatedString {
+    val wrapped = Bidi.auto(text, rtl)
+    if (match == null || match.isEmpty() || match.last >= text.length) return AnnotatedString(wrapped)
+    // Bidi.auto puts Bidi.LEAD marks before the text: the range moves by as much.
     return AnnotatedString(
-        isolated,
-        listOf(AnnotatedString.Range(SpanStyle(fontWeight = FontWeight.W600, color = ink), match.first + 1, match.last + 2)),
+        wrapped,
+        listOf(AnnotatedString.Range(SpanStyle(fontWeight = FontWeight.W600, color = ink), match.first + Bidi.LEAD, match.last + 1 + Bidi.LEAD)),
     )
 }
 

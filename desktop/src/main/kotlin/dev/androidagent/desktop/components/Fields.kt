@@ -90,7 +90,8 @@ import dev.androidagent.uilogic.containsRtl
  * - [error]: the sentence the design shows under the field in `failed` 12/16 (DESIGN §5.1, a
  *   refused send); also said to a screen reader.
  * - [bordered] false draws no border (the palette's input sits on its own surface); [fill]
- *   changes the ground.
+ *   changes the ground. [focusRing] false draws no focus ring of its own: for a field inside a
+ *   box that shows the focus itself (the composer's, whose border turns `line-focus`).
  *
  * The value is the caller's state, so a picture can show any text and selection.
  */
@@ -120,6 +121,7 @@ fun MikeTextField(
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     onSubmit: (() -> Unit)? = null,
     interactionSource: MutableInteractionSource? = null,
+    focusRing: Boolean = true,
 ) {
     val colors = LocalMikeColors.current
     val source = interactionSource ?: remember { MutableInteractionSource() }
@@ -129,7 +131,7 @@ fun MikeTextField(
         onValueChange = onValueChange,
         modifier = modifier
             .alpha(if (enabled) 1f else MikeColors.disabledAlpha)
-            .focusRing(shape)
+            .then(if (focusRing) Modifier.focusRing(shape) else Modifier)
             .semantics {
                 contentDescription = label ?: placeholder
                 if (error != null) error(error)
@@ -150,7 +152,7 @@ fun MikeTextField(
         singleLine = singleLine,
         minLines = minLines,
         maxLines = maxLines,
-        visualTransformation = visualTransformation,
+        visualTransformation = clickSafe(visualTransformation),
         keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions,
         interactionSource = source,

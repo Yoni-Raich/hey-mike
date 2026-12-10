@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -40,7 +41,10 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -64,6 +68,9 @@ import dev.androidagent.desktop.chips.ComposerChips
 import dev.androidagent.desktop.components.ToastStack
 import dev.androidagent.desktop.components.overlayAnchor
 import dev.androidagent.desktop.composer.Composer
+import dev.androidagent.desktop.composer.FileDrop
+import dev.androidagent.desktop.composer.PaneDropZone
+import dev.androidagent.desktop.composer.fileDropTarget
 import dev.androidagent.desktop.dock.Dock
 import dev.androidagent.desktop.env.AppEnvironment
 import dev.androidagent.desktop.env.UiPrefs
@@ -79,11 +86,13 @@ import dev.androidagent.desktop.pane.PaneSurfaces
 import dev.androidagent.desktop.side.NewChatPicker
 import dev.androidagent.desktop.side.SideArea
 import dev.androidagent.desktop.status.EngineNotice
+import dev.androidagent.desktop.status.engineNoticeReplacesComposer
 import dev.androidagent.desktop.status.ListFooter
 import dev.androidagent.desktop.status.NoChatScreen
 import dev.androidagent.desktop.status.StatusSurfaces
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
+import dev.androidagent.desktop.theme.MikeDimens
 import dev.androidagent.node.ChatState
 import dev.androidagent.node.NodeState
 
@@ -139,8 +148,13 @@ internal fun Shell(
             if (regions.current == null && regions.pending == null) regions.pending = if (ui.panes.isEmpty()) Region.List else Region.Pane(ui.focusedPane)
         }
         LaunchedEffect(ui.opened) {
-            // Focus rule 2: opening a chat, from anywhere, focuses its pane.
-            if (ui.opened > 0 && ui.panes.isNotEmpty()) regions.pending = Region.Pane(ui.focusedPane)
+            // Focus rule 2: opening a chat, from anywhere, focuses its pane, and so its composer.
+            // The pane of the chat opened, not the focused one: a surface that closed in the same
+            // frame may have given the focus back to another pane already (task W, A10).
+            if (ui.opened == 0L || ui.panes.isEmpty()) return@LaunchedEffect
+            val index = ui.openedChat?.let(ui::paneOf)?.takeIf { it >= 0 } ?: ui.focusedPane
+            ui.focusedPane = index
+            regions.pending = Region.Pane(index)
         }
         LaunchedEffect(regions.pending, layout) {
             val wanted = regions.pending ?: return@LaunchedEffect
@@ -297,7 +311,10 @@ private fun PaneRegion(
     val pane = ui.panes[index]
     val colors = LocalMikeColors.current
     val focused = index == ui.focusedPane
-    Column(
+    // The region itself got the focus (F6, the start, a chat opened): it goes on to the composer's field (B2).
+    var regionFocused by remember { mutableStateOf(false) }
+    val drop = remember(client, env) { FileDrop(client, env) }
+    Box(
         modifier
             .overlayAnchor(ShellTags.pane(index))
             .pointerInput(index) {
@@ -308,6 +325,7 @@ private fun PaneRegion(
             }
             .focusRequester(regions.pane(index))
             .onFocusChanged {
+                regionFocused = it.isFocused
                 if (it.hasFocus) {
                     regions.current = Region.Pane(index)
                     ui.focusedPane = index
@@ -320,29 +338,56 @@ private fun PaneRegion(
             .drawWithContent {
                 drawContent()
                 if (focused && focusLine) drawRect(colors.accent, Offset.Zero, Size(size.width, 2.dp.toPx()))
-            },
-    ) {
-        // The content is keyed by the chat, so what a slot remembers (a scroll position) starts afresh for another chat.
-        key(pane) {
-            val summary = node.chats.firstOrNull { it.id == pane.chatId }
-            val chat by remember { client.chat(pane.chatId) }.collectAsState()
-            if (chat?.gone == true) LaunchedEffect(Unit) { ui.chatGone(pane.chatId) }
-            if (summary != null) {
-                PaneHeader(summary, chat, pane, index, client, ui, env)
-                PaneState(summary, chat, pane, client, ui, env)
             }
-            val ready: ChatState? = chat?.takeUnless { it.gone }
-            if (summary != null && ready != null) {
-                EngineNotice(node, ready, client, ui, env)
-                MessageList(ready, pane, index, client, ui, env, Modifier.weight(1f))
-                Dock(ready, pane, index, client, ui, env)
-                Composer(node, ready, pane, index, chips = { ComposerChips(node, ready, pane, index, client, ui, env) }, client, ui, env)
-            } else {
-                Spacer(Modifier.weight(1f))
+            // Files dropped anywhere on the pane are staged on its chat (DESIGN §4.2, §5.8; B3).
+            .fileDropTarget(onActive = { ui.panes.getOrNull(index)?.dropping = it }, onDrop = { paths -> ui.panes.getOrNull(index)?.let { drop.dropped(paths, it.chatId) } }),
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            // The content is keyed by the chat, so what a slot remembers (a scroll position) starts afresh for another chat.
+            key(pane) {
+                val summary = node.chats.firstOrNull { it.id == pane.chatId }
+                val chat by remember { client.chat(pane.chatId) }.collectAsState()
+                if (chat?.gone == true) LaunchedEffect(Unit) { ui.chatGone(pane.chatId) }
+                if (summary != null) {
+                    PaneHeader(summary, chat, pane, index, client, ui, env)
+                    PaneState(summary, chat, pane, client, ui, env)
+                }
+                val ready: ChatState? = chat?.takeUnless { it.gone }
+                // DESIGN §8: a chat whose engine is signed out shows the signed-out card in the composer's place.
+                val composerShown = summary != null && ready != null && !engineNoticeReplacesComposer(node, ready)
+                if (summary != null && ready != null) {
+                    if (composerShown) EngineNotice(node, ready, client, ui, env)
+                    MessageList(
+                        ready, pane, index, client, ui, env,
+                        Modifier.weight(1f).onFocusChanged { pane.noteFocus(PaneFocus.MESSAGES, it.hasFocus) },
+                    )
+                    Dock(ready, pane, index, client, ui, env, Modifier.onFocusChanged { pane.noteFocus(PaneFocus.DOCK, it.hasFocus) })
+                    if (composerShown) {
+                        Composer(node, ready, pane, index, chips = { ComposerChips(node, ready, pane, index, client, ui, env) }, client, ui, env)
+                    } else {
+                        // Where the composer was, with its bottom margin.
+                        EngineNotice(node, ready, client, ui, env, Modifier.padding(bottom = MikeDimens.space16))
+                    }
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+                LaunchedEffect(regionFocused, composerShown) {
+                    if (!regionFocused || !composerShown) return@LaunchedEffect
+                    // The field is drawn inside the composer's BoxWithConstraints, so it is there only
+                    // after the layout of this frame: try again for a few frames.
+                    repeat(FIELD_FRAMES) {
+                        if (pane.focusComposer()) return@LaunchedEffect
+                        withFrameNanos { }
+                    }
+                }
             }
         }
+        if (pane.dropping) PaneDropZone(index, Modifier.matchParentSize())
     }
 }
+
+/** Frames a pane region waits for its composer's field to be laid out before it hands the focus on. */
+private const val FIELD_FRAMES = 4
 
 /** The side area region: [SideArea] for the focused pane's chat. */
 @Composable

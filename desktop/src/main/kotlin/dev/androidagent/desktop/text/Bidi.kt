@@ -20,22 +20,47 @@
 
 package dev.androidagent.desktop.text
 
+import dev.androidagent.uilogic.EMBED_LEAD
+import dev.androidagent.uilogic.embedLtr
+import dev.androidagent.uilogic.embedOwn
+import dev.androidagent.uilogic.isolatesToEmbeddings
+import dev.androidagent.uilogic.withoutDirectionMarks
+
 /**
- * Direction marks for text of one direction inside a line of the other (DESIGN §5.10). Compose
- * takes a paragraph's direction from its first strong letter outside any isolate, so a line
- * that starts with an isolate takes the window's direction. Shorten first ([middle]), then wrap.
+ * Direction for text of one direction inside a line of the other (DESIGN §5.10), the one helper of
+ * the app. Every path, command, file name, model name, key, version, time and piece of chat text
+ * that sits inside a sentence of the interface goes through [ltr] or [auto]; a sentence of the
+ * strings does it for the values it takes.
+ *
+ * No isolate mark (U+2066..U+2069) is ever written: Compose 1.8.2 throws on a click or a selection
+ * in text that holds one. A run is an embedding closed with the mark of its line (`:text-rules`,
+ * `embedLtr`): `[rtl]` says whether the line it sits in reads right to left, which is the
+ * interface language for a sentence of the strings and for a label (`language.rtl`). Shorten
+ * first ([middle]), then wrap. What is copied goes through [clean].
  */
 object Bidi {
-    private const val LRI = '\u2066'
-    private const val FSI = '\u2068'
-    private const val PDI = '\u2069'
     private const val ELLIPSIS = '…'
 
-    /** Left to right whatever surrounds it: code, paths, commands, keys, text from the node. */
-    fun ltr(text: String): String = "$LRI$text$PDI"
+    /** How many characters [ltr] and [auto] put before the text: a span's offsets move by this much. */
+    const val LEAD: Int = EMBED_LEAD
 
-    /** The direction of its own first strong letter: a title or a name of unknown direction. */
-    fun auto(text: String): String = "$FSI$text$PDI"
+    /** Left to right whatever surrounds it, in a line that reads right to left when [rtl]: code, paths, commands, keys, text from the node. */
+    fun ltr(text: String, rtl: Boolean): String = embedLtr(text, rtl)
+
+    /** [ltr] in a line of the interface [language]. */
+    fun ltr(text: String, language: Language): String = embedLtr(text, language.rtl)
+
+    /** The direction of its own first strong letter, in a line that reads right to left when [rtl]: a title, a name, a question from a chat. */
+    fun auto(text: String, rtl: Boolean): String = embedOwn(text, rtl)
+
+    /** [auto] in a line of the interface [language]. */
+    fun auto(text: String, language: Language): String = embedOwn(text, language.rtl)
+
+    /** [text] with any isolate it brings turned into the embedding of the same direction; the length stays. For text from a chat or the node drawn as it is. */
+    fun safe(text: String): String = isolatesToEmbeddings(text)
+
+    /** [text] with no direction mark and ordinary spaces: what a person gets on the clipboard. */
+    fun clean(text: String): String = withoutDirectionMarks(text)
 
     /**
      * [text] shortened in the middle to at most [max] characters, with one `…`, keeping both

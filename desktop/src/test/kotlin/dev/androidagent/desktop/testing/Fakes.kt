@@ -46,7 +46,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 class FakePlatform(
     @Volatile var folder: String? = null,
     @Volatile var files: List<String> = emptyList(),
+    /** What [clipboardText] gives. */
+    @Volatile var clipboard: String? = null,
 ) : Platform {
+    override fun clipboardText(): String? = clipboard
+
     val folderStarts = mutableListOf<String?>()
     val shown = mutableListOf<String>()
     val opened = mutableListOf<String>()

@@ -136,7 +136,7 @@ val offeredEngines: List<Engine> = listOf(Engine.CODEX, Engine.CLAUDE)
 private const val RECENT = 5
 
 /** Mockup 08: the picker's column is at most 560 wide. Not a token of the theme ("Wanted in shared code"). */
-private val PICKER_WIDTH = 560.dp
+private val PICKER_WIDTH = MikeDimens.placePicker
 
 /** One row of the place picker. */
 sealed interface Place {
@@ -186,9 +186,13 @@ internal fun startChat(
     folder: String?,
     onRefused: (String) -> Unit = {},
     onUnclear: () -> Unit = {},
+    shownWhile: (() -> Boolean)? = null,
 ) {
     val screen = ui.sideScreen
-    client.perform(CreateChat(env.newId(), engine, folder)) { result ->
+    val intent = CreateChat(env.newId(), engine, folder)
+    // A surface that shows the refusal itself gets no toast for it while it is open (task W, A7).
+    if (shownWhile != null) ui.showsOwnRefusal(intent.id, shownWhile)
+    client.perform(intent) { result ->
         when (result) {
             is IntentResult.Accepted -> {
                 screen.last = NewChatChoice(engine, folder)
@@ -286,6 +290,7 @@ internal fun NewChatSurface(node: NodeState, client: NodeClient, ui: AppState, e
                 model.refusal = it
             },
             onUnclear = { model.sending = false },
+            shownWhile = { ui.surface == Surface.NewChat },
         )
     }
 
@@ -538,7 +543,7 @@ private fun PlaceRow(
                 MikeType.caption,
                 if (place.missing) colors.failed else colors.text3,
             )
-            Place.Choose -> KeyCap(ui.keyMap.chord(Command.NEW_CHAT_IN_FOLDER).text.replace('+', ' '))
+            Place.Choose -> KeyCap(ui.keyMap.chord(Command.NEW_CHAT_IN_FOLDER).label)
             Place.General -> Unit
         }
     }
@@ -651,7 +656,10 @@ fun BlankChatPane(summary: ChatSummary, chat: ChatState?, client: NodeClient, ui
     val canChange = chat?.composer?.canChangeFolder == true || missing
 
     fun set(path: String?) {
-        client.perform(SetChatFolder(env.newId(), summary.id, path)) { result ->
+        val intent = SetChatFolder(env.newId(), summary.id, path)
+        // The line under the buttons shows a refusal while the pane shows this chat (task W, A7).
+        ui.showsOwnRefusal(intent.id) { ui.paneOf(summary.id) >= 0 }
+        client.perform(intent) { result ->
             if (result is IntentResult.Refused) screen.folderRefusals[summary.id] = result.message else screen.folderRefusals.remove(summary.id)
         }
     }

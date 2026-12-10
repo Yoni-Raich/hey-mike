@@ -29,7 +29,6 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.withKeyDown
 import dev.androidagent.desktop.testing.UiTest
 import dev.androidagent.desktop.testing.uiTest
-import dev.androidagent.desktop.text.Bidi
 import dev.androidagent.desktop.text.Language
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -72,7 +71,7 @@ class SelectionTest {
 
     @Test
     fun `isolate marks that arrive in a reply are made safe to click`() = uiTest(800, 400) {
-        showReply { MarkdownText("הקובץ ${Bidi.ltr("./gradlew :core:test")} נכשל ${Bidi.auto("שלום")} פעמיים") }
+        showReply { MarkdownText("הקובץ \u2066./gradlew :core:test\u2069 נכשל \u2068שלום\u2069 פעמיים") }
         val drawn = compose.layoutOf(MarkdownTags.block("0")).layoutInput.text.text
         assertFalse("no isolate is drawn: $drawn", drawn.any { it in '\u2066'..'\u2069' })
         clickEverywhere(MarkdownTags.block("0"))

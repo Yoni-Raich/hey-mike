@@ -180,4 +180,4 @@ private fun pillColors(tone: PillTone, colors: MikeColors): Pair<Color, Color> =
 }
 
 /** DESIGN §4.2: a mini orb of 14 before the pill's text. */
-private val PILL_GLYPH = 14.dp
+private val PILL_GLYPH = MikeDimens.runPillGlyph

@@ -28,7 +28,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import dev.androidagent.desktop.app.AppState
 import dev.androidagent.desktop.app.NodeClient
-import dev.androidagent.desktop.app.Screen
 import dev.androidagent.desktop.components.PrimaryButton
 import dev.androidagent.desktop.env.AppEnvironment
 import dev.androidagent.desktop.theme.LocalMikeColors
@@ -65,15 +64,15 @@ internal fun Consent(node: NodeState, client: NodeClient, ui: AppState, env: App
         }
         model.consentSending = true
         model.consentRefusal = null
-        val before = ui.screen
-        ui.screen = Screen.FirstRun
-        client.perform(AcceptConsent(env.newId(), node.consent.textVersion)) { result ->
+        val intent = AcceptConsent(env.newId(), node.consent.textVersion)
+        // The step shows a refusal itself: no toast while first run is on the screen (task W, A7).
+        ui.showsOwnRefusal(intent.id) { firstRunShown(client, ui) }
+        client.perform(intent) { result ->
             when (result) {
                 is IntentResult.Accepted -> model.consentTaken = true
                 is IntentResult.Refused -> {
                     model.consentSending = false
                     model.consentRefusal = result.message
-                    if (ui.screen == Screen.FirstRun) ui.screen = before
                 }
                 is IntentResult.Unrecognized -> model.consentSending = false
             }

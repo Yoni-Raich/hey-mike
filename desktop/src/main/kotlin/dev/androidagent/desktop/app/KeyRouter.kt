@@ -25,6 +25,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -33,9 +34,19 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import dev.androidagent.desktop.env.AppEnvironment
 import dev.androidagent.desktop.list.listedChats
+import dev.androidagent.desktop.settings.settingsModel
 import dev.androidagent.desktop.theme.MikeScales
+import dev.androidagent.node.ChatStatus
 import dev.androidagent.node.NodePhase
+import dev.androidagent.node.NodeState
 import kotlin.math.roundToInt
+
+/**
+ * The shell's own [KeyRouter], with the live layout and the regions' focus, for a group that runs
+ * a command as if its key were pressed (the palette: Show or hide the chat list, Next region).
+ * Null outside [MikeApp].
+ */
+val LocalKeyRouter = staticCompositionLocalOf<KeyRouter?> { null }
 
 /** A region of the window that F6 moves between (DESIGN §6). */
 sealed interface Region {
@@ -99,6 +110,8 @@ class KeyRouter(private val client: NodeClient, private val ui: AppState, privat
     /** For `onPreviewKeyEvent` around the whole window: true when the key was used. */
     fun handle(event: KeyEvent): Boolean {
         if (event.type != KeyEventType.KeyDown) return false
+        // Settings → Keyboard waits for a key: every chord goes to it, a shell chord too (B11).
+        if (ui.screen is Screen.Settings && ui.settingsModel().capturing != null) return false
         if (!mainReachable()) {
             val command = ui.keyMap.commandFor(event, KeyScope.GLOBAL) ?: return false
             return if (command in zoom) run(command) else false
@@ -163,12 +176,16 @@ class KeyRouter(private val client: NodeClient, private val ui: AppState, privat
             }
             Command.RECENT_NEXT -> ui.recent.getOrNull(1)?.let { open(it) }
             Command.RECENT_PREVIOUS -> ui.recent.takeIf { it.size > 1 }?.last()?.let { open(it) }
-            Command.GO_TO_WAITING -> listedChats(node, ui).firstOrNull { it.needsYou }?.let { open(it.id) }
+            Command.GO_TO_WAITING -> oldestRequest(node, ui)?.let { id ->
+                open(id)
+                ui.focusCardOf = id
+            }
             Command.PALETTE -> ui.open(Surface.Palette())
             Command.OPEN_IN_NEW_PANE -> ui.open(Surface.Palette(newPane = true))
             Command.NEW_CHAT -> AppActions(client, ui, env).newChat()
             Command.KEY_MAP, Command.KEY_MAP_ALT -> ui.open(Surface.KeyMapSheet)
-            Command.SETTINGS -> ui.screen = Screen.Settings()
+            // The page last viewed (B11), General the first time.
+            Command.SETTINGS -> ui.screen = Screen.Settings(ui.settingsModel().lastPage)
             Command.STOP_ALL -> ui.open(Surface.Dialog(StopAllDialog))
             Command.QUIT -> if (node.chats.any { it.inProgress }) ui.open(Surface.Dialog(QuitDialog)) else ui.offer(command)
             else -> {
@@ -186,7 +203,7 @@ class KeyRouter(private val client: NodeClient, private val ui: AppState, privat
 
     private fun mainReachable(): Boolean {
         val node = client.state.value
-        return node.phase == NodePhase.READY && node.consent.accepted && ui.screen != Screen.FirstRun
+        return node.phase == NodePhase.READY && node.consent.accepted && ui.screen !is Screen.FirstRun
     }
 
     private fun open(chatId: String) {
@@ -194,6 +211,18 @@ class KeyRouter(private val client: NodeClient, private val ui: AppState, privat
         ui.drawerOpen = false
         ui.openChat(chatId)
         regions?.pending = Region.Pane(ui.focusedPane)
+    }
+
+    /**
+     * Ctrl+Shift+A (DESIGN §5.5): across all chats, the one whose own approval, question or panel
+     * has waited longest (`statusSince`, the oldest first; the node's order between equals), a
+     * helper's own chat included; else the first chat of the list that needs the user.
+     */
+    private fun oldestRequest(node: NodeState, ui: AppState): String? {
+        val asking = node.chats.withIndex()
+            .filter { it.value.needsYou && !it.value.fromHelper && it.value.status in REQUESTS }
+            .minWithOrNull(compareBy({ it.value.statusSince ?: Long.MAX_VALUE }, { it.index }))
+        return (asking?.value ?: listedChats(node, ui).firstOrNull { it.needsYou })?.id
     }
 
     private fun showSide(tab: SideTab) {
@@ -207,11 +236,16 @@ class KeyRouter(private val client: NodeClient, private val ui: AppState, privat
         if (order.isEmpty()) return
         val at = order.indexOf(focus.current)
         val next = if (at < 0) (if (by > 0) 0 else order.size - 1) else (at + by).mod(order.size)
+        // Now, and again through the shell once a closing surface (the palette) gave its focus back.
         focus.focus(order[next])
+        focus.pending = order[next]
     }
 
     private companion object {
         val zoom = setOf(Command.ZOOM_IN, Command.ZOOM_OUT, Command.ZOOM_RESET)
+
+        /** The statuses of a chat that waits on a card the user answers. */
+        val REQUESTS = setOf(ChatStatus.NEEDS_APPROVAL, ChatStatus.NEEDS_ANSWER, ChatStatus.NEEDS_PANEL)
 
         /** The zoom one 10 % step away, kept to 80 … 200 %. */
         fun zoomed(zoom: Float, steps: Int): Float =

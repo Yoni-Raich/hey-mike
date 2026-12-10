@@ -39,7 +39,9 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.DpRect
 import dev.androidagent.desktop.components.isFocused
+import dev.androidagent.desktop.composer.ComposerTags
 import dev.androidagent.desktop.env.UiPrefs
+import dev.androidagent.desktop.firstrun.FirstRunStep
 import dev.androidagent.desktop.firstrun.FirstRunTags
 import dev.androidagent.desktop.list.ListTags
 import dev.androidagent.desktop.messages.MessagesTags
@@ -277,13 +279,14 @@ class ShellLayoutTest {
     @Test
     fun `F6 moves list, pane, side area and back, skipping a hidden region`() =
         appTest(busy, prefs = UiPrefs(openPanes = listOf(SampleIds.WORKING), sideOpen = true)) {
-        assertTrue("the pane has the focus at start", compose.onNodeWithTag(ShellTags.pane(0)).isFocused())
+        // Focus rule 1 and task W's B2: the pane region hands the focus on to its composer's field.
+        assertTrue("the pane's composer has the focus at start", compose.onNodeWithTag(ComposerTags.field(0)).isFocused())
         key(Key.F6)
         assertTrue(compose.onNodeWithTag(ShellTags.side).isFocused())
         key(Key.F6)
         assertTrue(compose.onNodeWithTag(ShellTags.list).isFocused())
         key(Key.F6)
-        assertTrue(compose.onNodeWithTag(ShellTags.pane(0)).isFocused())
+        assertTrue("F6 into the pane lands in its composer", compose.onNodeWithTag(ComposerTags.field(0)).isFocused())
         key(Key.F6, shift = true)
         assertTrue(compose.onNodeWithTag(ShellTags.list).isFocused())
 
@@ -293,7 +296,7 @@ class ShellLayoutTest {
         key(Key.F6)
         assertTrue(compose.onNodeWithTag(ShellTags.side).isFocused())
         key(Key.F6)
-        assertTrue("the hidden list is skipped", compose.onNodeWithTag(ShellTags.pane(0)).isFocused())
+        assertTrue("the hidden list is skipped", compose.onNodeWithTag(ComposerTags.field(0)).isFocused())
     }
 
     @Test
@@ -329,7 +332,8 @@ class ShellLayoutTest {
             key(Key.Comma, ctrl = true)
             assertEquals(null, ui.surface)
             assertTrue(ui.listVisible)
-            assertEquals(Screen.Main, ui.screen)
+            // Task W, B7: a node whose terms are not accepted shows first run from its first step.
+            assertEquals(Screen.FirstRun(FirstRunStep.WELCOME), ui.screen)
             assertTrue(exists(FirstRunTags.firstRun))
         }
 

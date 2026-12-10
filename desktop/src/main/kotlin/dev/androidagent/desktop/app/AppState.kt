@@ -30,9 +30,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.snapshots.SnapshotStateSet
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.input.TextFieldValue
 import dev.androidagent.desktop.components.ToastModel
 import dev.androidagent.desktop.env.UiPrefs
+import dev.androidagent.desktop.firstrun.FirstRunStep
+import dev.androidagent.node.Delivery
 import dev.androidagent.node.RefusalCode
 import dev.androidagent.node.SettingsPage
 import dev.androidagent.node.UiRequest
@@ -114,15 +117,48 @@ class AppState(prefs: UiPrefs) {
      */
     fun openChat(chatId: String, newPane: Boolean = false) {
         openChatIn(chatId, newPane)
+        openedChat = chatId
         opened++
     }
 
     /**
-     * Counts the calls of [openChat]. The shell moves the focus into the focused pane each time
-     * it changes (DESIGN §6, focus rule 2), whoever opened the chat.
+     * Counts the calls of [openChat]. The shell moves the focus into the pane of [openedChat]
+     * each time it changes (DESIGN §6, focus rule 2), whoever opened the chat.
      */
     var opened: Long by mutableLongStateOf(0L)
         private set
+
+    /**
+     * The chat of the last [openChat]. The shell focuses the pane that shows it, not the pane
+     * focused when its effect runs: a surface that closes in the same frame gives the focus back
+     * to where it came from first, which may be another pane (task W, A10).
+     */
+    var openedChat: String? by mutableStateOf(null)
+        private set
+
+    /**
+     * The chat whose card should take the focus as soon as its dock shows it (Ctrl+Shift+A); the
+     * dock clears it once its card has the focus. Null when none is wanted.
+     */
+    var focusCardOf: String? by mutableStateOf(null)
+
+    /** Intents whose surface shows their refusal itself, while the test of each says it is still shown. UI thread only. */
+    private val refusalsInPlace = object : LinkedHashMap<String, () -> Boolean>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, () -> Boolean>?): Boolean = size > MAX_IN_PLACE
+    }
+
+    /**
+     * The surface that sends the intent [intentId] shows its refusal itself as long as [shown]
+     * is true (the picker, first run, a blank chat's folder line). A refusal is then not shown a
+     * second time as a toast or at the composer (task W, A7). Call it on the UI thread, before
+     * or right after `perform`.
+     */
+    fun showsOwnRefusal(intentId: String, shown: () -> Boolean) {
+        refusalsInPlace[intentId] = shown
+    }
+
+    /** The refusal of [intentId] is shown by the surface that sent it, which is still open. Forgets the intent. */
+    fun refusalShownInPlace(intentId: String): Boolean = refusalsInPlace.remove(intentId)?.invoke() == true
 
     private fun openChatIn(chatId: String, newPane: Boolean) {
         val open = paneOf(chatId)
@@ -238,15 +274,39 @@ class AppState(prefs: UiPrefs) {
 
     companion object {
         const val MAX_PANES = UiPrefs.MAX_PANES
+
+        /** The most intents [showsOwnRefusal] remembers; the oldest go first (an accepted one is never asked about). */
+        private const val MAX_IN_PLACE = 64
     }
 }
 
 /** A key command offered to a group ([AppState.offer]): the [pane] focused when it was pressed, and a [serial] that tells two presses apart. */
 data class OfferedCommand(val command: Command, val pane: Int, val serial: Long)
 
+/** Where the focus is in a pane (task W, A14): its composer's field, its dock, its messages, or elsewhere (another pane, the list, the side area, a surface, or the pane's other controls). */
+enum class PaneFocus { COMPOSER, DOCK, MESSAGES, ELSEWHERE }
+
 /** One chat pane and what only the screen knows of it (ruling 4). */
 @Stable
 class PaneModel(val chatId: String) {
+    /**
+     * The composer's field: the one way to give it the focus (Ctrl+L, a card's Esc, F6 and the
+     * start through the pane region). The composer attaches it to its field.
+     */
+    val composerFocus: FocusRequester = FocusRequester()
+
+    /** Where the focus is in this pane now. The composer, the dock and the messages keep it with [noteFocus]. */
+    var focusIn: PaneFocus by mutableStateOf(PaneFocus.ELSEWHERE)
+        private set
+
+    /** [part] has the focus ([has]) or lost it; losing it leaves [focusIn] alone when another part took it already. */
+    fun noteFocus(part: PaneFocus, has: Boolean) {
+        if (has) focusIn = part else if (focusIn == part) focusIn = PaneFocus.ELSEWHERE
+    }
+
+    /** Puts the focus in the composer's field; false when the field is not on the screen. UI thread only. */
+    fun focusComposer(): Boolean = runCatching { composerFocus.requestFocus() }.isSuccess
+
     /** Its share of the width among the panes shown side by side (the splitter between panes); 1 each at first. */
     var weight: Float by mutableFloatStateOf(1f)
 
@@ -273,6 +333,15 @@ class PaneModel(val chatId: String) {
 
     /** When Esc was pressed once in an empty composer (`AppEnvironment.clock`); a second Esc soon after stops the chat. */
     var escArmedAt: Long? by mutableStateOf(null)
+
+    /** The Steer / Queue choice the user made in the composer; null follows the preference (DESIGN §5.2). */
+    var delivery: Delivery? by mutableStateOf(null)
+
+    /** Files are dragged over the pane: its drop zone shows (DESIGN §4.2, §5.8). */
+    var dropping: Boolean by mutableStateOf(false)
+
+    /** Ctrl is held while the composer's field has the focus: the note says what Ctrl+Enter does instead (DESIGN §5.2). */
+    var ctrlHeld: Boolean by mutableStateOf(false)
 }
 
 /** The find bar of a pane: what is searched, and which match is current (0 is the first). */
@@ -321,7 +390,11 @@ class SideModel(open: Boolean = false, width: Int = UiPrefs.DEFAULT_SIDE_WIDTH) 
 /** The page the window shows. */
 sealed interface Screen {
     data object Main : Screen
-    data object FirstRun : Screen
+    /**
+     * First run (DESIGN §4.5), on [step]. A node whose terms are not accepted shows it from its
+     * first step (`MikeApp`); from `I agree` on it stays until the place step is done or skipped.
+     */
+    data class FirstRun(val step: FirstRunStep = FirstRunStep.WELCOME) : Screen
     data class Settings(val page: SettingsSection = SettingsSection.GENERAL) : Screen
 }
 
@@ -371,6 +444,14 @@ sealed interface Surface {
     data class SlashMenu(override val pane: Int) : PaneSurface {
         override fun atPane(pane: Int) = copy(pane = pane)
     }
+
+    /** The composer's `+` menu: Attach files… and Paste from clipboard (DESIGN §4.2). */
+    data class ComposerMenu(override val pane: Int) : PaneSurface {
+        override fun atPane(pane: Int) = copy(pane = pane)
+    }
+
+    /** The list's projects filter, a menu under its chip. */
+    data object ProjectsMenu : Surface
 
     /** The usage popover of the list footer. */
     data object UsagePopover : Surface

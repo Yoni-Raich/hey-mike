@@ -30,12 +30,13 @@ import dev.androidagent.node.NodeState
 
 /**
  * What a tray item ([TrayModel.items]) does in the window, for plan 2E's tray. Call [run] on the
- * UI thread, as every change of [ui]. [showWindow] brings the window up and to the front; [quit]
- * ends the app. Nothing here sends an intent by itself: `Stop all…` opens the same confirmation
+ * UI thread, as every change of [ui]. [clock] is `AppEnvironment.clock`. [showWindow] brings the
+ * window up and to the front; [quit] ends the app. `Pause notifications for 1 hour` and `Resume
+ * notifications` change the preferences (`NotificationPrefs.pausedUntil`), which the planner reads. Nothing here sends an intent by itself: `Stop all…` opens the same confirmation
  * as Ctrl+Shift+., and `Quit Mike` with chats working opens the same question as Ctrl+Q; their
  * buttons act.
  */
-class TrayActions(private val ui: AppState, private val showWindow: () -> Unit, private val quit: () -> Unit) {
+class TrayActions(private val ui: AppState, private val clock: () -> Long, private val showWindow: () -> Unit, private val quit: () -> Unit) {
     fun run(item: TrayItem, node: NodeState) {
         when (item) {
             is TrayItem.Chat -> {
@@ -54,6 +55,14 @@ class TrayActions(private val ui: AppState, private val showWindow: () -> Unit, 
                 TrayAction.STOP_ALL -> {
                     showWindow()
                     ui.open(Surface.Dialog(StopAllDialog))
+                }
+                TrayAction.PAUSE_NOTIFICATIONS -> {
+                    val notifications = ui.prefs.notifications
+                    ui.prefs = ui.prefs.copy(notifications = notifications.copy(pausedUntil = clock() + PAUSE_MILLIS))
+                }
+                TrayAction.RESUME_NOTIFICATIONS -> {
+                    val notifications = ui.prefs.notifications
+                    ui.prefs = ui.prefs.copy(notifications = notifications.copy(pausedUntil = null))
                 }
                 TrayAction.SETTINGS -> {
                     showWindow()
@@ -79,3 +88,6 @@ fun visibleChats(ui: AppState, layout: ShellLayout): Set<String> {
     if (ui.screen != Screen.Main) return emptySet()
     return layout.visiblePanes.mapNotNullTo(LinkedHashSet()) { ui.panes.getOrNull(it)?.chatId }
 }
+
+/** `Pause notifications for 1 hour` (DESIGN §7). */
+const val PAUSE_MILLIS = 60 * 60 * 1000L

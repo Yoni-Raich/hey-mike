@@ -41,6 +41,11 @@ interface ComposerStrings {
     /** The attach button's name. */
     val attachFiles: String
 
+    /** The `+` button's name: it opens the menu of [attachFilesMenu] and [pasteFromClipboard] (DESIGN §4.2). */
+    val addFilesOrText: String
+    val attachFilesMenu: String
+    val pasteFromClipboard: String
+
     /** The name of the button that takes [name] off the next message. */
     fun removeFile(name: String): String
 
@@ -77,6 +82,9 @@ object ComposerStringsEn : ComposerStrings {
     override val placeholderRunning = "Add an instruction…"
     override val answer = "Answer"
     override val attachFiles = "Attach files"
+    override val addFilesOrText = "Attach or paste"
+    override val attachFilesMenu = "Attach files…"
+    override val pasteFromClipboard = "Paste from clipboard"
     override fun removeFile(name: String) = "Remove $name"
     override fun queueCount(queue: String, count: Int) = "$queue · $count"
     override val steerInstead = "Steer instead"
@@ -100,6 +108,9 @@ object ComposerStringsHe : ComposerStrings {
     override val placeholderRunning = "הוספת הנחיה…"
     override val answer = "תשובה"
     override val attachFiles = "צירוף קבצים"
+    override val addFilesOrText = "צירוף או הדבקה"
+    override val attachFilesMenu = "צירוף קבצים…"
+    override val pasteFromClipboard = "הדבקה מהלוח"
     override fun removeFile(name: String) = "הסרת $name"
     override fun queueCount(queue: String, count: Int) = "$queue · $count"
     override val steerInstead = "הכוונה במקום"

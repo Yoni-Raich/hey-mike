@@ -23,6 +23,8 @@ package dev.androidagent.desktop.status
 
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import dev.androidagent.desktop.overlays.OverlaysTags
+import dev.androidagent.desktop.overlays.RestartToUpdateDialog
 import dev.androidagent.desktop.app.Screen
 import dev.androidagent.desktop.app.SettingsSection
 import dev.androidagent.desktop.app.Surface
@@ -43,6 +45,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FooterTest {
+    @Test
+    fun `in Hebrew the account line reads the engine first and the account in its own direction (task W, A6)`() {
+        val node = SampleNodes.busy().state.value
+        val hebrew = footerAccount(node, StatusStringsHe, rtl = true).title
+        assertEquals("the line starts with a right-to-left mark", '\u200F', hebrew.first())
+        assertEquals("Codex · personal", spoken(hebrew))
+        assertEquals("\u200F\u202Apersonal\u202C\u200F", hebrew.substringAfter(" · "))
+        val english = footerAccount(node, StatusStringsEn).title
+        assertEquals("Codex · personal", spoken(english))
+        assertFalse(english.any { it in '\u2066'..'\u2069' })
+    }
+
     @Test
     fun `the text is built from the windows the node gives`() = appTest {
         // busy(): Codex's 5-hour window is 82 % used (18 left), its weekly one 41.5 % used
@@ -102,9 +116,9 @@ class FooterTest {
         assertEquals("Update 2.5.0 ready · Restart", textOf(StatusTags.updatePill))
         compose.onNodeWithTag(StatusTags.updatePill).performClick()
         advance(0)
-        assertEquals(Surface.Dialog(RestartForUpdateDialog), ui.surface)
+        assertEquals("the one restart dialog, the overlays group's", Surface.Dialog(RestartToUpdateDialog), ui.surface)
         assertTrue("nothing installs before the user says so", sent().none { it is InstallUpdate })
-        compose.onNodeWithTag(ComponentTags.dialogPrimary(StatusTags.restartDialog)).performClick()
+        compose.onNodeWithTag(ComponentTags.dialogPrimary(OverlaysTags.restartDialog)).performClick()
         advance(0)
         assertEquals(1, sent().count { it is InstallUpdate })
         assertNull(ui.surface)
@@ -138,7 +152,7 @@ class FooterTest {
         advance(0)
         compose.onNodeWithTag(StatusTags.updatePill).performClick()
         advance(0)
-        assertTrue(exists(StatusTags.restartDialog))
+        assertTrue(exists(OverlaysTags.restartDialog))
         node.setState { it.copy(update = it.update.copy(phase = UpdatePhase.FAILED)) }
         advance(0)
         assertNull(ui.surface)

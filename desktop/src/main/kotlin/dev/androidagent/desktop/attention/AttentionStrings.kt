@@ -74,6 +74,10 @@ interface AttentionStrings {
     /** The notice the first time the window closes to the tray. */
     val stillRunningInTray: String
 
+    /** The tray's pause item (DESIGN §7), and the item that ends a pause early. */
+    val pauseNotifications: String
+    val resumeNotifications: String
+
     // The live regions (DESIGN §12); [title] is the chat's title.
     fun approvalNeededIn(title: String): String
     fun asksIn(title: String): String
@@ -104,6 +108,8 @@ object AttentionStringsEn : AttentionStrings {
     override val openMike = "Open Mike"
     override val quitMike = "Quit Mike"
     override val stillRunningInTray = "Mike is still running in the tray"
+    override val pauseNotifications = "Pause notifications for 1 hour"
+    override val resumeNotifications = "Resume notifications"
 
     override fun approvalNeededIn(title: String) = "Approval needed in $title"
     override fun asksIn(title: String) = "Mike asks in $title"
@@ -132,6 +138,8 @@ object AttentionStringsHe : AttentionStrings {
     override val openMike = "פתיחת Mike"
     override val quitMike = "יציאה מ-Mike"
     override val stillRunningInTray = "${RLM}Mike ממשיך לפעול במגש"
+    override val pauseNotifications = "השהיית ההתראות לשעה"
+    override val resumeNotifications = "חידוש ההתראות"
 
     override fun approvalNeededIn(title: String) = "נדרש אישור בצ'אט $title"
     override fun asksIn(title: String) = "${RLM}Mike שואל בצ'אט $title"

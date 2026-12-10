@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Constraints
 import dev.androidagent.desktop.app.AppState
 import dev.androidagent.desktop.app.NodeClient
+import dev.androidagent.desktop.app.PaneFocus
 import dev.androidagent.desktop.app.PaneModel
 import dev.androidagent.desktop.components.ScrollArea
 import dev.androidagent.desktop.env.AppEnvironment
@@ -61,7 +62,8 @@ private val QUEUE_ROOM = MikeDimens.space56 * 2
  *
  * - It never takes more than half the height the pane gives it: the cards scroll, Up next scrolls.
  * - A card that can be answered (approval, question, panel) takes the focus when it arrives only
- *   if this pane is the focused one and its composer is empty (DESIGN §6, focus rule 5). Its answer
+ *   from this pane's composer field, holding the focus and empty (DESIGN §6, focus rule 5): never
+ *   from the list, the side area, another pane or a field with text (`PaneModel.focusIn`). Its answer
  *   keys wait [DockCardKeys.ARM_MILLIS] before they work, so a key meant for the composer never
  *   answers it. After a card answered with the focus, the next card takes it, else the composer
  *   (rule 6). Esc in a card goes back to the composer.
@@ -70,6 +72,7 @@ private val QUEUE_ROOM = MikeDimens.space56 * 2
 @Composable
 fun Dock(chat: ChatState, pane: PaneModel, paneIndex: Int, client: NodeClient, ui: AppState, env: AppEnvironment, modifier: Modifier = Modifier) {
     val focus = remember { DockFocus() }
+    focus.pane = pane
     val focusManager = LocalFocusManager.current
     val dock = DockScope(chat, pane, paneIndex, client, ui, env, focus, focusManager)
     val run = chat.run
@@ -78,6 +81,12 @@ fun Dock(chat: ChatState, pane: PaneModel, paneIndex: Int, client: NodeClient, u
     val held = chat.queueHeld && items.isNotEmpty()
     val cardId = run.approval?.id ?: run.question?.id ?: run.panel?.id
     CardArrival(cardId, dock)
+    // Ctrl+Shift+A opened this chat for its card: the card takes the focus once it is drawn.
+    LaunchedEffect(cardId, ui.focusCardOf) {
+        if (cardId == null || ui.focusCardOf != chat.chatId) return@LaunchedEffect
+        ui.focusCardOf = null
+        runCatching { focus.card(cardId).requestFocus() }
+    }
     DockLayout(
         modifier
             .testTag(DockTags.dock(paneIndex))
@@ -122,7 +131,7 @@ private fun CardArrival(cardId: String?, dock: DockScope) {
             if (cardId != null) runCatching { focus.card(cardId).requestFocus() } else focus.toComposer(dock.focusManager)
             return@LaunchedEffect
         }
-        if (cardId != null && dock.ui.focusedPane == dock.paneIndex && dock.pane.composer.text.isEmpty()) {
+        if (cardId != null && dock.pane.focusIn == PaneFocus.COMPOSER && dock.pane.composer.text.isEmpty()) {
             runCatching { focus.card(cardId).requestFocus() }
         }
     }
