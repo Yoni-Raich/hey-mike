@@ -20,6 +20,7 @@
 
 package dev.androidagent.desktop.gallery.cases
 
+import dev.androidagent.desktop.text.Bidi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -181,14 +182,14 @@ object AttentionCases : CaseList {
             Box(
                 Modifier.fillMaxWidth().height(MikeDimens.titleBar).background(colors.chrome, RoundedCornerShape(MikeDimens.radius8)).padding(horizontal = MikeDimens.space12),
                 contentAlignment = Alignment.CenterStart,
-            ) { Text(windowTitle(state, strings), style = MikeType.label, color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            ) { Text(Bidi.safe(windowTitle(state, strings)), style = MikeType.label, color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
 
         @Composable
         fun Tray() {
             Section(heading(strings, "Tray", "מגש"))
             Box(Modifier.raisedSurface(RoundedCornerShape(MikeDimens.radius8)).padding(horizontal = MikeDimens.space8, vertical = MikeDimens.space4)) {
-                Text(tray.tooltip, style = MikeType.caption, color = colors.text)
+                Text(Bidi.safe(tray.tooltip), style = MikeType.caption, color = colors.text)
             }
             Box(Modifier.height(MikeDimens.space12))
             val entries: List<MenuEntry> = tray.items.map { item ->
@@ -220,7 +221,7 @@ object AttentionCases : CaseList {
                 for ((mode, text) in spoken) {
                     Row(horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8)) {
                         Text(mode, style = MikeType.codeSm, color = if (mode == "assertive") colors.needs else colors.text3, modifier = Modifier.width(72.dp))
-                        Text(text, style = MikeType.body, color = colors.text)
+                        Text(Bidi.safe(text), style = MikeType.body, color = colors.text)
                     }
                 }
                 if (spoken.isEmpty()) Text(heading(strings, "Nothing to say", "אין מה להשמיע"), style = MikeType.note, color = colors.text3)
@@ -263,8 +264,8 @@ object AttentionCases : CaseList {
             verticalArrangement = Arrangement.spacedBy(MikeDimens.space2),
         ) {
             Text(strings.core.appName, style = MikeType.caption, color = colors.text3)
-            Text(note.title, style = MikeType.label, color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (note.body.isNotEmpty()) Text(note.body, style = MikeType.note, color = colors.text2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(Bidi.safe(note.title), style = MikeType.label, color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (note.body.isNotEmpty()) Text(Bidi.safe(note.body), style = MikeType.note, color = colors.text2, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }

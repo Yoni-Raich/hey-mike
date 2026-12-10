@@ -72,8 +72,10 @@ class HeaderTest {
         ui.openChat(SampleIds.WORKING)
         advance(0)
         val drawn = pathText()
-        assertTrue("isolated left to right: $drawn", drawn.startsWith("\u2066") && drawn.endsWith("\u2069"))
-        val shown = drawn.removePrefix("\u2066").removeSuffix("\u2069")
+        // Wrapped left to right by `Bidi.ltr`: the line's mark and LRE before it, PDF and the line's mark after it.
+        assertTrue("wrapped left to right: $drawn", drawn[1] == '\u202A' && drawn[drawn.length - 2] == '\u202C')
+        assertTrue("no isolate: $drawn", drawn.none { it in '\u2066'..'\u2069' })
+        val shown = drawn.substring(2, drawn.length - 2)
         assertTrue("shortened in the middle: $shown", "…" in shown && shown.length < longPath.length)
         assertTrue("keeps the drive: $shown", shown.startsWith("C:\\Users"))
         assertTrue("keeps the folder's name: $shown", shown.endsWith("recipe-box"))

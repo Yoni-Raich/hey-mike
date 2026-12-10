@@ -28,7 +28,6 @@ import dev.androidagent.desktop.attention.Chats.with
 import dev.androidagent.desktop.env.Notification
 import dev.androidagent.desktop.env.NotificationPrefs
 import dev.androidagent.desktop.testing.RecordingNotifier
-import dev.androidagent.desktop.text.Bidi
 import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.node.ChatStatus
@@ -69,19 +68,19 @@ class NotificationPlannerTest {
     fun `a chat that starts to need approval gives one notification with its title`() {
         val after = before.set("a", ChatStatus.NEEDS_APPROVAL, detail = "git tag v0.9.0")
         val notes = planner.at(before, after)
-        assertEquals(listOf(Notification("a", "Release v0.9.0", "Needs approval: ${Bidi.auto("git tag v0.9.0")}")), notes)
+        assertEquals(listOf(Notification("a", "Release v0.9.0", "Needs approval: ${fsi("git tag v0.9.0")}")), notes)
     }
 
     @Test
     fun `one per kind of need - approval`() {
-        assertEquals("Needs approval: ${Bidi.auto("rm -rf build")}", single(before, before.set("a", ChatStatus.NEEDS_APPROVAL, "rm -rf build")).body)
+        assertEquals("Needs approval: ${fsi("rm -rf build")}", single(before, before.set("a", ChatStatus.NEEDS_APPROVAL, "rm -rf build")).body)
         assertEquals("Needs approval", NotificationPlanner(en).at(before, before.set("a", ChatStatus.NEEDS_APPROVAL)).single().body)
     }
 
     @Test
     fun `one per kind of need - question`() {
         val note = single(before, before.set("b", ChatStatus.NEEDS_ANSWER, "Which module should own the cache?"))
-        assertEquals(Notification("b", "Module question", "Asks: ${Bidi.auto("Which module should own the cache?")}"), note)
+        assertEquals(Notification("b", "Module question", "Asks: ${fsi("Which module should own the cache?")}"), note)
     }
 
     @Test
@@ -118,9 +117,9 @@ class NotificationPlannerTest {
     @Test
     fun `one for done and for failed`() {
         val done = before.set("a", ChatStatus.DONE).with("a") { it.copy(preview = "Tagged v0.9.0 and pushed it.") }
-        assertEquals(Notification("a", "Release v0.9.0", "Done: ${Bidi.auto("Tagged v0.9.0 and pushed it.")}"), single(before, done))
+        assertEquals(Notification("a", "Release v0.9.0", "Done: ${fsi("Tagged v0.9.0 and pushed it.")}"), single(before, done))
         val failed = before.set("c", ChatStatus.FAILED, "Gradle: Unresolved reference: ModelChip")
-        assertEquals(Notification("c", "Gradle sync", "Failed: ${Bidi.auto("Gradle: Unresolved reference: ModelChip")}"), single(before, failed))
+        assertEquals(Notification("c", "Gradle sync", "Failed: ${fsi("Gradle: Unresolved reference: ModelChip")}"), single(before, failed))
     }
 
     @Test
@@ -157,7 +156,7 @@ class NotificationPlannerTest {
         assertEquals(1, merged.size)
         assertEquals(null, merged.single().chatId)
         assertEquals("3 chats need you", merged.single().title)
-        assertEquals(listOf("Release v0.9.0", "Module question", "Gradle sync").joinToString(", ") { Bidi.auto(it) }, merged.single().body)
+        assertEquals(listOf("Release v0.9.0", "Module question", "Gradle sync").joinToString(", ") { fsi(it) }, merged.single().body)
 
         // The same three, one at a time within 5 s: the last notification is the merged one.
         val inTurn = NotificationPlanner(en)
@@ -307,7 +306,7 @@ class NotificationPlannerTest {
 
         val one = NotificationPlanner(he).at(hebrew, hebrew.set("a", ChatStatus.NEEDS_APPROVAL, "curl weather.example")).single()
         assertEquals("${RLM}בדיקת מזג האוויר ל-Tel Aviv", one.title)
-        assertEquals("${RLM}ממתין לאישור: ${Bidi.auto("curl weather.example")}", one.body)
+        assertEquals("${RLM}ממתין לאישור: ${fsi("curl weather.example")}", one.body)
         val latin = NotificationPlanner(he).at(hebrew, hebrew.set("c", ChatStatus.STOP_UNCONFIRMED)).single()
         assertEquals("Gradle sync", latin.title)
         assertEquals("${RLM}העצירה לא אושרה", latin.body)
@@ -315,3 +314,6 @@ class NotificationPlannerTest {
         assertEquals("${RLM}Tel Aviv ל-בדיקה", mixed.title)
     }
 }
+
+/** What `OsText.isolated` writes: text for the system keeps a first-strong isolate (it is never drawn by Compose). */
+private fun fsi(text: String): String = "\u2068$text\u2069"

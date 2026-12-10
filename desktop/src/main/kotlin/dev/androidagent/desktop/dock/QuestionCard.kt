@@ -34,7 +34,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -53,7 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import dev.androidagent.desktop.app.Command
 import dev.androidagent.desktop.components.QuietButton
 import dev.androidagent.desktop.components.focusRing
-import dev.androidagent.desktop.markdown.CleanCopy
+import dev.androidagent.desktop.components.SelectableArea
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeColors
@@ -106,11 +105,9 @@ internal fun QuestionCardView(card: QuestionCard, dock: DockScope) {
     val question = DockText.plain(card.question)
     val chatTitle = DockText.plain(chat.summary?.title.orEmpty(), multiline = false, max = 200)
     DockCard(DockTags.questionCard, CardTone.PLAIN, keys = keys, focus = dock.focus, announce = words.questionAsked(chatTitle, question)) {
-        CleanCopy {
-            SelectionContainer {
-                SideOf(question) {
-                    Text(question, style = MikeType.title.merge(paragraphOf(question)), color = colors.text, modifier = Modifier.testTag(DockTags.questionText))
-                }
+        SelectableArea {
+            SideOf(question) {
+                Text(question, style = MikeType.title.merge(paragraphOf(question)), color = colors.text, modifier = Modifier.testTag(DockTags.questionText))
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(MikeDimens.gapIconText)) {

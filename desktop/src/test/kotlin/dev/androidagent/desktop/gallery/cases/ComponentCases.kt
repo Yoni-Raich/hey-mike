@@ -270,7 +270,7 @@ private fun focusedNow(): Modifier {
 
 @Composable
 private fun Caption(text: String) {
-    Text(Bidi.ltr(text), style = MikeType.caption, color = LocalMikeColors.current.text3)
+    Text(Bidi.ltr(text, LocalStrings.current.language), style = MikeType.caption, color = LocalMikeColors.current.text3)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -453,11 +453,11 @@ private fun CaseScope.Switches() = Sheet {
     Line("checkbox: on, off, disabled") {
         Checkbox(true, {}, t("Show helpers", "הצגת עוזרים"))
         Checkbox(false, {}, t("Group by project", "קיבוץ לפי פרויקט"))
-        Checkbox(true, {}, t("Start with Windows", "הפעלה עם " + Bidi.ltr("Windows")), enabled = false)
+        Checkbox(true, {}, t("Start with Windows", "הפעלה עם " + Bidi.ltr("Windows", LocalStrings.current.language)), enabled = false)
     }
     Column(Modifier.width(if (wide) 420.dp else 360.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Caption("radio rows: selected, not, disabled")
-        RadioRow(true, {}, "hey-mike", detail = Bidi.ltr("C:\\Users\\dev\\hey-mike"), note = "3")
+        RadioRow(true, {}, "hey-mike", detail = Bidi.ltr("C:\\Users\\dev\\hey-mike", LocalStrings.current.language), note = "3")
         RadioRow(false, {}, core.generalChat, detail = t("No folder. Ask, plan, write.", "בלי תיקייה. שאלה, תכנון, כתיבה."))
         RadioRow(false, {}, t("Other folder…", "תיקייה אחרת…"), enabled = false)
     }

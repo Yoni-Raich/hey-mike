@@ -21,6 +21,10 @@
 
 package dev.androidagent.desktop.messages
 
+import dev.androidagent.desktop.theme.LocalMessageTextSize
+import dev.androidagent.desktop.components.SelectableArea
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -232,20 +236,26 @@ fun MessageList(chat: ChatState, pane: PaneModel, paneIndex: Int, client: NodeCl
         // The readable column, behind the list: what the shell measures. The list itself is the pane's full width, so its scrollbar sits at the pane's edge.
         Box(Modifier.testTag(MessagesTags.column(paneIndex)).align(Alignment.TopCenter).widthIn(max = MikeDimens.messageColumnMax).fillMaxWidth().fillMaxHeight())
         // The shared area wraps its list's height; at the bottom of the pane, a short chat hugs the composer (mockup `.msgs`).
-        LazyScrollArea(
-            Modifier.testTag(MessagesTags.scroller(paneIndex)).align(Alignment.BottomCenter).fillMaxWidth(),
-            state = listState,
-            contentPadding = PaddingValues(top = MikeDimens.space24, bottom = MikeDimens.space8),
-            reverseLayout = true,
-        ) {
-            itemsIndexed(reversed, key = { _, it -> it.key }, contentType = { _, it -> it::class }) { at, row ->
-                val gap = when {
-                    at == reversed.lastIndex -> 0.dp
-                    row is Row.Message && row.kind == MessageKind.USER -> MikeDimens.space24
-                    else -> MikeDimens.space12
-                }
-                RowFrame(row, gap, side, pane, actions, preset?.actionsFor) {
-                    RowContent(row, chat, pane, client, ui, env, actions, matches, currentIndex)
+        // One selectable area around the whole list (task W, A2): a selection runs across messages, and what is copied
+        // has no direction marks. The rows draw their text at the message text size of the settings (A11).
+        SelectableArea(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+            CompositionLocalProvider(LocalMessageTextSize provides ui.prefs.messageTextSize) {
+                LazyScrollArea(
+                    Modifier.testTag(MessagesTags.scroller(paneIndex)).fillMaxWidth(),
+                    state = listState,
+                    contentPadding = PaddingValues(top = MikeDimens.space24, bottom = MikeDimens.space8),
+                    reverseLayout = true,
+                ) {
+                    itemsIndexed(reversed, key = { _, it -> it.key }, contentType = { _, it -> it::class }) { at, row ->
+                        val gap = when {
+                            at == reversed.lastIndex -> 0.dp
+                            row is Row.Message && row.kind == MessageKind.USER -> MikeDimens.space24
+                            else -> MikeDimens.space12
+                        }
+                        RowFrame(row, gap, side, pane, actions, preset?.actionsFor) {
+                            RowContent(row, chat, pane, client, ui, env, actions, matches, currentIndex)
+                        }
+                    }
                 }
             }
         }
@@ -319,9 +329,10 @@ private fun RowContent(
             val highlights = Highlights(mine.map { it.value.range }, mine.indexOfFirst { it.index == currentIndex })
             MessageView(row, client, env, highlights)
         }
-        is Row.Activity -> ActivityGroup(row, pane, ui)
-        is Row.Running -> RunningLine(row.text)
-        Row.Thinking -> ThinkingLine()
+        // Steps and run lines are controls and live status, not what was said: a selection skips them.
+        is Row.Activity -> DisableSelection { ActivityGroup(row, pane, ui) }
+        is Row.Running -> DisableSelection { RunningLine(row.text) }
+        Row.Thinking -> DisableSelection { ThinkingLine() }
         is Row.TurnFailed -> TurnFailedBlock(row, chat, pane, actions)
         is Row.Uncertain -> UncertainBlock(row, actions)
         Row.Stopped -> StoppedNote()

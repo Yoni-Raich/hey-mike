@@ -155,7 +155,7 @@ object DockStringsEn : DockStrings {
     override fun continueAt(time: String) = "Continue at $time automatically"
     override val continueWhenItResets = "Continue when it resets"
     override val yourMessageWaits = "Your message waits"
-    override fun switchTo(account: String) = "Switch to ${Bidi.ltr(account)}"
+    override fun switchTo(account: String) = "Switch to ${Bidi.ltr(account, false)}"
     override fun useEngine(engine: String) = "Use $engine for this chat"
     override fun freeAt(time: String) = "Free at $time"
     override fun continuesAt(time: String) = "Continues at $time"
@@ -195,7 +195,7 @@ object DockStringsHe : DockStrings {
     override val approvalOther = "בקשה ממתינה לאישור"
     override val inFolder = "בתיקייה"
     override val reason = "סיבה:"
-    override val typeAnswerHint = "אפשר גם להקליד תשובה למטה · ${Bidi.ltr("Esc")} חזרה להקלדה"
+    override val typeAnswerHint = "אפשר גם להקליד תשובה למטה · ${Bidi.ltr("Esc", true)} חזרה להקלדה"
     override val showAll = "הצגת הכול"
     override val showLess = "הצגה מקוצרת"
     override fun moreLines(n: Int) = when (n) { 1 -> "עוד שורה אחת"; 2 -> "עוד שתי שורות"; else -> "עוד $n שורות" }
@@ -205,7 +205,7 @@ object DockStringsHe : DockStrings {
     override val otherAnswer = "תשובה אחרת…"
     override val skip = "דילוג"
     override fun questionHint(options: Int, typed: Boolean): String {
-        val keys = if (options <= 1) "תשובה במקש ${Bidi.ltr("1")}" else "תשובה במקשים ${Bidi.ltr("1–$options")}"
+        val keys = if (options <= 1) "תשובה במקש ${Bidi.ltr("1", true)}" else "תשובה במקשים ${Bidi.ltr("1–$options", true)}"
         return if (typed) "$keys · או הקלדה למטה" else keys
     }
     override fun limitReached(engine: String, hours: Int) = when {
@@ -218,7 +218,7 @@ object DockStringsHe : DockStrings {
     override fun continueAt(time: String) = "המשך אוטומטי ב-$time"
     override val continueWhenItResets = "המשך כשהמכסה מתאפסת"
     override val yourMessageWaits = "ההודעה ממתינה"
-    override fun switchTo(account: String) = "מעבר לחשבון ${Bidi.ltr(account)}"
+    override fun switchTo(account: String) = "מעבר לחשבון ${Bidi.ltr(account, true)}"
     override fun useEngine(engine: String) = "שימוש ב-$engine בצ'אט הזה"
     override fun freeAt(time: String) = "פנוי ב-$time"
     override fun continuesAt(time: String) = "ההמשך ב-$time"
@@ -243,7 +243,7 @@ object DockStringsHe : DockStrings {
     override val sendNow = "שליחה עכשיו"
     override val save = "שמירה"
     override val sendNowOff = "התור הרץ לא יכול לקבל אותה עכשיו, אז היא ממתינה לתורה"
-    override val queueHint = "עריכת האחרונה ${Bidi.ltr("Alt+↑")} · שליחה עכשיו ${Bidi.ltr("Ctrl+Enter")}"
+    override val queueHint = "עריכת האחרונה ${Bidi.ltr("Alt+↑", true)} · שליחה עכשיו ${Bidi.ltr("Ctrl+Enter", true)}"
     override val queuedMessage = "הודעה בתור"
     override fun files(n: Int) = when (n) { 1 -> "קובץ אחד"; 2 -> "שני קבצים"; else -> "$n קבצים" }
     override val effortLow = "נמוך"

@@ -21,6 +21,8 @@
 
 package dev.androidagent.desktop.markdown
 
+import androidx.compose.ui.unit.TextUnit
+import dev.androidagent.desktop.theme.LocalMessageTextSize
 import androidx.compose.foundation.HorizontalScrollbar
 import androidx.compose.foundation.ScrollbarStyle
 import androidx.compose.foundation.background
@@ -42,7 +44,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -70,7 +71,6 @@ import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.NativeClipboard
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -84,6 +84,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.androidagent.desktop.components.Divider
+import dev.androidagent.desktop.components.LocalInSelectableArea
+import dev.androidagent.desktop.components.SelectableArea
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalReducedMotion
 import dev.androidagent.desktop.theme.LocalStrings
@@ -93,9 +95,7 @@ import dev.androidagent.desktop.theme.MikeFonts
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeMotion
 import dev.androidagent.desktop.theme.MikeType
-import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.StringSelection
-import java.awt.datatransfer.Transferable
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
 
@@ -136,16 +136,20 @@ fun MarkdownText(
             copy = { code -> scope.launch { copyText(outerClipboard, code) } },
         )
     }
-    CleanCopy {
-        SelectionContainer(modifier.testTag(MarkdownTags.markdownText)) {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(MikeDimens.space12)) {
-                doc.entries.forEachIndexed { index, entry ->
-                    key(index) {
-                        BlockView(entry.block, entry.rtl, index.toString(), marks[index], BlockContext.TOP, actions)
-                    }
+    val blocks = @Composable {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(MikeDimens.space12)) {
+            doc.entries.forEachIndexed { index, entry ->
+                key(index) {
+                    BlockView(entry.block, entry.rtl, index.toString(), marks[index], BlockContext.TOP, actions)
                 }
             }
         }
+    }
+    // Inside a list of messages, the list's one area takes the selection, so it runs across replies (task W, A2).
+    if (LocalInSelectableArea.current) {
+        Box(modifier.testTag(MarkdownTags.markdownText)) { blocks() }
+    } else {
+        SelectableArea(modifier.testTag(MarkdownTags.markdownText)) { blocks() }
     }
 }
 
@@ -156,40 +160,6 @@ fun MarkdownText(
 @Composable
 fun CodeBlock(code: String, language: String?, onCopy: () -> Unit, modifier: Modifier = Modifier) {
     CodeView(code, language, onCopy, emptyList(), modifier)
-}
-
-/**
- * [content] with a clipboard that takes the direction marks out of what is copied (the marks of
- * `Bidi`, the renderer's embeddings, the phone's right-to-left marks) and writes no-break spaces
- * as spaces. Put it around a `SelectionContainer` whose text holds such marks.
- */
-@Composable
-fun CleanCopy(content: @Composable () -> Unit) {
-    val outer = LocalClipboard.current
-    val clean = remember(outer) { CleanClipboard(outer) }
-    CompositionLocalProvider(LocalClipboard provides clean, content = content)
-}
-
-/** A clipboard that writes [Marks.clean] text through [outer]. */
-internal class CleanClipboard(private val outer: Clipboard) : Clipboard {
-    override suspend fun getClipEntry(): ClipEntry? = outer.getClipEntry()
-
-    override suspend fun setClipEntry(clipEntry: ClipEntry?) {
-        outer.setClipEntry(clipEntry?.let(::cleaned))
-    }
-
-    override val nativeClipboard: NativeClipboard get() = outer.nativeClipboard
-
-    private fun cleaned(entry: ClipEntry): ClipEntry {
-        val transfer = entry.nativeClipEntry as? Transferable ?: return entry
-        if (!transfer.isDataFlavorSupported(DataFlavor.stringFlavor)) return entry
-        val text = try {
-            transfer.getTransferData(DataFlavor.stringFlavor) as? String
-        } catch (e: Exception) {
-            null
-        } ?: return entry
-        return ClipEntry(StringSelection(Marks.clean(text)))
-    }
 }
 
 /** Puts [text] on [clipboard]; a clipboard that cannot be reached (no display, another program holds it) is ignored. */
@@ -299,9 +269,9 @@ private fun BlockView(block: Block, rtl: Boolean, path: String, marks: BlockMark
     val colors = LocalMikeColors.current
     val ink = if (context.quiet) colors.text2 else colors.text
     when (block) {
-        is Block.Paragraph -> InlineBlock(block.spans, rtl, perLine = context.listDepth == 0, MikeType.bodyLg, ink, marks, actions, Modifier.testTag(MarkdownTags.block(path)))
+        is Block.Paragraph -> InlineBlock(block.spans, rtl, perLine = context.listDepth == 0, sized(MikeType.bodyLg), ink, marks, actions, Modifier.testTag(MarkdownTags.block(path)))
         is Block.Heading -> InlineBlock(
-            block.spans, rtl, perLine = false, headingStyle(block.level), ink, marks, actions,
+            block.spans, rtl, perLine = false, sized(headingStyle(block.level)), ink, marks, actions,
             Modifier.padding(top = if (path == "0") 0.dp else MikeDimens.space8).testTag(MarkdownTags.block(path)),
         )
         is Block.ListBlock -> ListView(block, rtl, path, marks, context, actions)
@@ -321,14 +291,22 @@ private fun headingStyle(level: Int): TextStyle = when (level) {
     else -> MikeType.body.copy(fontWeight = FontWeight.W600)
 }
 
+/** [style] at the message text size of the settings (`LocalMessageTextSize`, task W, A11). */
 @Composable
-private fun inlineLook(colors: MikeColors): InlineLook = remember(colors) {
+internal fun sized(style: TextStyle): TextStyle = MikeType.forMessage(style, LocalMessageTextSize.current)
+
+@Composable
+private fun inlineLook(colors: MikeColors): InlineLook {
+    val codeSize = sized(MikeType.code).fontSize
+    return remember(colors, codeSize) { inlineLook(colors, codeSize) }
+}
+
+private fun inlineLook(colors: MikeColors, codeSize: TextUnit): InlineLook =
     InlineLook(
         link = colors.accent, quiet = colors.text3, markFill = colors.needsBg, currentFill = colors.needs,
-        currentInk = colors.onPrimary, codeSize = MikeType.code.fontSize, codeFamily = MikeFonts.mono,
+        currentInk = colors.onPrimary, codeSize = codeSize, codeFamily = MikeFonts.mono,
         codeGap = MarkdownDimens.inlineCodeGap,
     )
-}
 
 @Composable
 private fun rememberInline(spans: List<Span>, rtl: Boolean, perLine: Boolean, marks: BlockMarks, actions: MarkdownActions): InlineText {
@@ -360,12 +338,13 @@ private fun InlineBlock(
 private fun InlineTextView(inline: InlineText, style: TextStyle, rtl: Boolean, align: TextAlign, modifier: Modifier = Modifier) {
     val colors = LocalMikeColors.current
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val codeScale = LocalMessageTextSize.current.coerceIn(MikeType.messageSizes).toFloat() / MikeType.MESSAGE_SIZE_DEFAULT
     val codeBoxes = if (inline.code.isEmpty()) Modifier else Modifier.drawBehind {
         val result = layout ?: return@drawBehind
         // The layout's text carries the link styles BasicText adds; its characters are ours.
         if (result.layoutInput.text.text != inline.text.text) return@drawBehind
         val outset = MarkdownDimens.inlineCodeOutset.toPx()
-        val height = MarkdownDimens.inlineCodeHeight.toPx()
+        val height = MarkdownDimens.inlineCodeHeight.toPx() * codeScale
         val radius = CornerRadius(MikeDimens.radius6.toPx())
         val stroke = MikeDimens.border.toPx()
         for (range in inline.code) {
@@ -413,7 +392,7 @@ private fun ListView(block: Block.ListBlock, rtl: Boolean, path: String, marks: 
                     Box(
                         Modifier
                             .widthIn(min = room)
-                            .height(with(LocalDensity.current) { MikeType.bodyLg.lineHeight.toDp() })
+                            .height(with(LocalDensity.current) { sized(MikeType.bodyLg).lineHeight.toDp() })
                             .padding(end = MarkdownDimens.listMarkerGap)
                             .testTag(MarkdownTags.marker("$path.$j")),
                         contentAlignment = Alignment.CenterEnd,
@@ -422,9 +401,9 @@ private fun ListView(block: Block.ListBlock, rtl: Boolean, path: String, marks: 
                             item.checked != null -> TaskBox(item.checked, if (item.checked) strings.taskDone else strings.taskOpen)
                             block.ordered -> BasicText(
                                 "${item.number ?: (j + 1)}.",
-                                style = MikeType.bodyLg.copy(color = colors.text2, textDirection = if (rtl) TextDirection.Rtl else TextDirection.Ltr),
+                                style = sized(MikeType.bodyLg).copy(color = colors.text2, textDirection = if (rtl) TextDirection.Rtl else TextDirection.Ltr),
                             )
-                            else -> BasicText(BULLETS[minOf(context.listDepth, BULLETS.lastIndex)], style = MikeType.bodyLg.copy(color = colors.text2))
+                            else -> BasicText(BULLETS[minOf(context.listDepth, BULLETS.lastIndex)], style = sized(MikeType.bodyLg).copy(color = colors.text2))
                         }
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(MikeDimens.space4)) {
@@ -506,11 +485,13 @@ private fun TableView(block: Block.Table, rtl: Boolean, path: String, marks: Blo
             }
         }
     }
-    val widths = remember(cells, density) {
+    val cellPlain = sized(MikeType.body)
+    val cellBold = cellPlain.copy(fontWeight = FontWeight.W600)
+    val widths = remember(cells, density, cellPlain) {
         val padding = with(density) { (MikeDimens.space12 * 2).roundToPx() }
         List(block.header.size) { column ->
             val widest = cells.mapIndexed { row, line ->
-                val style = if (row == 0) MikeType.body.copy(fontWeight = FontWeight.W600) else MikeType.body
+                val style = if (row == 0) cellBold else cellPlain
                 measurer.measure(line[column].second.text, style, softWrap = false).size.width
             }.maxOrNull() ?: 0
             with(density) { (widest + padding).toDp() }.coerceIn(MarkdownDimens.tableColumnMin, MarkdownDimens.tableColumnMax)
@@ -537,7 +518,7 @@ private fun TableView(block: Block.Table, rtl: Boolean, path: String, marks: Blo
                                     ColumnAlign.CENTER -> TextAlign.Center
                                     ColumnAlign.NONE -> if (rtl) TextAlign.Right else TextAlign.Left
                                 }
-                                val style = (if (row == 0) MikeType.body.copy(fontWeight = FontWeight.W600) else MikeType.body).copy(color = colors.text)
+                                val style = (if (row == 0) cellBold else cellPlain).copy(color = colors.text)
                                 InlineTextView(
                                     inline, style, cellRtl, align,
                                     Modifier

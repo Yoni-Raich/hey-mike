@@ -113,6 +113,20 @@ object MikeType {
      */
     val messageSizes = 14..17
 
+    /** The message text size [bodyLg] is drawn at: the setting's default, and the size every message style is made for. */
+    const val MESSAGE_SIZE_DEFAULT = 15
+
+    /**
+     * [style] as a message draws it at the message text size [size] (task W, A11): its size and its
+     * line height grow or shrink by `size / 15`, so a reply's paragraphs, headings, lists, tables
+     * and code keep their proportions. [size] is kept to [messageSizes].
+     */
+    fun forMessage(style: TextStyle, size: Int): TextStyle {
+        val factor = size.coerceIn(messageSizes).toFloat() / MESSAGE_SIZE_DEFAULT
+        if (factor == 1f) return style
+        return style.copy(fontSize = style.fontSize * factor, lineHeight = style.lineHeight * factor)
+    }
+
     /** An overline is upper case in Latin script, and not in Hebrew (DESIGN §10.2). */
     fun overlineText(text: String, language: Language): String =
         if (language.rtl) text else text.uppercase(Locale.ROOT)

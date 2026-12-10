@@ -193,7 +193,7 @@ internal fun CodeView(code: String, language: String?, onCopy: () -> Unit, marks
                                 }
                             }
                             .testTag(MarkdownTags.codeText),
-                        style = MikeType.code.copy(color = colors.text, textDirection = TextDirection.Ltr, textAlign = TextAlign.Left),
+                        style = sized(MikeType.code).copy(color = colors.text, textDirection = TextDirection.Ltr, textAlign = TextAlign.Left),
                         softWrap = false,
                         onTextLayout = { layout = it },
                     )

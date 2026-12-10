@@ -20,6 +20,7 @@
 
 package dev.androidagent.desktop.composer
 
+import dev.androidagent.desktop.components.clickSafe
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.defaultMinSize
@@ -98,7 +99,7 @@ internal fun ComposerField(
         singleLine = false,
         minLines = 1,
         maxLines = FIELD_MAX_LINES,
-        visualTransformation = LineDirections,
+        visualTransformation = clickSafe(LineDirections),
         interactionSource = source,
         decorationBox = { inner ->
             Box(

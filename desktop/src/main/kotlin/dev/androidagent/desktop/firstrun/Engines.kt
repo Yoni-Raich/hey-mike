@@ -362,13 +362,13 @@ private fun InProgress(
     if (kind == Engine.CODEX) Caption(s.vaultNote, FirstRunTags.note(kind), colors.text3, Modifier.padding(top = MikeDimens.space8))
 }
 
-/** The device code: mono 28 SemiBold, isolated left to right, on `sunken` with a `line` border (mockup 11). */
+/** The device code: mono 28 SemiBold, left to right, on `sunken` with a `line` border (mockup 11). */
 @Composable
 private fun CodeBox(code: String, tag: String) {
     val colors = LocalMikeColors.current
     val shape = RoundedCornerShape(MikeDimens.commandBlockRadius)
     Text(
-        Bidi.ltr(code),
+        Bidi.safe(code),
         Modifier
             .testTag(tag)
             .background(colors.sunken, shape)

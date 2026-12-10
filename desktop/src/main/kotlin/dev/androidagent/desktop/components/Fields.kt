@@ -150,7 +150,7 @@ fun MikeTextField(
         singleLine = singleLine,
         minLines = minLines,
         maxLines = maxLines,
-        visualTransformation = visualTransformation,
+        visualTransformation = clickSafe(visualTransformation),
         keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions,
         interactionSource = source,

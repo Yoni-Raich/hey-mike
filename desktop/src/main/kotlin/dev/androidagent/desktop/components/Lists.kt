@@ -49,10 +49,10 @@ import dev.androidagent.desktop.theme.MikeDimens
 import dev.androidagent.desktop.theme.MikeType
 
 /**
- * The one-line label of a component: [text] isolated with `Bidi.auto`, so it reads in its own
+ * The one-line label of a component: [text] wrapped with `Bidi.auto`, so it reads in its own
  * direction whatever the window's is and whatever its neutral characters are (a Hebrew label in
  * an English window, `Plan?` in a Hebrew one). The semantics carry [text] as given, without the
- * isolate marks, so `onNodeWithText("Save")` finds the control and a screen reader reads it.
+ * direction marks, so `onNodeWithText("Save")` finds the control and a screen reader reads it.
  */
 @Composable
 internal fun Label(
@@ -63,8 +63,8 @@ internal fun Label(
     maxLines: Int = 1,
 ) {
     Text(
-        Bidi.auto(text),
-        modifier = modifier.clearAndSetSemantics { this.text = AnnotatedString(text) },
+        Bidi.auto(text, LocalStrings.current.language),
+        modifier = modifier.clearAndSetSemantics { this.text = AnnotatedString(Bidi.clean(text)) },
         style = style,
         color = color,
         maxLines = maxLines,

@@ -123,7 +123,7 @@ object FirstRunStringsEn : FirstRunStrings {
     override val welcomeBody = "Chats that run Codex or Claude on this PC, in your project folders, with your own subscriptions."
     override val getStarted = "Get started"
     override val language = "Language"
-    override fun systemLanguage(name: String) = "System ($name)"
+    override fun systemLanguage(name: String) = "System (${Bidi.auto(name, false)})"
 
     override val consentTitle = "Before you start"
     override val consentHint = "Tick each one to continue."
@@ -193,22 +193,22 @@ object FirstRunStringsHe : FirstRunStrings {
     override val welcomeBody = "צ'אטים שמריצים את Codex או את Claude במחשב הזה, בתיקיות הפרויקטים שלך, עם המינויים שלך."
     override val getStarted = "התחלה"
     override val language = "שפה"
-    override fun systemLanguage(name: String) = "לפי המערכת (${Bidi.auto(name)})"
+    override fun systemLanguage(name: String) = "לפי המערכת (${Bidi.auto(name, true)})"
 
     override val consentTitle = "לפני שמתחילים"
     override val consentHint = "יש לסמן כל אחד כדי להמשיך."
     override val consentRisk = "${RLM}Mike מריץ פקודות ומשנה קבצים בתיקיות שנותנים לו. זה סיכון אמיתי."
     override val consentMistakes = "${RLM}Mike יכול לטעות. עצירה מפסיקה את מה שבא אחריה. מה שכבר רץ נשאר כפי שהוא."
     override val consentData =
-        "מה שנשלח עובר אל ${Bidi.ltr("OpenAI (Codex)")} או אל ${Bidi.ltr("Anthropic (Claude)")}, לפי התנאים שלהם. " +
-            "ל-${Bidi.ltr("Hey Mike")} אין שרתים משלו."
+        "מה שנשלח עובר אל ${Bidi.ltr("OpenAI (Codex)", true)} או אל ${Bidi.ltr("Anthropic (Claude)", true)}, לפי התנאים שלהם. " +
+            "ל-${Bidi.ltr("Hey Mike", true)} אין שרתים משלו."
     override val iAgree = "הסכמה"
 
     override val enginesTitle = "חיבור מנוע"
     override val enginesHint = "מנוע אחד מספיק כדי להתחיל. אפשר להוסיף את השני אחר כך בהגדרות."
     override val codex = "Codex"
     override val claude = "Claude"
-    override fun preparingRuntime(percent: String) = "הכנת סביבת ההרצה · ${Bidi.ltr(percent)}"
+    override fun preparingRuntime(percent: String) = "הכנת סביבת ההרצה · ${Bidi.ltr(percent, true)}"
     override val preparingRuntimeNoShare = "הכנת סביבת ההרצה"
     override val runtimeMissing = "סביבת ההרצה עדיין לא הורדה."
     override val download = "הורדה"
@@ -220,8 +220,8 @@ object FirstRunStringsHe : FirstRunStrings {
     override val pasteCode = "יש להדביק את הקוד שדף הכניסה נותן:"
     override val codePlaceholder = "קוד"
     override val vaultNote =
-        "${RLM}Mike שומר את החשבון הזה בכספת משלו. הכניסה שלך ל-${Bidi.ltr("Codex CLI")} בתיקייה ${Bidi.ltr("~/.codex")} לא משתנה."
-    override fun readySignedIn(engine: String) = "${Bidi.auto(engine)} מוכן · מחובר"
+        "${RLM}Mike שומר את החשבון הזה בכספת משלו. הכניסה שלך ל-${Bidi.ltr("Codex CLI", true)} בתיקייה ${Bidi.ltr("~/.codex", true)} לא משתנה."
+    override fun readySignedIn(engine: String) = "${Bidi.auto(engine, true)} מוכן · מחובר"
     override val signedIn = "מחובר"
     override val tryAgain = "ניסיון נוסף"
     override val unknownSignIn = "${RLM}Mike לא מזהה את מצב הכניסה הזה."

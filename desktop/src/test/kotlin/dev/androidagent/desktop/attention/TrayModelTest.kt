@@ -22,7 +22,6 @@ package dev.androidagent.desktop.attention
 
 import dev.androidagent.desktop.attention.Chats.chat
 import dev.androidagent.desktop.attention.Chats.node
-import dev.androidagent.desktop.text.Bidi
 import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.node.ChatStatus
@@ -79,8 +78,8 @@ class TrayModelTest {
     fun `the needy chats come oldest first`() {
         val chats = TrayModel(busy, en).items.filterIsInstance<TrayItem.Chat>()
         assertEquals(listOf("a", "q"), chats.map { it.chatId })
-        assertEquals("${Bidi.auto("Release v0.9.0")} — Needs approval", chats[0].label)
-        assertEquals("${Bidi.auto("Module question")} — Question waiting", chats[1].label)
+        assertEquals("${fsi("Release v0.9.0")} — Needs approval", chats[0].label)
+        assertEquals("${fsi("Module question")} — Question waiting", chats[1].label)
     }
 
     @Test
@@ -147,3 +146,6 @@ class TrayModelTest {
         assertEquals("${RLM}Mike ממשיך לפעול במגש", TrayNotice(he).closedToTray()!!.title)
     }
 }
+
+/** What `OsText.isolated` writes: text for the system keeps a first-strong isolate (it is never drawn by Compose). */
+private fun fsi(text: String): String = "\u2068$text\u2069"

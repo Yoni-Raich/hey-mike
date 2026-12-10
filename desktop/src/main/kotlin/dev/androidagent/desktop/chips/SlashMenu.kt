@@ -302,7 +302,7 @@ internal fun SlashMenu(chat: ChatState, pane: PaneModel, client: NodeClient, ui:
                                 enabled = block == null,
                                 reason = block,
                                 leading = { Icon(MikeIcons.terminal, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconRow)) },
-                                trailing = hint?.let { { Label(Bidi.ltr(it), MikeType.caption, colors.text3) } },
+                                trailing = hint?.let { { Label(Bidi.ltr(it, LocalStrings.current.language), MikeType.caption, colors.text3) } },
                             )
                         }
                     }
@@ -334,7 +334,7 @@ private fun FilterLine(value: TextFieldValue, onValueChange: (TextFieldValue) ->
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(MikeDimens.space4),
             ) {
-                Text(Bidi.ltr("/"), style = MikeType.bodyLg, color = colors.text3)
+                Text("/", style = MikeType.bodyLg, color = colors.text3)
                 Box(Modifier.weight(1f), contentAlignment = if (containsRtl(value.text)) AbsoluteAlignment.CenterRight else if (value.text.isEmpty()) Alignment.CenterStart else AbsoluteAlignment.CenterLeft) {
                     if (value.text.isEmpty()) {
                         Text(placeholder, style = MikeType.body, color = colors.text3, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth())

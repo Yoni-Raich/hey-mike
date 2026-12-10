@@ -20,7 +20,6 @@
 
 package dev.androidagent.desktop.attention
 
-import dev.androidagent.desktop.text.Bidi
 import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.uilogic.withRtlLines
 
@@ -33,8 +32,10 @@ import dev.androidagent.uilogic.withRtlLines
  *   and the node's own direction and format characters (marks, embeddings, overrides, isolates)
  *   are dropped, so a title cannot turn the rest of the line around or escape its isolate.
  *   Joiners stay (they are part of emoji and of some scripts). Then it is cut to a length.
- * - [isolated] puts the cleaned text inside an isolate (`Bidi.auto`), for a sentence of Mike's
- *   that holds it, so the sentence keeps its own direction.
+ * - [isolated] puts the cleaned text inside a first-strong isolate (FSI…PDI), for a sentence of
+ *   Mike's that holds it, so the sentence keeps its own direction. Only here: this text is drawn
+ *   by the system, never by Compose, whose text throws on a click in an isolate (task W; inside
+ *   the window, `Bidi` writes embeddings).
  * - [line] gives a whole line the phone's rule (`withRtlLines`): a line with a Hebrew or Arabic
  *   letter starts with a right-to-left mark. Every line of the Hebrew interface goes through it;
  *   in English only a line that is the node's text alone does ([own]).
@@ -47,6 +48,8 @@ internal object OsText {
     private const val ELLIPSIS = "…"
     private const val ZWNJ = 0x200C
     private const val ZWJ = 0x200D
+    private const val FSI = '\u2068'
+    private const val PDI = '\u2069'
 
     /** [text] on one line, with no control or direction characters, cut to at most [max] characters. Null or blank gives "". */
     fun clean(text: String?, max: Int): String {
@@ -80,7 +83,7 @@ internal object OsText {
     }
 
     /** [text] cleaned and cut to [max], inside an isolate of its own direction; null when nothing is left. */
-    fun isolated(text: String?, max: Int): String? = clean(text, max).takeIf { it.isNotEmpty() }?.let(Bidi::auto)
+    fun isolated(text: String?, max: Int): String? = clean(text, max).takeIf { it.isNotEmpty() }?.let { "$FSI$it$PDI" }
 
     /** A whole line of the interface of [strings]: in Hebrew it reads right to left. */
     fun line(text: String, strings: MikeStrings): String = if (strings.language.rtl) withRtlLines(text) else text

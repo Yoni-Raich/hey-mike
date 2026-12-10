@@ -212,10 +212,10 @@ object SideStringsHe : SideStrings {
     override fun changed(n: Int) = "שינויים: $n"
 
     override val runsOn = "רץ על"
-    override fun thisComputer(name: String) = "המחשב הזה · ${Bidi.auto(name)}"
-    override fun computer(name: String) = "מחשב · ${Bidi.auto(name)}"
-    override fun phone(name: String) = "טלפון · ${Bidi.auto(name)}"
-    override fun server(name: String) = "שרת · ${Bidi.auto(name)}"
+    override fun thisComputer(name: String) = "המחשב הזה · ${Bidi.auto(name, true)}"
+    override fun computer(name: String) = "מחשב · ${Bidi.auto(name, true)}"
+    override fun phone(name: String) = "טלפון · ${Bidi.auto(name, true)}"
+    override fun server(name: String) = "שרת · ${Bidi.auto(name, true)}"
     override val folder = "תיקייה"
     override val noFolderGeneral = "בלי תיקייה"
     override val folderMissing = "התיקייה חסרה"
@@ -238,7 +238,7 @@ object SideStringsHe : SideStrings {
         "medium" -> "בינוני"
         "high" -> "גבוה"
         "xhigh" -> "גבוה מאוד"
-        else -> Bidi.ltr(value)
+        else -> Bidi.ltr(value, true)
     }
 
     override val queued = "בתור"

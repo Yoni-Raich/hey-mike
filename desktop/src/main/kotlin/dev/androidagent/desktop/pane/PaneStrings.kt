@@ -177,7 +177,7 @@ object PaneStringsHe : PaneStrings {
     override val effortHigh = "גבוה"
     override val effortExtraHigh = "גבוה במיוחד"
     override fun folder(path: String) = "תיקייה $path"
-    override val titleHint = "כותרת הצ'אט. לחיצה כפולה או ${Bidi.ltr("F2")} לשינוי השם."
+    override val titleHint = "כותרת הצ'אט. לחיצה כפולה או ${Bidi.ltr("F2", true)} לשינוי השם."
     override val renameField = "כותרת הצ'אט"
 
     override fun working(elapsed: String) = "עובד · $elapsed"
@@ -185,7 +185,7 @@ object PaneStringsHe : PaneStrings {
     override val showActivity = "הצגת הפעילות"
 
     override val stopTooltip = "עצירת הצ'אט הזה. מה שכבר רץ נשאר כפי שהוא."
-    override val pressEscAgain = "לחיצה נוספת על ${Bidi.ltr("Esc")} עוצרת"
+    override val pressEscAgain = "לחיצה נוספת על ${Bidi.ltr("Esc", true)} עוצרת"
 
     override val sideArea = "אזור הצד"
     override val openBeside = "פתיחת צ'אט נוסף לצד הזה"

@@ -202,7 +202,7 @@ internal fun FolderGoneCard(summary: ChatSummary, chat: ChatState?, actions: Pan
             Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8)) {
                 Icon(MikeIcons.warning, contentDescription = null, tint = colors.needs, modifier = Modifier.padding(top = MikeDimens.space2).size(MikeDimens.iconRow))
                 Text(
-                    s.folderGone(Bidi.ltr(path)),
+                    s.folderGone(Bidi.ltr(path, LocalStrings.current.language)),
                     style = MikeType.body.copy(fontWeight = FontWeight.SemiBold),
                     color = colors.text,
                     modifier = Modifier.semantics { heading() },
@@ -245,7 +245,7 @@ internal fun ParentBanner(summary: ChatSummary, parent: ChatSummary?, actions: P
             horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8),
         ) {
             Icon(MikeIcons.back, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconRow))
-            Label(s.helperOf(Bidi.auto(title)), MikeType.note, colors.text2, Modifier.weight(1f))
+            Label(s.helperOf(Bidi.auto(title, LocalStrings.current.language)), MikeType.note, colors.text2, Modifier.weight(1f))
             QuietButton(s.openParent, { actions.open(parent.id) }, small = true)
         }
     }
@@ -289,7 +289,8 @@ private fun HelperRow(helper: HelperView, actions: PaneActions, core: CoreString
     val colors = LocalMikeColors.current
     val chatId = helper.chatId
     val status = helperStatusText(helper.status, core, s)
-    val line = listOfNotNull(status, helper.progress?.takeIf { it.isNotBlank() }?.let(Bidi::auto)).joinToString(" · ")
+    val language = LocalStrings.current.language
+    val line = listOfNotNull(status, helper.progress?.takeIf { it.isNotBlank() }?.let { Bidi.auto(it, language) }).joinToString(" · ")
     val shape = RoundedCornerShape(MikeDimens.radius8)
     Row(
         Modifier
@@ -321,7 +322,7 @@ private fun HelperRow(helper: HelperView, actions: PaneActions, core: CoreString
             QuietButton(
                 core.stop,
                 { actions.stopHelper(helper) },
-                Modifier.testTag(PaneTags.helperStop(helper.id)).semantics { contentDescription = s.stopHelper(Bidi.auto(helper.title)) },
+                Modifier.testTag(PaneTags.helperStop(helper.id)).semantics { contentDescription = s.stopHelper(Bidi.auto(helper.title, language)) },
                 icon = MikeIcons.stop,
                 small = true,
             )

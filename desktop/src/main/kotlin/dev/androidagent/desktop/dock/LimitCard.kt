@@ -169,11 +169,11 @@ private fun stoppedTitle(stop: LimitStopView, node: NodeState, formats: Formats,
     return stop.resetsAt?.let { "$reached ${words.resetsAt(formats.resetTime(it, now))}" } ?: reached
 }
 
-/** The name of [engine] as the design writes it; another engine's name from the contract, left to right (ruling 12). */
+/** The name of [engine] as the design writes it; another engine's name from the contract (ruling 12): Latin letters only, so it needs no direction mark. */
 internal fun engineName(engine: Engine): String = when (engine) {
     Engine.CODEX -> "Codex"
     Engine.CLAUDE -> "Claude"
-    Engine.ANTIGRAVITY, Engine.UNKNOWN -> Bidi.ltr(engine.name.lowercase().replaceFirstChar { it.uppercase() })
+    Engine.ANTIGRAVITY, Engine.UNKNOWN -> engine.name.lowercase().replaceFirstChar { it.uppercase() }
 }
 
 /** What one option row says and does. */

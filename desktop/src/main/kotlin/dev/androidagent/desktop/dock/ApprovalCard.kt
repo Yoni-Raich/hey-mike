@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,7 +53,7 @@ import dev.androidagent.desktop.app.Command
 import dev.androidagent.desktop.components.PrimaryButton
 import dev.androidagent.desktop.components.QuietButton
 import dev.androidagent.desktop.components.SecondaryButton
-import dev.androidagent.desktop.markdown.CleanCopy
+import dev.androidagent.desktop.components.SelectableArea
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeDimens
@@ -109,19 +108,17 @@ internal fun ApprovalCardView(card: ApprovalCard, dock: DockScope) {
             Icon(kindIcon(card.kind), contentDescription = null, tint = colors.needs, modifier = Modifier.size(MikeDimens.iconRow))
             Text(heading(card.kind, words), style = cardHeading, color = colors.text, modifier = Modifier.testTag(DockTags.approvalHeader))
         }
-        CleanCopy {
-            SelectionContainer {
-                Column(verticalArrangement = Arrangement.spacedBy(MikeDimens.space8)) {
-                    if (card.kind != ApprovalKind.COMMAND && card.kind != ApprovalKind.FILE_CHANGE && card.kind != ApprovalKind.NETWORK) {
-                        NodeLine(card.title, DockTags.approvalTitle, strong = true)
-                    }
-                    NodeLine(card.summary, DockTags.approvalSummary)
-                    card.command?.let { CommandBlock(it, folded = !dock.pane.showAllCard) { cut -> overflow = cut } }
-                    if (card.files.isNotEmpty()) FileList(card.files, folded = !dock.pane.showAllCard)
-                    card.workingFolder?.let { LabelledLine(words.inFolder, DockText.exact(it, colors.needs, colors.needsBg), DockTags.approvalFolder, mono = true) }
-                    card.reason?.takeIf { it.isNotBlank() }?.let { reason ->
-                        LabelledLine(words.reason, AnnotatedString(DockText.plain(reason)), DockTags.approvalReason, mono = false)
-                    }
+        SelectableArea {
+            Column(verticalArrangement = Arrangement.spacedBy(MikeDimens.space8)) {
+                if (card.kind != ApprovalKind.COMMAND && card.kind != ApprovalKind.FILE_CHANGE && card.kind != ApprovalKind.NETWORK) {
+                    NodeLine(card.title, DockTags.approvalTitle, strong = true)
+                }
+                NodeLine(card.summary, DockTags.approvalSummary)
+                card.command?.let { CommandBlock(it, folded = !dock.pane.showAllCard) { cut -> overflow = cut } }
+                if (card.files.isNotEmpty()) FileList(card.files, folded = !dock.pane.showAllCard)
+                card.workingFolder?.let { LabelledLine(words.inFolder, DockText.exact(it, colors.needs, colors.needsBg), DockTags.approvalFolder, mono = true) }
+                card.reason?.takeIf { it.isNotBlank() }?.let { reason ->
+                    LabelledLine(words.reason, AnnotatedString(DockText.plain(reason)), DockTags.approvalReason, mono = false)
                 }
             }
         }

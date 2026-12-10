@@ -29,7 +29,6 @@ import androidx.compose.ui.test.performTextInput
 import dev.androidagent.desktop.testing.AppTest
 import dev.androidagent.desktop.testing.appTest
 import dev.androidagent.desktop.testing.lastSent
-import dev.androidagent.desktop.text.Bidi
 import dev.androidagent.desktop.text.Language
 import dev.androidagent.node.CancelSignIn
 import dev.androidagent.node.CompleteSignIn
@@ -99,7 +98,7 @@ class EngineStepTest {
     @Test
     fun `a sign-in in progress shows the code, Copy code, Open sign-in page and Cancel`() = appTest(firstRun) {
         onEngines { it.codex(signIn = SignIn.InProgress(loginUrl = "https://example.invalid/sign-in", userCode = "K7QF-92XM")) }
-        text(FirstRunTags.code(codex), Bidi.ltr("K7QF-92XM"))
+        text(FirstRunTags.code(codex), "K7QF-92XM")
         shows(FirstRunTags.copyCode(codex))
         shows(FirstRunTags.openSignInPage(codex))
         text(FirstRunTags.waiting(codex), en.waitingForSignIn)
@@ -112,8 +111,8 @@ class EngineStepTest {
     @Test
     fun `the code is left-to-right and Copy code copies exactly it`() = appTest(firstRun, language = Language.HEBREW) {
         onEngines { it.codex(signIn = SignIn.InProgress(loginUrl = "https://example.invalid/sign-in", userCode = "K7QF-92XM")) }
-        // Isolated left to right inside the Hebrew window.
-        text(FirstRunTags.code(codex), Bidi.ltr("K7QF-92XM"))
+        // Left to right inside the Hebrew window: the code's own text direction, with no mark in it.
+        text(FirstRunTags.code(codex), "K7QF-92XM")
         click(FirstRunTags.copyCode(codex))
         assertEquals(listOf("K7QF-92XM"), platform.copied)
     }
