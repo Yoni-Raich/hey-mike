@@ -48,6 +48,7 @@ import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.node.IntentResult
 import dev.androidagent.node.Query
 import dev.androidagent.node.QueryResult
+import dev.androidagent.node.RefusalCode
 import dev.androidagent.node.RunMemoryReviewNow
 import dev.androidagent.node.SetMemoryAutoLearn
 import dev.androidagent.node.SetMemoryEnabled
@@ -131,7 +132,19 @@ internal fun MemoryPage(ctx: SettingsContext) {
                 }
             }
         }, Modifier.testTag(SettingsTags.memorySave), enabled = changed && !memory.busy, small = true)
-        SecondaryButton(s.reviewNow, { ctx.send(SettingsTags.memoryReview, RunMemoryReviewNow(ctx.id())) }, Modifier.testTag(SettingsTags.memoryReview), enabled = memory.enabled && !memory.busy, small = true)
+        val unavailable = model.reviewUnavailable
+        SecondaryButton(
+            s.reviewNow,
+            {
+                ctx.send(SettingsTags.memoryReview, RunMemoryReviewNow(ctx.id())) {
+                    if (it is IntentResult.Refused && it.code == RefusalCode.UNSUPPORTED) model.reviewUnavailable = it.message
+                }
+            },
+            Modifier.testTag(SettingsTags.memoryReview),
+            enabled = memory.enabled && !memory.busy && unavailable == null,
+            small = true,
+            reason = unavailable,
+        )
         DangerButton(s.clearMemory, { ctx.confirm(SettingsConfirm.ClearMemory) }, Modifier.testTag(SettingsTags.memoryClear), enabled = !memory.busy, small = true)
     }
     for (control in listOf(SettingsTags.memorySave, SettingsTags.memoryReview, SettingsTags.memoryClear)) RefusalLine(ctx, control)

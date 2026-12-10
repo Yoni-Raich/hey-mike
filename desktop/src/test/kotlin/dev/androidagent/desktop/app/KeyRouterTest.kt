@@ -58,8 +58,10 @@ class KeyRouterTest {
         val order = listedChats(node.state.value, ui)
         assertTrue("the sample has at least nine chats in the list", order.size >= 9)
         digits.forEachIndexed { i, digit ->
+            // The list as it is at the key press: an opened chat is seen (task E10), and a seen failed chat leaves Needs you.
+            val nth = listedChats(node.state.value, ui)[i]
             ctrl(digit)
-            assertEquals("Ctrl+${i + 1}", order[i].id, ui.focused?.chatId)
+            assertEquals("Ctrl+${i + 1}", nth.id, ui.focused?.chatId)
             assertEquals(1, ui.panes.size)
         }
     }

@@ -73,6 +73,12 @@ class SettingsModel {
 
     /** The node name as edited on the Devices page, or null while it is the node's. */
     var nodeNameDraft: TextFieldValue? by mutableStateOf(null)
+
+    /**
+     * The node's sentence when it answered `Review now` with `UNSUPPORTED`: this node cannot review its memory, so
+     * the button stays off with it as its reason (task E10). The contract says so only in that answer.
+     */
+    var reviewUnavailable: String? by mutableStateOf(null)
 }
 
 /** A chord the Keyboard page refused for [command]: [chord] is held by [holder]. */
