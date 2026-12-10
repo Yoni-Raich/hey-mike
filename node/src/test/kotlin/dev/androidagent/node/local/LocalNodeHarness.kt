@@ -93,6 +93,11 @@ internal class LocalNodeHarness(
     private val notifier: NodeNotifier = NodeNotifier.None,
     /** With a vault, Codex accounts are kept in `<data>/codex-home` and `<data>/accounts` ([accounts]). */
     vault: Boolean = false,
+    /**
+     * With it, the settings file says the user accepted the terms before the node starts: before
+     * that the node asks no engine anything, so no chat would be ready.
+     */
+    consent: Boolean = true,
 ) : NodeHarness {
     private val dispatcher = TimedTestDispatcher(StandardTestDispatcher(test.testScheduler), test.testScheduler)
     private val work = CoroutineScope(SupervisorJob(test.backgroundScope.coroutineContext.job) + dispatcher)
@@ -134,6 +139,13 @@ internal class LocalNodeHarness(
         private set
 
     init {
+        if (consent) {
+            val settings = File(dataRoot, "settings.json")
+            if (!settings.exists()) {
+                dataRoot.mkdirs()
+                settings.writeText("""{"consentVersion":1,"consentAt":0}""", Charsets.UTF_8)
+            }
+        }
         open()
     }
 

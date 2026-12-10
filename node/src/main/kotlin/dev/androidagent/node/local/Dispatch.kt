@@ -101,12 +101,17 @@ import dev.androidagent.node.WriteMemoryProfile
  * `AcknowledgeRequest` is answered here; it is accepted also for an id no longer pending, as
  * another UI may have acknowledged it first.
  *
+ * Before the user accepted the terms, an intent that would fetch something, or start or ask an
+ * engine ([needsConsent]), is `Refused(NOT_ALLOWED)` with the sentence a `Submit` gets (`Submit`
+ * checks it itself, after a typed answer to a card).
+ *
  * Each group file owns its intents: filling one never needs an edit here.
  */
 internal suspend fun NodeCore.dispatch(intent: Intent, origin: Origin): IntentResult {
     if (intent is ChatIntent && !chatExists(intent.chatId)) {
         return IntentResult.Refused(intent.id, RefusalCode.NOT_FOUND, "This chat does not exist.")
     }
+    if (needsConsent(intent) && !consented()) return IntentResult.Refused(intent.id, RefusalCode.NOT_ALLOWED, ACCEPT_TERMS_FIRST)
     return when (intent) {
         // Task 9: ChatIntents.kt.
         is CreateChat, is CloseBlankChat, is SetChatFolder, is RenameChat, is DeleteChat, is PinChat, is MovePin,
@@ -142,6 +147,24 @@ internal suspend fun NodeCore.dispatch(intent: Intent, origin: Origin): IntentRe
             IntentResult.Accepted(intent.id)
         }
     }
+}
+
+/** The sentence of an intent refused because the terms are not accepted. */
+internal const val ACCEPT_TERMS_FIRST = "Accept the terms first."
+
+/** Whether the user accepted the terms now. */
+internal fun NodeCore.consented(): Boolean = settings.state.value.consentVersion != null
+
+/**
+ * The intents that fetch something, or start or ask an engine, and so wait for the terms: the
+ * engines' runtime, sign-in, account, usage and models, the Codex accounts, a compaction, and every
+ * way a waiting turn starts (send now, resume, a limit's continue or switch).
+ */
+internal fun needsConsent(intent: Intent): Boolean = when (intent) {
+    is PrepareEngine, is StartSignIn, is CompleteSignIn, is SignOut, is RefreshAccount, is RefreshUsage, is RefreshModels,
+    is AddCodexAccount, is SwitchCodexAccount, is Compact, is SendQueuedNow, is ResumeQueue,
+    is ContinueAtReset, is ContinueAfterLimit, is SwitchAfterLimit -> true
+    else -> false
 }
 
 /** A group was handed an intent of another group: a mistake in [dispatch]; the gate answers it FAILED. */

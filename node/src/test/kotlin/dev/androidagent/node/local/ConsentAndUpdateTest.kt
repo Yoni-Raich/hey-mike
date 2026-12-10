@@ -54,7 +54,7 @@ class ConsentAndUpdateTest {
     private var opened: LocalNodeHarness? = null
     private var own: LocalMikeNode? = null
 
-    private fun TestScope.harness(): LocalNodeHarness = LocalNodeHarness(this, temp.root).also { opened = it }
+    private fun TestScope.harness(): LocalNodeHarness = LocalNodeHarness(this, temp.root, consent = false).also { opened = it }
 
     @After
     fun close() {

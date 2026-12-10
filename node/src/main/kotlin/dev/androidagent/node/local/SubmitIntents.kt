@@ -123,9 +123,10 @@ internal class SubmitIntents(private val core: NodeCore) {
         val facts = core.states.factsNow(chatId) ?: return refused(RefusalCode.NOT_FOUND, "This chat does not exist.")
         // A folder saved before the rule about the engines' settings: no turn runs in it.
         core.chatIntents.folderRefusal(chatId)?.let { return refused(RefusalCode.INVALID, it) }
+        // First: before the terms no engine is read, so no chat is ready either; the terms are the reason.
+        if (!core.consented()) return refused(RefusalCode.NOT_ALLOWED, ACCEPT_TERMS_FIRST)
         val composer = composerOf(facts)
         if (!composer.canSubmit) return refused(RefusalCode.NOT_READY, "This chat cannot take a message now.")
-        if (core.settings.state.value.consentVersion == null) return refused(RefusalCode.NOT_ALLOWED, "Accept the terms first.")
 
         // A card that waits for typed text takes it, and nothing else happens (contract: no message is added).
         if (composer.answersRequest) {

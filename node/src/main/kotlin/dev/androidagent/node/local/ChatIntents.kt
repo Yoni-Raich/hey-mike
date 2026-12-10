@@ -419,7 +419,8 @@ internal class ChatIntents(private val core: NodeCore) {
         // In the node's scope and bounded, not in the gate: an engine that hangs must not hold the
         // intents behind this one, and the next turn opens with the new level anyway.
         val chatId = intent.chatId
-        core.scope.launch { withTimeoutOrNull(REOPEN_WAIT_MILLIS) { quietly { core.reopenThread(chatId) } } }
+        // Not before the terms are accepted (they may have been withdrawn): no engine is asked then.
+        if (core.consented()) core.scope.launch { withTimeoutOrNull(REOPEN_WAIT_MILLIS) { quietly { core.reopenThread(chatId) } } }
         return IntentResult.Accepted(intent.id)
     }
 

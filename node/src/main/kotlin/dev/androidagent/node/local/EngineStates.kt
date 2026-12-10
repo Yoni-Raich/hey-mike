@@ -31,6 +31,7 @@ import dev.androidagent.node.SignIn
 import dev.androidagent.node.TokenUsageView
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
@@ -40,7 +41,8 @@ import java.io.File
  * platform's order, kept in [engines] (the flow `ChatStates` reads).
  *
  * - `runtime` follows `NodeEngine.runtime`. When an engine's runtime becomes ready (at start, or
- *   after a prepare) its sign-in, models and saved usage are read ([refresh]).
+ *   after a prepare) its sign-in, models and saved usage are read ([refresh]), once the user has
+ *   accepted the terms: before that no engine is asked anything.
  * - `signIn` comes from `account(kind)` and from the engine's `AccountChanged`. While a sign-in,
  *   a sign-out or a switch of that engine runs (`busy`), an `AccountChanged` is left to that work:
  *   it sets the end state itself. A sign-in that waits for the browser or a code finishes on an
@@ -114,7 +116,8 @@ internal class EngineStates(
                     val view = status.toView()
                     update(kind) { it.copy(runtime = view) }
                     val ready = view.stage == RuntimeStage.READY || view.stage == RuntimeStage.RUNNING
-                    if (ready && !wasReady) core.scope.launch { refresh(kind) }
+                    // Nothing is asked of an engine before the user accepted the terms.
+                    if (ready && !wasReady) core.scope.launch { awaitConsent(); refresh(kind) }
                     wasReady = ready
                 }
             }
@@ -128,6 +131,11 @@ internal class EngineStates(
                 }
             }
         }
+    }
+
+    /** Returns once the user has accepted the terms (at once when they had). */
+    private suspend fun awaitConsent() {
+        core.settings.state.first { it.consentVersion != null }
     }
 
     /** The engine's sign-in, then (when signed in) its models; and its saved usage. */

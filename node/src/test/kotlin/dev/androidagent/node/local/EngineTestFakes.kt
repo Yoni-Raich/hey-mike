@@ -194,6 +194,10 @@ internal class EngineTestNode(
     val pair: Boolean = false,
     val vault: Boolean = false,
     val secrets: SecretBox = FakeSecretBox(),
+    /** With it, the settings file says the user accepted the terms before the node starts. */
+    consent: Boolean = true,
+    /** Called before the node is made, so a test can watch the engines from their first call. */
+    beforeOpen: (EngineTestNode) -> Unit = {},
 ) : AutoCloseable {
     private val work = test.workScope()
     val log: MutableList<String> = Collections.synchronizedList(mutableListOf())
@@ -231,6 +235,11 @@ internal class EngineTestNode(
         private set
 
     init {
+        if (consent) {
+            dataRoot.mkdirs()
+            File(dataRoot, "settings.json").writeText("""{"consentVersion":1,"consentAt":0}""", Charsets.UTF_8)
+        }
+        beforeOpen(this)
         open()
     }
 
