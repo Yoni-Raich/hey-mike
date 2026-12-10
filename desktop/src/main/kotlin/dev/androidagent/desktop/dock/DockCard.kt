@@ -120,6 +120,9 @@ internal class DockFocus {
     /** A card answered while it held the focus; the next card, or the composer, takes it. */
     var answeredWithFocus: Boolean = false
 
+    /** The id of the card the dock draws now (set each time it draws), or null. */
+    var currentCard: String? = null
+
     /** The id of the card that holds the focus (it or a control in it), or null. */
     var focusedCard: String? = null
 
@@ -235,7 +238,13 @@ internal fun DockCard(
             .focusRequester(focus.card(keys.id))
             .onFocusChanged {
                 keys.focused = it.hasFocus
-                if (it.hasFocus) focus.focusedCard = keys.id else if (focus.focusedCard == keys.id) focus.focusedCard = null
+                if (it.hasFocus) {
+                    focus.focusedCard = keys.id
+                } else if (focus.focusedCard == keys.id) {
+                    focus.focusedCard = null
+                    // The card went while it had the focus (answered elsewhere): the next card or the composer takes it, as after an answer (rule 6).
+                    if (focus.currentCard != keys.id) focus.answeredWithFocus = true
+                }
             }
             .onKeyEvent { keys.handle(it) }
             .pointerInput(keys.id) {

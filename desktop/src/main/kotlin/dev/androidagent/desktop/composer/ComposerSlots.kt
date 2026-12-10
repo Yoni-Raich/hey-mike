@@ -142,8 +142,8 @@ fun Composer(node: NodeState, chat: ChatState, pane: PaneModel, paneIndex: Int, 
     val view = deliveryView(composer, pane.delivery, ui.prefs.enterSteers)
     val ctrlSends = ui.prefs.sendWithCtrlEnter
 
-    // Leaving the pane, or showing another chat in it, sends the waiting save at once.
-    DisposableEffect(sync) { onDispose { sync.flush() } }
+    // Leaving the pane, or showing another chat in it, sends the waiting save at once; a chat that is gone gets none.
+    DisposableEffect(sync) { onDispose { if (client.state.value.chats.any { it.id == pane.chatId }) sync.flush() else sync.drop() } }
 
     // The choice goes back to the preference when the run ends.
     val both = Delivery.STEER in composer.choices && Delivery.QUEUE in composer.choices

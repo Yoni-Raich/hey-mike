@@ -24,6 +24,8 @@ package dev.androidagent.desktop.dock
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import dev.androidagent.desktop.components.ToastModel
+import dev.androidagent.desktop.theme.LocalStrings
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -80,7 +82,17 @@ fun Dock(chat: ChatState, pane: PaneModel, paneIndex: Int, client: NodeClient, u
     val items = chat.queued.filter { it.chatId == chat.chatId }
     val held = chat.queueHeld && items.isNotEmpty()
     val cardId = run.approval?.id ?: run.question?.id ?: run.panel?.id
+    focus.currentCard = cardId
     CardArrival(cardId, dock)
+    // A queued message that ran while it was being edited is not in the queue any more: the edit closes and says so.
+    val editing = pane.editingQueued
+    val sentWords = LocalStrings.current.dock.queuedSent
+    LaunchedEffect(editing, items.map { it.id }) {
+        if (editing != null && chat.chatId == pane.chatId && items.none { it.id == editing }) {
+            pane.editingQueued = null
+            ui.toast(ToastModel(env.newId(), sentWords))
+        }
+    }
     // Ctrl+Shift+A opened this chat for its card: the card takes the focus once it is drawn.
     LaunchedEffect(cardId, ui.focusCardOf) {
         if (cardId == null || ui.focusCardOf != chat.chatId) return@LaunchedEffect
@@ -154,6 +166,9 @@ internal class DockScope(
 ) {
     /** Answer the card [cardId] with [intent] through [sender] (once); remembers whether the card had the focus (rule 6). */
     fun answer(cardId: String, sender: Sender, intent: Intent) {
+        // The screen may not have taken in a change yet (a card answered elsewhere): the node's latest word decides.
+        val latest = client.chat(chat.chatId).value?.run
+        if (latest != null && cardId != latest.approval?.id && cardId != latest.question?.id && cardId != latest.panel?.id) return
         val hadFocus = focus.focusedCard == cardId
         val sent = sender.send(intent) { focus.answeredWithFocus = false }
         if (sent && hadFocus) focus.answeredWithFocus = true
