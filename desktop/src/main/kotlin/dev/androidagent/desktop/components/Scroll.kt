@@ -59,7 +59,8 @@ fun ScrollArea(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Box(modifier) {
-        Column(Modifier.verticalScroll(state), content = content)
+        // The scroller takes the focus (the keys scroll it), so it shows the focus ring too (DESIGN §12).
+        Column(Modifier.focusRing(RoundedCornerShape(MikeDimens.radius8)).verticalScroll(state), content = content)
         // In a box of the area's own size, so the bar never makes the area taller than its content.
         Box(Modifier.matchParentSize()) {
             VerticalScrollbar(
@@ -81,7 +82,7 @@ fun LazyScrollArea(
     content: LazyListScope.() -> Unit,
 ) {
     Box(modifier) {
-        LazyColumn(state = state, contentPadding = contentPadding, reverseLayout = reverseLayout, content = content)
+        LazyColumn(Modifier.focusRing(RoundedCornerShape(MikeDimens.radius8)), state = state, contentPadding = contentPadding, reverseLayout = reverseLayout, content = content)
         Box(Modifier.matchParentSize()) {
             VerticalScrollbar(
                 rememberScrollbarAdapter(state),

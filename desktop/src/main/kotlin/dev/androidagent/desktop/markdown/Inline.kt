@@ -337,7 +337,7 @@ private class InlineBuilder(val look: InlineLook, val onLink: (String) -> Unit) 
             }
         }
         out.addLink(
-            LinkAnnotation.Clickable(target, TextLinkStyles(linkStyle)) { onLink(target) },
+            LinkAnnotation.Clickable(target, TextLinkStyles(linkStyle, focusedStyle = linkStyle.merge(SpanStyle(background = look.link.copy(alpha = 0.25f))))) { onLink(target) },
             start, length,
         )
         val label = parts.joinToString("") { it.text }.trim()

@@ -44,6 +44,10 @@ import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.PointerInputModifierNode
+import androidx.compose.ui.node.SemanticsModifierNode
+import androidx.compose.ui.node.invalidateSemantics
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.platform.InspectorInfo
@@ -101,12 +105,20 @@ private data class FocusRingElement(val shape: Shape) : ModifierNodeElement<Focu
     }
 }
 
+/**
+ * Set on every node that carries [focusRing]: true while its ring is drawn (the control has the
+ * focus, from the keyboard), false otherwise. A test walks the semantics tree with it: a focusable
+ * node without the key has no ring (task C3, rule 54).
+ */
+internal val FocusRingShown = SemanticsPropertyKey<Boolean>("FocusRingShown")
+
 internal class FocusRingNode(var shape: Shape) :
     Modifier.Node(),
     DrawModifierNode,
     FocusEventModifierNode,
     FocusRequesterModifierNode,
     PointerInputModifierNode,
+    SemanticsModifierNode,
     CompositionLocalConsumerModifierNode {
 
     private var focused = false
@@ -120,12 +132,18 @@ internal class FocusRingNode(var shape: Shape) :
         if (!now) byPointer = false
         focused = now
         invalidateDraw()
+        invalidateSemantics()
+    }
+
+    override fun SemanticsPropertyReceiver.applySemantics() {
+        this[FocusRingShown] = focused && (currentValueOf(LocalInputModality)?.keyboard ?: !byPointer)
     }
 
     override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
         if (pass == PointerEventPass.Initial && pointerEvent.type == PointerEventType.Press) {
             byPointer = true
             invalidateDraw()
+            invalidateSemantics()
         }
     }
 

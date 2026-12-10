@@ -282,6 +282,7 @@ private fun RenameField(pane: PaneModel, paneIndex: Int, actions: PaneActions) {
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
                     actions.cancelRename(pane)
+                    pane.focusComposer() // the field goes; the focus stays in the pane
                     true
                 } else {
                     false
@@ -290,7 +291,10 @@ private fun RenameField(pane: PaneModel, paneIndex: Int, actions: PaneActions) {
         textStyle = MikeType.title,
         minHeight = MikeDimens.buttonSmall,
         contentPadding = PaddingValues(horizontal = MikeDimens.space4),
-        onSubmit = { actions.commitRename(pane) },
+        onSubmit = {
+            actions.commitRename(pane)
+            pane.focusComposer()
+        },
     )
 }
 
