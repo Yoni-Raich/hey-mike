@@ -369,7 +369,7 @@ class ProductSession internal constructor(
     private val quitFlow = QuitFlow(env.control, ui, shell::bringToFront)
     private val closeButton = CloseButton(
         FileTrayNoticeFlag(folders.trayNotice), { env.strings(ui.prefs) }, parts.tray, hide = shell::hide,
-        trayShown = { parts.tray.supported && tray != null },
+        trayShown = { parts.tray.supported && parts.tray.iconShown },
     )
     private var tray: TrayBinding? = null
     private var attention: AttentionDriver? = null

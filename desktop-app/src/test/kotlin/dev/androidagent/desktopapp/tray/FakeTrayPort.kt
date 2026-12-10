@@ -34,6 +34,7 @@ class FakeTrayPort(override var supported: Boolean = true) : TrayPort {
     var lastImage: BufferedImage? = null
     var lastTooltip: String? = null
     var lastEntries: List<TrayEntry> = emptyList()
+    override val iconShown: Boolean get() = supported && shown > 0
     override var onClick: () -> Unit = {}
     override var onMessageClick: () -> Unit = {}
 
