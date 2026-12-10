@@ -392,11 +392,11 @@ internal fun MiddleText(text: String, style: TextStyle, modifier: Modifier = Mod
         val shown = remember(text, style, max, density, rtl) {
             shortenToFit(text) { candidate ->
                 max == Constraints.Infinity ||
-                    measurer.measure(Bidi.ltr(candidate, rtl), style, maxLines = 1, softWrap = false).size.width <= max
+                    measurer.measure(Bidi.ltr(Bidi.path(candidate), rtl), style, maxLines = 1, softWrap = false).size.width <= max
             }
         }
         BasicText(
-            Bidi.ltr(shown, rtl),
+            Bidi.ltr(Bidi.path(shown), rtl),
             style = style,
             maxLines = 1,
             overflow = TextOverflow.Clip,

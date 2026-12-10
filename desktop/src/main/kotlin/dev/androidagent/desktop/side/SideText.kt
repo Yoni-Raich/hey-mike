@@ -70,7 +70,7 @@ internal fun MiddleText(
     val drawn = if (ltr) style.copy(textDirection = TextDirection.Ltr) else style
     // A left-to-right line holds the text alone; another takes the window's direction and the text its own.
     val rtl = dev.androidagent.desktop.theme.LocalStrings.current.language.rtl
-    fun wrap(s: String) = if (ltr) Bidi.ltr(s, rtl = false) else Bidi.auto(s, rtl)
+    fun wrap(s: String) = if (ltr) Bidi.ltr(Bidi.path(s), rtl = false) else Bidi.auto(s, rtl)
     BoxWithConstraints(modifier) {
         val max = constraints.maxWidth
         val shown = remember(text, max, drawn, rtl) {

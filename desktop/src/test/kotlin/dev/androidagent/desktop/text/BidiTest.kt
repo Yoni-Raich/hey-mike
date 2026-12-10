@@ -296,6 +296,20 @@ class BidiTest {
         }
     }
 
+    @Test
+    fun `C4 a Hebrew path keeps its folders in order inside a Hebrew line`() {
+        val path = "D:\\שולחן העבודה\\טיול לאילת"
+        val drawn = Bidi.ltr(Bidi.path(path), rtl = true)
+        val layout = measure(drawn, LayoutDirection.Rtl)
+        val first = layout.getBoundingBox(drawn.indexOf('ש')).left
+        val second = layout.getBoundingBox(drawn.indexOf('ט')).left
+        val drive = layout.getBoundingBox(drawn.indexOf('D')).left
+        assertTrue("the drive first, at the left: $drive, $first, $second", drive < first && drive < second)
+        assertTrue("the first folder before the second, left to right: $first, $second", first < second)
+        assertEquals("the marks go when copied", path, Bidi.clean(Bidi.path(path)))
+        assertEquals("a Latin path is left as it is", "C:\\Users\\me", Bidi.path("C:\\Users\\me"))
+    }
+
     private fun measure(text: String, direction: LayoutDirection): TextLayoutResult =
         TextMeasurer(createFontFamilyResolver(), Density(1f), direction)
             .measure(text, style, constraints = Constraints(maxWidth = 800))

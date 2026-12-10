@@ -157,7 +157,7 @@ internal fun FirstPlaceStep(node: NodeState, client: NodeClient, ui: AppState, e
                     selected = chosen == FirstPlace.Folder(picked),
                     onClick = { model.place = FirstPlace.Folder(picked) },
                     text = folderName(picked),
-                    detail = Bidi.middle(picked, PATH_CHARS),
+                    detail = Bidi.path(Bidi.middle(picked, PATH_CHARS)),
                     modifier = Modifier.testTag(FirstRunTags.chosenFolder),
                 )
             }
@@ -167,7 +167,7 @@ internal fun FirstPlaceStep(node: NodeState, client: NodeClient, ui: AppState, e
                     selected = chosen == FirstPlace.Folder(folder.path),
                     onClick = { model.place = FirstPlace.Folder(folder.path) },
                     text = folder.name,
-                    detail = Bidi.middle(folder.path, PATH_CHARS),
+                    detail = Bidi.path(Bidi.middle(folder.path, PATH_CHARS)),
                     modifier = Modifier.testTag(FirstRunTags.recent(folder.path)),
                 )
             }

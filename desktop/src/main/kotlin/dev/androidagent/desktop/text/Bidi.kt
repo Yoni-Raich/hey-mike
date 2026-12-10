@@ -60,6 +60,19 @@ object Bidi {
     fun safe(text: String): String = isolatesToEmbeddings(text)
 
     /**
+     * A path to draw left to right: when it holds right-to-left letters, a left-to-right mark
+     * follows each `\` and `/`, so a separator between two Hebrew folder names stays a left-to-right
+     * break and the folders read in their order (`D:\שולחן העבודה\טיול` is not turned into
+     * `D:\טיול\שולחן העבודה`). Wrap the result with [ltr]; [clean] takes the marks out again.
+     */
+    fun path(text: String): String {
+        if (text.none { Character.getDirectionality(it).let { d -> d == Character.DIRECTIONALITY_RIGHT_TO_LEFT || d == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC } }) return text
+        return buildString { for (c in text) { append(c); if (c == '\\' || c == '/') append(LRM_MARK) } }
+    }
+
+    private const val LRM_MARK = '\u200E'
+
+    /**
      * True when every strong letter of [text] reads right to left, false when every one reads left
      * to right, null when it holds both or none (`2.5.0`, `GPT-5.5 · גבוה`).
      */
