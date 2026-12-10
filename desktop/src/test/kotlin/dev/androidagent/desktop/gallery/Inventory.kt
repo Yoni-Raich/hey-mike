@@ -48,7 +48,7 @@ object Inventory {
         own("chips", range("C", 13, 15), range("M", 1, 7))
         own("side", range("S", 1, 3), range("N", 1, 4))
         own("firstrun", range("F", 1, 10))
-        own("settings", range("G", 1, 8), range("G", 10, 12))
+        own("settings", range("G", 1, 12))
         own("overlays", range("Q", 1, 3), range("X", 1, 4))
         own("attention", one("W01", "W02", "T01", "T02", "T03", "X05", "X06"))
         // markdown (B3) owns no id: it draws the reply body of P09 and P14, which `messages` owns.
