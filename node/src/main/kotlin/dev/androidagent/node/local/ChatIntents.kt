@@ -45,6 +45,8 @@ import dev.androidagent.node.SetPlanMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.UUID
 
@@ -414,7 +416,10 @@ internal class ChatIntents(private val core: NodeCore) {
         }
         core.editMeta(intent.chatId) { it.copy(permission = core.seal.sign(intent.chatId, intent.level)) }
         // The engine learns the level now when the chat is idle; while it runs, at its next turn.
-        quietly { core.reopenThread(intent.chatId) }
+        // In the node's scope and bounded, not in the gate: an engine that hangs must not hold the
+        // intents behind this one, and the next turn opens with the new level anyway.
+        val chatId = intent.chatId
+        core.scope.launch { withTimeoutOrNull(REOPEN_WAIT_MILLIS) { quietly { core.reopenThread(chatId) } } }
         return IntentResult.Accepted(intent.id)
     }
 
@@ -434,6 +439,8 @@ internal class ChatIntents(private val core: NodeCore) {
 
     internal companion object {
         const val MAX_RECENT_FOLDERS = 10
+        /** How long a level change waits for the engine to open the chat's thread again. */
+        const val REOPEN_WAIT_MILLIS = 60_000L
 
         /** The distance between neighbouring pin orders after a renumbering, and after a pin at the end. */
         const val PIN_STEP = 1024L

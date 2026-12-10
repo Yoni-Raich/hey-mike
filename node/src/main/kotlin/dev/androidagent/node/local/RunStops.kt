@@ -56,7 +56,9 @@ import kotlinx.coroutines.launch
  *   all those of every chat (`PickLimitIntents.forgetStopped`), before the answer: a limit
  *   recovery never continues a chat the person stopped.
  *
- * No state of its own: intents run one at a time in the gate.
+ * No state of its own. These four run in the gate's stop lane, beside the intent of the main lane
+ * (`IntentGate`): they touch only the queue, the runs and the limit recovery, which guard
+ * themselves, and a stop that overtook an intent about its chat runs again after it.
  */
 internal class RunStops(private val core: NodeCore, private val bookkeeping: RunBookkeeping) {
     suspend fun stopChat(intent: StopChat): IntentResult {

@@ -30,6 +30,11 @@ import dev.androidagent.node.RecentFolder
 import dev.androidagent.node.RefusalCode
 import dev.androidagent.node.RenameChat
 import dev.androidagent.node.SetPermission
+import dev.androidagent.node.CheckStop
+import dev.androidagent.node.ForceStop
+import dev.androidagent.node.StopAll
+import dev.androidagent.node.StopChat
+import dev.androidagent.node.Submit
 import dev.androidagent.node.conformance.workScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -214,6 +219,68 @@ class IntentGateTest {
         assertEquals(IntentResult.Refused("a", RefusalCode.FAILED, IntentGate.CLOSED_MIDWAY), running.await())
         assertEquals(running.await(), gate.outcome("a"))
         gate.idle()
+    }
+
+    /** I1 of the review: a stop does not wait behind a slow intent. It used to wait for "slow" to end. */
+    @Test
+    fun `a stop is handled while a slow intent holds the main lane`() = runTest {
+        val release = CompletableDeferred<Unit>()
+        val seen = mutableListOf<String>()
+        val gate = gate { intent, _ ->
+            seen += intent.id
+            if (intent.id == "slow") release.await()
+            IntentResult.Accepted(intent.id)
+        }
+        val slow = async { gate.perform(rename("slow"), Origin.Local) }
+        advanceUntilIdle()
+        for (stop in listOf(StopChat("stop", "chat"), StopAll("all"), CheckStop("check", "chat"), ForceStop("force", "chat"))) {
+            assertEquals(IntentResult.Accepted(stop.id), gate.perform(stop, Origin.Local))
+        }
+        assertFalse(slow.isCompleted)
+        release.complete(Unit)
+        assertEquals(IntentResult.Accepted("slow"), slow.await())
+        advanceUntilIdle()
+        gate.idle()
+        assertEquals(listOf("slow", "stop", "all", "check", "force"), seen.take(5))
+    }
+
+    /**
+     * A stop that overtook an intent that may start a run in its chat runs again after it: the
+     * run it would have stopped had it waited is stopped. Not for an intent about another chat.
+     */
+    @Test
+    fun `a stop that overtook an intent of its chat runs once more after it`() = runTest {
+        val release = CompletableDeferred<Unit>()
+        val stops = mutableListOf<Pair<String, String>>()
+        val gate = gate { intent, _ ->
+            when (intent) {
+                is StopChat -> stops += intent.chatId to intent.id
+                is StopAll -> stops += "all" to intent.id
+                is Submit -> release.await()
+                else -> Unit
+            }
+            IntentResult.Accepted(intent.id)
+        }
+        val submit = async { gate.perform(Submit("send", "a", "Hello"), Origin.Local) }
+        advanceUntilIdle()
+        gate.perform(StopChat("stop-a", "a"), Origin.Local)
+        gate.perform(StopChat("stop-b", "b"), Origin.Local)
+        gate.perform(StopAll("all"), Origin.Local)
+        assertEquals(listOf("a" to "stop-a", "b" to "stop-b", "all" to "all"), stops.toList())
+        release.complete(Unit)
+        submit.await()
+        advanceUntilIdle()
+        gate.idle()
+        assertEquals(
+            "After the submit: the stop of its chat and stop all, not the other chat's",
+            listOf("a" to "stop-a", "all" to "all"),
+            stops.drop(3),
+        )
+        assertEquals("The second run remembers nothing of its own", IntentResult.Accepted("stop-a"), gate.outcome("stop-a"))
+        // A stop with no intent running beside it runs once.
+        gate.perform(StopChat("stop-again", "a"), Origin.Local)
+        advanceUntilIdle()
+        assertEquals(1, stops.count { it.second == "stop-again" })
     }
 
     /** I3 of the review: the intent that runs when the gate closes keeps its real answer. */
