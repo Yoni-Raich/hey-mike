@@ -232,9 +232,10 @@ fun SurfaceStub(name: String, tag: String, anchorTag: String?, onDismiss: () -> 
  * The list button of a narrow window (DESIGN §3.3): drawn by the pane header at its start, in
  * the first pane shown, while the list is a drawer; nothing otherwise. It opens the drawer and
  * shows how many top-level chats need the user. Tags [PaneTags.listButton], [PaneTags.listBadge].
+ * With no pane open, [paneIndex] is null and the chat area draws it at its top start corner.
  */
 @Composable
-fun DrawerButton(paneIndex: Int, client: NodeClient, ui: AppState, modifier: Modifier = Modifier) {
+fun DrawerButton(paneIndex: Int?, client: NodeClient, ui: AppState, modifier: Modifier = Modifier) {
     val layout = LocalShellLayout.current
     if (layout.listMode != ListMode.DRAWER || layout.visiblePanes.firstOrNull() != paneIndex) return
     val node by client.state.collectAsState()

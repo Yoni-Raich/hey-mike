@@ -59,11 +59,7 @@ class GalleryTest {
 
     @Test
     fun `the inventory has 179 ids, each with an owner or a reason for being left out, never both`() {
-        // Facts section 1, row by row: the prefix and the last number of each table.
-        val expected = listOf(
-            "W" to 11, "L" to 37, "P" to 32, "K" to 24, "C" to 20, "M" to 7, "S" to 3, "N" to 4,
-            "F" to 10, "G" to 12, "Q" to 3, "X" to 6, "O" to 5, "T" to 4, "R" to 1,
-        ).flatMap { (prefix, last) -> (1..last).map { "%s%02d".format(prefix, it) } }.toSet()
+        val expected = factIds
         assertEquals(179, expected.size)
 
         val owned = Inventory.owner.keys
@@ -73,6 +69,26 @@ class GalleryTest {
         assertEquals(179, Inventory.owner.size + Inventory.leftOut.size)
         assertTrue("a left-out id with no reason", Inventory.leftOut.values.none { it.isBlank() })
         assertTrue("an owner that is not a group name", Inventory.owner.values.all { Regex("^[a-z]+$").matches(it) })
+    }
+
+    @Test
+    fun `no group is without cases`() {
+        // Phase C: every screen task is merged, so no owner waits and no cases object is empty.
+        assertEquals("owners still pending", emptySet<String>(), Inventory.pending)
+        val empty = Gallery.groups.filter { it.all.isEmpty() }.map { it.javaClass.simpleName }
+        assertEquals("cases objects with no case", emptyList<String>(), empty)
+        val owners = Inventory.owner.values.toSet()
+        val withCases = Gallery.all.map { it.group }.toSet()
+        assertEquals("owners with no case", emptyList<String>(), (owners - withCases).sorted())
+    }
+
+    @Test
+    fun `every one of the 179 ids is shown by a case or named in leftOut`() {
+        val shown = Gallery.all.flatMap { it.states }.toSet()
+        val missing = factIds.filterNot { it in shown || it in Inventory.leftOut }.sorted()
+        assertEquals("ids neither shown by a case nor left out", emptyList<String>(), missing)
+        val leftButShown = Inventory.leftOut.keys.filter { it in shown }.sorted()
+        assertEquals("ids left out that a case still names", emptyList<String>(), leftButShown)
     }
 
     @Test
@@ -150,6 +166,14 @@ class GalleryTest {
             val shot = case.shot(ThemeMode.LIGHT, Language.HEBREW, wide = true)
             assertArrayEquals(case.id, renderShot(case, shot), renderShot(case, shot))
         }
+    }
+
+    private companion object {
+        /** Facts section 1, row by row: the prefix and the last number of each table. */
+        val factIds: Set<String> = listOf(
+            "W" to 11, "L" to 37, "P" to 32, "K" to 24, "C" to 20, "M" to 7, "S" to 3, "N" to 4,
+            "F" to 10, "G" to 12, "Q" to 3, "X" to 6, "O" to 5, "T" to 4, "R" to 1,
+        ).flatMap { (prefix, last) -> (1..last).map { "%s%02d".format(prefix, it) } }.toSet()
     }
 
     @Test
