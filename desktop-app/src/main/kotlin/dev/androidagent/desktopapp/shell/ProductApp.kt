@@ -385,7 +385,8 @@ class ProductSession internal constructor(
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
             val updater = deps.updater(folders, scope, ::install)
             val running = deps.startNode(folders, updater)
-            lifecycle.onStop("node") { running.close() }
+            // Bounded, so a slow close cannot cost the window's place and the preferences, which run after it.
+            lifecycle.onStop("node") { BoundedStep("node").run { running.close() } }
             val updates = UpdateSchedule(updater, scope)
             lifecycle.onStop("updates") {
                 updates.stop()
