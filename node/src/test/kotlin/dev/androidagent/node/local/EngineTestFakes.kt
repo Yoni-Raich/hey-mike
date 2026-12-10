@@ -110,8 +110,12 @@ internal class TestEngine(
         if (loaded == null) loaded = loads().also { loadedHistory += it }
     }
 
+    /** Each connect waits on this when set, as an engine that is wedged while it starts. */
+    @Volatile var connectGate: CompletableDeferred<Unit>? = null
+
     override suspend fun connect() {
         note("connect")
+        connectGate?.await()
         load()
     }
     override suspend fun connect(kind: EngineKind) = connect()
@@ -249,6 +253,7 @@ internal class EngineTestNode(
             clock = ::now,
             context = work.coroutineContext,
             engineSettings = EngineSettingsFolders.standard(emptyMap(), File(root, "בית המשתמש")),
+            closeWaitMillis = 0,
         )
         node = LocalMikeNode(platform)
     }

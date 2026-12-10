@@ -87,6 +87,12 @@ class NodePlatform(
      * the node reads nothing in them. Empty: none is protected.
      */
     val engineSettings: List<File> = emptyList(),
+    /**
+     * How long `LocalMikeNode.close` waits at each step (the running intent, the groups, the
+     * engines, the node's last work) before it goes on. Zero: it waits for nothing that runs on
+     * [context], for a context the caller drives itself (a test's scheduler).
+     */
+    val closeWaitMillis: Long = 5_000,
 )
 
 /** One engine of the platform: the engine, its runtime, and what prepares and forgets for it. */

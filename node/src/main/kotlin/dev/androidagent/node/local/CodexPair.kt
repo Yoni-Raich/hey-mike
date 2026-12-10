@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
 /**
@@ -85,6 +86,8 @@ class CodexPair(
     private val chat: AgentEngine,
     /** Mike's current token: `PhoneAccountTokens(accountEngine, File(codexHome, "auth.json"))::current`. */
     private val signIn: suspend (refresh: Boolean, previousAccountId: String?) -> ExternalChatgptTokens,
+    /** How long [close] waits for a call that holds the pair's lock before it closes the engines anyway. */
+    private val closeLockWaitMillis: Long = 5_000,
     /** `chatEngine::ensureExternalAuth`. */
     private val supply: suspend (ExternalChatgptTokens, refresh: suspend (String?) -> ExternalChatgptTokens) -> Unit,
 ) : AgentEngine {
@@ -208,14 +211,22 @@ class CodexPair(
     override suspend fun answerApproval(requestId: String, allow: Boolean) = chat.answerApproval(requestId, allow)
     override suspend fun endProcess(threadId: String) = chat.endProcess(threadId)
 
-    /** Closes both; the next use connects them again, and gives the chat engine a token again. */
+    /**
+     * Closes both; the next use connects them again, and gives the chat engine a token again. It
+     * waits for [lock] at most [closeLockWaitMillis]: a connect stuck in a wedged engine holds the
+     * lock, and the node's close must still end the engines. Then it closes both without the lock;
+     * the stuck call fails as its engine ends.
+     */
     override suspend fun close() {
-        lock.withLock {
+        val locked = withTimeoutOrNull(closeLockWaitMillis) { lock.lock() } != null
+        try {
             try {
                 chat.close()
             } finally {
                 account.close()
             }
+        } finally {
+            if (locked) lock.unlock()
         }
     }
 

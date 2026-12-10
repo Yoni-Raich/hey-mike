@@ -41,6 +41,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -196,7 +197,7 @@ class IntentGateTest {
     }
 
     @Test
-    fun `after close every waiting and later intent answers FAILED`() = runTest {
+    fun `after close every waiting and later intent answers FAILED, and the running one when it is abandoned`() = runTest {
         val release = CompletableDeferred<Unit>()
         val gate = gate { intent, _ ->
             release.await()
@@ -206,9 +207,29 @@ class IntentGateTest {
         val waiting = async { gate.perform(rename("b"), Origin.Local) }
         advanceUntilIdle()
         gate.close()
-        assertEquals(RefusalCode.FAILED, (running.await() as IntentResult.Refused).code)
         assertEquals(IntentResult.Refused("b", RefusalCode.FAILED, IntentGate.CLOSED), waiting.await())
         assertEquals(IntentResult.Refused("c", RefusalCode.FAILED, IntentGate.CLOSED), gate.perform(rename("c"), Origin.Local))
+        assertFalse("The running one is not answered yet: it may still take effect", running.isCompleted)
+        gate.abandonRunning()
+        assertEquals(IntentResult.Refused("a", RefusalCode.FAILED, IntentGate.CLOSED_MIDWAY), running.await())
+        assertEquals(running.await(), gate.outcome("a"))
         gate.idle()
+    }
+
+    /** I3 of the review: the intent that runs when the gate closes keeps its real answer. */
+    @Test
+    fun `the intent that runs at close keeps its real answer`() = runTest {
+        val release = CompletableDeferred<Unit>()
+        val gate = gate { intent, _ ->
+            release.await()
+            IntentResult.Accepted(intent.id)
+        }
+        val running = async { gate.perform(rename("a"), Origin.Local) }
+        advanceUntilIdle()
+        gate.close()
+        release.complete(Unit)
+        assertEquals(IntentResult.Accepted("a"), running.await())
+        gate.abandonRunning()
+        assertEquals(IntentResult.Accepted("a"), gate.outcome("a"))
     }
 }

@@ -127,9 +127,12 @@ import kotlinx.coroutines.launch
  * Memory: a result is kept while it is younger than [KEEP_MILLIS] or among the latest
  * [KEEP_LATEST]; never more than [MAX_KEPT] results are kept.
  *
- * Once [scope] ends, every waiting intent and every later one answers `Refused(FAILED)`.
+ * Once [close] is called, every intent that has not started and every later one answers
+ * `Refused(FAILED, "Mike has closed.")`. The one whose handler runs is left to end and keeps its
+ * real answer; the node waits for it, bounded, and then [abandonRunning] answers it with a
+ * sentence that says it may have taken effect. Once [scope] ends the same holds.
  *
- * State: [entries] and [closed] are guarded by [lock]; [inFlight] is a state flow written under it.
+ * State: [entries], [closed] and [running] are guarded by [lock]; [inFlight] is a state flow written under it.
  * No lock is held across a suspension or a call to [handle].
  */
 internal class IntentGate(
@@ -152,6 +155,8 @@ internal class IntentGate(
     /** Every intent id the gate knows, in the order it was performed (and so answered). */
     private val entries = LinkedHashMap<String, Entry>()
     private var closed = false
+    /** The entry whose handler runs now; null between intents. */
+    private var running: Entry? = null
     /** Intents taken and not answered yet. */
     private val inFlight = MutableStateFlow(0)
     private val inbox = Channel<Work>(Channel.UNLIMITED)
@@ -193,11 +198,16 @@ internal class IntentGate(
 
     private suspend fun runOne(work: Work) {
         val intent = work.intent
+        synchronized(lock) {
+            // Answered already: the gate closed before this one started.
+            if (work.entry.result != null) return
+            running = work.entry
+        }
         val result = try {
             check(intent, work.origin) ?: handle(intent, work.origin)
         } catch (e: CancellationException) {
             if (!scope.isActive) {
-                answer(work.entry, closedAnswer(intent))
+                answer(work.entry, IntentResult.Refused(intent.id, RefusalCode.FAILED, CLOSED_MIDWAY))
                 throw e
             }
             IntentResult.Refused(intent.id, RefusalCode.FAILED, FAILED)
@@ -208,6 +218,7 @@ internal class IntentGate(
             IntentResult.Refused(intent.id, RefusalCode.FAILED, FAILED)
         }
         answer(work.entry, result)
+        synchronized(lock) { if (running === work.entry) running = null }
     }
 
     /** The checks every intent passes before its handler; null when it may go on. */
@@ -249,14 +260,26 @@ internal class IntentGate(
         }
     }
 
-    /** Take no more intents: every waiting one and every later one answers `Refused(FAILED)`. Safe to call more than once. */
+    /**
+     * Take no more intents: every one that has not started and every later one answers
+     * `Refused(FAILED)`. The one that runs now goes on; see [abandonRunning]. Safe to call more than once.
+     */
     fun close() {
         val waiting = synchronized(lock) {
             closed = true
-            entries.values.filter { it.result == null }
+            entries.values.filter { it.result == null && it !== running }
         }
         inbox.close()
         for (entry in waiting) answer(entry, IntentResult.Refused(entry.intentId, RefusalCode.FAILED, CLOSED))
+    }
+
+    /**
+     * After [close], when the node will wait no longer: the intent whose handler still runs is
+     * answered that Mike closed while doing it and that it may have taken effect. No effect when none runs.
+     */
+    fun abandonRunning() {
+        val entry = synchronized(lock) { running?.takeIf { it.result == null } } ?: return
+        answer(entry, IntentResult.Refused(entry.intentId, RefusalCode.FAILED, CLOSED_MIDWAY))
     }
 
     private fun closedAnswer(intent: Intent) = IntentResult.Refused(intent.id, RefusalCode.FAILED, CLOSED)
@@ -267,6 +290,7 @@ internal class IntentGate(
         const val MAX_KEPT = 20_000
         const val FAILED = "Mike could not do this because of an error."
         const val CLOSED = "Mike has closed."
+        const val CLOSED_MIDWAY = "Mike closed while doing this. It may have taken effect: look before you try again."
 
         /**
          * Whether [intent] holds an `UNKNOWN` value of a contract enum, as the fake's `bad()` list.

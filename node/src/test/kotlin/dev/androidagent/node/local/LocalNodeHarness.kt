@@ -155,6 +155,8 @@ internal class LocalNodeHarness(
             storeRoot = storeRoot,
             notifier = notifier,
             engineSettings = EngineSettingsFolders.standard(emptyMap(), userHome),
+            // The node's work runs on the test's scheduler, which close's thread cannot drive.
+            closeWaitMillis = 0,
         )
         node = LocalMikeNode(platform)
     }

@@ -291,6 +291,25 @@ class CodexPairTest {
         assertEquals(1, p.account.logouts)
     }
 
+    /** I3 of the review: a connect wedged inside the pair's lock does not keep close from ending the engines. */
+    @Test
+    fun `close does not wait for ever behind a wedged connect, and closes both`() = runTest {
+        val p = Pair(this)
+        p.account.connectGate = kotlinx.coroutines.CompletableDeferred()
+        val stuck = launch { p.pair.connect() }
+        testScheduler.runCurrent()
+        val closing = launch { p.pair.close() }
+        testScheduler.advanceTimeBy(4_999)
+        testScheduler.runCurrent()
+        assertFalse("It waits for the lock a while", closing.isCompleted)
+        testScheduler.advanceTimeBy(2)
+        testScheduler.runCurrent()
+        assertTrue("Then it closes without it", closing.isCompleted)
+        assertEquals(1, p.account.closes)
+        assertEquals(1, p.chat.closes)
+        stuck.cancel()
+    }
+
     @Test
     fun `close closes both`() = runTest {
         val p = Pair(this)
