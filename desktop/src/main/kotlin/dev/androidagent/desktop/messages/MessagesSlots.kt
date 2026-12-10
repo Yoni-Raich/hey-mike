@@ -61,7 +61,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
-import androidx.compose.ui.layout.layout
+import androidx.compose.ui.AbsoluteAlignment
+import dev.androidagent.uilogic.firstStrongIsRtl
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -304,15 +305,16 @@ private fun RowFrame(row: Row, gap: Dp, side: Dp, pane: PaneModel, actions: AppA
                 content()
             }
             if (shown) {
-                // Centred on the gap above the message's top end: a bar taller than the gap reaches only as far into the
-                // message below as into the one above, into their padding and leading, so it hides the text of neither (task C4).
-                HoverActions(
-                    message, pane, actions,
-                    Modifier.align(Alignment.TopEnd).layout { measurable, constraints ->
-                        val bar = measurable.measure(constraints)
-                        layout(bar.width, bar.height) { bar.place(0, -(gap.roundToPx() + bar.height) / 2) }
-                    },
-                )
+                // Raised into this row's own gap, never over the message above it (task W, B5), at the end of the
+                // message's own direction: the side its first line does not start from, so it never lies over that
+                // line's words (an English reply in a Hebrew window keeps its bar at the right; task C4).
+                // A bubble keeps it at the window's end, the bubble's own side.
+                val side = when {
+                    (row as? Row.Message)?.kind == MessageKind.USER -> Alignment.TopEnd
+                    firstStrongIsRtl(message.text) -> AbsoluteAlignment.TopLeft
+                    else -> AbsoluteAlignment.TopRight
+                }
+                HoverActions(message, pane, actions, Modifier.align(side).offset(y = -gap))
             }
         }
     }
