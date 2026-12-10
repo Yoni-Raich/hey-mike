@@ -43,6 +43,9 @@ import dev.androidagent.store.JvmSessionStore
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.net.http.HttpClient
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.attribute.BasicFileAttributes
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.util.ServiceLoader
@@ -129,17 +132,28 @@ object SelfCheck {
 
     private fun sqlite(folder: File): String? {
         val store = File(folder, "self-check-store")
-        store.deleteRecursively()
+        deleteWithoutFollowing(store)
         try {
             JvmSessionStore(store).use { db ->
                 runBlocking { db.createSession(EngineKind.CODEX) }
                 check(db.sessions.value.size == 1) { "the store holds ${db.sessions.value.size} chats, not 1" }
             }
         } finally {
-            store.deleteRecursively()
+            deleteWithoutFollowing(store)
         }
         check(!store.exists()) { "the store's folder could not be deleted" }
         return null
+    }
+
+    /** Deletes [file] and what is in it; a link or junction is deleted itself, never followed into another folder. */
+    private fun deleteWithoutFollowing(file: File) {
+        val path = file.toPath()
+        if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)) return
+        val attributes = Files.readAttributes(path, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+        if (attributes.isDirectory && !attributes.isSymbolicLink && !attributes.isOther) {
+            Files.newDirectoryStream(path).use { entries -> entries.forEach { deleteWithoutFollowing(it.toFile()) } }
+        }
+        Files.deleteIfExists(path)
     }
 
     private fun skia(folder: File): String {
