@@ -21,6 +21,11 @@
 
 package dev.androidagent.desktop.settings
 
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -313,6 +318,26 @@ private fun NarrowHeader(ctx: SettingsContext) {
 private fun NavRow(ctx: SettingsContext, selected: SettingsTab) {
     val colors = LocalMikeColors.current
     val s = LocalStrings.current.settings
+    val scroll = rememberScrollState()
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val density = LocalDensity.current
+    // The chosen page is scrolled into the strip at once, with no animation, so a narrow window always shows it (task C4).
+    var strip by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var chosen by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    LaunchedEffect(selected, strip, chosen) {
+        val outer = strip ?: return@LaunchedEffect
+        val item = chosen ?: return@LaunchedEffect
+        if (!outer.isAttached || !item.isAttached) return@LaunchedEffect
+        val box = outer.localBoundingBoxOf(item, clipBounds = false)
+        val width = outer.size.width.toFloat()
+        val margin = with(density) { MikeDimens.space8.toPx() }
+        val hidden = if (rtl) margin - box.left else box.right - (width - margin)
+        val before = if (rtl) box.right - (width - margin) else margin - box.left
+        when {
+            hidden > 0f -> scroll.scrollTo((scroll.value + hidden).toInt())
+            before > 0f -> scroll.scrollTo((scroll.value - before).toInt().coerceAtLeast(0))
+        }
+    }
     Row(
         Modifier
             .fillMaxWidth()
@@ -320,12 +345,14 @@ private fun NavRow(ctx: SettingsContext, selected: SettingsTab) {
             .testTag(SettingsTags.nav)
             .semantics { contentDescription = s.pages }
             .selectableGroup()
-            .horizontalScroll(rememberScrollState())
+            .onGloballyPositioned { strip = it }
+            .horizontalScroll(scroll)
             .padding(horizontal = MikeDimens.space8, vertical = MikeDimens.space8),
         horizontalArrangement = Arrangement.spacedBy(MikeDimens.space4),
     ) {
         for (entry in settingsPages) {
-            NavItem(entry, entry.tab == selected, Modifier) { ctx.ui.screen = Screen.Settings(entry.tab) }
+            val isChosen = entry.tab == selected
+            NavItem(entry, isChosen, if (isChosen) Modifier.onGloballyPositioned { chosen = it } else Modifier) { ctx.ui.screen = Screen.Settings(entry.tab) }
         }
     }
 }

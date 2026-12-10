@@ -41,6 +41,18 @@ import org.junit.Test
 
 class FrameTest {
     @Test
+    fun `C4 in a narrow window the chosen page is scrolled into the strip, in both languages`() {
+        for (language in dev.androidagent.desktop.text.Language.entries) {
+            appTest(busy, language = language, widthPx = 640) {
+                openSettings(SettingsTab.ABOUT)
+                val strip = compose.onNodeWithTag(SettingsTags.nav).fetchSemanticsNode().boundsInRoot
+                val chosen = compose.onNodeWithTag(SettingsTags.navItem(SettingsTab.ABOUT)).fetchSemanticsNode().boundsInRoot
+                assertTrue("$language: About ($chosen) shows whole in the strip ($strip)", chosen.left >= strip.left && chosen.right <= strip.right)
+            }
+        }
+    }
+
+    @Test
     fun `each tab shows its page and the choice survives leaving and coming back`() = appTest(busy) {
         openSettings(SettingsTab.GENERAL)
         for (tab in SettingsTab.entries) {
