@@ -304,17 +304,13 @@ internal class StagedFiles(private val core: NodeCore, private val flow: Mutable
         /** A name `FileRefs` takes on every system: letters, digits, `. _ -` and spaces; no trailing dot or space. */
         fun safeName(name: String): String {
             val cleaned = name.replace(Regex("[^\\p{L}\\p{N}._ -]"), "_").take(100).trimEnd('.', ' ').trimStart(' ')
-            val device = cleaned.substringBefore('.').uppercase(Locale.ROOT)
+            // As Windows reads it: the part before the first dot, spaces at its end ignored ("CON .txt", "COM¹.log").
+            val device = cleaned.substringBefore('.').trimEnd(' ').uppercase(Locale.ROOT)
             return when {
                 cleaned.isEmpty() || cleaned == "." || cleaned == ".." -> "attachment"
-                device in DEVICES -> "_$cleaned"
+                device in FileRefs.DEVICES -> "_$cleaned"
                 else -> cleaned
             }
-        }
-
-        private val DEVICES: Set<String> = buildSet {
-            addAll(listOf("CON", "PRN", "AUX", "NUL"))
-            for (name in listOf("COM", "LPT")) for (digit in 1..9) add("$name$digit")
         }
 
         private fun mimeTypeOf(name: String): String? = runCatching { URLConnection.guessContentTypeFromName(name) }.getOrNull()

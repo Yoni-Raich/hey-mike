@@ -129,6 +129,16 @@ class StagedFilesTest : SubmitNodeTest() {
         assertTrue(filesUnder(File(h.store.privateFolder(chatId), "attachments")).isEmpty())
     }
 
+    /** M4 of the review: a copy is never named as a Windows device, with a space before the dot or a superscript digit. */
+    @Test
+    fun `a copy's name is never a Windows device name`() {
+        assertEquals("_CON .txt", StagedFiles.safeName("CON .txt"))
+        assertEquals("_COM¹.log", StagedFiles.safeName("COM¹.log"))
+        assertEquals("_lpt³", StagedFiles.safeName("lpt³"))
+        assertEquals("_nul", StagedFiles.safeName("nul"))
+        assertEquals("console.txt", StagedFiles.safeName("console.txt"))
+    }
+
     @Test
     fun `a missing path is NOT_FOUND`() = runTest {
         val h = harness()
