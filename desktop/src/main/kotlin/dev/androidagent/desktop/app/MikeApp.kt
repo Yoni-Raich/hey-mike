@@ -40,6 +40,7 @@ import dev.androidagent.desktop.components.OverlayHost
 import dev.androidagent.desktop.components.ToastStack
 import dev.androidagent.desktop.env.AppEnvironment
 import dev.androidagent.desktop.env.language
+import dev.androidagent.desktop.env.themeMode
 import dev.androidagent.desktop.firstrun.FirstRun
 import dev.androidagent.desktop.settings.SettingsScreen
 import dev.androidagent.desktop.side.SideEffects
@@ -59,19 +60,26 @@ import kotlinx.coroutines.flow.drop
 /**
  * The whole app in one composable. Plan 2E puts it in a real window on a real node.
  *
- * [language] fixes the interface language; null (the default) takes it from the state, the
- * language of `ui.prefs` or else the system's (`env.language`), so choosing a language in first
- * run or in Settings changes the whole window, its direction included, at once (task W, A8).
+ * [mode] and [language] fix the colours and the interface language; null (the default) takes
+ * them from the state: the theme and language of `ui.prefs`, or else the system's
+ * (`env.themeMode`, `env.language`). So choosing a language or a theme in first run or in Settings
+ * changes the whole window at once, its direction, menus and dialogs included (task W, A8, B10).
  */
 @Composable
-fun MikeApp(client: NodeClient, ui: AppState, env: AppEnvironment, mode: ThemeMode, language: Language? = null) {
+fun MikeApp(client: NodeClient, ui: AppState, env: AppEnvironment, mode: ThemeMode? = null, language: Language? = null) {
     val node by client.state.collectAsState()
     val shownLanguage = language ?: env.language(ui.prefs)
+    // Read so a change of the system's light or dark draws again; the preference decides first.
+    val systemDark by env.look.dark.collectAsState()
+    val shownMode = mode ?: run {
+        systemDark
+        env.themeMode(ui.prefs)
+    }
     val reducedMotion by env.look.reducedMotion.collectAsState()
     // Measured outside the zoomed theme, in pixels; the shell turns it into its own dp.
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val windowWidthPx = constraints.maxWidth
-        MikeTheme(mode, shownLanguage, scale = ui.prefs.zoom, reducedMotion = reducedMotion) {
+        MikeTheme(shownMode, shownLanguage, scale = ui.prefs.zoom, reducedMotion = reducedMotion) {
             OverlayHost {
                 val router = remember(client, ui, env) { KeyRouter(client, ui, env) }
                 val regions = remember(router) { RegionFocus().also { router.regions = it } }

@@ -56,10 +56,21 @@ class KeyboardPageTest {
     fun `a chord in use is refused and names the other command`() = appTest(busy) {
         openSettings(SettingsTab.KEYBOARD)
         click(SettingsTags.chord(Command.FIND))
-        press(Key.L, ctrl = true)
+        // A chord the shell itself runs reaches the page while it waits for a key (task W, B10).
+        press(Key.K, ctrl = true)
+        assertNull("the palette did not open", ui.surface)
         assertEquals(Command.FIND.default, ui.keyMap.chord(Command.FIND))
-        assertEquals("Ctrl+L is used by Focus the composer.", textOf(SettingsTags.keyRefusal(Command.FIND)))
+        assertEquals("Ctrl+K is used by Command palette.", textOf(SettingsTags.keyRefusal(Command.FIND)))
         assertEquals("Ctrl F", textOf(SettingsTags.chord(Command.FIND)))
+    }
+
+    @Test
+    fun `Ctrl+comma opens the Settings page viewed last`() = appTest(busy) {
+        openSettings(SettingsTab.KEYBOARD)
+        ui.screen = dev.androidagent.desktop.app.Screen.Main
+        advance(0)
+        press(Key.Comma, ctrl = true)
+        assertEquals(dev.androidagent.desktop.app.Screen.Settings(SettingsTab.KEYBOARD), ui.screen)
     }
 
     @Test

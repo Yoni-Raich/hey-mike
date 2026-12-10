@@ -471,4 +471,26 @@ class WiringTest {
         assertNull("once", closedToTray(ui, words))
         assertTrue("kept with the preferences", ui.toPrefs().trayNoticeShown)
     }
+
+    @Test
+    fun `A8 B10 picking Hebrew in Settings mirrors the window and its menus at once`() = appTest(busy) {
+        ui.screen = Screen.Settings()
+        advance(0)
+        compose.onNodeWithTag(dev.androidagent.desktop.settings.SettingsTags.language).performClick()
+        advance(0)
+        compose.onNodeWithTag(ComponentTags.menuItem(2, dev.androidagent.desktop.settings.SettingsTags.languageMenu)).performClick()
+        advance(MikeMotion.menuOut.toLong())
+        assertEquals(Language.HEBREW, ui.prefs.language)
+        // A menu opened now is drawn by the app's own theme: right to left, so it opens leftward from its control.
+        compose.onNodeWithTag(dev.androidagent.desktop.settings.SettingsTags.language).performClick()
+        advance(0)
+        val control = bounds(dev.androidagent.desktop.settings.SettingsTags.language)
+        val menu = bounds(dev.androidagent.desktop.settings.SettingsTags.languageMenu)
+        assertEquals("the menu's end edge is the control's, on the right", control.right.value, menu.right.value, 2f)
+        key(Key.Escape)
+        advance(MikeMotion.menuOut.toLong())
+        ui.screen = Screen.Main
+        advance(0)
+        assertEquals("the list is on the right", 1440f, bounds(ShellTags.list).right.value, 1f)
+    }
 }

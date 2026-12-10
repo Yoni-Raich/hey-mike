@@ -21,6 +21,13 @@
 
 package dev.androidagent.desktop.settings
 
+import dev.androidagent.desktop.app.Surface
+import dev.androidagent.desktop.components.ComponentTags
+import dev.androidagent.desktop.overlays.OverlaysTags
+import dev.androidagent.desktop.overlays.RestartToUpdateDialog
+import dev.androidagent.node.testkit.SampleNodes
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import dev.androidagent.desktop.testing.AppTest
 import dev.androidagent.desktop.testing.appTest
 import dev.androidagent.node.AppUpdate
@@ -78,10 +85,21 @@ class AboutPageTest {
     }
 
     @Test
-    fun `READY restarts to update`() = appTest(busy) {
+    fun `READY restarts to update`() = appTest({ SampleNodes.empty() }) {
         about(AppUpdate(phase = UpdatePhase.READY, version = "2.5.0"))
         assertEquals("Version 2.5.0 is ready to install.", textOf(SettingsTags.updateStatus))
         actionSends<InstallUpdate>("Restart to update")
+    }
+
+    @Test
+    fun `READY while chats work opens the one restart dialog first`() = appTest(busy) {
+        about(AppUpdate(phase = UpdatePhase.READY, version = "2.5.0"))
+        click(SettingsTags.updateAction)
+        assertEquals("task W, A9", Surface.Dialog(RestartToUpdateDialog), ui.surface)
+        assertTrue("nothing installs before the user says so", sent().none { it is InstallUpdate })
+        compose.onNodeWithTag(ComponentTags.dialogPrimary(OverlaysTags.restartDialog)).performClick()
+        advance(0)
+        assertTrue(sent().lastOrNull() is InstallUpdate)
     }
 
     @Test

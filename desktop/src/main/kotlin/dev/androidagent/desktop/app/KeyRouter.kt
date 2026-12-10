@@ -34,6 +34,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import dev.androidagent.desktop.env.AppEnvironment
 import dev.androidagent.desktop.list.listedChats
+import dev.androidagent.desktop.settings.settingsModel
 import dev.androidagent.desktop.theme.MikeScales
 import dev.androidagent.node.ChatStatus
 import dev.androidagent.node.NodePhase
@@ -109,6 +110,8 @@ class KeyRouter(private val client: NodeClient, private val ui: AppState, privat
     /** For `onPreviewKeyEvent` around the whole window: true when the key was used. */
     fun handle(event: KeyEvent): Boolean {
         if (event.type != KeyEventType.KeyDown) return false
+        // Settings → Keyboard waits for a key: every chord goes to it, a shell chord too (B11).
+        if (ui.screen is Screen.Settings && ui.settingsModel().capturing != null) return false
         if (!mainReachable()) {
             val command = ui.keyMap.commandFor(event, KeyScope.GLOBAL) ?: return false
             return if (command in zoom) run(command) else false
@@ -181,7 +184,8 @@ class KeyRouter(private val client: NodeClient, private val ui: AppState, privat
             Command.OPEN_IN_NEW_PANE -> ui.open(Surface.Palette(newPane = true))
             Command.NEW_CHAT -> AppActions(client, ui, env).newChat()
             Command.KEY_MAP, Command.KEY_MAP_ALT -> ui.open(Surface.KeyMapSheet)
-            Command.SETTINGS -> ui.screen = Screen.Settings()
+            // The page last viewed (B11), General the first time.
+            Command.SETTINGS -> ui.screen = Screen.Settings(ui.settingsModel().lastPage)
             Command.STOP_ALL -> ui.open(Surface.Dialog(StopAllDialog))
             Command.QUIT -> if (node.chats.any { it.inProgress }) ui.open(Surface.Dialog(QuitDialog)) else ui.offer(command)
             else -> {

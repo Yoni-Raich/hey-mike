@@ -95,7 +95,7 @@ fun sideAppTest(
         val uiScope = rememberCoroutineScope()
         val client = remember { NodeClient(made, uiScope, env).also { uiClient = it } }
         // MikeApp draws SideEffects itself now (task W, A4).
-        MikeApp(client, state, env, ThemeMode.DARK)
+        MikeApp(client, state, env)
     }
     test.block()
 }

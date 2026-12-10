@@ -36,6 +36,7 @@ import dev.androidagent.desktop.components.ComponentTags
 import dev.androidagent.desktop.env.ShowWork
 import dev.androidagent.desktop.env.ThemeChoice
 import dev.androidagent.desktop.env.UiPrefs
+import dev.androidagent.desktop.testing.bringIntoView
 import dev.androidagent.desktop.testing.MemoryPrefsStore
 import dev.androidagent.desktop.testing.appTest
 import dev.androidagent.desktop.testing.lastSent

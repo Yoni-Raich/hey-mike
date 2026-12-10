@@ -169,6 +169,8 @@ internal class SettingsContext(
     fun id(): String = client.newId()
 
     fun send(control: String, intent: Intent, after: (IntentResult) -> Unit = {}) {
+        // The page shows a refusal under its control: no toast while Settings is open (task W, A7).
+        ui.showsOwnRefusal(intent.id) { ui.screen is Screen.Settings }
         client.perform(intent) { result ->
             when (result) {
                 is IntentResult.Refused -> model.refusals[control] = result.message

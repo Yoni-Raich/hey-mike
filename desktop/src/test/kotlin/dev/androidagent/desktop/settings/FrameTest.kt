@@ -21,6 +21,7 @@
 
 package dev.androidagent.desktop.settings
 
+import dev.androidagent.desktop.composer.ComposerTags
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
@@ -58,11 +59,11 @@ class FrameTest {
         click(SettingsTags.navItem(SettingsTab.KEYBOARD))
         press(Key.Escape)
         assertEquals(Screen.Main, ui.screen)
-        // The page last seen is kept for the shell (see the report: the shell's Ctrl+, opens General today).
+        // The page last seen is kept, and the shell's Ctrl+, opens it (task W, B10).
         assertEquals(SettingsTab.KEYBOARD, ui.settingsModel().lastPage)
         press(Key.Comma, ctrl = true)
-        assertEquals(Screen.Settings(SettingsSection.GENERAL), ui.screen)
-        compose.onNodeWithTag(SettingsTags.page(SettingsTab.GENERAL)).assertIsDisplayed()
+        assertEquals(Screen.Settings(SettingsSection.KEYBOARD), ui.screen)
+        compose.onNodeWithTag(SettingsTags.page(SettingsTab.KEYBOARD)).assertIsDisplayed()
         assertEquals(ThemeChoice.LIGHT, ui.prefs.theme)
     }
 
@@ -97,19 +98,20 @@ class FrameTest {
         ui.openChat(SampleIds.IDLE, newPane = true)
         advance(0)
         advance(0)
-        assertTrue(compose.onNodeWithTag(ShellTags.pane(1)).isFocused())
+        // Opening a chat puts the focus in its composer (focus rule 2; task W).
+        assertTrue(compose.onNodeWithTag(ComposerTags.field(1)).isFocused())
         press(Key.Comma, ctrl = true)
         compose.onNodeWithTag(SettingsTags.settingsScreen).assertIsDisplayed()
         press(Key.Escape)
         assertEquals(Screen.Main, ui.screen)
         advance(0)
-        assertTrue("the second pane has the focus again", compose.onNodeWithTag(ShellTags.pane(1)).isFocused())
+        assertTrue("the second pane has the focus again", compose.onNodeWithTag(ComposerTags.field(1)).isFocused())
 
         // The back arrow does the same.
         press(Key.Comma, ctrl = true)
         click(SettingsTags.back)
         assertEquals(Screen.Main, ui.screen)
         advance(0)
-        assertTrue(compose.onNodeWithTag(ShellTags.pane(1)).isFocused())
+        assertTrue(compose.onNodeWithTag(ComposerTags.field(1)).isFocused())
     }
 }

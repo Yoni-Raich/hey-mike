@@ -44,6 +44,8 @@ import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.node.CheckForUpdate
 import dev.androidagent.node.DownloadUpdate
 import dev.androidagent.node.InstallUpdate
+import dev.androidagent.desktop.app.Surface
+import dev.androidagent.desktop.overlays.RestartToUpdateDialog
 import dev.androidagent.node.Intent
 import dev.androidagent.node.UpdatePhase
 import kotlin.math.roundToInt
@@ -123,7 +125,14 @@ private fun UpdateState(ctx: SettingsContext) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8)) {
             if (action != null) {
                 val (text, intent) = action
-                val onClick = { ctx.send(SettingsTags.updateAction, intent()) }
+                val onClick = {
+                    if (update.phase == UpdatePhase.READY && ctx.node.chats.any { it.inProgress }) {
+                        // While chats work, the one restart dialog asks first, as the update pill does (task W, A9).
+                        ctx.ui.open(Surface.Dialog(RestartToUpdateDialog))
+                    } else {
+                        ctx.send(SettingsTags.updateAction, intent())
+                    }
+                }
                 if (update.phase == UpdatePhase.IDLE) {
                     SecondaryButton(text, onClick, Modifier.testTag(SettingsTags.updateAction), icon = MikeIcons.refresh, small = true)
                 } else {

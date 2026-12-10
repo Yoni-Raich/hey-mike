@@ -39,6 +39,7 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.withKeyDown
 import dev.androidagent.desktop.app.Screen
 import dev.androidagent.desktop.testing.AppTest
+import dev.androidagent.desktop.testing.bringIntoView
 import dev.androidagent.desktop.theme.MikeMotion
 import dev.androidagent.node.testkit.SampleNodes
 import dev.androidagent.node.testkit.ScriptedNode
@@ -65,43 +66,6 @@ internal fun AppTest.click(tag: String) {
 /** Scrolls the node tagged [tag] into view; see [bringIntoView]. */
 internal fun AppTest.scrollTo(tag: String) = bringIntoView(compose.onNodeWithTag(tag))
 
-/**
- * Scrolls [node] to the middle of the scrolling containers it lies in, with their ScrollBy
- * action, and lets the scroll's animation run out. (`performScrollTo` waits for that animation
- * on a clock this harness does not move, and never returns.)
- */
-internal fun AppTest.bringIntoView(node: SemanticsNodeInteraction) {
-    val target = node.fetchSemanticsNode()
-    val size = target.size
-    val at = target.positionInRoot
-    val cx = at.x + size.width / 2f
-    val cy = at.y + size.height / 2f
-    val vertical = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).fetchSemanticsNodes()
-        .filter { cx in it.boundsInRoot.left..it.boundsInRoot.right && it.boundsInRoot.height > 0f }
-    for (scroller in vertical) {
-        val box = scroller.boundsInRoot
-        if (cy in box.top..box.bottom && size.height <= box.height) continue
-        val dy = cy - box.center.y
-        compose.onNode(SemanticsMatcher("scroller ${scroller.id}") { it.id == scroller.id }).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, dy) }
-        advance(SCROLL_MILLIS)
-    }
-    val moved = node.fetchSemanticsNode()
-    val mx = moved.positionInRoot.x + moved.size.width / 2f
-    val my = moved.positionInRoot.y + moved.size.height / 2f
-    val horizontal = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange)).fetchSemanticsNodes()
-        .filter { my in it.boundsInRoot.top..it.boundsInRoot.bottom && it.boundsInRoot.width > 0f }
-    for (scroller in horizontal) {
-        val box = scroller.boundsInRoot
-        if (mx in box.left..box.right) continue
-        val rtl = scroller.config.getOrNull(SemanticsProperties.HorizontalScrollAxisRange)?.reverseScrolling == true
-        val dx = (mx - box.center.x) * (if (rtl) -1 else 1)
-        compose.onNode(SemanticsMatcher("scroller ${scroller.id}") { it.id == scroller.id }).performSemanticsAction(SemanticsActions.ScrollBy) { it(dx, 0f) }
-        advance(SCROLL_MILLIS)
-    }
-    advance(0)
-}
-
-private const val SCROLL_MILLIS = 1_000L
 
 internal fun AppTest.exists(tag: String): Boolean = compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
 

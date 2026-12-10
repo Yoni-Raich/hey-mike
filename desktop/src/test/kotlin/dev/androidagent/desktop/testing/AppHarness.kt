@@ -87,7 +87,7 @@ fun appCase(
     }
     if (content == null) {
         // The language from the state (the preferences hold the picture's), as the real window has it.
-        MikeApp(arranged.client, arranged.ui, arranged.env, mode)
+        MikeApp(arranged.client, arranged.ui, arranged.env)
     } else {
         OverlayHost {
             Box(Modifier.fillMaxSize().background(LocalMikeColors.current.canvas)) { arranged.content() }
@@ -139,7 +139,8 @@ fun appTest(
         val uiScope = rememberCoroutineScope()
         val client = remember { NodeClient(made, uiScope, env).also { uiClient = it } }
         // The language from the state: [language] is the system's, and a test may pick another (task W, A8).
-        MikeApp(client, state, env, ThemeMode.DARK)
+        // Dark: the fake system look is dark, and the preferences follow it until a test picks a theme.
+        MikeApp(client, state, env)
     }
     test.block()
 }
