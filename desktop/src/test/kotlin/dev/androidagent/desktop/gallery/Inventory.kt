@@ -73,7 +73,6 @@ object Inventory {
         // side (B9)
         // firstrun (B10)
         // settings (B11)
-        "settings",
         // overlays (B12)
         // attention (B13)
     )
