@@ -56,7 +56,7 @@ internal fun UiTest.chord(key: Key, ctrl: Boolean = false, shift: Boolean = fals
 
 internal fun UiTest.exists(tag: String): Boolean = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
-internal fun UiTest.focused(tag: String): Boolean = compose.onNodeWithTag(tag).isFocused()
+internal fun UiTest.focused(tag: String): Boolean = compose.onNodeWithTag(tag, useUnmergedTree = true).isFocused()
 
 internal fun UiTest.bounds(tag: String): DpRect = compose.onNodeWithTag(tag, useUnmergedTree = true).getBoundsInRoot()
 
