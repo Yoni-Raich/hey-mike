@@ -30,17 +30,22 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.getTextLayoutResult
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import dev.androidagent.desktop.text.Bidi
 import dev.androidagent.desktop.theme.LocalMikeColors
@@ -53,6 +58,10 @@ import dev.androidagent.desktop.theme.MikeType
  * direction whatever the window's is and whatever its neutral characters are (a Hebrew label in
  * an English window, `Plan?` in a Hebrew one). The semantics carry [text] as given, without the
  * direction marks, so `onNodeWithText("Save")` finds the control and a screen reader reads it.
+ *
+ * A label of one direction only, the other way from the window (an English title in a Hebrew
+ * window), is laid out as a paragraph of its own direction, aligned with the window's start: so
+ * when it does not fit, its `…` falls at its own end and its head shows, not its tail (task C4).
  */
 @Composable
 internal fun Label(
@@ -62,13 +71,41 @@ internal fun Label(
     modifier: Modifier = Modifier,
     maxLines: Int = 1,
 ) {
+    val rtl = LocalStrings.current.language.rtl
+    val own = Bidi.single(text)
+    // The text's own semantics are replaced; its layout is still offered, so a test can tell a cut label from a whole one.
+    val laidOut = remember { arrayOfNulls<TextLayoutResult>(1) }
+    val semantic = modifier.clearAndSetSemantics {
+        this.text = AnnotatedString(Bidi.clean(text))
+        getTextLayoutResult { out -> laidOut[0]?.let { out += it } != null }
+    }
+    if (own != null && own != rtl) {
+        val start = if (rtl) TextAlign.Right else TextAlign.Left
+        val end = if (rtl) TextAlign.Left else TextAlign.Right
+        val align = when (style.textAlign) {
+            TextAlign.Center, TextAlign.Left, TextAlign.Right, TextAlign.Justify -> style.textAlign
+            TextAlign.End -> end
+            else -> start
+        }
+        Text(
+            Bidi.safe(text),
+            modifier = semantic,
+            style = style.copy(textDirection = if (own) TextDirection.Rtl else TextDirection.Ltr, textAlign = align),
+            color = color,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
+            onTextLayout = { laidOut[0] = it },
+        )
+        return
+    }
     Text(
-        Bidi.auto(text, LocalStrings.current.language),
-        modifier = modifier.clearAndSetSemantics { this.text = AnnotatedString(Bidi.clean(text)) },
+        Bidi.auto(text, rtl),
+        modifier = semantic,
         style = style,
         color = color,
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
+        onTextLayout = { laidOut[0] = it },
     )
 }
 

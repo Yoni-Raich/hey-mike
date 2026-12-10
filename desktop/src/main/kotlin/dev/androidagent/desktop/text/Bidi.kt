@@ -59,6 +59,23 @@ object Bidi {
     /** [text] with any isolate it brings turned into the embedding of the same direction; the length stays. For text from a chat or the node drawn as it is. */
     fun safe(text: String): String = isolatesToEmbeddings(text)
 
+    /**
+     * True when every strong letter of [text] reads right to left, false when every one reads left
+     * to right, null when it holds both or none (`2.5.0`, `GPT-5.5 · גבוה`).
+     */
+    fun single(text: String): Boolean? {
+        var ltr = false
+        var rtl = false
+        for (c in text) {
+            when (Character.getDirectionality(c)) {
+                Character.DIRECTIONALITY_LEFT_TO_RIGHT -> ltr = true
+                Character.DIRECTIONALITY_RIGHT_TO_LEFT, Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC -> rtl = true
+            }
+            if (ltr && rtl) return null
+        }
+        return if (rtl) true else if (ltr) false else null
+    }
+
     /** [text] with no direction mark and ordinary spaces: what a person gets on the clipboard. */
     fun clean(text: String): String = withoutDirectionMarks(text)
 

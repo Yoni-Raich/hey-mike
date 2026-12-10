@@ -450,24 +450,41 @@ private fun LineText(model: RowModel, modifier: Modifier) {
     // The line reads in the layout's direction and aligns with its start, as a label: a mark of that direction leads it,
     // and the values in it (a question, a command, a preview) come wrapped in their own direction by `Bidi`.
     val rtl = LocalStrings.current.language.rtl
-    val text = buildAnnotatedString {
+    val failed = colors.failed
+    fun build(body: String) = buildAnnotatedString {
         append(if (rtl) RLM else LRM)
         if (line.lead != null) {
-            withStyle(SpanStyle(color = colors.failed)) { append(line.lead) }
-            if (line.text.isNotEmpty()) append(SecondLine.SEPARATOR)
+            withStyle(SpanStyle(color = failed)) { append(line.lead) }
+            if (body.isNotEmpty()) append(SecondLine.SEPARATOR)
         }
-        append(line.text)
+        append(body)
         if (line.resume != null) append(SecondLine.SEPARATOR.trimEnd())
     }
-    Text(
-        text,
-        modifier = modifier.testTag(ListTags.line(model.chatId)),
-        style = MikeType.caption,
-        color = ink,
-        maxLines = 1,
-        softWrap = false,
-        overflow = TextOverflow.Ellipsis,
-    )
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(modifier) {
+        val room = constraints.maxWidth
+        // The node's value is shortened before layout (DESIGN §5.10): a command or a path in the middle, so its head and
+        // end stay, a question or a preview at its own end; the words around it stay. The end ellipsis is left for the rest.
+        val text = remember(line, room, rtl, failed) {
+            fun fits(body: String) = measurer.measure(build(body), MikeType.caption, maxLines = 1, softWrap = false).size.width <= room
+            val value = line.value
+            if (value == null || value.length < 2 || value !in line.text || fits(line.text)) {
+                build(line.text)
+            } else {
+                val fit = if (line.middle) ::fitMiddle else ::fitEnd
+                build(line.text.replace(value, fit(value) { fits(line.text.replace(value, it)) }))
+            }
+        }
+        Text(
+            text,
+            modifier = Modifier.testTag(ListTags.line(model.chatId)),
+            style = MikeType.caption,
+            color = ink,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 /** The folder chip (`hey-mike`), or the quiet `Folder missing` mark; nothing for a general chat. */
