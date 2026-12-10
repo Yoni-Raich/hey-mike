@@ -489,7 +489,7 @@ class ProductSession internal constructor(
      * checks the installer against [sha256] once more, runs it, and starts Mike again either way; then Mike stops.
      */
     private fun install(msi: File, sha256: String) {
-        PowerShell.start(MsiInstall.script(msi, ProcessHandle.current().pid(), AppFolders.launcher(), sha256), System.getenv())
+        PowerShell.start(MsiInstall.script(msi, ProcessHandle.current().pid(), AppFolders.launcher(), sha256, args.root), System.getenv())
         lifecycle.stop(0)
     }
 

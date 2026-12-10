@@ -65,6 +65,17 @@ class MsiInstallTest {
     }
 
     @Test
+    fun `the relaunch keeps --root when Mike was started with one, and never adds --background`() {
+        val root = File("C:\\Users\\מייק u\\qa root [1]")
+        val script = MsiInstall.script(msi, 4242, launcher, hash, root)
+        assertTrue(script.contains("\$again.Arguments = ${PowerShell.quote("--root \"${root.path}\"")}; "))
+        assertFalse(script.contains("--background"))
+        assertFalse(MsiInstall.script(msi, 4242, launcher, hash).contains("\$again.Arguments"))
+        assertThrows(IllegalArgumentException::class.java) { MsiInstall.script(msi, 4242, launcher, hash, File("C:\\a\"b")) }
+        assertThrows(IllegalArgumentException::class.java) { MsiInstall.script(msi, 4242, launcher, hash, File("rel")) }
+    }
+
+    @Test
     fun `no relaunch line when null`() {
         val script = MsiInstall.script(msi, 4242, null, hash)
         assertEquals(2, script.lines().size)

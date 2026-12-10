@@ -35,17 +35,25 @@ import java.util.Locale
 object MsiInstall {
     /**
      * Waits for process [pid] to end, hashes [msi] with `Get-FileHash -Algorithm SHA256` and, only when it equals
-     * [sha256], runs msiexec /i <msi> /passive /norestart and waits for it; then starts [relaunch] when not null, also
+     * [sha256], runs msiexec /i <msi> /passive /norestart and waits for it; then starts [relaunch] (with `--root` [root] when Mike has one) when not null, also
      * after a mismatch or a failed msiexec. The hash is taken right before msiexec starts, so a file changed on disk
      * after Mike checked it is never installed; what is left is the moment between that hash and msiexec opening it.
      */
-    fun script(msi: File, pid: Long, relaunch: File?, sha256: String): String = build(
+    fun script(msi: File, pid: Long, relaunch: File?, sha256: String, root: File? = null): String = build(
         msi, pid, relaunch, sha256,
         program = File(WinApi.systemDirectory(), "msiexec.exe"),
         arguments = "/i \"${msi.path}\" /passive /norestart",
-        relaunchArguments = "",
+        relaunchArguments = relaunchArguments(root),
         hidden = false,
     )
+
+    /** The relaunch keeps a `--root` Mike was started with, so a QA root and the real root never meet; never `--background`. */
+    private fun relaunchArguments(root: File?): String {
+        if (root == null) return ""
+        require(isWindowsAbsolute(root.path)) { "The root path is absolute." }
+        require('"' !in root.path) { "The root path holds a double quote." }
+        return "--root \"${root.path}\""
+    }
 
     /**
      * [script] with its program and arguments open, for a test that runs it with harmless stand-ins: [hidden] adds
