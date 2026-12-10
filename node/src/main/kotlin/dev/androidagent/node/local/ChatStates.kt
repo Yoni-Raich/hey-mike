@@ -438,7 +438,10 @@ internal class ChatStates(private val core: NodeCore) {
             queueHoldReason = hold,
             draft = drafts[chatId] ?: Draft(),
             compactingSince = facts.compactingSince,
-            helpers = facts.helpers.map { it.toView() },
+            // A helper whose chat is gone (a check removed it, or it was deleted) links to no chat.
+            helpers = facts.helpers.map { it.toView() }.map { view ->
+                if (view.chatId?.let(core::chatExists) == false) view.copy(chatId = null) else view
+            },
             skills = skills[chatId].orEmpty(),
             commands = BUILT_IN_COMMANDS + commands[chatId].orEmpty(),
             engineThreadId = session.engineThreadId,

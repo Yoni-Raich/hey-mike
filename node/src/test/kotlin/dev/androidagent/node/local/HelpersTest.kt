@@ -185,6 +185,8 @@ class HelpersTest : SubmitNodeTest() {
         assertEquals(emptyList<ChatSession>(), h.childrenOf(parent))
         assertEquals(listOf(parent), h.node.state.value.chats.map { it.id })
         assertEquals(listOf(HelperStatus.FAILED, HelperStatus.FAILED), h.chat(parent).helpers.map { it.status })
+        // M8 of the review: the chat the check removed is not linked; a UI that opened it would find it gone.
+        assertEquals(listOf(null, null), h.chat(parent).helpers.map { it.chatId })
     }
 
     @Test
