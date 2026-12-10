@@ -88,6 +88,12 @@ class DesktopHosts(
                 },
             )
 
+        private val RUST_LOGGING = setOf("RUST_LOG", "RUST_BACKTRACE", "RUST_LIB_BACKTRACE")
+
+        /** [environment] without the Rust logging and backtrace names, in any letter case. */
+        internal fun withoutRustLogging(environment: Map<String, String>): Map<String, String> =
+            environment.filterKeys { name -> name.uppercase(Locale.ROOT) !in RUST_LOGGING }
+
         /**
          * [forWindows] with the host constructors given, for tests. Each host's status passes through [StatusGuard]
          * before anything else reads it, so no message that names an engine's config folder reaches the node.
@@ -101,8 +107,10 @@ class DesktopHosts(
             val installer = CodexPackageInstaller(paths.codexRuntime)
             val guard = StatusGuard(paths.codexHome, inherited)
             // The only home Mike ever gives Codex is its own; the chat host gets none and so the user's own config.
-            val account = newCodexHost(paths, installer, paths.codexHome, inherited)
-            val chat = newCodexHost(paths, installer, null, inherited)
+            // Codex's own tracing (`RUST_LOG`) writes request bodies and file contents to stderr, which the engine logs.
+            val codexEnvironment = { withoutRustLogging(inherited()) }
+            val account = newCodexHost(paths, installer, paths.codexHome, codexEnvironment)
+            val chat = newCodexHost(paths, installer, null, codexEnvironment)
             val claude = newClaudeHost(paths, ClaudeLocator(inherited), inherited)
             return DesktopHosts(
                 paths = paths,

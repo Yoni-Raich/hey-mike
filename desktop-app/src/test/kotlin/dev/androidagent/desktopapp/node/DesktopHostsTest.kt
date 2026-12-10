@@ -64,13 +64,29 @@ class DesktopHostsTest {
 
     @After fun cleanUp() = setup.delete()
 
+    @Test fun `the Codex hosts get an environment without the Rust logging names, in any spelling, and Claude's is untouched`() {
+        environment["rust_log"] = "trace"
+        environment["RUST_BACKTRACE"] = "full"
+        environment["Rust_Lib_Backtrace"] = "1"
+        environment["CODEX_HOME"] = "D:\\somewhere"
+        hosts()
+        assertEquals(2, codexCalls.size)
+        for (call in codexCalls) {
+            val seen = call.inherited()
+            assertEquals(setOf("PATH", "CODEX_HOME"), seen.keys)
+        }
+        assertTrue(claudeCalls.single().inherited().keys.containsAll(listOf("rust_log", "RUST_BACKTRACE")))
+        // The status guard still sees the whole environment.
+        assertTrue(inherited().containsKey("CODEX_HOME"))
+    }
+
     @Test fun `the account host gets Mike's codex-home and the chat host none`() = runTest {
         val hosts = hosts()
         assertEquals(2, codexCalls.size)
         assertEquals(File(paths.root, "codex-home"), codexCalls[0].home)
         assertSame(paths.codexHome, codexCalls[0].home)
         assertNull(codexCalls[1].home)
-        codexCalls.forEach { assertSame(paths, it.paths); assertSame(inherited, it.inherited) }
+        codexCalls.forEach { assertSame(paths, it.paths); assertEquals(inherited(), it.inherited()) }
         assertEquals(1, claudeCalls.size)
         assertSame(paths, claudeCalls.single().paths)
         assertSame(inherited, claudeCalls.single().inherited)
