@@ -22,6 +22,17 @@
 
 package dev.androidagent.desktop.firstrun
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import dev.androidagent.desktop.components.focusRing
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -121,14 +132,23 @@ internal fun FirstPlaceStep(node: NodeState, client: NodeClient, ui: AppState, e
             Modifier.fillMaxWidth().selectableGroup().semantics { contentDescription = s.places },
             verticalArrangement = Arrangement.spacedBy(MikeDimens.space8),
         ) {
-            if (recent.isNotEmpty()) SectionHeader(s.recentFolders)
-            for (folder in recent) {
-                RadioRow(
-                    selected = chosen == FirstPlace.Folder(folder.path),
-                    onClick = { model.place = FirstPlace.Folder(folder.path) },
-                    text = folder.name,
-                    detail = Bidi.middle(folder.path, PATH_CHARS),
-                    modifier = Modifier.testTag(FirstRunTags.recent(folder.path)),
+            // Mockup 11, step 4: the two places as tiles side by side; the recent folders follow as rows (task C4).
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(MikeDimens.space12)) {
+                PlaceTile(
+                    selected = chosen is FirstPlace.Folder && recent.none { chosen == FirstPlace.Folder(it.path) },
+                    onClick = ::choose,
+                    icon = MikeIcons.folder,
+                    title = s.chooseFolder,
+                    note = s.chooseFolderNote,
+                    modifier = Modifier.weight(1f).testTag(FirstRunTags.chooseFolder),
+                )
+                PlaceTile(
+                    selected = chosen == FirstPlace.General,
+                    onClick = { model.place = FirstPlace.General },
+                    icon = MikeIcons.newChat,
+                    title = strings.core.generalChat,
+                    note = s.generalChatNote,
+                    modifier = Modifier.weight(1f).testTag(FirstRunTags.general),
                 )
             }
             val picked = model.chosenFolder?.takeIf { path -> recent.none { it.path == path } }
@@ -141,20 +161,16 @@ internal fun FirstPlaceStep(node: NodeState, client: NodeClient, ui: AppState, e
                     modifier = Modifier.testTag(FirstRunTags.chosenFolder),
                 )
             }
-            RadioRow(
-                selected = false,
-                onClick = ::choose,
-                text = s.chooseFolder,
-                detail = s.chooseFolderNote,
-                modifier = Modifier.testTag(FirstRunTags.chooseFolder),
-            )
-            RadioRow(
-                selected = chosen == FirstPlace.General,
-                onClick = { model.place = FirstPlace.General },
-                text = strings.core.generalChat,
-                detail = s.generalChatNote,
-                modifier = Modifier.testTag(FirstRunTags.general),
-            )
+            if (recent.isNotEmpty()) SectionHeader(s.recentFolders)
+            for (folder in recent) {
+                RadioRow(
+                    selected = chosen == FirstPlace.Folder(folder.path),
+                    onClick = { model.place = FirstPlace.Folder(folder.path) },
+                    text = folder.name,
+                    detail = Bidi.middle(folder.path, PATH_CHARS),
+                    modifier = Modifier.testTag(FirstRunTags.recent(folder.path)),
+                )
+            }
         }
         Column(Modifier.padding(top = MikeDimens.space16), verticalArrangement = Arrangement.spacedBy(MikeDimens.space8)) {
             TickRow(ui.prefs.closeToTray, { ui.prefs = ui.prefs.copy(closeToTray = it) }, s.keepInTray, FirstRunTags.keepInTray)
@@ -194,6 +210,33 @@ private fun EngineLine(node: NodeState, modifier: Modifier) {
         }
     }
 }
+
+/**
+ * A place of mockup 11's step 4: a tile at least 120 high, an icon, the place in SemiBold and a
+ * quiet note under it; `accent` border when chosen. A radio button to a screen reader.
+ */
+@Composable
+private fun PlaceTile(selected: Boolean, onClick: () -> Unit, icon: ImageVector, title: String, note: String, modifier: Modifier) {
+    val colors = LocalMikeColors.current
+    val shape = RoundedCornerShape(MikeDimens.cardRadius)
+    Column(
+        modifier
+            .defaultMinSize(minHeight = TILE_HEIGHT)
+            .clip(shape)
+            .focusRing(shape)
+            .selectable(selected, role = Role.RadioButton, onClick = onClick)
+            .background(if (selected) colors.tint else colors.surface, shape)
+            .border(MikeDimens.border, if (selected) colors.accent else colors.line, shape)
+            .padding(MikeDimens.space16),
+        verticalArrangement = Arrangement.spacedBy(MikeDimens.space4),
+    ) {
+        Icon(icon, contentDescription = null, tint = if (selected) colors.accent else colors.text2, modifier = Modifier.size(MikeDimens.iconButton))
+        Text(title, style = MikeType.body.copy(fontWeight = FontWeight.SemiBold), color = colors.text, modifier = Modifier.padding(top = MikeDimens.space4))
+        Text(note, style = MikeType.caption, color = colors.text3)
+    }
+}
+
+private val TILE_HEIGHT = 120.dp
 
 /** The last part of [path], as the row's name. */
 private fun folderName(path: String): String =
