@@ -21,6 +21,7 @@
 package dev.androidagent.desktopapp.shell
 
 import dev.androidagent.node.Engine
+import dev.androidagent.node.Consent
 import dev.androidagent.node.EngineState
 import dev.androidagent.node.Intent
 import dev.androidagent.node.NodePhase
@@ -36,8 +37,9 @@ class StartupTasksTest {
     private var ids = 0
     private val tasks = StartupTasks(perform = { performed += it }, newId = { "id-${++ids}" })
 
-    private fun state(phase: NodePhase, codex: RuntimeStage?, claude: RuntimeStage?) = NodeState(
+    private fun state(phase: NodePhase, codex: RuntimeStage?, claude: RuntimeStage?, consent: Boolean = true) = NodeState(
         phase = phase,
+        consent = Consent(accepted = consent),
         engines = listOfNotNull(
             codex?.let { EngineState(Engine.CODEX, RuntimeView(stage = it)) },
             claude?.let { EngineState(Engine.CLAUDE, RuntimeView(stage = it)) },
@@ -72,5 +74,25 @@ class StartupTasksTest {
         assertEquals(emptyList<Intent>(), performed)
         tasks.onState(state(NodePhase.READY, RuntimeStage.PREPARING, RuntimeStage.MISSING))
         assertEquals(listOf<Intent>(PrepareEngine("id-1", Engine.CLAUDE)), performed)
+    }
+
+    @Test
+    fun `READY without consent does nothing, and the first READY with consent prepares once`() {
+        val first = state(NodePhase.READY, RuntimeStage.MISSING, RuntimeStage.MISSING, consent = false)
+        tasks.onState(first)
+        tasks.onState(first)
+        assertEquals(emptyList<Intent>(), performed)
+        val accepted = first.copy(consent = Consent(accepted = true))
+        tasks.onState(accepted)
+        tasks.onState(accepted)
+        assertEquals(listOf<Intent>(PrepareEngine("id-1", Engine.CODEX), PrepareEngine("id-2", Engine.CLAUDE)), performed)
+    }
+
+    @Test
+    fun `a consent given later in the same run triggers the prepare then`() {
+        tasks.onState(state(NodePhase.READY, RuntimeStage.MISSING, RuntimeStage.READY, consent = false))
+        assertEquals(emptyList<Intent>(), performed)
+        tasks.onState(state(NodePhase.READY, RuntimeStage.MISSING, RuntimeStage.READY, consent = true))
+        assertEquals(listOf<Intent>(PrepareEngine("id-1", Engine.CODEX)), performed)
     }
 }

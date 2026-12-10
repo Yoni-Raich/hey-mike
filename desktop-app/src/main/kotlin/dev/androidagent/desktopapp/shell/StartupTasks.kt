@@ -31,9 +31,11 @@ import dev.androidagent.node.RuntimeStage
 class StartupTasks(private val perform: (Intent) -> Unit, private val newId: () -> String) {
     private var done = false
 
-    /** Ruling 6: at the first READY state, PrepareEngine for each engine of CODEX and CLAUDE whose runtime is MISSING; once per start. */
+    /** Ruling 6: at the first READY state with the consent accepted, PrepareEngine for each engine of CODEX and CLAUDE whose runtime is MISSING; once per start. */
     fun onState(state: NodeState) {
         if (state.phase != NodePhase.READY) return
+        // Ruling 21: nothing goes to the network before the user's consent; `done` stays false until then.
+        if (!state.consent.accepted) return
         val missing = synchronized(this) {
             if (done) return
             done = true
@@ -45,5 +47,13 @@ class StartupTasks(private val perform: (Intent) -> Unit, private val newId: () 
 
     private companion object {
         val PREPARED = listOf(Engine.CODEX, Engine.CLAUDE)
+    }
+}
+
+/** Ruling 17 and 21: the update schedule runs only while the consent is accepted. [onState] is called on the UI thread. */
+class UpdateGate(private val start: () -> Unit, private val stop: () -> Unit) {
+    fun onState(state: NodeState) {
+        if (state.phase != NodePhase.READY) return
+        if (state.consent.accepted) start() else stop()
     }
 }

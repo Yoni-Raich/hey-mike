@@ -364,6 +364,7 @@ class ProductSession internal constructor(
     @Volatile internal var placement: Placement? = null
 
     @Volatile private var schedule: UpdateSchedule? = null
+    private val updateGate = UpdateGate(start = { schedule?.start() }, stop = { schedule?.stop() })
 
     private val quitFlow = QuitFlow(env.control, ui, shell::bringToFront)
     private val closeButton = CloseButton(
@@ -446,7 +447,7 @@ class ProductSession internal constructor(
     internal fun onState(state: NodeState) {
         tasks?.onState(state)
         if (state.phase != NodePhase.READY) return
-        if (state.consent.accepted) schedule?.start()
+        updateGate.onState(state)
         val binding = tray ?: TrayBinding(
             parts.tray, parts.lightTaskbar, env::strings, ShellTrayActions(this), deps.extraTrayEntries, paused = ::paused,
         ).also {
