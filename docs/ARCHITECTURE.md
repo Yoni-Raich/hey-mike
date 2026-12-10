@@ -1,5 +1,19 @@
 # Architecture
 
+### Phone and desktop chat sync
+
+Windows Settings → Devices creates a single-use QR invitation for a selected IPv4 address.
+The phone pins the desktop certificate key, pairs once over TLS 1.3 and keeps a per-pair
+secret in Android Keystore-backed storage. Windows protects its identity and peer secret
+with DPAPI. One phone can sync several desktops. Each desktop accepts one paired phone.
+The phone initiates connections while Mike is in the foreground. The link exchanges
+finished user and assistant text, chat IDs and titles. A local SQLite sequence tracks changes,
+and each peer cursor advances after a successful transfer. Repeated messages keep their IDs.
+Deleting a chat hides it locally. Files, engine threads, permissions and running tools stay
+on the device that owns them. The receiving engine uses the existing history handoff on
+the next turn. A sync pairing is independent from an SSH computer login.
+
+
 ### Mike Desktop — 2026-12-10
 
 Mike Desktop (`Mike.exe`, Windows) is the first node and UI that are not the

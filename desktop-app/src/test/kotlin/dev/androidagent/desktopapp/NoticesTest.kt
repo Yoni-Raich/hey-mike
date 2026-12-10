@@ -49,6 +49,9 @@ class NoticesTest {
         "net.java.dev.jna" to listOf("JNA"),
         "org.xerial" to listOf("sqlite-jdbc", "SQLite"),
         "com.github.mwiede" to listOf("JSch"),
+        "com.google.zxing" to listOf("ZXing"),
+        "com.squareup.okhttp3" to listOf("OkHttp"),
+        "com.squareup.okio" to listOf("Okio"),
     )
 
     private fun blocksFor(group: String): List<String>? = blocks.keys

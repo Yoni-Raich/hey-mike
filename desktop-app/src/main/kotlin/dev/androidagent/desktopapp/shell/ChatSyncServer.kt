@@ -1,0 +1,140 @@
+package dev.androidagent.desktopapp.shell
+
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
+import dev.androidagent.core.ChatSyncStore
+import dev.androidagent.remote.ChatLink
+import dev.androidagent.remote.SealedLinkFile
+import dev.androidagent.remote.SecretBox
+import kotlinx.coroutines.runBlocking
+import okhttp3.tls.HeldCertificate
+import java.awt.image.BufferedImage
+import java.io.*
+import java.net.Inet4Address
+import java.net.NetworkInterface
+import java.net.InetAddress
+import java.security.KeyStore
+import java.security.MessageDigest
+import java.util.Properties
+
+import java.util.concurrent.TimeUnit
+import javax.net.ssl.*
+import javax.swing.*
+
+/** The listener exists only after the user offers or pairs a link. One paired phone per computer. */
+class ChatSyncServer(folder: File, box: SecretBox, private val store: ChatSyncStore) : AutoCloseable {
+    private val state = SealedLinkFile(File(folder, "chat-link.bin"), box)
+    private val props = Properties().apply { state.read()?.inputStream()?.use(::load) }
+    private val identity by lazy {
+        props.getProperty("identity")?.let(HeldCertificate.Companion::decode) ?: HeldCertificate.Builder()
+            .commonName("Mike Desktop").duration(3650, TimeUnit.DAYS).build().also {
+                props.setProperty("identity", it.certificatePem() + it.privateKeyPkcs8Pem())
+                save()
+            }
+    }
+    private fun save() = state.write(ByteArrayOutputStream().also { props.store(it, null) }.toByteArray())
+    private var ticket = ""
+    private var expires = 0L
+    @Volatile private var listener: SSLServerSocket? = null
+    private val workers = java.util.concurrent.ThreadPoolExecutor(0, 4, 10L, TimeUnit.SECONDS,
+        java.util.concurrent.SynchronousQueue<Runnable>(), java.util.concurrent.ThreadFactory { r -> Thread(r, "Mike chat sync").apply { isDaemon = true } })
+    val paired = kotlinx.coroutines.flow.MutableStateFlow(props.containsKey("key"))
+    private val reconnect = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { task ->
+        Thread(task, "Mike chat reconnect").apply { isDaemon = true }
+    }
+    init {
+        if (paired.value) runCatching { listen(props.getProperty("host")) }
+        reconnect.scheduleWithFixedDelay({
+            synchronized(this) {
+                if (paired.value && listener?.isClosed != false) runCatching { listen(props.getProperty("host")) }
+            }
+        }, 5, 10, TimeUnit.SECONDS)
+    }
+
+    @Synchronized private fun listen(host: String) {
+        if (listener?.isClosed == false && listener?.inetAddress?.hostAddress == host) return
+        listener?.close()
+        val keys = KeyStore.getInstance("PKCS12").apply {
+            load(null, null)
+            setKeyEntry("desktop", identity.keyPair.private, charArrayOf(), arrayOf(identity.certificate))
+        }
+        val km = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(keys, charArrayOf()) }
+        val tls = SSLContext.getInstance("TLSv1.3").apply { init(km.keyManagers, null, null) }
+        val socket = tls.serverSocketFactory.createServerSocket(ChatLink.port, 8, InetAddress.getByName(host)) as SSLServerSocket
+        socket.enabledProtocols = arrayOf("TLSv1.3")
+        listener = socket
+        kotlin.concurrent.thread(isDaemon = true, name = "Mike chat listener") {
+            while (!socket.isClosed) {
+                val peer = try { socket.accept() as SSLSocket } catch (_: IOException) { break }
+                try { workers.execute { peer.use { runCatching { serve(it) } } } }
+                catch (_: java.util.concurrent.RejectedExecutionException) { peer.close() }
+            }
+        }
+    }
+    private fun serve(peer: SSLSocket) {
+        peer.soTimeout = 10000
+        val input = DataInputStream(peer.inputStream)
+        val output = DataOutputStream(peer.outputStream)
+        require(input.readUTF() == ChatLink.protocol)
+        when (input.readUTF()) {
+            "pair" -> {
+                val code = input.readUTF()
+                val key = input.readUTF()
+                synchronized(this) {
+                    require(ticket.isNotEmpty() && System.nanoTime() < expires && matches(code, ticket) && ChatLink.validToken(key))
+                    props.setProperty("key", key)
+                    props.setProperty("host", peer.localAddress.hostAddress)
+                    save()
+                    paired.value = true
+                    ticket = ""
+                }
+                output.writeUTF(System.getenv("COMPUTERNAME") ?: "Mike Desktop")
+            }
+            "sync" -> {
+                val key = input.readUTF()
+                fun authorized() = synchronized(this) { props.getProperty("key")?.let { matches(it, key) } == true }
+                require(authorized())
+                val since = input.readLong().also { require(it >= 0) }
+                val uploaded = ChatLink.receive(input)
+                val page = runBlocking { require(authorized()); store.merge(uploaded); store.page(since) }
+                require(authorized())
+                ChatLink.send(output, page)
+            }
+        }
+    }
+    private fun matches(a: String, b: String) = MessageDigest.isEqual(a.toByteArray(), b.toByteArray())
+
+    @Synchronized internal fun invite(host: String): String {
+        listen(host)
+        ticket = ChatLink.token()
+        expires = System.nanoTime() + TimeUnit.MINUTES.toNanos(3)
+        return "mike-sync:1:" + host + ":" + ChatLink.pin(identity.certificate) + ":" + ticket
+    }
+
+    fun manage() {
+        try {
+            val hosts = NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }
+                .flatMap { it.inetAddresses.toList() }.filterIsInstance<Inet4Address>().map { it.hostAddress }
+            val paired = synchronized(this) { props.containsKey("key") }
+            val choices = if (paired) arrayOf("Pair again", "Disconnect phone", "Close") else arrayOf("Pair phone", "Close")
+            val choice = JOptionPane.showOptionDialog(null, "Sync chat text with your phone over Wi-Fi or VPN.", "Chat sync",
+                JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, choices, choices.last())
+            if (paired && choice == 1) {
+                synchronized(this) { props.remove("key"); save(); this.paired.value = false; ticket = ""; listener?.close(); listener = null }
+                return
+            }
+            if (choice != 0) return
+            val host = JOptionPane.showInputDialog(null, "Choose the address reachable from your phone.", "Pair phone",
+                JOptionPane.PLAIN_MESSAGE, null, hosts.toTypedArray(), hosts.firstOrNull()) as? String ?: return
+            val code = invite(host)
+            try {
+                val qr = QRCodeWriter().encode(code, BarcodeFormat.QR_CODE, 320, 320)
+                val image = BufferedImage(qr.width, qr.height, BufferedImage.TYPE_INT_RGB)
+                for (y in 0 until qr.height) for (x in 0 until qr.width) image.setRGB(x, y, if (qr[x,y]) 0 else 0xffffff)
+                JOptionPane.showMessageDialog(null, arrayOf("On your phone, open Computers and choose Scan desktop QR.", ImageIcon(image)),
+                    "Pair phone • expires in 3 minutes", JOptionPane.PLAIN_MESSAGE)
+            } finally { synchronized(this) { ticket = ""; if (!props.containsKey("key")) { listener?.close(); listener = null } } }
+        } catch (failure: Exception) { JOptionPane.showMessageDialog(null, failure.message ?: "Could not open the link.") }
+    }
+    @Synchronized override fun close() { reconnect.shutdownNow(); paired.value = false; ticket = ""; listener?.close(); listener = null; workers.shutdownNow() }
+}

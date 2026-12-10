@@ -1,5 +1,22 @@
 # Progress
 
+### QR chat sync preview — 2026-12-10
+
+- Windows Settings → Devices → Phone chat sync. Android Computers → Scan desktop QR.
+  After confirmation, finished user and assistant text and chat titles appear in both
+  libraries. Android pulls and pushes while Mike is in the foreground.
+- Windows uses one paired phone, a pinned TLS 1.3 server key and a one-use invitation.
+  Reconnecting resumes after the last confirmed page. Deleting a chat suppresses its
+  reimport on that device.
+- Local checks passed: Android and Windows compilation, dev APK and MSI packaging,
+  DesktopChatSyncTest (saved phone pairing and TLS exchange), LocalChatSyncTest
+  (Android SQLite via Robolectric), ChatSyncIntegrationTest (two stores, TLS, restart,
+  wrong keys, retries and title changes), NoticesTest and the JVM store tests.
+- Still unverified on a physical phone: camera scan, LAN or VPN reachability and a live
+  engine turn after switching devices. Attachments and live tool state are outside this
+  text sync preview.
+
+
 ### Mike Desktop, the first release (stage 2) — 2026-12-10
 
 - **To continue this work, read `docs/MIKE_DESKTOP_HANDOFF.md` first**: how to

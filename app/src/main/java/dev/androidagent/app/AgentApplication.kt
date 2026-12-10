@@ -99,6 +99,7 @@ class AgentGraph(private val app: Application) {
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val sessions = LocalSessionStore(app)
+    val desktopChatSync = DesktopChatSync(app, sessions)
     val runtime = AndroidRuntimeHost(app)
     /** Phone-owned personal memory profile injected across Codex, Claude, computers and Voice. */
     val userMemory = dev.androidagent.core.UserMemoryStore(

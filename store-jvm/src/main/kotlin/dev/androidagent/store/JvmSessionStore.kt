@@ -20,6 +20,9 @@
 
 package dev.androidagent.store
 
+import dev.androidagent.core.ChatSyncStore
+import dev.androidagent.core.SyncPage
+import dev.androidagent.core.SharedMessage
 import dev.androidagent.core.ChatMessage
 import dev.androidagent.core.ChatMeta
 import dev.androidagent.core.ChatMetaStore
@@ -72,7 +75,7 @@ import java.util.concurrent.ConcurrentHashMap
  * Only one store may use a [root] at a time: a second one, in this process
  * or another, is refused until the first is closed.
  */
-class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable {
+class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable, ChatSyncStore {
     private val base = File(root, "chats")
     private val lockChannel: FileChannel
     private val fileLock: FileLock
@@ -102,6 +105,11 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable {
         try {
             connection = openDatabase(File(root, "mike.db"))
             db = connection
+            transaction {
+                val first = query("SELECT 1 FROM sqlite_master WHERE name='sync_messages'") { !it.next() }
+                ChatSyncStore.schema.forEach { exec(it) }
+                if (first) exec(ChatSyncStore.backfill)
+            }
             rootPaths = listOf(root.canonicalFile.toPath(), root.toPath().toRealPath()).distinct()
             sessionStream = MutableStateFlow(loadSessions())
             sessions = sessionStream.asStateFlow()
@@ -153,6 +161,37 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable {
             connection.close(); throw t
         }
         return connection
+    }
+
+    override suspend fun page(after: Long): SyncPage = mutate {
+        var cursor = after
+        val rows = query(ChatSyncStore.read, after) { r -> buildList {
+            while (r.next()) {
+                cursor = r.getLong(1)
+                add(SharedMessage(r.getString(2), r.getString(3), r.getString(4), r.getLong(5),
+                    r.getString(6), r.getString(7), r.getString(8), r.getLong(9), r.getLong(10)))
+            }
+        } }
+        SyncPage(cursor, rows)
+    }
+
+    override suspend fun merge(page: SyncPage) = mutate {
+        page.validate()
+        val changed = mutableSetOf<String>()
+        transaction {
+            for (m in page.messages) {
+                if (query("SELECT 1 FROM sync_hidden WHERE id=?", m.chat) { it.next() }) continue
+                exec(ChatSyncStore.newChat, m.chat, m.title, m.engine, m.opened, m.time)
+                if (exec(ChatSyncStore.rename, m.title, m.chat, m.titleRevision, m.titleRevision, m.title) > 0) {
+                    exec(ChatSyncStore.rememberRevision, m.chat, m.titleRevision)
+                    changed += m.chat
+                }
+                if (exec(ChatSyncStore.newMessage, m.id, m.chat, m.role, m.text, m.time) == 0) continue
+                exec(ChatSyncStore.touch, m.time, m.time - 1, m.time - 1, m.chat)
+                changed += m.chat
+            }
+        }
+        changed.forEach { refresh(it) }
     }
 
     override suspend fun createSession(engine: EngineKind): ChatSession = mutate { create(engine) }

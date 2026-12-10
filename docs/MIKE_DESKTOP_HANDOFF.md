@@ -5,6 +5,12 @@ Read this first if you continue the work. It carries what was known only in
 the working notes of the people and agents who built stage 2; those notes are
 not in the repository.
 
+## Local chat sync preview
+
+The stage 2 status below records the original PR. The sync branch adds QR pairing and
+bidirectional chat text and title replication. See the phone and desktop chat sync section
+in `docs/ARCHITECTURE.md` for the current scope and the two entry points.
+
 ## 1. State in one page
 
 Stage 2 of the design (`docs/superpowers/specs/2026-12-07-mike-desktop-design.md`,

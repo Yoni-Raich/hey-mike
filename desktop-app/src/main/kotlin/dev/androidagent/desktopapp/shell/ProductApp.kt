@@ -211,6 +211,8 @@ interface InstanceGuard {
 /** A started node and how to close it (`DesktopNode` in the product). [close] blocks; never on the UI thread. */
 interface RunningNode {
     val node: MikeNode
+    val manageChatSync: (() -> Unit)? get() = null
+    val pairedPhone: kotlinx.coroutines.flow.StateFlow<Boolean>? get() = null
     fun close()
 }
 
@@ -298,9 +300,12 @@ internal class ProductDeps(
             } else {
                 DesktopNode.start(hosts, version, secrets(), updater, computerName())
             }
+            val link = ChatSyncServer(folders.desktop, secrets(), desktop.desktop.store)
             object : RunningNode {
                 override val node: MikeNode = desktop.node
-                override fun close() = desktop.close()
+                override val manageChatSync = link::manage
+                override val pairedPhone = link.paired
+                override fun close() { try { link.close() } finally { desktop.close() } }
             }
         }
 
@@ -402,6 +407,8 @@ class ProductSession internal constructor(
                 running.close()
                 return
             }
+            env.manageChatSync = running.manageChatSync
+            env.pairedPhone = running.pairedPhone
             holder.ready(running.node)
         } catch (e: CancellationException) {
             throw e

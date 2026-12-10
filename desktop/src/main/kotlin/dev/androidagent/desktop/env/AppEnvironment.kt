@@ -47,7 +47,10 @@ class AppEnvironment(
     val tempDir: File,
     /** What the product around the UI does for it (quit, logs, diagnostics, a terminal sign-in). */
     val control: AppControl = AppControl.None,
-)
+) {
+    @Volatile var manageChatSync: (() -> Unit)? = null
+    @Volatile var pairedPhone: kotlinx.coroutines.flow.StateFlow<Boolean>? = null
+}
 
 /** The interface language: the one chosen in [prefs], else the system's. */
 fun AppEnvironment.language(prefs: UiPrefs): Language = prefs.language ?: look.language

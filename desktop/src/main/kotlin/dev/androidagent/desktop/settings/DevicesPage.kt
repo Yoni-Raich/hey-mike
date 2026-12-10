@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -100,7 +101,10 @@ internal fun DevicesPage(ctx: SettingsContext) {
     }
 
     PageSection(s.otherDevices)
-    if (ctx.node.nodes.isEmpty()) {
+    ctx.env.manageChatSync?.let { manage -> PrimaryButton("Phone chat sync", manage, Modifier) }
+    val pairedPhone = ctx.env.pairedPhone?.collectAsState()?.value == true
+    if (pairedPhone) Text("Paired phone", style = MikeType.body, color = colors.text)
+    if (ctx.node.nodes.isEmpty() && !pairedPhone) {
         Text(s.noDevices, style = MikeType.body, color = colors.text, modifier = Modifier.testTag(SettingsTags.noDevices))
         Text(s.pairedNote, style = MikeType.note, color = colors.text3, modifier = Modifier.padding(top = MikeDimens.space4))
     }

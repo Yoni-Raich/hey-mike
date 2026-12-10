@@ -1,0 +1,81 @@
+package dev.androidagent.remote
+
+import dev.androidagent.core.SyncPage
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
+import java.util.Base64
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.TrustManager
+import javax.net.ssl.X509TrustManager
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+/** Version 1 uses server-pinned TLS and a different random bearer key for each pairing. */
+object ChatLink {
+    const val port = 47652
+    const val protocol = "mike-chat-sync/1"
+    private const val maxFrame = 32 * 1024 * 1024
+    private val random = SecureRandom()
+    fun token(): String = encode(ByteArray(32).also(random::nextBytes))
+    fun pin(certificate: X509Certificate): String = encode(MessageDigest.getInstance("SHA-256").digest(certificate.publicKey.encoded))
+    private fun encode(bytes: ByteArray) = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+    fun validToken(value: String) = value.matches(Regex("[A-Za-z0-9_-]{43}"))
+    fun send(output: DataOutputStream, page: SyncPage) {
+        val bytes = Json.encodeToString(page).toByteArray(Charsets.UTF_8)
+        require(bytes.size <= maxFrame) { "Chat page is too large" }
+        output.writeInt(bytes.size)
+        output.write(bytes)
+        output.flush()
+    }
+    fun receive(input: DataInputStream): SyncPage {
+        val size = input.readInt()
+        require(size in 1..maxFrame)
+        val bytes = ByteArray(size)
+        input.readFully(bytes)
+        return Json.decodeFromString<SyncPage>(bytes.toString(Charsets.UTF_8)).also { it.validate() }
+    }
+    fun <T> connect(host: String, pinned: String, action: (DataInputStream, DataOutputStream) -> T): T {
+        require(validToken(pinned))
+        val trust = object : X509TrustManager {
+            override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
+            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) = throw java.security.cert.CertificateException()
+            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
+                if (chain.isEmpty() || pin(chain.first()) != pinned) throw java.security.cert.CertificateException("Computer identity changed")
+                chain.first().checkValidity()
+            }
+        }
+        val context = SSLContext.getInstance("TLSv1.3").apply { init(null, arrayOf<TrustManager>(trust), null) }
+        return Socket().use { raw ->
+            raw.connect(InetSocketAddress(host, port), 4000)
+            raw.soTimeout = 10000
+            (context.socketFactory.createSocket(raw, host, port, true) as SSLSocket).use { tls ->
+                tls.enabledProtocols = arrayOf("TLSv1.3")
+                tls.startHandshake()
+                val output = DataOutputStream(tls.outputStream)
+                output.writeUTF(protocol)
+                action(DataInputStream(tls.inputStream), output)
+            }
+        }
+    }
+}
+
+class SealedLinkFile(private val file: File, private val box: SecretBox) {
+    fun read(): ByteArray? = if (file.exists()) box.open(file.readBytes()) else null
+    @Synchronized fun write(bytes: ByteArray) {
+        file.parentFile?.mkdirs()
+        val tmp = Files.createTempFile(file.parentFile.toPath(), "link-", ".tmp")
+        try {
+            Files.write(tmp, box.seal(bytes))
+            Files.move(tmp, file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } finally { Files.deleteIfExists(tmp) }
+    }
+}

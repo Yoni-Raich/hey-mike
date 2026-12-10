@@ -194,6 +194,7 @@ internal fun ComputersSheet(state: AgentUiState, actions: AgentUiActions) {
     run {
         Surface(Modifier.fillMaxSize(), color = SheetFill, contentColor = Ink) {
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 8.dp, bottom = 12.dp)) {
+                DesktopSyncControls()
                 val browser = state.folderBrowser
                 val editing = draft
                 when {
