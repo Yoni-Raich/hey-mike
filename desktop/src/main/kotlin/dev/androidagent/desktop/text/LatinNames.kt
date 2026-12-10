@@ -56,6 +56,8 @@ object LatinNames {
         // side (B9)
         // firstrun (B10)
         // settings (B11)
+        "OpenAI",
+        "Anthropic",
         // overlays (B12)
         // attention (B13)
     )
