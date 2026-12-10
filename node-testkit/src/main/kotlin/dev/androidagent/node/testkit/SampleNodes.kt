@@ -25,6 +25,7 @@ import dev.androidagent.node.AppUpdate
 import dev.androidagent.node.CONTRACT_VERSION
 import dev.androidagent.node.CodexAccounts
 import dev.androidagent.node.Consent
+import dev.androidagent.node.EffortOption
 import dev.androidagent.node.Engine
 import dev.androidagent.node.EngineState
 import dev.androidagent.node.ModelView
@@ -65,8 +66,10 @@ object SampleNodes {
         capabilities = setOf(NodeCapability.PROJECT_FOLDERS),
     )
     internal val catalog = listOf(
-        ModelView(id = "codex-standard", displayName = "Codex standard", engine = Engine.CODEX),
+        ModelView(id = "codex-standard", displayName = "Codex standard", engine = Engine.CODEX, efforts = efforts("low", "medium", "high", "xhigh")),
         ModelView(id = "claude-standard", displayName = "Claude standard", engine = Engine.CLAUDE),
+        ModelView(id = "codex-fast", displayName = "Codex fast", engine = Engine.CODEX, efforts = efforts("low", "medium")),
+        ModelView(id = "claude-deep", displayName = "Claude deep", engine = Engine.CLAUDE, efforts = efforts("low", "medium", "high", "xhigh")),
     )
 
     /** Ready, signed in, no chats. */
@@ -128,6 +131,44 @@ object SampleNodes {
             }
         }
     }
+
+    /**
+     * [busy] plus the chats of [EdgeChats]: every state the design draws that [busy] does not hold.
+     * Their ids are in [SampleIds]. The files their messages and the working chat's folder name are
+     * not on disk until [SampleFiles.install] writes them, and the search results come from
+     * [SampleSearch.install].
+     */
+    fun edgeCases(): ScriptedNode = busyNode(scope = null).apply {
+        for (chat in EdgeChats.all()) setChat(chat.chatId) { chat }
+    }
+
+    /** A ready node where Codex is signed out, and Claude is found but signed out. No chats. */
+    fun signedOut(): ScriptedNode = ScriptedNode(
+        info,
+        readyState().copy(
+            engines = listOf(
+                readyEngine(Engine.CODEX).copy(signIn = SignIn.SignedOut),
+                readyEngine(Engine.CLAUDE).copy(signIn = SignIn.SignedOut),
+            ),
+        ),
+        clock = { NOW },
+    )
+
+    /** A ready node whose Codex runtime is in ERROR with the checksum message; Claude is ready. No chats. */
+    fun runtimeError(): ScriptedNode = ScriptedNode(
+        info,
+        readyState().copy(
+            engines = listOf(
+                readyEngine(Engine.CODEX).copy(
+                    runtime = RuntimeView(stage = RuntimeStage.ERROR, message = "The Codex package did not pass its checksum. Download it again."),
+                ),
+                readyEngine(Engine.CLAUDE),
+            ),
+        ),
+        clock = { NOW },
+    )
+
+    private fun efforts(vararg values: String): List<EffortOption> = values.map { EffortOption(it) }
 
     private fun busyNode(scope: CoroutineScope?): ScriptedNode {
         val ready = readyState()

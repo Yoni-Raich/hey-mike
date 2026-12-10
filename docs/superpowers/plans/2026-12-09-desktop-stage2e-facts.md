@@ -355,6 +355,18 @@ Not proven by documentation, to be proven in task E1 or by QA, and written in th
 - That the jpackage launcher sets the system property `jpackage.app-path` to the launcher `.exe`.
 - That clicking a balloon of `TrayIcon.displayMessage` on Windows 11 fires the icon's `ActionListener`.
 
+Settled by task E1 (2026-12-08, packaging JDK `C:\Program Files\Java\jdk-26`, commit `f424ea47`):
+- **WiX comes by itself.** The plugin's root-project tasks `downloadWix` and `unzipWix` put WiX 3.11 into
+  `<checkout>\build\wix311` (104 MB, under the ignored `build/`); nothing is installed. `createDistributable`
+  took 40 s (first run, WiX included), `packageMsi` 82 s, `releaseMsi` after it 17 s.
+- **A per-user MSI installs into `%LOCALAPPDATA%\Mike`** (MSI `Directory` table: `INSTALLDIR` = `Mike` under
+  `LocalAppDataFolder`; no `ALLUSERS`; summary Word Count 10 = compressed, no elevation). The Start-menu entry
+  goes into `Programs\<menuGroup>`; with no `menuGroup` jpackage names that folder `Unknown`, so the build sets
+  `menuGroup = "Hey Mike"`. A desktop shortcut `Mike` is made.
+- **`jpackage.app-path` is set** to the launcher: `…\app\Mike\Mike.exe`. The launcher `Mike.exe` starts a
+  second `Mike.exe` that holds the JVM and the window; the first stays as a small parent while the app runs.
+- Sizes: the distributable folder 192,392,865 bytes in 229 files; the MSI 120,595,020 bytes.
+
 ## §7 Windows APIs and values
 
 All registry access is `HKEY_CURRENT_USER` only. jna-platform: `com.sun.jna.platform.win32.Advapi32Util`
@@ -398,7 +410,9 @@ The runtime must hold the module `jdk.accessibility`. Proven only by a screen-re
 - `C:\Program Files\Android\Android Studio\jbr`: JetBrains Runtime **21.0.10**, has `jlink.exe`, **no
   `jpackage.exe`**. It is the `JAVA_HOME` every build uses.
 - `C:\Program Files\Java\jdk-26` (Oracle JDK 26, `C:\Program Files\Java\latest` points to it): has `jlink.exe`
-  and **`jpackage.exe`**. The default `java` on `PATH` is 26.
+  and **`jpackage.exe`**. The default `java` on `PATH` is 26. It is Oracle's build: its `LICENSE` and
+  `legal\java.base\LICENSE` are the **Oracle No-Fee Terms and Conditions**, not GPL v2 with the Classpath
+  Exception, so a runtime image jlinked from it carries Oracle's terms (task E1; see §12).
 - No WiX toolset under `C:\Program Files (x86)`.
 - Gradle 8.9 (wrapper). The main checkout is under a Hebrew path: never build or package there.
 - CI (`.github/workflows/android.yml`): one job `check`, `ubuntu-latest`, Temurin 17, one Gradle line (copied
@@ -418,35 +432,49 @@ first use):
 | `node\claude-chats\<id>\`, `node\scratch\` | `DesktopClaudeHost`, hosts | Mike's files for a Claude chat; working folders |
 | `codex-home\`, `codex-accounts\` | account host, `CodexAccountVault` | Mike's own Codex sign-in |
 | `runtime\codex\<version>\` | `CodexPackageInstaller` | the pinned Codex |
-| `runtime\jna\` | **2E** | JNA's extracted native library |
+| `runtime\jna\`, `runtime\sqlite\`, `runtime\skiko\` | **2E** | the native libraries of JNA, sqlite-jdbc and Skiko, never the shared temp folder |
 | `logs\mike-<n>.log` | **2E** | the log, 2 MB × 5 files |
 | `desktop\ui-prefs.json`, `desktop\window.json` | **2E** | UI preferences (`FileUiPrefsStore`), the window's place |
 | `desktop\instance.lock`, `desktop\instance.json` | **2E** | one instance per root |
+| `desktop\pastes\` | **2E** | paste files: a long paste before it is staged (`AppEnvironment.tempDir`) |
 | `updates\` | **2E** | a downloaded installer and its checksum |
 | `diagnostics\` | **2E** | diagnostics bundles the user asked for |
+
+There is no file `desktop\tray-notice-shown` (an early plan had one): the "shown once" flag of the tray
+balloon is `UiPrefs.trayNoticeShown`, and the tray's pause is `NotificationPrefs.pausedUntil`; both are saved
+with the preferences in `desktop\ui-prefs.json`.
 
 The root is `%LOCALAPPDATA%\HeyMike`, or the folder `--root` names (QA and tests only by convention).
 The installed program is elsewhere (`packageName` "Mike"; ruling 5). Uninstalling never removes the root.
 
 ## §10 What the log must never hold
 
-The redaction patterns of task E2, applied to every log record and again to every file of a diagnostics
-bundle. Each is case-insensitive where it names a word. The replacement keeps the name and puts `<redacted>`
-for the value.
+The redaction rules of `Redactor` (task E2, widened by its review), applied to every log record and again to
+every file of a diagnostics bundle. Each is case-insensitive where it names a word. A rule keeps the name and
+puts `<redacted>` for the value. Over-redaction is accepted; a leak is not. Every pattern is linear on any
+input (a test runs a 1 MB line).
 
-| # | Pattern (Java regex) | Example it catches |
+| # | What it removes | Example it catches |
 |---|---|---|
-| 1 | `(authorization|bearer)(\s*[:=]?\s*)("?)[^\s",}]+` | `Authorization: Bearer abc…` |
-| 2 | `eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}` | a JWT (ChatGPT access and id tokens) |
-| 3 | `sk-(ant-)?[A-Za-z0-9_-]{16,}` | OpenAI and Anthropic API keys |
-| 4 | `gh[pousr]_[A-Za-z0-9]{20,}` | GitHub tokens |
-| 5 | `"(access_?token|refresh_?token|id_?token|api_?key|password|secret|client_secret|code|user_?code|device_?code|authorization_code)"\s*:\s*"[^"]*"` | JSON fields |
-| 6 | `\b(accessToken|refreshToken|idToken|apiKey|password|secret)=[^,)\s]+` | Kotlin `toString` of a data class (`ExternalChatgptTokens`) |
-| 7 | `([?&](code|token|access_token|refresh_token|id_token|state|code_verifier)=)[^&\s"]+` | query strings |
-| 8 | `(ANTHROPIC_[A-Z_]*|CLAUDE_CODE_OAUTH_TOKEN|OPENAI_API_KEY|CODEX_[A-Z_]*TOKEN)=\S+` | environment dumps |
+| 1 | The credential after `Authorization` or `Bearer`: the scheme word (`Bearer`, `Basic`, `token`, `Digest`, `Negotiate`) stays, the token after it goes; quotes and escaped quotes around the separator are allowed. The word stands alone (`authorization_code` is row 5's) | `Authorization: Bearer abc…` leaves `Authorization: Bearer <redacted>` |
+| 2 | A JWT: `eyJ…` three dot-separated parts of 8 or more characters | ChatGPT access and id tokens |
+| 3 | `sk-` and `sk-ant-` keys of 16 or more characters | OpenAI and Anthropic API keys |
+| 4 | GitHub tokens `gh[pousr]_` plus 20 or more characters | `ghp_…` |
+| 5 | JSON string fields named `access_token`, `refresh_token`, `id_token`, `api_key`, `password`, `secret`, `client_secret`, `code`, `user_code`, `device_code`, `authorization_code` (either spelling with or without `_`); an escaped quote does not end the value; also inside a JSON string (`{\"access_token\":\"…\"}`); any other JSON string field whose name reads as a secret or holds `token` | `"access_token": "…"` |
+| 6 | `accessToken=`, `refreshToken=`, `idToken=`, `apiKey=`, `password=`, `secret=` | Kotlin `toString` of `ExternalChatgptTokens` |
+| 7 | Query strings and fragments: `code`, `token`, `access_token`, `refresh_token`, `id_token`, `state`, `code_verifier` after `?`, `&` or `#` | `…?code=…&state=…` |
+| 8 | Environment dumps: `ANTHROPIC_*`, `CLAUDE_CODE_OAUTH_TOKEN`, `OPENAI_API_KEY`, `CODEX_*TOKEN` | `ANTHROPIC_API_KEY=…` |
+| 9 | A private key block (`-----BEGIN … PRIVATE KEY-----` to `END`, or to the end of the text): the body goes, the armour lines stay | a PEM key |
+| 10 | The value of `X-Api-Key` / `Api-Key`, the whole rest of a `Cookie` / `Set-Cookie` line | request headers |
+| 11 | The password in a URL | `https://user:pass@host` becomes `https://user:<redacted>@host` |
+| 12 | A sign-in code in plain text (`code: ABCD-1234`); a value with no letter, such as an exit code, stays | the device-code line |
+| 13 | Whatever follows `\.codex`, `\.claude`, `codex-home` or `codex-accounts` in a path (either slash) | `~\.codex\auth.json` |
+| 14 | Any `name=value` or `name: value` whose name reads as a secret (ends in token, secret, password, passwd, pwd, apikey, credential(s), usercode, devicecode, authcode, privatekey, cookie, codeverifier, sessionkey, accesskey, auth; or holds secret or password) | `MY_SERVICE_SECRET=…` |
 
 A diagnostics bundle also replaces the user's profile path (`%USERPROFILE%`, any letter case, both slash
-directions) with `~`.
+directions, doubled slashes as in JSON) with `~`. If a pattern itself fails, the text becomes
+`<unredactable text>`. Known limits: a secret split across two log calls is not joined; a bare token with no
+telling name or shape is missed; there is no e-mail rule.
 
 ## §11 The update check
 
@@ -480,7 +508,7 @@ gaps):
 | JSch (`com.github.mwiede:jsch` 2.28.7, through `:remote`) | BSD-style (JSch licence) | `third_party/licenses/jsch-BSD.txt` (new) |
 | Bouncy Castle (if on the runtime classpath) | MIT | `third_party/licenses/bouncy-castle-1.86-MIT.txt` (exists) |
 | Heebo, JetBrains Mono | SIL OFL 1.1 | `desktop/src/main/resources/fonts/OFL-*.txt` (exist) |
-| The Java runtime jpackage bundles | GPL v2 with the Classpath Exception | the runtime's own `legal\` folder |
+| The Java runtime jpackage bundles | GPL v2 with the Classpath Exception for an OpenJDK build; the Oracle No-Fee Terms for an Oracle JDK build such as this machine's JDK 26 (§8) | the runtime's own `legal\` folder |
 | Codex app-server | Apache 2.0, downloaded at run time, not bundled | `third_party/licenses/openai-codex-app-server-0.159.2-Apache-2.0.txt` (exists) |
 | Claude Code | not bundled, not downloaded | — |
 

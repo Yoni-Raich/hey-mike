@@ -1,0 +1,37 @@
+Fonts bundled with Mike Desktop. Both under the SIL Open Font License 1.1; the
+licence texts are OFL-Heebo.txt and OFL-JetBrainsMono.txt beside this file.
+Downloaded 2026-12-08. The files are unchanged.
+
+Heebo, version 3.100 (name table: "Version 3.100; ttfautohint (v1.8.4.7-5d5b)")
+Source: the Heebo project, https://github.com/OdedEzer/heebo, commit
+76c7d538568d3e6d7f052a12c5675c84430df25f (2023-11-23), static TTF files.
+
+  Heebo-Regular.ttf  (weight 400)
+    https://raw.githubusercontent.com/OdedEzer/heebo/76c7d538568d3e6d7f052a12c5675c84430df25f/fonts/ttf/Heebo-Regular.ttf
+    sha256 e9dc1958e6a5aec129ee79f01e9cfb442680b73bf6c72964137daa581a3afd62
+  Heebo-Medium.ttf  (weight 500)
+    https://raw.githubusercontent.com/OdedEzer/heebo/76c7d538568d3e6d7f052a12c5675c84430df25f/fonts/ttf/Heebo-Medium.ttf
+    sha256 cba4ce1a4c8ebaf36d0ac34d1941bc4d8a0117e343fac28c46a01635a08a92f1
+  Heebo-SemiBold.ttf  (weight 600)
+    https://raw.githubusercontent.com/OdedEzer/heebo/76c7d538568d3e6d7f052a12c5675c84430df25f/fonts/ttf/Heebo-SemiBold.ttf
+    sha256 c1ccdb23b62a503aab7277510f994e665e40eea062305f8e87a7616072aadcba
+  OFL-Heebo.txt
+    https://raw.githubusercontent.com/OdedEzer/heebo/76c7d538568d3e6d7f052a12c5675c84430df25f/OFL.txt
+    sha256 of the download 866747cbccae229433e946b90fcfc457b81c33ac89e593855770851354f9e6c3
+    (here: line ends changed from CRLF to LF, and the one trailing space of line 21
+    removed; the words are unchanged)
+
+JetBrains Mono NL, version 2.304 (name table: "Version 2.304; ttfautohint (v1.8.4.7-5d5b)")
+The NL ("no ligatures") files of the official release: DESIGN §10.2 asks for
+ligatures off.
+Source: the JetBrains Mono release page, https://github.com/JetBrains/JetBrainsMono/releases/tag/v2.304
+  Release archive
+    https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip
+    sha256 6f6376c6ed2960ea8a963cd7387ec9d76e3f629125bc33d1fdcd7eb7012f7bbf
+  JetBrainsMonoNL-Regular.ttf  (weight 400; fonts/ttf/ in the archive)
+    sha256 fb3b2575d7b0657359707993288f12a7360344d39387bb26050e276d61f6bd2a
+  JetBrainsMonoNL-Medium.ttf  (weight 500; fonts/ttf/ in the archive)
+    sha256 44099e1efefba55637e0abbbf8dd3f526e59523345888a257bb01d39df4af74c
+  OFL-JetBrainsMono.txt  (OFL.txt in the archive)
+    sha256 of the file in the archive 30f0c136e3c88e422d0791acd97238870f9054a9729bc34cf2ff0d4ed8cac4ad
+    (here: the one trailing space of line 21 removed; the words are unchanged)

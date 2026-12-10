@@ -48,6 +48,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -401,6 +402,25 @@ class DesktopCodexHostTest {
         }
         assertEquals(RuntimePhase.RUNNING, host.status.value.phase)
         assertTrue(started.single().isAlive)
+    }
+
+    @Test(timeout = 60_000)
+    fun `an app-server the engine kills itself takes its children with it`() = runBlocking {
+        assumeTrue(EngineProcesses.isWindows)
+        val process = host(command = { PingTree.command() }).start()
+        val ping = PingTree.child(process)
+        process.destroyForcibly()
+        PingTree.assertEnds(ping)
+    }
+
+    @Test(timeout = 60_000)
+    fun `an app-server that ends some other way takes its children with it`() = runBlocking {
+        assumeTrue(EngineProcesses.isWindows)
+        val process = host(command = { PingTree.command() }).start()
+        val ping = PingTree.child(process)
+        ProcessHandle.of(process.pid()).ifPresent { it.destroyForcibly() }
+        assertTrue(process.waitFor(10, TimeUnit.SECONDS))
+        PingTree.assertEnds(ping)
     }
 
     @Test

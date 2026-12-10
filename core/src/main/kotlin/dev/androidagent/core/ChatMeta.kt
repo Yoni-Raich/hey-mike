@@ -38,10 +38,26 @@ data class ChatMeta(
     val seenUntil: Long = 0,
     /** The chat's permission level with its signature. The node owns the format; the store only keeps it. */
     val permission: String? = null,
+    /** The user marked the chat unread; cleared when it is seen. */
+    val markedUnread: Boolean = false,
+    /** How the chat's last run ended. */
+    val lastResult: SavedResult? = null,
+    /** A run that started and has not ended yet. Found set at start-up, Mike closed while it ran. */
+    val liveRun: LiveRun? = null,
+    /** Ids of the user messages that were steering, the latest last. The node keeps how many. */
+    val steered: List<String> = emptyList(),
 )
 
 @Serializable
 data class PendingPick(val engine: EngineKind, val model: String? = null, val effort: String? = null)
+
+/** How a run ended, kept after it: [at] is epoch millis, [failure] a short sentence for the user. */
+@Serializable
+data class SavedResult(val outcome: RunOutcome, val at: Long, val runId: String? = null, val failure: String? = null)
+
+/** A run that is going on: its id and its start, epoch millis. */
+@Serializable
+data class LiveRun(val runId: String, val startedAt: Long)
 
 interface ChatMetaStore {
     /** Every chat that has data, by chat id. A chat with none is absent and reads as `ChatMeta()`. */

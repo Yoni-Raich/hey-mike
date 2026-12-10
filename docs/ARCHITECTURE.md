@@ -1,5 +1,170 @@
 # Architecture
 
+### Mike Desktop — 2026-12-10
+
+Mike Desktop (`Mike.exe`, Windows) is the first node and UI that are not the
+phone: a Compose window over the real node. Plans: 2A contract, 2B-1 store,
+2B-2 `:runtime-desktop`, 2C `:node`, 2D `:desktop`, 2E `:desktop-app`
+(`docs/superpowers/plans/`; facts of 2E in `...-stage2e-facts.md`). The phone
+app is unchanged by it, with the two small exceptions at the end.
+
+**Modules and what depends on what** (arrow = depends on):
+
+- `:node-contract` (no dependency) is the wire. `:node-testkit` -> it: the
+  scripted fake node and sample data.
+- `:text-rules` (no dependency): right-to-left text rules, moved out of
+  `:ui-logic`'s `ChatRows.kt`.
+- `:node` -> `:node-contract`, `:core`, `:remote` (`api`), `:ui-logic`
+  (`implementation`): the real `MikeNode` (`LocalMikeNode`). It knows no
+  platform; the platform comes in through `NodePlatform`.
+- `:node-conformance` -> `:node-testkit`, `:core`: the fake engine, the harness
+  and the one suite. `ScriptedNode` and `LocalMikeNode` pass it; the phone's
+  node will.
+- `:store-jvm` -> `:core`: `SessionStore` on SQLite.
+- `:runtime-desktop` -> `:core`, `:remote`: Mike's Codex runtime, the Codex and
+  Claude hosts, one job object per engine process, the DPAPI secret box,
+  PowerShell, Mike's folders (`DesktopPaths`).
+- `:desktop` -> `:node-contract`, `:text-rules` only (main code): the screens,
+  the app state, the key map, strings in English and Hebrew. Its tests also use
+  `:node-testkit`, `:node`, `:node-conformance` and `:store-jvm`
+  (`RealNodeAppTest` runs the whole UI on the real node with scripted engines).
+- `:desktop-app` -> `:desktop`, `:node`, `:runtime-desktop`, `:store-jvm`, JNA:
+  the program. `main`, the shell (start, stop, logs, one instance, the window's
+  place), `windows/` (registry, title bar, start with Windows, Claude terminal
+  sign-in), `tray/`, `update/`, `node/` (the desktop's `NodePlatform`, hosts and
+  engines). Nothing imports it.
+
+**Rulings that change how code is written** (the plan that made each one):
+
+- 2B-2: Mike's Codex runtime is `<root>\runtime\codex\<version>\`, pinned to the
+  `WindowsHost` version and sha256 of `:remote`; there is no "latest".
+- 2B-2: Claude on the desktop uses the "computer" path of `ClaudeCodeEngine`,
+  tools over stdio, no loopback server. `claude.exe` is the user's: found,
+  never bundled, downloaded or updated; only a real `.exe` is started.
+- 2B-2: every engine process is in a job object with kill-on-close, so an
+  ended process, a force stop, a lowered level, a quit and a crash of Mike all
+  end the whole tree.
+- 2B-2: two Codex hosts of one class. The account host has
+  `codexHome = <root>\codex-home` (Mike's own sign-in); the chat host has
+  `codexHome = null` and runs in the user's own Codex setup. Mike never reads,
+  copies or changes the user's own Codex or Claude credential files, and never
+  changes the login of the user's own Codex CLI.
+- 2B-2: secrets are sealed with Windows DPAPI (current user), through JNA.
+- 2C: `:node` has no platform code. Every change to `:core` or an engine is
+  additive and off by default; no phone test is edited.
+- 2C: where the fake node and the spec differ from the phone's behaviour, the
+  node follows the fake and the spec. One suite runs against every node.
+- 2C: a stop may stay unconfirmed (`keepUnconfirmedStop`); `ForceStop` is always
+  carried out and ends that chat's engine process (for Codex, every running
+  Codex chat ends `UNCERTAIN`). Mike never claims it undid a step.
+- 2C: queue holds are per chat and are not saved; a steer that cannot be
+  delivered becomes a queued turn.
+- 2C: the node routes engines itself (`NodeEngineRouter`). The engine learns
+  which chat it opens (`ChatContext`, `openSession`).
+- 2C: permission is a real engine setting per chat and is signed with a key
+  sealed by the platform; a value that does not verify, or a key that cannot be
+  read, means ASK.
+- 2C: intents run in the node's own scope, in order, once; cancelling the
+  caller cancels only the wait. An answer `Accepted` never arrives before the
+  state shows its effect.
+- 2C: Mike's own files (generated images, staged attachments, traces) go to
+  `SessionStore.privateFolder(id)`, never into the user's project folder.
+- 2D: Compose Multiplatform 1.8.2 is applied in `:desktop` only.
+- 2D: every overlay (menu, dialog, palette, toast, tooltip) is drawn by the app
+  in one layer; no platform `Popup` or `Dialog`.
+- 2D: nothing a picture needs lives in `remember`; it is in `AppState`.
+- 2D: strings are Kotlin groups with an English and a Hebrew object; Hebrew
+  buttons are action nouns, so no text addresses a gender.
+- 2D: where the contract cannot hold what the design draws, the UI draws what
+  the contract has (no Undo, no counts in the stop note, one card at a time).
+- 2D: engines other than Codex and Claude are offered nowhere.
+- 2D: one-line labels go through `Bidi.auto`; data values (paths, commands)
+  through `Bidi.ltr`. Text a person can click or select must not hold the
+  isolate marks U+2066..U+2069.
+- 2D: no image goldens; pictures are for people, tests read the semantics tree.
+- 2E: one new module `:desktop-app`; `--root <folder>` is a launch option and
+  every manual run uses its own root; one instance per root.
+- 2E: one shutdown sequence for every way out, within 5 s, then the process
+  halts. A step never waits on the UI thread.
+- 2E: no network request of Mike's own before consent (runtime download,
+  update check, engine prepare). The Codex runtime is fetched when consent is
+  accepted and it is missing.
+- 2E: a crashed app-server is not restarted by itself; the next turn starts it.
+- 2E: Claude Code signs in in a terminal, inside `claude`
+  (`claude auth login --claudeai`); Mike shows signed in when `claude` says so.
+- 2E: notifications are tray balloons (AWT) planned by the UI's rules; the tray
+  is AWT's own, with a native menu. The "shown once" flag is
+  `UiPrefs.trayNoticeShown`; the pause is `NotificationPrefs.pausedUntil`.
+- 2E: Start with Windows is off by default; on, it writes the value `HeyMike`
+  under `HKCU\...\Run` with `--background`, only from an installed launcher.
+- 2E: updates are checked by Mike (30 s after consent, then every 24 h) and
+  installed on the user's click, only from a release that has the `.msi` and
+  its `.sha256`; hosts are an exact list; the hash is re-checked before
+  `msiexec`. The checksum proves integrity, not origin: the installer is
+  unsigned. The user sees SmartScreen's "More info", "Run anyway".
+- 2E: the log redacts every record (facts §10); no chat text, prompt, token or
+  environment is logged. The Codex hosts do not inherit `RUST_LOG`.
+- 2E hardening: on the desktop a Codex chat at ASK runs read-only and every
+  edit asks (`DesktopEngines.codex`, `askReadOnly`). A Claude chat at ASK gets
+  `--settings` ask rules for `.mcp.json`, `.claude`, `.codex` and `.agents`.
+  Reason: writes there run later without a card. `CLAUDE.md` and `AGENTS.md`
+  are not covered; a script that writes those files itself shows only as a
+  command card.
+- 2E: memory review is unsupported on the desktop node (`:core`'s engine
+  interface has no one-shot call); the UI shows it as unavailable.
+- 2E: the packaging JDK is the property `mike.packagingJdk` (a JDK with
+  `jpackage`). It was Oracle jdk-26 on the build machine, whose licence is the
+  Oracle No-Fee Terms; a release should choose Temurin.
+
+**Start** (`ProductApp.start`, in order): 1 the folders (`--root`, else
+`%LOCALAPPDATA%\HeyMike`; a relative root, one inside the temp folder, and one
+that holds or is inside the program's folder are refused); 2 the process (native
+libraries go under `<root>\runtime`); 3 the log; 4 the lifecycle (the stop
+steps, the uncaught-error handler, a shutdown hook); 5 one Mike per root (a
+second start asks the first to come to the front and exits); 6 the environment
+and the UI's saved state; 7 the window, and in it, off the UI thread, the
+updater and `DesktopNode.start`. A node that cannot start becomes a stand-in
+whose state is `FAILED` with one sentence; a failure before the window is a
+native message box and exit code 2. From the first `READY` state: the engines
+are prepared and the update schedule starts only when consent is accepted; the
+tray, the notification driver and Start with Windows follow the state.
+
+**Shutdown** (Quit, the close button when it quits, an update, Windows signing
+out, a crash of the UI thread): the steps run once, in reverse order of start,
+each guarded: the tray, the update schedule, the node (bounded to 4.3 s: the
+node, the hosts, the store), the window's place, the UI preferences, the system
+look, the instance lock, the log flush. After 5 s in all, the process halts. If
+Mike dies in any other way, Windows closes the job handles and every engine
+process ends.
+
+**The data root** (`%LOCALAPPDATA%\HeyMike`, or `--root`; uninstalling never
+removes it; facts §9 has the owner of each row):
+
+- `node\`: `mike.db`, `chats\<id>\` (private chat folders), `settings.json`,
+  `permission.key`, `limit-recovery.json`, `*-usage.json`, `memory\`, `node-id`,
+  `claude-chats\<id>\`, `scratch\`.
+- `codex-home\`, `codex-accounts\`: Mike's own Codex sign-in.
+- `runtime\codex\<version>\` (the pinned Codex), `runtime\jna\`,
+  `runtime\sqlite\`, `runtime\skiko\` (native libraries).
+- `logs\mike-<n>.log`: 2 MB x 5 files.
+- `desktop\`: `ui-prefs.json`, `window.json`, `instance.lock`, `instance.json`,
+  `pastes\` (paste files before they are staged).
+- `updates\` (a downloaded installer and its checksum), `diagnostics\`
+  (bundles the user asked for).
+
+**Touches on the phone's modules** (the phone behaves as before; its tests
+pass unchanged): `:engine-codex` has a read-only ASK switch (`askReadOnly` on
+the engine profile) that is off by default; only `DesktopEngines.codex` turns
+it on. `:core` gained, for the shared node and all with phone-safe defaults:
+queue holds and edit/send-now (`trySteer`, `onSteered`), a stop that can stay
+unconfirmed and a force, `privateFolder`, a chosen chat id and a run's start
+time, `ChatContext` with `openSession`, and the per-chat permission level.
+
+**Not done** (the contract round and later plans): native Windows toasts,
+code signing, Narrator (the Java Access Bridge reaches NVDA and JAWS only),
+Windows contrast themes, ARM64, macOS and Linux packages, a Codex app-server
+per chat, the phone on the shared node.
+
 ### The Mike node and its contract — 2026-12-08
 
 A Mike node is everything that is not UI: chats, runs, the queue, engines,

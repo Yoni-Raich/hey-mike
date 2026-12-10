@@ -170,13 +170,20 @@ class CopyFileGateway(
      * no earlier copy has. Does not depend on the run the gateway is armed
      * for, so a chat that does not hold the phone can call it.
      */
-    suspend fun chatCopy(address: String, workspace: File): File {
-        val ws = workspace.absoluteFile
+    suspend fun chatCopy(address: String, workspace: File): File = chatCopy(address, workspace, workspace)
+
+    /**
+     * [chatCopy] with two folders: [address] is read as in [source] (the chat's folder, where its
+     * shell runs), and a file brought from elsewhere is copied into `media/` of [target] (the
+     * chat's private folder), never into [source]. A file already in [source] is used where it is.
+     */
+    suspend fun chatCopy(address: String, source: File, target: File): File {
+        val ws = source.absoluteFile
         return try {
             when (val spot = resolve(address, ws)) {
                 is Spot.Chat -> spot.file.also { require(it.isFile) { "No file at chat:${spot.relative}." } }
                 is Spot.Away -> {
-                    val dir = File(ws, MEDIA_FOLDER).apply { mkdirs() }
+                    val dir = File(target.absoluteFile, MEDIA_FOLDER).apply { mkdirs() }
                     val part = File(dir, ".copy-${UUID.randomUUID()}.part")
                     val name = spot.path.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\').ifBlank { "file" }
                     try {
@@ -213,8 +220,15 @@ class CopyFileGateway(
      * asked only that the file exists and how big it is; the bytes move when
      * the user opens it, and [fetchRemote] brings them.
      */
-    suspend fun chatMedia(address: String, workspace: File): String {
-        val ws = workspace.absoluteFile
+    suspend fun chatMedia(address: String, workspace: File): String = chatMedia(address, workspace, workspace)
+
+    /**
+     * [chatMedia] with two folders, as [chatCopy] has them: addresses are read in [source], and a
+     * file that must be copied goes into [target], so a chat working in a project folder never
+     * has Mike's copies written there.
+     */
+    suspend fun chatMedia(address: String, source: File, target: File): String {
+        val ws = source.absoluteFile
         val spot = try { resolve(address, ws) } catch (refused: Refused) { throw IllegalArgumentException(refused.message) }
         if (spot is Spot.Away && spot.place !== phone) {
             val seen = try {
@@ -228,7 +242,7 @@ class CopyFileGateway(
             }
             if (seen != null) return RemoteMediaRef(spot.place.name, seen.path, seen.size).encode()
         }
-        return chatCopy(address, workspace).absolutePath
+        return chatCopy(address, source, target).absolutePath
     }
 
     /** Copy the file [ref] names from its computer to [target], reporting (bytes, total). */

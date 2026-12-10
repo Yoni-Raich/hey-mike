@@ -459,6 +459,36 @@ class DesktopClaudeHostTest {
         assertEquals(emptyList<Long>(), fresh())
     }
 
+    /** A chat's process as the Claude engine gets it from `ClaudeComputer.startChat`: a `cmd` parent with a `ping` child. */
+    private suspend fun pingChat(host: DesktopClaudeHost): Process {
+        program = { PingTree.command() }
+        val cwd = File(temp.root, "project שלום").apply { mkdirs() }
+        return host.startChat("chat-1", cwd.path, mapOf("mcp.json" to "{}"), emptyMap()) { emptyList() }.also { started += it }
+    }
+
+    @Test(timeout = 60_000)
+    fun `a chat process the engine kills itself takes its children with it`() = runBlocking {
+        assumeTrue(EngineProcesses.isWindows)
+        install()
+        val process = pingChat(host())
+        val ping = PingTree.child(process)
+        // As `endIfLevelStale` and `Chat.kill` do: destroyForcibly on the Process, no host call.
+        process.destroyForcibly()
+        PingTree.assertEnds(ping)
+    }
+
+    @Test(timeout = 60_000)
+    fun `a chat process that ends some other way takes its children with it`() = runBlocking {
+        assumeTrue(EngineProcesses.isWindows)
+        install()
+        val process = pingChat(host())
+        val ping = PingTree.child(process)
+        // Only the parent is ended, from outside the Process object: the job must still end the child.
+        ProcessHandle.of(process.pid()).ifPresent { it.destroyForcibly() }
+        assertTrue(process.waitFor(10, TimeUnit.SECONDS))
+        PingTree.assertEnds(ping)
+    }
+
     @Test
     fun `homeDirectory is Mike's scratch folder`() {
         assertEquals(paths.claudeScratch, host().homeDirectory)

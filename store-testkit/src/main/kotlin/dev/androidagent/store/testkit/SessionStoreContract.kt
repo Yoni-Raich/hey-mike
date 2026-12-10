@@ -90,6 +90,14 @@ abstract class SessionStoreContract {
         assertEquals(chat, store.getSession(chat.id))
     }
 
+    @Test fun `the private folder of a general chat is its workspace`() = runBlocking {
+        val store = store()
+        val chat = store.createSession()
+        val private = store.privateFolder(chat.id)
+        assertEquals(store.workspace(chat.id).canonicalFile, private.canonicalFile)
+        assertTrue(private.isDirectory)
+    }
+
     @Test fun sessionsAreListedByLatestActivity() = runBlocking {
         val store = store()
         val older = store.createSession()

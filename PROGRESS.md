@@ -1,5 +1,170 @@
 # Progress
 
+### Mike Desktop, the first release (stage 2) — 2026-12-10
+
+- New modules `:node`, `:node-conformance`, `:runtime-desktop`, `:text-rules`,
+  `:desktop` and `:desktop-app` (with the earlier `:node-contract`,
+  `:node-testkit` and `:store-jvm`) give a Windows program, `Mike.exe`: chats
+  with Codex and Claude Code on this computer, a tray, notifications,
+  close-to-tray, Start with Windows (off by default), update checks, an MSI.
+  See `docs/ARCHITECTURE.md`. The phone app is unchanged except for one
+  off-by-default switch in `:engine-codex` and the additive `:core` changes
+  named there.
+- **Gate commands** (this is the full gate of `AGENTS.md` for the stage):
+  `./gradlew.bat test :node:test :node-conformance:test :runtime-desktop:test
+  :text-rules:test :desktop:test :desktop-app:test assembleDevRelease
+  assembleDevDebugAndroidTest :voice:lintDebug :connect-protocol:animalsnifferMain
+  :core:animalsnifferMain :engine-codex:animalsnifferMain
+  :engine-claude:animalsnifferMain :mcp-loopback:animalsnifferMain
+  :remote:animalsnifferMain :ui-logic:animalsnifferMain
+  :text-rules:animalsnifferMain :app:assembleDevDebug :app:lintDevDebug
+  :desktop-app:createDistributable "-Pmike.packagingJdk=<JDK with jpackage>"
+  --no-daemon`, then `Mike.exe --self-check <file>` from the packaged app (exit
+  0), `python -m unittest tools.test_prepare_runtime tools.test_codex_runtime`,
+  `python .agents/skills/repo-maintenance/scripts/test_ci_history.py` and
+  `git diff --check`.
+- **Gate evidence, on the final tree** (`feat/mike-desktop-2e` at `234136a9`,
+  2026-12-10, Windows 11, counts read from the result files):
+  - `gradlew.bat :desktop:test :desktop-app:test :text-rules:test :node:test
+    :node-conformance:test :runtime-desktop:test :store-jvm:test :core:test
+    :app:assembleDevDebug :app:lintDevDebug --no-daemon`: BUILD SUCCESSFUL.
+    `:desktop` 766, `:desktop-app` 340 (1 skipped), `:text-rules` 14, `:node`
+    414 (2 skipped), `:node-conformance` 68 (1 skipped), `:runtime-desktop` 138
+    (6 skipped), `:store-jvm` 81 (1 skipped), `:core` 1187; 0 failed.
+  - On `697c68d4`, before the last UI merges (none of them touches these
+    modules): `:node-testkit` 155, `:node-contract` 48, `:engine-codex` 92,
+    `:engine-claude` 148, `:mcp-loopback` 15, `:remote` 196 (7 skipped),
+    `:ui-logic` 87, `:app:testDevDebugUnitTest` 123; 0 failed.
+  - The repository's full gate, `gradlew.bat test assembleDevRelease
+    assembleDevDebugAndroidTest :voice:lintDebug` with the eight
+    `animalsnifferMain` tasks, `:app:assembleDevDebug` and `:app:lintDevDebug`:
+    BUILD SUCCESSFUL; 5554 tests in the result files of 27 modules (debug and
+    release variants both counted), 59 skipped, 0 failed.
+  - `gradlew.bat :desktop-app:createDistributable :desktop-app:packageMsi
+    "-Pmike.packagingJdk=C:\Program Files\Java\jdk-26" --no-daemon`: built
+    `Mike-0.17.1232.msi`, 124.6 MB. `Mike.exe --self-check <file>` from the
+    distributable: exit 0, 8 lines PASS (version, jna, dpapi, sqlite, skia,
+    http, tls, accessibility).
+  - `python -m unittest tools.test_prepare_runtime tools.test_codex_runtime`:
+    28 tests OK. `test_ci_history.py`: 8 tests OK. `git diff --check` against
+    `feat/mike-desktop`: clean.
+  - The first whole run of `:desktop:test` on the merged tree had failures that
+    came from the merges, all in tests: the keys table of the rule tests read
+    the list after a key press (an opened chat is now marked seen and a failed
+    chat leaves Needs you); the inventory still listed Settings Advanced as
+    left out. Both fixed in the tests; one app fix came with the merge (the
+    message hover bar's place, from the picture pass).
+  - **One start of the final product with a window that was looked at**
+    (`:desktop-app:runFakeEngines`, a fresh root under `desktop-app\build\qa`,
+    scripted engines): the log has the start line, the single-instance line and
+    `The node is ready: phase READY, 0 chats, consent false`, no exception. The
+    window was captured once: first run in Hebrew (the system's language), dark,
+    the title bar dark, the orb, the title, `התחלה`, the language picker and the
+    step dots, nothing cut. Nothing was clicked. After the launcher was ended
+    no Java process of it was left within 6 s.
+- **What ran, on earlier states of the branch, with the counts each report
+  gives** (not the final tree):
+  - `task-E9-report.md`: `gradlew.bat :desktop:test :desktop-app:test
+    --no-daemon` passed in 22 min 47 s: `:desktop:test` 669, `:desktop-app:test`
+    340 (1 skipped), 0 failed.
+  - `task-H2-report.md`: `:desktop-app:test :runtime-desktop:test :node:test
+    :engine-claude:test :engine-codex:test :core:test
+    :engine-codex:animalsnifferMain :app:assembleDevDebug` passed: desktop-app
+    340 (1 skipped), runtime-desktop 138 (6 skipped), node 414 (2 skipped),
+    engine-claude 276, engine-codex 166, core 1187.
+  - `task-E10-report.md`: `RealNodeAppTest` (the whole UI on the real node with
+    scripted engines) 11 tests, three green runs in a row. Its first whole
+    `:desktop:test` run had one failure from its own change (`KeyRouterTest`),
+    fixed; the whole suite was run again for E9's gate above.
+  - `review-fixes-report.md`: packaged `Mike.exe --self-check` from the
+    distributable, exit 0, 8 lines PASS (version, jna, dpapi, sqlite, skia,
+    http, tls, accessibility).
+  - `task-H2-report.md`: the process-tree tests on Windows (a hidden `ping`
+    under each host; killed by the engine, and ending some other way): 4 tests,
+    all failed when the kill was removed, green again with it.
+  - `task-E13-report.md` and the ledger: the fake-engine launcher was started
+    in English and in Hebrew on a root under `desktop-app\build\qa\`. The log
+    has the start line and the single-instance line and no exception, a window
+    titled "Mike" was responding, and after the launcher was ended no Java
+    process of it was left within 8 s. Nobody clicked anything.
+  - The 1 MB redaction timing test (`RedactorTest`) had 0.9 s of a 1 s limit;
+    the limit is now 5 s (it guards against a runaway pattern, not speed). The
+    class passed (20 tests) after the change.
+- **The QA round on the built app by hand was not done, and nobody has used
+  the real window.** The workstation was locked all night; the one picture of
+  the first screen above is all that was seen. No agent started the real app
+  with the real hosts. What is
+  proven without a person is what is listed above and nothing else: unit and
+  integration tests, scripted engines, the self-check and the kill tests.
+  Build and packaging alone prove nothing about the window.
+- **The user's checklist** (16 steps on the installed MSI, with the real root
+  and real engines, at most three short turns per engine) **has not been run.**
+  Results: none yet. They go here when the user reports them.
+- **No real engine turn was run**, by Codex or by Claude. Not seen on a real
+  run (the lists in `task-E11-report.md`, `task-E12-report.md` and
+  `task-H2-report.md` say how to look):
+  - the window at 1280 x 800 centred on the first start, the first-run
+    screens, the tinted title bar and its change with the theme, high-DPI
+    placement, the error and crash boxes;
+  - the Codex runtime downloading by itself after consent, on a real node;
+  - a second start bringing the first window forward; the close button and
+    Quit leaving no `codex-app-server.exe` within 5 s;
+  - the tray: the icon, the left click (it may only bring the window up, not
+    hide it), the right-click menu in English and Hebrew, the balloon and its
+    click, the icon leaving the tray at quit, the stale pause text after the
+    hour;
+  - a notification for a chat that is not in front, when Mike is minimised;
+  - Start with Windows, including a log-in with it on (the tray may not be
+    ready then); `Open a terminal to sign in` for Claude; a real update;
+  - the Claude `--settings` ask rules and Codex's read-only setting: whether
+    Codex 0.153.4 accepts `readOnly`, whether an edit comes as a card, whether
+    Claude on Windows honours the rules (the three-minute check in
+    `task-H2-report.md`);
+  - whether the pinned Codex keeps Mike's tokens in memory only, and whether
+    Windows log-off runs the shutdown hooks.
+- **Decisions to know** (details in `docs/ARCHITECTURE.md`): a Codex chat at
+  ASK is read-only and every edit asks; Claude at ASK asks for `.mcp.json`,
+  `.claude`, `.codex` and `.agents`, but not for `CLAUDE.md` or `AGENTS.md`, and
+  a script that writes those files itself shows only as a command card. Mike
+  never changes the user's own Codex CLI login. The official `claude` is used,
+  never bundled, and signs in inside `claude`. Memory review is unsupported on
+  the desktop node. The installer is **unsigned**: SmartScreen shows "More info",
+  "Run anyway"; the `.sha256` proves integrity, not origin. The packaging JDK
+  here was Oracle jdk-26 (Oracle No-Fee Terms); a release should build with
+  Temurin.
+- **CI is untested on GitHub.** The new lines of `android.yml` (the six desktop
+  test tasks and `:text-rules:animalsnifferMain` in `check`, and the new
+  `windows` job) were checked only as YAML and against the task names of
+  `gradlew.bat tasks --all`; nothing was pushed. `:desktop:test` takes over
+  twenty minutes locally, so `check` will be slower. The `windows` job's
+  self-check step uses `Start-Process -Wait`, as the local run did; the
+  `JAVA_HOME_21_X64` variable is the runner's, not checked here.
+- **Gaps:**
+  - no native Windows toasts (tray balloons only); no taskbar badge or flash;
+  - no code signing; no automatic or delta updates;
+  - screen readers reach the app through the Java Access Bridge only: NVDA
+    and JAWS, not Narrator;
+  - Windows contrast themes are not designed;
+  - no run on Windows ARM64; no macOS or Linux package;
+  - `:desktop` tests run on Linux in CI for the first time; its rendering there
+    is whatever CI shows (the pictures are not compared pixel by pixel);
+  - the contract round is not done: no undo of a delete, no counts in the stop
+    note, one card at a time, no offline bar, no `Restart Codex`, download in
+    percent only, usage per engine only; "Review now" in Memory fails once per
+    window with the node's sentence until the contract says "unsupported" up
+    front; mark-seen on open needs a hand check against window focus;
+  - the Devices page and the place picker show the first release's text;
+  - left open by the security review's fixes (`review-fixes-report.md`): a
+    silent local connection can block a second start's "show" for 2 s; the
+    install script waits on a pid that could be reused and starts Mike again
+    after a failed `msiexec`; `PowerShell.start` runs outside the engine start
+    lock; no e-mail rule in the redaction; the ACL of a `--root` outside the
+    profile is not checked; four small notes. Redaction does not join a secret
+    split across two log calls and misses a bare token with no telling name;
+  - MSI 125 MB, distributable about 195 MB (38 MB of it the extended Material icons).
+- Release steps for the desktop are in `AGENTS.md`: `:desktop-app:releaseMsi`,
+  then attach `hey-mike-desktop-X.Y.Z.msi` and its `.sha256` to the tag.
+
 ### The node contract and a scripted fake node — 2026-12-08
 
 - New JVM modules `:node-contract` (`MikeNode`, `NodeState`, `ChatState`, 66
