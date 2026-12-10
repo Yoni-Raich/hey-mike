@@ -26,6 +26,7 @@ import dev.androidagent.desktop.gallery.cases.ComponentCases
 import dev.androidagent.desktop.gallery.cases.ComposerCases
 import dev.androidagent.desktop.gallery.cases.DockCases
 import dev.androidagent.desktop.gallery.cases.FirstRunCases
+import dev.androidagent.desktop.gallery.cases.JourneyCases
 import dev.androidagent.desktop.gallery.cases.ListCases
 import dev.androidagent.desktop.gallery.cases.MarkdownCases
 import dev.androidagent.desktop.gallery.cases.MessagesCases
@@ -65,6 +66,7 @@ object Gallery {
         SettingsCases,
         OverlaysCases,
         AttentionCases,
+        JourneyCases,
     )
 
     /** The sum of every group's list, in the order above. */

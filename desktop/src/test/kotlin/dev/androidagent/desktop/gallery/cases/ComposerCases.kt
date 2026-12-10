@@ -241,7 +241,7 @@ object ComposerCases : CaseList {
                 "Three chips wrap on two lines when narrow: icon 16, name (a long one shortened in the middle with …), size in text-3, ✕.",
                 "The Hebrew file name reads right to left inside its chip; sizes read `48 KB`, `1.2 MB` (Hebrew units in Hebrew).",
             ),
-            SampleIds.IDLE, height = 240.dp,
+            SampleIds.IDLE, height = 280.dp,
         ) {
             node.setChat(SampleIds.IDLE) {
                 it.copy(

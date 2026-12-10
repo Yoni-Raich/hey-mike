@@ -59,6 +59,36 @@ object Bidi {
     /** [text] with any isolate it brings turned into the embedding of the same direction; the length stays. For text from a chat or the node drawn as it is. */
     fun safe(text: String): String = isolatesToEmbeddings(text)
 
+    /**
+     * A path to draw left to right: when it holds right-to-left letters, a left-to-right mark
+     * follows each `\` and `/`, so a separator between two Hebrew folder names stays a left-to-right
+     * break and the folders read in their order (`D:\שולחן העבודה\טיול` is not turned into
+     * `D:\טיול\שולחן העבודה`). Wrap the result with [ltr]; [clean] takes the marks out again.
+     */
+    fun path(text: String): String {
+        if (text.none { Character.getDirectionality(it).let { d -> d == Character.DIRECTIONALITY_RIGHT_TO_LEFT || d == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC } }) return text
+        return buildString { for (c in text) { append(c); if (c == '\\' || c == '/') append(LRM_MARK) } }
+    }
+
+    private const val LRM_MARK = '\u200E'
+
+    /**
+     * True when every strong letter of [text] reads right to left, false when every one reads left
+     * to right, null when it holds both or none (`2.5.0`, `GPT-5.5 · גבוה`).
+     */
+    fun single(text: String): Boolean? {
+        var ltr = false
+        var rtl = false
+        for (c in text) {
+            when (Character.getDirectionality(c)) {
+                Character.DIRECTIONALITY_LEFT_TO_RIGHT -> ltr = true
+                Character.DIRECTIONALITY_RIGHT_TO_LEFT, Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC -> rtl = true
+            }
+            if (ltr && rtl) return null
+        }
+        return if (rtl) true else if (ltr) false else null
+    }
+
     /** [text] with no direction mark and ordinary spaces: what a person gets on the clipboard. */
     fun clean(text: String): String = withoutDirectionMarks(text)
 

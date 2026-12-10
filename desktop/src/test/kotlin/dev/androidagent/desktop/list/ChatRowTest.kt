@@ -246,6 +246,37 @@ class ChatRowTest {
         assertTrue("the glyph names the status: $described", "Unknown status" in described)
     }
 
+    @Test
+    fun `C4 a long command in a Hebrew line is shortened in the middle before layout, not cut at its end`() = appTest(
+        { SampleNodes.busy() }, language = Language.HEBREW,
+    ) {
+        val shown = lineShown(SampleIds.APPROVAL_OTHER)
+        assertTrue("the words before the command stay: $shown", shown.startsWith(MikeStrings.of(Language.HEBREW).list.wantsToRun("").trim()))
+        assertTrue("the command keeps its head: $shown", "Turn on" in shown)
+        assertTrue("the command keeps its end: $shown", shown.endsWith("07:00"))
+        assertEquals("one ellipsis, in the command: $shown", 1, shown.count { it == '…' })
+    }
+
+    @Test
+    fun `C4 an English question in a Hebrew line is cut at its own end before layout, and the helper count stays`() = appTest(
+        { SampleNodes.busy() }, language = Language.HEBREW,
+    ) {
+        val shown = lineShown(SampleIds.HELPERS)
+        assertTrue("the question keeps its head: $shown", "Do you" in shown)
+        assertTrue("the question is cut inside itself: $shown", "…" in shown && !shown.contains("abroad?"))
+        assertTrue("the helper count stays: $shown", shown.endsWith(MikeStrings.of(Language.HEBREW).list.helpers(2)))
+    }
+
+    /** The second line of [chatId]'s row as drawn, marks left out; fails when its layout spills past its box (the end ellipsis). */
+    private fun dev.androidagent.desktop.testing.AppTest.lineShown(chatId: String): String {
+        val node = compose.onNodeWithTag(ListTags.line(chatId), useUnmergedTree = true).fetchSemanticsNode()
+        val shown = Bidi.clean(node.config[SemanticsProperties.Text].joinToString(""))
+        val results = mutableListOf<TextLayoutResult>()
+        node.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(results)
+        assertFalse("the line is cut by the end ellipsis: $shown", results.first().hasVisualOverflow)
+        return shown
+    }
+
     private fun dev.androidagent.desktop.testing.AppTest.titleWeight(chatId: String): FontWeight? {
         val node = compose.onNodeWithTag(ListTags.title(chatId), useUnmergedTree = true).fetchSemanticsNode()
         val results = mutableListOf<TextLayoutResult>()

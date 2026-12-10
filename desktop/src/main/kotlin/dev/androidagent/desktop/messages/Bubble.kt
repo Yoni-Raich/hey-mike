@@ -280,7 +280,8 @@ internal fun HoverActions(message: ChatMessageView, pane: PaneModel, actions: Ap
         modifier
             .testTag(MessagesTags.actions(message.id))
             .raisedSurface(RoundedCornerShape(MikeDimens.radius8))
-            .padding(MikeDimens.space2),
+            // No padding above or below: the bar is no taller than its buttons, so it fits the gap between two messages (task C4).
+            .padding(horizontal = MikeDimens.space2),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         QuietButton(strings.core.copy, onClick = { actions.copy(plainText(message.text)) }, small = true, icon = MikeIcons.copy, modifier = Modifier.testTag(MessagesTags.copy(message.id)))

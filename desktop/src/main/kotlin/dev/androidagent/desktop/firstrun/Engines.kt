@@ -22,6 +22,9 @@
 
 package dev.androidagent.desktop.firstrun
 
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -493,6 +496,8 @@ private fun Problem(message: String, tag: String, modifier: Modifier) {
     val colors = LocalMikeColors.current
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8), verticalAlignment = Alignment.Top) {
         Icon(MikeIcons.warning, contentDescription = null, tint = colors.failed, modifier = Modifier.padding(top = MikeDimens.space2).size(MikeDimens.iconRow))
-        Text(message, Modifier.weight(1f).testTag(tag), style = MikeType.body.copy(textDirection = NodeText), color = colors.text)
+        // The node's English sentence reads left to right, and sits beside its icon at the window's start (task C4).
+        val start = if (LocalLayoutDirection.current == LayoutDirection.Rtl) TextAlign.Right else TextAlign.Left
+        Text(message, Modifier.weight(1f).testTag(tag), style = MikeType.body.copy(textDirection = NodeText, textAlign = start), color = colors.text)
     }
 }

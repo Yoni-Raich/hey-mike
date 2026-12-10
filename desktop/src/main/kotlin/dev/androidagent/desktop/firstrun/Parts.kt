@@ -22,6 +22,11 @@
 
 package dev.androidagent.desktop.firstrun
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
+import dev.androidagent.desktop.theme.LocalReducedMotion
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -305,18 +310,28 @@ internal fun ProgressBar(progress: Float?, tag: String, modifier: Modifier = Mod
 
 /**
  * The orb of the welcome step (DESIGN §4.5, mockup 11): a sphere of `accent` dots in a soft glow,
- * [ORB_SIZE] across. It is still: the design's slow motion is left for a later pass
- * (pictures draw with reduced motion, and a still orb keeps the tests' frames idle).
+ * [ORB_SIZE] across. It turns once, slowly, about its upright axis when the step shows, and then
+ * holds still (DESIGN §10: the orb settles); with reduced motion it is still from the start, as
+ * every picture draws it (task C4).
  */
 @Composable
 internal fun Orb(modifier: Modifier = Modifier) {
     val accent = LocalMikeColors.current.accent
     val dots = remember { orbDots() }
+    val reduced = LocalReducedMotion.current
+    val turn = remember { Animatable(0f) }
+    LaunchedEffect(reduced) {
+        if (!reduced) turn.animateTo(TWO_PI, tween(ORB_TURN_MILLIS, easing = FastOutSlowInEasing))
+    }
     Canvas(modifier.size(ORB_SIZE).clearAndSetSemantics { }) {
         val r = size.minDimension / 2
         val centre = Offset(size.width / 2, size.height / 2)
         drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = ORB_GLOW), accent.copy(alpha = 0f)), centre, r), r, centre)
-        for (dot in dots) {
+        val a = turn.value
+        val c = cos(a)
+        val sn = sin(a)
+        val turned = if (a == 0f) dots else dots.map { OrbDot(it.x * c + it.z * sn, it.y, -it.x * sn + it.z * c) }.sortedBy { it.z }
+        for (dot in turned) {
             val depth = (dot.z + 1f) / 2f
             drawCircle(
                 accent.copy(alpha = ORB_DOT_MIN_ALPHA + (1f - ORB_DOT_MIN_ALPHA) * depth),
@@ -326,6 +341,10 @@ internal fun Orb(modifier: Modifier = Modifier) {
         }
     }
 }
+
+/** One slow turn of the orb, then it holds still. */
+internal const val ORB_TURN_MILLIS = 6_000
+private const val TWO_PI = (2 * PI).toFloat()
 
 private class OrbDot(val x: Float, val y: Float, val z: Float)
 

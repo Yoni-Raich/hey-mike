@@ -192,7 +192,7 @@ object FirstRunCases : CaseList {
         engines(
             "engines-failed", listOf("F09"),
             listOf(
-                "Codex: 'Sign-in failed' tag, a warning and the node's English message left to right, 'Try again'",
+                "Codex: 'Sign-in failed' tag, a warning and the node's English message left to right, 'Try again'; in Hebrew the message sits right beside its warning icon at the right edge, not across the card",
                 "Claude signed in: 'Claude is ready · signed in'; 'Continue' enabled",
             ),
         ) {
@@ -213,7 +213,7 @@ object FirstRunCases : CaseList {
             "firstrun/place-recent", listOf("F10"),
             listOf(
                 "'Where do you want to start?', a check and 'Codex is ready · signed in'",
-                "'Recent folders': recipe-box chosen (accent border), garden-planner, each with its path; 'Choose a folder…' and 'General chat'",
+                "Mockup 11: two tiles side by side (120 high, icon, SemiBold place, quiet note): 'Choose a folder…' and 'General chat'; under them 'Recent folders': recipe-box chosen (accent border), garden-planner, each with its path",
                 "the two boxes: tray ticked, Windows not; Back, 'Skip for now', 'Start'; the fourth dot is the accent pill",
             ),
             node = SampleNodes::firstRun,
@@ -231,7 +231,7 @@ object FirstRunCases : CaseList {
         appCase(
             "firstrun/place-empty", listOf("F10"),
             listOf(
-                "no recent folders: 'Choose a folder…' and 'General chat', General chat chosen",
+                "no recent folders: the two tiles 'Choose a folder…' and 'General chat', General chat chosen (accent border, tint)",
                 "no engine ready: 'No engine is signed in yet. You can sign in later in Settings.'",
             ),
             node = SampleNodes::firstRun,

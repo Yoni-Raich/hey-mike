@@ -28,6 +28,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -149,6 +150,27 @@ class MessageListTest {
     }
 
     @Test
+    fun `C4 the hover bar sits above the message and hides none of its text`() = appTest(busy) {
+        open(SampleIds.IDLE)
+        val id = "${SampleIds.IDLE}-m2"
+        hover(id)
+        val bar = compose.onNodeWithTag(MessagesTags.actions(id)).fetchSemanticsNode().boundsInRoot
+        val first = compose.onAllNodes(
+            hasText("Three short novels", substring = true) and hasAnyAncestor(hasTestTag(MessagesTags.row(id))),
+            useUnmergedTree = true,
+        ).fetchSemanticsNodes().first().boundsInRoot
+        val above = compose.onAllNodes(
+            hasText("Suggest three short novels", substring = true) and hasAnyAncestor(hasTestTag(MessagesTags.row("${SampleIds.IDLE}-m1"))),
+            useUnmergedTree = true,
+        ).fetchSemanticsNodes().first().boundsInRoot
+        // The bar is centred on the gap: it reaches into the reply and into the message above by less than half a line each.
+        val into = bar.bottom - first.top
+        val intoAbove = above.bottom - bar.top
+        assertTrue("the bar ($bar) covers half the reply's first line ($first)", into < first.height / 2f)
+        assertTrue("the bar ($bar) covers half the message above ($above)", intoAbove < LINE / 2f)
+    }
+
+    @Test
     fun `Copy puts the plain text on the clipboard and shows Copied`() = appTest(busy) {
         open(SampleIds.WORKING)
         val id = "${SampleIds.WORKING}-m2"
@@ -209,6 +231,8 @@ class MessageListTest {
         val chat = node.chat(ui.panes[0].chatId)
         return runBlocking { messageRows(chat.first()).lastIndex }
     }
+
+    private val LINE = 24f
 
     private fun AppTest.hover(messageId: String) {
         compose.onNodeWithTag(MessagesTags.row(messageId)).performMouseInput { moveTo(center) }

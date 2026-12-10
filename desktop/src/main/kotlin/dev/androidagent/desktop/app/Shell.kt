@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
@@ -258,6 +259,16 @@ private fun ChatArea(
     Box(modifier.overlayAnchor(ShellTags.chatArea)) {
         if (ui.panes.isEmpty()) {
             NoChatScreen(node, client, ui, env)
+            // A narrow window with no chat open keeps its way to the list (DESIGN §3.3), where a pane header holds it (task C4).
+            Box(
+                Modifier
+                    .align(Alignment.TopStart)
+                    .height(MikeDimens.paneHeader)
+                    .padding(start = MikeDimens.paneHeaderPaddingStart),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                DrawerButton(paneIndex = null, client = client, ui = ui)
+            }
         } else {
             val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
             val strings = LocalStrings.current.shell

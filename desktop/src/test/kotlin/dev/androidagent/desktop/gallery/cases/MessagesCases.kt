@@ -243,7 +243,7 @@ object MessagesCases : CaseList {
             "messages/hover-actions", listOf("P27"),
             listOf(
                 "The pointer on the reply: a small raised bar at its top end with `Copy`, `Copy as Markdown` and `Quote in reply`.",
-                "It sits over the gap at the reply's top end, drawn above the rows around it.",
+                "It sits above the reply's top end, its bottom on the reply's first line: no word of the reply is under it (task C4).",
                 "In Hebrew it is at the top left.",
             ),
             frame = part,

@@ -36,9 +36,19 @@ enum class LineTone { NEEDS, FAILED, WORKING, DONE, QUIET }
  * A row's second line. [text] is what it says, values from the node already wrapped
  * (`Bidi.ltr` for a command or a path, `Bidi.auto` for a sentence or a question). [lead] is a
  * word in the `failed` colour before it (`Failed` · preview, a seen failure). [resume] adds a
- * `Resume` button after it (a queue held by Stop).
+ * `Resume` button after it (a queue held by Stop). [value] is the text from the node that [text]
+ * holds as it is: when the line does not fit, the row shortens that value before layout (DESIGN
+ * §5.10), in the [middle] for a command or a path so its head and end stay, else at its own end,
+ * so the words around it stay and the `…` falls inside the value, in its own direction.
  */
-data class SecondLine(val text: String, val tone: LineTone, val lead: String? = null, val resume: String? = null) {
+data class SecondLine(
+    val text: String,
+    val tone: LineTone,
+    val lead: String? = null,
+    val resume: String? = null,
+    val value: String? = null,
+    val middle: Boolean = false,
+) {
     /** What the line reads, the parts joined with ` · `, direction marks left out: for tests and a screen reader. */
     val plain: String get() = listOfNotNull(lead, text.ifEmpty { null }, resume).joinToString(SEPARATOR).let(Bidi::clean)
 
@@ -82,7 +92,8 @@ fun rowModel(chat: ChatSummary, now: Long, strings: MikeStrings, formats: Format
     val core = strings.core
     val rtl = strings.language.rtl
     val detail = chat.statusDetail?.takeIf { it.isNotBlank() }
-    val preview = chat.preview?.takeIf { it.isNotBlank() }?.let { Bidi.auto(it, rtl) }.orEmpty()
+    val rawPreview = chat.preview?.takeIf { it.isNotBlank() }
+    val preview = rawPreview?.let { Bidi.auto(it, rtl) }.orEmpty()
     val line = if (chat.blank) {
         SecondLine(s.notStarted, LineTone.QUIET)
     } else {
@@ -94,6 +105,8 @@ fun rowModel(chat: ChatSummary, now: Long, strings: MikeStrings, formats: Format
                     else -> s.wantsToRun(code(detail, rtl))
                 },
                 LineTone.NEEDS,
+                value = detail,
+                middle = true,
             )
             ChatStatus.NEEDS_ANSWER -> SecondLine(
                 when {
@@ -102,6 +115,7 @@ fun rowModel(chat: ChatSummary, now: Long, strings: MikeStrings, formats: Format
                     else -> s.asks(Bidi.auto(detail, rtl))
                 },
                 LineTone.NEEDS,
+                value = detail,
             )
             ChatStatus.NEEDS_PANEL -> SecondLine(core.waitingForYourAnswer, LineTone.NEEDS)
             ChatStatus.LIMIT_REACHED -> {
@@ -120,12 +134,12 @@ fun rowModel(chat: ChatSummary, now: Long, strings: MikeStrings, formats: Format
             ChatStatus.STOP_UNCONFIRMED -> SecondLine(core.stopNotConfirmed, LineTone.NEEDS)
             ChatStatus.QUEUE_HELD -> SecondLine(s.held(chat.queuedCount), LineTone.NEEDS, resume = core.resume)
             ChatStatus.FAILED -> if (chat.unread) {
-                SecondLine(detail?.let { s.failedBecause(Bidi.ltr(it, rtl)) } ?: core.failed, LineTone.FAILED)
+                SecondLine(detail?.let { s.failedBecause(Bidi.ltr(it, rtl)) } ?: core.failed, LineTone.FAILED, value = detail)
             } else {
-                SecondLine(preview, LineTone.QUIET, lead = core.failed)
+                SecondLine(preview, LineTone.QUIET, lead = core.failed, value = rawPreview)
             }
             ChatStatus.STARTING -> SecondLine(core.starting, LineTone.WORKING)
-            ChatStatus.WORKING -> SecondLine(detail?.let { s.running(code(it, rtl)) } ?: s.thinking, LineTone.WORKING)
+            ChatStatus.WORKING -> SecondLine(detail?.let { s.running(code(it, rtl)) } ?: s.thinking, LineTone.WORKING, value = detail, middle = true)
             ChatStatus.STOPPING -> SecondLine(core.stopping, LineTone.NEEDS)
             ChatStatus.WAITING_FOR_RESET -> SecondLine(
                 chat.resumesAt?.let { s.continuesAt(Bidi.ltr(formats.resetTime(it, now), rtl)) } ?: core.glyphWaitingForReset,
@@ -134,10 +148,10 @@ fun rowModel(chat: ChatSummary, now: Long, strings: MikeStrings, formats: Format
             ChatStatus.DONE -> if (chat.unread) {
                 SecondLine(s.doneAgo(formats.ago(chat.statusSince ?: chat.lastActivityAt, now)), LineTone.DONE)
             } else {
-                SecondLine(preview, LineTone.QUIET)
+                SecondLine(preview, LineTone.QUIET, value = rawPreview)
             }
             ChatStatus.STOPPED -> SecondLine(core.stopped, LineTone.QUIET)
-            ChatStatus.IDLE, ChatStatus.UNKNOWN -> SecondLine(preview, LineTone.QUIET)
+            ChatStatus.IDLE, ChatStatus.UNKNOWN -> SecondLine(preview, LineTone.QUIET, value = rawPreview)
         }
     }
     val withHelpers = if (chat.helperCount > 0) {
@@ -186,6 +200,33 @@ fun fitMiddle(text: String, fits: (String) -> Boolean): String {
     while (low <= high) {
         val mid = (low + high) / 2
         val candidate = Bidi.middle(text, mid)
+        if (fits(candidate)) {
+            best = candidate
+            low = mid + 1
+        } else {
+            high = mid - 1
+        }
+    }
+    return best
+}
+
+/**
+ * [text] cut at its end with one `…` to the longest form that [fits], so its head shows; never
+ * splits a surrogate pair. [text] itself when it fits.
+ */
+fun fitEnd(text: String, fits: (String) -> Boolean): String {
+    if (fits(text)) return text
+    fun cut(n: Int): String {
+        var end = n
+        if (end > 0 && text[end - 1].isHighSurrogate()) end--
+        return text.substring(0, end).trimEnd() + "…"
+    }
+    var low = 0
+    var high = text.length - 1
+    var best = cut(0)
+    while (low <= high) {
+        val mid = (low + high) / 2
+        val candidate = cut(mid)
         if (fits(candidate)) {
             best = candidate
             low = mid + 1

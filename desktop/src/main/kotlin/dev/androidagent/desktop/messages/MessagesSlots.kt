@@ -61,6 +61,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -303,8 +304,15 @@ private fun RowFrame(row: Row, gap: Dp, side: Dp, pane: PaneModel, actions: AppA
                 content()
             }
             if (shown) {
-                // Raised into this row's own gap, never over the message above it (task W, B5).
-                HoverActions(message, pane, actions, Modifier.align(Alignment.TopEnd).offset(y = -gap))
+                // Centred on the gap above the message's top end: a bar taller than the gap reaches only as far into the
+                // message below as into the one above, into their padding and leading, so it hides the text of neither (task C4).
+                HoverActions(
+                    message, pane, actions,
+                    Modifier.align(Alignment.TopEnd).layout { measurable, constraints ->
+                        val bar = measurable.measure(constraints)
+                        layout(bar.width, bar.height) { bar.place(0, -(gap.roundToPx() + bar.height) / 2) }
+                    },
+                )
             }
         }
     }
