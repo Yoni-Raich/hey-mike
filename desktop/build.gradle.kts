@@ -16,6 +16,10 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     testImplementation(project(":node-testkit"))
+    // RealNodeAppTest: the whole app on the real node, with scripted engines (plan 2E, task E10).
+    testImplementation(project(":node"))
+    testImplementation(project(":node-conformance"))
+    testImplementation(project(":store-jvm"))
     testImplementation(compose.desktop.uiTestJUnit4)
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")

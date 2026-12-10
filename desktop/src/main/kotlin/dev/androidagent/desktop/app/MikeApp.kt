@@ -35,6 +35,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.LocalWindowInfo
 import dev.androidagent.desktop.attention.Announcer
 import dev.androidagent.desktop.components.OverlayHost
 import dev.androidagent.desktop.components.ToastStack
@@ -49,6 +50,7 @@ import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.MikeTheme
 import dev.androidagent.desktop.theme.ThemeMode
+import dev.androidagent.node.MarkSeen
 import dev.androidagent.node.NodePhase
 import dev.androidagent.node.NodeState
 import java.io.IOException
@@ -155,6 +157,24 @@ private fun AppEffects(node: NodeState, client: NodeClient, ui: AppState, env: A
         val id = focusedChat ?: return@LaunchedEffect
         ui.recent.remove(id)
         ui.recent.add(0, id)
+    }
+
+    // A chat on the screen is seen (task E10): an unread outcome in a pane of the main screen, with the window in
+    // front, sends one `MarkSeen`. Once per outcome while the chat stays in a pane, so `Mark unread` on an open chat
+    // holds until the chat leaves its pane or a new outcome comes.
+    val inFront = LocalWindowInfo.current.isWindowFocused
+    val marked = remember(client) { HashMap<String, Long>() }
+    val onScreen = node.phase == NodePhase.READY && node.consent.accepted && ui.screen == Screen.Main && inFront
+    LaunchedEffect(node.chats, shown, onScreen) {
+        marked.keys.retainAll(shown.toSet())
+        if (!onScreen) return@LaunchedEffect
+        for (chat in node.chats) {
+            if (chat.id !in shown || !chat.unread) continue
+            val outcome = chat.statusSince ?: chat.lastActivityAt
+            if (marked[chat.id] == outcome) continue
+            marked[chat.id] = outcome
+            client.perform(MarkSeen(client.newId(), chat.id))
+        }
     }
 
     LaunchedEffect(ui, env) {
