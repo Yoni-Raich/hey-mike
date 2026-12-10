@@ -59,7 +59,7 @@ class DesktopNode private constructor(val node: LocalMikeNode, val desktop: Desk
         const val STOP_WAIT_MILLIS = 3_000L
 
         val PARTS: NodeParts = NodeParts(
-            codexPair = ::CodexPair,
+            codexPair = { account, chat, signIn, supply -> CodexPair(account, chat, signIn, supply = supply) },
             codexInstructions = NodeInstructions::codex,
             claudeInstructions = NodeInstructions::claude,
         )
