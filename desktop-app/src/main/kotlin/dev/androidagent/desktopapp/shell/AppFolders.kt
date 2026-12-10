@@ -32,8 +32,6 @@ class AppFolders(val paths: DesktopPaths) {
     val desktop: File = File(paths.root, "desktop")
     val uiPrefs: File = File(desktop, "ui-prefs.json")
     val window: File = File(desktop, "window.json")
-    /** `<root>\desktop\tray-notice-shown`: the "closed to the tray" notice was shown once ([FileTrayNoticeFlag]). */
-    val trayNotice: File = File(desktop, "tray-notice-shown")
     val updates: File = File(paths.root, "updates")
     val diagnostics: File = File(paths.root, "diagnostics")
     /** `<root>\runtime\jna`: where JNA puts its native library, never the shared temp folder. */

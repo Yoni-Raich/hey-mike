@@ -21,6 +21,8 @@
 
 package dev.androidagent.desktopapp.shell
 
+import dev.androidagent.desktop.app.AppState
+import dev.androidagent.desktop.env.FileUiPrefsStore
 import dev.androidagent.desktop.env.UiPrefs
 import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.text.MikeStrings
@@ -56,58 +58,47 @@ class CloseRulesTest {
 
     @Test fun `the notice is shown once, and the flag outlives the start`() {
         val root = TestRoots.make()
-        val file = File(File(root, "desktop"), "tray-notice-shown")
+        val store = FileUiPrefsStore(File(File(root, "desktop"), "ui-prefs.json"))
         val port = FakeTrayPort()
         val events = mutableListOf<String>()
-        fun button() = CloseButton(FileTrayNoticeFlag(file), { MikeStrings.of(Language.ENGLISH) }, port, hide = { events += "hide" })
+        val ui = AppState(on)
+        fun button(state: AppState) = CloseButton(state, { MikeStrings.of(Language.ENGLISH) }, port, hide = { events += "hide" })
 
-        button().onClose(on) { events += "quit" }
+        button(ui).onClose { events += "quit" }
         assertEquals(listOf("hide"), events)
         assertEquals(1, port.messages.size)
         assertEquals("Mike is still running in the tray", port.messages.single().title)
         assertEquals("", port.messages.single().body)
-        assertTrue(file.isFile)
+        // The one home of the flag: the UI's preferences, saved with them.
+        assertTrue(ui.prefs.trayNoticeShown)
 
-        // The same start, and a later one reading the same file: no notice again.
-        button().onClose(on) { events += "quit" }
-        val later = button()
-        later.onClose(on) { events += "quit" }
+        // The same start, and a later one reading the saved preferences: no notice again.
+        button(ui).onClose { events += "quit" }
+        store.save(ui.toPrefs())
+        val later = AppState(store.load())
+        button(later).onClose { events += "quit" }
         assertEquals(listOf("hide", "hide", "hide"), events)
         assertEquals(1, port.messages.size)
-        // Nothing but the flag in the folder: the temporary file was moved.
-        assertEquals(listOf("tray-notice-shown"), file.parentFile.list()!!.toList())
     }
 
     @Test fun `a quit by the close button shows no notice and sets no flag`() {
-        val root = TestRoots.make()
-        val file = File(File(root, "desktop"), "tray-notice-shown")
         val port = FakeTrayPort(supported = false)
         val events = mutableListOf<String>()
-        CloseButton(FileTrayNoticeFlag(file), { MikeStrings.of(Language.ENGLISH) }, port, hide = { events += "hide" }).onClose(on) { events += "quit" }
+        val ui = AppState(on)
+        CloseButton(ui, { MikeStrings.of(Language.ENGLISH) }, port, hide = { events += "hide" }).onClose { events += "quit" }
         assertEquals(listOf("quit"), events)
         assertTrue(port.messages.isEmpty())
-        assertFalse(file.exists())
+        assertFalse(ui.prefs.trayNoticeShown)
     }
 
     @Test fun `a tray whose icon is not there yet quits`() {
-        val root = TestRoots.make()
-        val file = File(File(root, "desktop"), "tray-notice-shown")
         val port = FakeTrayPort(supported = true)
         val events = mutableListOf<String>()
-        CloseButton(FileTrayNoticeFlag(file), { MikeStrings.of(Language.ENGLISH) }, port, hide = { events += "hide" }, trayShown = { false })
-            .onClose(on) { events += "quit" }
+        val ui = AppState(on)
+        CloseButton(ui, { MikeStrings.of(Language.ENGLISH) }, port, hide = { events += "hide" }, trayShown = { false })
+            .onClose { events += "quit" }
         assertEquals(listOf("quit"), events)
         assertTrue(port.messages.isEmpty())
-    }
-
-    @Test fun `a flag that cannot be read counts as not shown`() {
-        val root = TestRoots.make()
-        // A folder where the file should be: neither readable as the flag nor writable over.
-        val file = File(File(root, "desktop"), "tray-notice-shown").apply { mkdirs() }
-        File(file, "inside").writeText("x") // not empty, so no move may replace it on any system
-        val flag = FileTrayNoticeFlag(file)
-        assertFalse(flag.isShown())
-        flag.markShown() // logged, does not throw
-        assertFalse(flag.isShown())
+        assertFalse(ui.prefs.trayNoticeShown)
     }
 }

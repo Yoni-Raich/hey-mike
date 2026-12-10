@@ -80,10 +80,8 @@ class ProductStringsTest {
     @Test
     fun `a reason is isolated left to right`() {
         val reason = """C:\Users\someone\AppData\Local\HeyMike"""
-        for (strings in listOf(en, he)) {
-            assertTrue(strings.rootProblem(reason).endsWith(Bidi.ltr(reason)))
-        }
-        assertEquals("Mike could not use its folder. " + Bidi.ltr(reason), en.rootProblem(reason))
+        assertTrue(he.rootProblem(reason).endsWith(Bidi.ltr(reason, Language.HEBREW)))
+        assertEquals("Mike could not use its folder. " + Bidi.ltr(reason, Language.ENGLISH), en.rootProblem(reason))
         assertEquals("Working · 3", en.trayWorking(3))
         assertEquals("עובד · 3", he.trayWorking(3))
     }

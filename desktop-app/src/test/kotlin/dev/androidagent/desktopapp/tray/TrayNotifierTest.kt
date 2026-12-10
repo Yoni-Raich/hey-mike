@@ -22,7 +22,6 @@ package dev.androidagent.desktopapp.tray
 
 import dev.androidagent.desktop.env.Notification
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 class TrayNotifierTest {
@@ -41,18 +40,6 @@ class TrayNotifierTest {
             listOf(FakeTrayPort.Message("Fix the build", "Done."), FakeTrayPort.Message("Mike is still running", "")),
             port.messages,
         )
-    }
-
-    @Test
-    fun `while paused nothing is shown, after the pause it is`() {
-        notifier.pausedUntil = now + 60 * minute
-        notifier.show(Notification("c1", "a", "b"))
-        now += 59 * minute
-        notifier.show(Notification("c1", "a", "b"))
-        assertEquals(emptyList<FakeTrayPort.Message>(), port.messages)
-        now += 1 * minute
-        notifier.show(Notification("c1", "after", "b"))
-        assertEquals(listOf(FakeTrayPort.Message("after", "b")), port.messages)
     }
 
     @Test
@@ -100,6 +87,5 @@ class TrayNotifierTest {
         notifier.show(Notification(null, "Mike is still running", ""))
         notifier.messageClicked()
         assertEquals(listOf<String?>(null), opened)
-        assertNull(notifier.pausedUntil)
     }
 }

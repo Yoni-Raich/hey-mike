@@ -69,7 +69,7 @@ interface ProductStrings {
         override val openLogFolder = "Open log folder"
         override val close = "Close"
         override val cannotStartTitle = "Mike could not start"
-        override fun rootProblem(reason: String) = "Mike could not use its folder. ${Bidi.ltr(reason)}"
+        override fun rootProblem(reason: String) = "Mike could not use its folder. ${Bidi.ltr(reason, Language.ENGLISH)}"
         override val noAnswer = "Mike is already running, but it did not answer. Try again in a moment."
     }
 
@@ -88,7 +88,7 @@ interface ProductStrings {
         override val openLogFolder = "פתיחת תיקיית היומן"
         override val close = "סגירה"
         override val cannotStartTitle = "Mike לא הצליח להתחיל"
-        override fun rootProblem(reason: String) = "Mike לא הצליח להשתמש בתיקייה שלו. ${Bidi.ltr(reason)}"
+        override fun rootProblem(reason: String) = "Mike לא הצליח להשתמש בתיקייה שלו. ${Bidi.ltr(reason, Language.HEBREW)}"
         override val noAnswer = "Mike כבר פועל, אבל לא ענה. כדאי לנסות שוב בעוד רגע."
     }
 }

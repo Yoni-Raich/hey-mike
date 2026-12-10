@@ -71,7 +71,8 @@ interface TrayActions {
  *   [ProductStrings] of the same language.
  * @param actions what an entry does.
  * @param extraEntries `ProductOverrides.extraTrayEntries`, after the menu's own.
- * @param paused notifications are paused now (`TrayNotifier.pausedUntil` is in the future).
+ * @param clock `AppEnvironment.clock`: the model shows Pause or Resume from it and the preferences' pause
+ *   (`NotificationPrefs.pausedUntil`).
  */
 class TrayBinding(
     private val port: TrayPort,
@@ -79,7 +80,7 @@ class TrayBinding(
     private val strings: (UiPrefs) -> MikeStrings,
     private val actions: TrayActions,
     private val extraEntries: List<TrayEntry> = emptyList(),
-    private val paused: () -> Boolean = { false },
+    private val clock: () -> Long = { 0L },
 ) {
     private class Drawn(val key: Triple<Int, Boolean, TrayBadge>, val image: BufferedImage)
 
@@ -120,7 +121,7 @@ class TrayBinding(
 
     private fun draw(state: NodeState, ui: AppState) {
         val mike = strings(ui.prefs)
-        val model = TrayModel(state, mike)
+        val model = TrayModel(state, mike, clock(), ui.prefs.notifications)
         val nextBadge = when {
             model.needYou > 0 -> TrayBadge.NeedsYou(model.needYou)
             model.working > 0 -> TrayBadge.Working
@@ -148,7 +149,7 @@ class TrayBinding(
         if (model.items.any { it is TrayItem.Action && it.action == TrayAction.STOP_ALL }) {
             commands += TrayEntry(words.trayStopAll, action = act { actions.stopAll() })
         }
-        commands += if (paused()) {
+        commands += if (model.items.any { it is TrayItem.Action && it.action == TrayAction.RESUME_NOTIFICATIONS }) {
             TrayEntry(words.trayResume, action = act { actions.resumeNotifications(); refresh() })
         } else {
             TrayEntry(words.trayPause, action = act { actions.pauseNotifications(); refresh() })

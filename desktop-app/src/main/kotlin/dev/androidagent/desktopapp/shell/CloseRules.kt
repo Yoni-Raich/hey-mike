@@ -21,16 +21,11 @@
 
 package dev.androidagent.desktopapp.shell
 
-import dev.androidagent.desktop.attention.TrayNotice
+import dev.androidagent.desktop.app.AppState
+import dev.androidagent.desktop.attention.closedToTray
 import dev.androidagent.desktop.env.UiPrefs
 import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.desktopapp.tray.TrayPort
-import java.io.File
-import java.io.IOException
-import java.nio.file.AtomicMoveNotSupportedException
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
-import java.util.logging.Level
 
 /** What the close button does. */
 enum class CloseAction { HIDE, HIDE_WITH_NOTICE, QUIT }
@@ -48,80 +43,30 @@ object CloseRules {
 }
 
 /**
- * The "closed to the tray, notice shown once" flag. One seam: `UiPrefs` has no field for it yet; when it gets one,
- * the shell's [FileTrayNoticeFlag] is replaced by one that reads and sets that field.
- */
-interface TrayNoticeFlag {
-    /** False when the flag cannot be read. */
-    fun isShown(): Boolean
-
-    /** Sets the flag; a failure is logged, never thrown. */
-    fun markShown()
-}
-
-/**
- * [TrayNoticeFlag] as a file (`<root>\desktop\tray-notice-shown`): the flag is set when the file exists. It is written
- * to a temporary file next to it and moved into place, so a half-written file is never read. Any thread; the file
- * system orders the calls.
- */
-class FileTrayNoticeFlag(private val file: File) : TrayNoticeFlag {
-    override fun isShown(): Boolean = try {
-        file.isFile
-    } catch (_: SecurityException) {
-        false
-    }
-
-    override fun markShown() {
-        try {
-            val folder = file.absoluteFile.parentFile
-            folder.mkdirs()
-            val temp = File(folder, file.name + ".tmp")
-            temp.writeText(SHOWN, Charsets.UTF_8)
-            try {
-                Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-            } catch (_: AtomicMoveNotSupportedException) {
-                Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
-            } finally {
-                temp.delete()
-            }
-        } catch (e: IOException) {
-            log.log(Level.WARNING, "The tray notice flag could not be saved", e)
-        } catch (e: SecurityException) {
-            log.log(Level.WARNING, "The tray notice flag could not be saved", e)
-        }
-    }
-
-    private companion object {
-        const val SHOWN = "shown\n"
-        val log = MikeLog.logger("mike.tray")
-    }
-}
-
-/**
  * The window's close button acted out ([CloseRules]): hide; hide and show `Mike is still running in the tray` once
- * (plan 2D's [TrayNotice], straight on the tray, so a pause of notifications does not swallow it) and set [flag];
- * or quit. UI thread.
+ * (plan 2D's [closedToTray], straight on the tray, so a pause of notifications does not swallow it), which keeps the
+ * "shown once" flag in [ui]'s preferences (`UiPrefs.trayNoticeShown`, saved with them); or quit. UI thread.
  *
  * @param trayShown the tray works and its icon is there now (the shell adds it at the node's first READY state); a
  *   window hidden with no icon could only come back through a second start, so without one the button quits.
  */
 class CloseButton(
-    private val flag: TrayNoticeFlag,
+    private val ui: AppState,
     private val strings: () -> MikeStrings,
     private val port: TrayPort,
     private val hide: () -> Unit,
     private val trayShown: () -> Boolean = { port.supported },
 ) {
     /** [quit] is the quit request ([QuitFlow]) with the state the window shows. */
-    fun onClose(prefs: UiPrefs, quit: () -> Unit) {
-        when (CloseRules.onClose(prefs, trayShown(), flag.isShown())) {
+    fun onClose(quit: () -> Unit) {
+        val prefs = ui.prefs
+        when (CloseRules.onClose(prefs, trayShown(), prefs.trayNoticeShown)) {
             CloseAction.QUIT -> quit()
             CloseAction.HIDE -> hide()
             CloseAction.HIDE_WITH_NOTICE -> {
                 hide()
-                val notice = TrayNotice(strings(), shown = false).closedToTray()
+                val notice = closedToTray(ui, strings())
                 if (notice != null) runCatching { port.message(notice.title, notice.body) }
-                flag.markShown()
             }
         }
     }

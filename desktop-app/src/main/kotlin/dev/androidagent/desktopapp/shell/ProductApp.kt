@@ -368,7 +368,7 @@ class ProductSession internal constructor(
 
     private val quitFlow = QuitFlow(env.control, ui, shell::bringToFront)
     private val closeButton = CloseButton(
-        FileTrayNoticeFlag(folders.trayNotice), { env.strings(ui.prefs) }, parts.tray, hide = shell::hide,
+        ui, { env.strings(ui.prefs) }, parts.tray, hide = shell::hide,
         trayShown = { parts.tray.supported && parts.tray.iconShown },
     )
     private var tray: TrayBinding? = null
@@ -443,9 +443,6 @@ class ProductSession internal constructor(
         holder.current.collectLatest { node -> node.state.collect(::onState) }
     }
 
-    /** Notifications are paused from the tray now. */
-    private fun paused(): Boolean = parts.notifier?.pausedUntil?.let { env.clock() < it } == true
-
     /** One node state, on the UI thread. */
     internal fun onState(state: NodeState) {
         tasks?.onState(state)
@@ -462,7 +459,7 @@ class ProductSession internal constructor(
         }
         updateGate.onState(state)
         val binding = tray ?: TrayBinding(
-            parts.tray, parts.lightTaskbar, env::strings, ShellTrayActions(this), deps.extraTrayEntries, paused = ::paused,
+            parts.tray, parts.lightTaskbar, env::strings, ShellTrayActions(this), deps.extraTrayEntries, clock = env.clock,
         ).also {
             tray = it
             lifecycle.onStop("tray") { it.close() }
@@ -474,7 +471,6 @@ class ProductSession internal constructor(
             inFront = shell::inFront,
             prefs = { ui.prefs.notifications },
             clock = env.clock,
-            paused = ::paused,
         ).also { attention = it }
         binding.update(state, ui)
         driver.onState(state)
@@ -482,7 +478,7 @@ class ProductSession internal constructor(
 
     /** The window's close button, on the UI thread. */
     fun closeRequested(state: NodeState) {
-        closeButton.onClose(ui.prefs) { quitFlow.requestQuit(state) }
+        closeButton.onClose { quitFlow.requestQuit(state) }
     }
 
     internal fun requestQuit() = quitFlow.requestQuit(holder.current.value.state.value)
@@ -527,12 +523,13 @@ private class ShellTrayActions(private val session: ProductSession) : TrayAction
         ui.open(Surface.Dialog(StopAllDialog))
     }
 
-    override fun pauseNotifications() {
-        session.parts.notifier?.pausedUntil = session.env.clock() + PAUSE_MILLIS
-    }
+    override fun pauseNotifications() = pauseFor(session.env.clock() + PAUSE_MILLIS)
 
-    override fun resumeNotifications() {
-        session.parts.notifier?.pausedUntil = null
+    override fun resumeNotifications() = pauseFor(null)
+
+    /** The one home of the pause: `NotificationPrefs.pausedUntil` in the UI's preferences (the planner reads it too). */
+    private fun pauseFor(until: Long?) {
+        ui.prefs = ui.prefs.copy(notifications = ui.prefs.notifications.copy(pausedUntil = until))
     }
 
     override fun openSettings() {

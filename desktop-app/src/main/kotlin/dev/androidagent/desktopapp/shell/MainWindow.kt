@@ -58,7 +58,6 @@ import dev.androidagent.desktop.attention.visibleChats
 import dev.androidagent.desktop.attention.windowTitle
 import dev.androidagent.desktop.env.AppEnvironment
 import dev.androidagent.desktop.env.UiPrefs
-import dev.androidagent.desktop.env.language
 import dev.androidagent.desktop.env.strings
 import dev.androidagent.desktop.env.themeMode
 import dev.androidagent.desktop.theme.ThemeMode
@@ -151,7 +150,7 @@ fun MainWindowContent(node: MikeNode, ui: AppState, env: AppEnvironment) {
     val uiScope = rememberCoroutineScope()
     key(node) {
         val client = remember { NodeClient(node, uiScope, env) }
-        MikeApp(client, ui, env, env.themeMode(ui.prefs), env.language(ui.prefs))
+        MikeApp(client, ui, env)
     }
 }
 

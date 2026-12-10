@@ -23,7 +23,10 @@ package dev.androidagent.desktopapp.tray
 import dev.androidagent.desktop.env.Notification
 import dev.androidagent.desktop.env.Notifier
 
-/** Notifications as tray messages (Windows shows them as toasts). */
+/**
+ * Notifications as tray messages (Windows shows them as toasts). The tray's pause is not kept here: its one home is
+ * `NotificationPrefs.pausedUntil`, which the planner and the attention driver read before they call [show].
+ */
 class TrayNotifier(
     private val port: TrayPort,
     private val clock: () -> Long,
@@ -34,14 +37,8 @@ class TrayNotifier(
     private val lock = Any()
     private var last: Shown? = null
 
-    /** Nothing is shown until then (the tray's "Pause notifications for 1 hour"). */
-    @Volatile
-    var pausedUntil: Long? = null
-
     override fun show(note: Notification) {
-        val until = pausedUntil
         val now = clock()
-        if (until != null && now < until) return
         if (!port.supported) return
         // A tray that fails must not take the caller's turn down with it.
         val shown = runCatching { port.message(note.title, note.body) }.isSuccess

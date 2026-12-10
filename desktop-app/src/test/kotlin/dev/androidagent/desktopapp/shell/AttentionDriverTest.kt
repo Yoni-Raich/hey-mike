@@ -51,7 +51,6 @@ class AttentionDriverTest {
     private var visible: Set<String> = emptySet()
     private var front = false
     private var prefs = NotificationPrefs()
-    private var paused = false
     private var now = SampleNodes.NOW
 
     private val before: NodeState = SampleNodes.busy().state.value
@@ -70,7 +69,6 @@ class AttentionDriverTest {
         inFront = { front },
         prefs = { prefs },
         clock = { now },
-        paused = { paused },
     )
 
     @Test fun `an approval in a chat not shown gives one notification`() {
@@ -105,13 +103,25 @@ class AttentionDriverTest {
     }
 
     @Test fun `while paused none`() {
-        paused = true
+        prefs = prefs.copy(pausedUntil = now + 3_600_000L)
         driver.onState(before)
         driver.onState(asking)
         assertTrue(notifier.shown.isEmpty())
         // The pause ends: the next need is told again.
-        paused = false
+        prefs = prefs.copy(pausedUntil = null)
         now += 60_000
+        driver.onState(asking.change(quiet.id) { copy(statusDetail = "npm run build") })
+        assertEquals(1, notifier.shown.size)
+    }
+
+    @Test fun `a pause that has run out lets notifications through`() {
+        // The tray's pause, kept in the preferences: silent up to its end, shown from its end on.
+        prefs = prefs.copy(pausedUntil = now + 60_000)
+        driver.onState(before)
+        now += 59_999
+        driver.onState(asking)
+        assertTrue(notifier.shown.isEmpty())
+        now += 1
         driver.onState(asking.change(quiet.id) { copy(statusDetail = "npm run build") })
         assertEquals(1, notifier.shown.size)
     }

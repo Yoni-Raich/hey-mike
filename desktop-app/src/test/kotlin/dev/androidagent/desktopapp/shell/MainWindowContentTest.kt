@@ -26,6 +26,8 @@ import androidx.compose.ui.test.runDesktopComposeUiTest
 import dev.androidagent.desktop.app.AppState
 import dev.androidagent.desktop.env.AppEnvironment
 import dev.androidagent.desktop.env.UiPrefs
+import dev.androidagent.desktop.status.StatusStringsEn
+import dev.androidagent.desktop.status.StatusStringsHe
 import dev.androidagent.desktop.status.StatusTags
 import dev.androidagent.desktop.text.Language
 import dev.androidagent.node.CONTRACT_VERSION
@@ -67,6 +69,19 @@ class MainWindowContentTest {
     fun `a failed node shows its problem`() = show(FailedNode(info, "Mike could not read or write its folder.")) {
         onNodeWithTag(StatusTags.nodePhaseScreen).assertExists()
         onNodeWithText("Mike could not read or write its folder.", substring = true).assertExists()
+    }
+
+    @Test
+    fun `the window follows a language picked in the preferences at once`() = runDesktopComposeUiTest(1280, 800) {
+        val env = env()
+        val ui = AppState(UiPrefs())
+        setContent { MainWindowContent(StartingNode(info), ui, env) }
+        mainClock.advanceTimeBy(1_000)
+        onNodeWithText(StatusStringsEn.startingMike, substring = true).assertExists()
+        // The product passes no language of its own: the app reads it from the preferences.
+        ui.prefs = ui.prefs.copy(language = Language.HEBREW)
+        mainClock.advanceTimeBy(1_000)
+        onNodeWithText(StatusStringsHe.startingMike, substring = true).assertExists()
     }
 
     @Test

@@ -48,14 +48,20 @@ import org.junit.Test
 class TrayBindingTest {
     private val port = FakeTrayPort()
     private val light = MutableStateFlow(false)
-    @Volatile private var paused = false
-    private val actions = RecordingTrayActions(onPause = { paused = true }, onResume = { paused = false })
+    private val now = 1_000_000L
+    // The pause's one home is the preferences (`NotificationPrefs.pausedUntil`), as the shell's actions set it.
+    private val pauseUi = AppState(UiPrefs())
+    private val actions = RecordingTrayActions(onPause = { pauseUntil(now + 3_600_000L) }, onResume = { pauseUntil(null) })
     private val en = ProductStrings.En
     private val busy: NodeState = SampleNodes.busy().state.value
     private val idle: NodeState = SampleNodes.empty().state.value
 
     private fun binding(extra: List<TrayEntry> = emptyList()) =
-        TrayBinding(port, light, { prefs -> MikeStrings.of(prefs.language ?: Language.ENGLISH) }, actions, extra, paused = { paused })
+        TrayBinding(port, light, { prefs -> MikeStrings.of(prefs.language ?: Language.ENGLISH) }, actions, extra, clock = { now })
+
+    private fun pauseUntil(until: Long?) {
+        pauseUi.prefs = pauseUi.prefs.copy(notifications = pauseUi.prefs.notifications.copy(pausedUntil = until))
+    }
 
     private fun texts(): List<String> = port.lastEntries.map { it.text }
 
@@ -160,7 +166,7 @@ class TrayBindingTest {
     }
 
     @Test fun `pause swaps to resume and back`() {
-        val ui = AppState(UiPrefs())
+        val ui = pauseUi
         val tray = binding()
         tray.update(idle, ui)
         val pause = port.lastEntries.single { it.text == en.trayPause }

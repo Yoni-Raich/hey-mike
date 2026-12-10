@@ -31,15 +31,14 @@ import dev.androidagent.node.NodeState
  * each new state, `planner.step(previous, state, visibleChats(), inFront(), clock(), prefs())`; the first state seen
  * is the baseline and tells nothing (what already waited at start is not news). The step's clears go to
  * [Notifier.clear] first, then its notifications to [Notifier.show], unless every kind is switched off in [prefs] or
- * [paused] is true: then the planner still takes the step (so it remembers what changed) but nothing is shown. The
- * planner applies the preferences per kind as well; the check here holds even if it did not.
+ * they are paused ([NotificationPrefs.pausedUntil], the tray's "Pause notifications for 1 hour") at [clock]: then
+ * the planner still takes the step (so it remembers what changed) but nothing is shown. The planner applies the preferences per kind as well; the check here holds even if it did not.
  *
  * State: [previous] is read and written on the UI thread only, where [onState] runs ([visibleChats] and [inFront]
  * read the window and `AppState` there).
  *
  * @param visibleChats the chats the panes show side by side while the window is visible.
  * @param inFront the window is focused and not minimised.
- * @param paused the tray's "Pause notifications for 1 hour" is in force.
  */
 class AttentionDriver(
     private val planner: NotificationPlanner,
@@ -48,7 +47,6 @@ class AttentionDriver(
     private val inFront: () -> Boolean,
     private val prefs: () -> NotificationPrefs,
     private val clock: () -> Long,
-    private val paused: () -> Boolean = { false },
 ) {
     private var previous: NodeState? = null
 
@@ -58,9 +56,10 @@ class AttentionDriver(
         previous = state
         if (before == null || before == state) return
         val wanted = prefs()
-        val plan = planner.step(before, state, visibleChats(), inFront(), clock(), wanted)
+        val now = clock()
+        val plan = planner.step(before, state, visibleChats(), inFront(), now, wanted)
         plan.clear.forEach(notifier::clear)
-        val silent = paused() || (!wanted.needsYou && !wanted.finished && !wanted.failed)
+        val silent = wanted.paused(now) || (!wanted.needsYou && !wanted.finished && !wanted.failed)
         if (!silent) plan.show.forEach(notifier::show)
     }
 }
