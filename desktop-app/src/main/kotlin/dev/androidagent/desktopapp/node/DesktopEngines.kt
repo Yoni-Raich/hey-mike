@@ -71,6 +71,9 @@ object DesktopEngines {
                 // A chat server started again gets Mike's last token before any thread or turn request,
                 // and one that holds none refuses them: it never answers on the computer's own login.
                 externalAuthOnly = true,
+                // ASK is read-only with on-request approvals: every write asks. Under workspace-write Codex keeps
+                // only an existing .git, .agents, .codex and .aws read-only, never .claude or .mcp.json.
+                askReadOnly = true,
             ),
         )
         // Mike's own sign-in, read from Mike's own Codex home only.
@@ -96,7 +99,8 @@ object DesktopEngines {
         val computer = DesktopClaudeComputer(
             instructionsNow = { parts.claudeInstructions(nodeName()) },
             status = { hosts.claude.status.value },
-            start = hosts.claudeStartChat,
+            // At ASK, Mike's ask rules for the files an engine loads as settings from the project folder.
+            start = ClaudeAskSettings.wrap(hosts.claudeStartChat),
         )
         return newEngine(hosts.claude, computer, memory::promptBlock)
     }

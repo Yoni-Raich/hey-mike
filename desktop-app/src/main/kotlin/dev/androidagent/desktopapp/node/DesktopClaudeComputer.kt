@@ -27,7 +27,9 @@ import dev.androidagent.engineclaude.ClaudeComputer
  * This computer, for the Claude Code engine that runs the user's own `claude` here.
  *
  * [instructionsNow] is read on every access, so a new node name reaches the next chat process. A chat at ASK runs
- * `acceptEdits` and asks the user before other tools; a chat at FULL runs `bypassPermissions` and does not ask.
+ * `acceptEdits` and asks the user before other tools and, through [ClaudeAskSettings] (which `DesktopEngines` puts
+ * around [start]), before a write to a file an engine loads as settings from the project folder; a chat at FULL runs
+ * `bypassPermissions` and does not ask.
  */
 class DesktopClaudeComputer(
     private val instructionsNow: () -> String,

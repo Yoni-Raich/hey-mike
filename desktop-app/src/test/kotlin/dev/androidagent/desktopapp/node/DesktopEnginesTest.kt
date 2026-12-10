@@ -94,6 +94,12 @@ class DesktopEnginesTest {
         assertEquals(0, setup.chat.starts.get())
     }
 
+    @Test fun `a Codex chat at ASK is read-only so every write asks, and the account engine has no chats`() {
+        DesktopEngines.codex(hosts, parts, memory, "Desk", recordingCodex)
+        assertTrue(built[1].profile.askReadOnly)
+        assertFalse(built[0].profile.askReadOnly)
+    }
+
     @Test fun `the chat engine runs only on Mike's token and the account engine on its own login`() {
         DesktopEngines.codex(hosts, parts, memory, "Desk", recordingCodex)
         assertTrue(built[1].profile.externalAuthOnly)
