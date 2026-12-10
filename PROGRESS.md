@@ -2,6 +2,10 @@
 
 ### Mike Desktop, the first release (stage 2) — 2026-12-10
 
+- **To continue this work, read `docs/MIKE_DESKTOP_HANDOFF.md` first**: how to
+  run the app, the checks a person still has to do, the decisions that wait,
+  the open findings and the next stages. The task reports of the build were
+  working files outside the repository; what they held is there.
 - New modules `:node`, `:node-conformance`, `:runtime-desktop`, `:text-rules`,
   `:desktop` and `:desktop-app` (with the earlier `:node-contract`,
   `:node-testkit` and `:store-jvm`) give a Windows program, `Mike.exe`: chats
@@ -62,31 +66,18 @@
     the title bar dark, the orb, the title, `התחלה`, the language picker and the
     step dots, nothing cut. Nothing was clicked. After the launcher was ended
     no Java process of it was left within 6 s.
-- **What ran, on earlier states of the branch, with the counts each report
-  gives** (not the final tree):
-  - `task-E9-report.md`: `gradlew.bat :desktop:test :desktop-app:test
-    --no-daemon` passed in 22 min 47 s: `:desktop:test` 669, `:desktop-app:test`
-    340 (1 skipped), 0 failed.
-  - `task-H2-report.md`: `:desktop-app:test :runtime-desktop:test :node:test
-    :engine-claude:test :engine-codex:test :core:test
-    :engine-codex:animalsnifferMain :app:assembleDevDebug` passed: desktop-app
-    340 (1 skipped), runtime-desktop 138 (6 skipped), node 414 (2 skipped),
-    engine-claude 276, engine-codex 166, core 1187.
-  - `task-E10-report.md`: `RealNodeAppTest` (the whole UI on the real node with
-    scripted engines) 11 tests, three green runs in a row. Its first whole
-    `:desktop:test` run had one failure from its own change (`KeyRouterTest`),
-    fixed; the whole suite was run again for E9's gate above.
-  - `review-fixes-report.md`: packaged `Mike.exe --self-check` from the
-    distributable, exit 0, 8 lines PASS (version, jna, dpapi, sqlite, skia,
-    http, tls, accessibility).
-  - `task-H2-report.md`: the process-tree tests on Windows (a hidden `ping`
-    under each host; killed by the engine, and ending some other way): 4 tests,
-    all failed when the kill was removed, green again with it.
-  - `task-E13-report.md` and the ledger: the fake-engine launcher was started
-    in English and in Hebrew on a root under `desktop-app\build\qa\`. The log
-    has the start line and the single-instance line and no exception, a window
-    titled "Mike" was responding, and after the launcher was ended no Java
-    process of it was left within 8 s. Nobody clicked anything.
+- **What ran earlier, during the work** (on earlier states of the branch; the
+  counts of the final tree are above):
+  - `RealNodeAppTest`, the whole UI on the real node with scripted engines:
+    11 tests, three green runs in a row.
+  - The process-tree tests on Windows (a hidden `ping` under each engine host;
+    killed by the engine, and ending some other way): 4 tests, all failed when
+    the kill was removed, green again with it.
+  - The fake-engine launcher was started in English and in Hebrew on a root
+    under `desktop-app\build\qa\`. The log had the start line and the
+    single-instance line and no exception, a window titled "Mike" was
+    responding, and after the launcher was ended no Java process of it was
+    left within 8 s. Nobody clicked anything.
   - The 1 MB redaction timing test (`RedactorTest`) had 0.9 s of a 1 s limit;
     the limit is now 5 s (it guards against a runaway pattern, not speed). The
     class passed (20 tests) after the change.
@@ -101,8 +92,7 @@
   and real engines, at most three short turns per engine) **has not been run.**
   Results: none yet. They go here when the user reports them.
 - **No real engine turn was run**, by Codex or by Claude. Not seen on a real
-  run (the lists in `task-E11-report.md`, `task-E12-report.md` and
-  `task-H2-report.md` say how to look):
+  run (`docs/MIKE_DESKTOP_HANDOFF.md`, section 3, says how to look):
   - the window at 1280 x 800 centred on the first start, the first-run
     screens, the tinted title bar and its change with the theme, high-DPI
     placement, the error and crash boxes;
@@ -119,7 +109,7 @@
   - the Claude `--settings` ask rules and Codex's read-only setting: whether
     Codex 0.153.4 accepts `readOnly`, whether an edit comes as a card, whether
     Claude on Windows honours the rules (the three-minute check in
-    `task-H2-report.md`);
+    `docs/MIKE_DESKTOP_HANDOFF.md`, section 3c);
   - whether the pinned Codex keeps Mike's tokens in memory only, and whether
     Windows log-off runs the shutdown hooks.
 - **Decisions to know** (details in `docs/ARCHITECTURE.md`): a Codex chat at
@@ -154,7 +144,8 @@
     window with the node's sentence until the contract says "unsupported" up
     front; mark-seen on open needs a hand check against window focus;
   - the Devices page and the place picker show the first release's text;
-  - left open by the security review's fixes (`review-fixes-report.md`): a
+  - left open by the security review's fixes (each with its file in
+    `docs/MIKE_DESKTOP_HANDOFF.md`, section 5): a
     silent local connection can block a second start's "show" for 2 s; the
     install script waits on a pid that could be reused and starts Mike again
     after a failed `msiexec`; `PowerShell.start` runs outside the engine start
