@@ -21,6 +21,7 @@
 
 package dev.androidagent.desktop.status
 
+import dev.androidagent.uilogic.RLM
 import dev.androidagent.desktop.text.Bidi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -78,14 +79,14 @@ internal class FooterAccount(
 )
 
 /** The footer's account and usage of the node's default engine (DESIGN §4.1, §8; facts L32). */
-/** [rtl]: the line reads right to left (Hebrew); the account, a value from the node, keeps its own direction after the engine. */
+/** [rtl]: the line reads right to left (Hebrew): a right-to-left mark leads it, so the engine stands first, at the right, and the account, a value from the node, keeps its own direction after it. */
 internal fun footerAccount(node: NodeState, s: StatusStrings, rtl: Boolean = false): FooterAccount {
     val kind = node.settings.defaultEngine
     val name = engineName(kind) ?: return FooterAccount(s.engineNotKnown, null, signedOut = false, left = null, canRefresh = false)
     val engine: EngineState? = node.engines.firstOrNull { it.kind == kind }
     if (engine == null || kind !in OFFERED_ENGINES) return FooterAccount(name, null, signedOut = false, left = null, canRefresh = false)
     val signIn = engine.signIn
-    val title = if (signIn is SignIn.SignedIn && signIn.label.isNotBlank()) "$name · ${Bidi.auto(nodeLine(signIn.label, ACCOUNT_MAX), rtl)}" else name
+    val title = if (signIn is SignIn.SignedIn && signIn.label.isNotBlank()) "${if (rtl) RLM.toString() else ""}$name · ${Bidi.auto(nodeLine(signIn.label, ACCOUNT_MAX), rtl)}" else name
     if (signIn is SignIn.SignedOut) return FooterAccount(title, s.signedOut, signedOut = true, left = null, canRefresh = false)
     val windows = usageWindows(engine.usage)
     val line = usageLine(windows, s)

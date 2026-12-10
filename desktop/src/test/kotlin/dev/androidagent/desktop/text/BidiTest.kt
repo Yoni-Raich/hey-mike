@@ -225,6 +225,21 @@ class BidiTest {
     }
 
     @Test
+    fun `the first-run vault note draws ~ slash codex in that order in a Hebrew window`() = uiTest(900, 60) {
+        val text = dev.androidagent.desktop.firstrun.FirstRunStringsHe.vaultNote
+        var layout: TextLayoutResult? = null
+        setContent {
+            MikeTheme(ThemeMode.LIGHT, Language.HEBREW) {
+                androidx.compose.material3.Text(text, style = MikeType.caption, onTextLayout = { layout = it })
+            }
+        }
+        val l = layout!!
+        val at = text.indexOf("~/.codex")
+        val boxes = (at until at + 8).map { l.getBoundingBox(it).left }
+        assertTrue("~/.codex drawn in order: $boxes", boxes.zipWithNext().all { (a, b) -> a < b })
+    }
+
+    @Test
     fun `a Hebrew question inside an English line keeps its question mark at its own end (task W, A6)`() {
         // The list's status line: `Asks: ?באיזה חודש…` had the mark on the wrong side.
         val question = "באיזה חודש אתם מתכננים לצאת?"
