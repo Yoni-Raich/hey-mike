@@ -58,7 +58,7 @@ class WorkspaceSeederTest {
             setOf(
                 "device-capabilities", "device-automation", "app-cards",
                 "user-preferences", "quick-actions", "workflows", "automations", "browser",
-                "files-across-devices", "media-output-check", "connected-apps", "agent-ui",
+                "files-across-devices", "media-output-check", "connected-apps", "agent-ui", "jev",
             ),
             shippedSkills,
         )

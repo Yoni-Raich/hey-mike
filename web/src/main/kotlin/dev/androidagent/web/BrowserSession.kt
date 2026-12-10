@@ -660,7 +660,7 @@ class BrowserSession(
         }
     }
 
-    // --- quiz pilot ------------------------------------------------------------
+    // --- Jev page loop ------------------------------------------------------------
 
     private val pilotScript: String by lazy {
         checkNotNull(BrowserSession::class.java.getResourceAsStream("quiz_pilot.js")) {
@@ -668,14 +668,14 @@ class BrowserSession(
         }.use { it.readBytes().toString(Charsets.UTF_8) }
     }
 
-    /** Ask the user once before [QuizPilot] starts; it never asks again while it runs. */
+    /** Ask the user once before a Jev loop starts; it never asks again while it runs. */
     internal suspend fun approvePilot(question: String): Boolean = confirm(question)
 
     /**
-     * Run one of the pilot's own calls (`__mikePilot.<call>`) in the page,
-     * installing the pilot first. Only [QuizPilot] calls this, with its own
-     * fixed script, so it skips the approval a model's eval needs: the user
-     * approved the pilot as a whole when it started.
+     * Run one of the watcher's own calls (`__mikePilot.<call>`) in the page,
+     * installing the watcher first. Only [JevBrowserSurface] calls this, so it
+     * skips the approval a model's eval needs: the user approved the loop as a
+     * whole when it started, and that approval names any page script it runs.
      */
     internal suspend fun pilotCall(call: String, timeoutMs: Long): JsonElement? = lock.withLock {
         val result = cdp.call(
@@ -701,7 +701,7 @@ class BrowserSession(
         tap(x, y)
     }
 
-    /** The page's address now, to stop the pilot when the page leaves. */
+    /** The page's address now, to stop a Jev loop when the page leaves. */
     internal suspend fun pilotLocation(): String = lock.withLock { location().first }
 
     /** A PNG of what the page shows now, as base64, or null when the browser cannot capture it. */

@@ -1,5 +1,28 @@
 # Progress
 
+### Jev as a generic tool: ask and loops Mike configures — 2026-12-11
+
+- New tool `jev`. `mode=ask` sends one request of typed judgments (choice,
+  noul, score). `mode=run` runs a `JevLoop` from a spec Mike writes per task:
+  watch, ask, rules, minConfidence, delay and limits. It works on any app
+  through accessibility (`JevScreenSurface`) or on the internal browser page
+  (`JevBrowserSurface`). `browser(operation=pilot)` is now the quiz preset of
+  the same loop. Taught in the new bundled `jev` skill. Design in
+  `docs/ARCHITECTURE.md`.
+- `:core:test :web:testDebugUnitTest :workspace:testDebugUnitTest
+  :app:assembleDevDebug :app:lintDevDebug` passed: 1189 tests, 0 failures,
+  including 19 new Jev tests (spec rejection, rules, confidence gate, delay
+  cancelled on change, sig re-check before acting, Stop, auth error, gateway
+  approval, denial, browser forwarding and key handling). `git diff --check`
+  is clean. The APK reports `dev.androidagent.app.dev` 1246.
+- Not tested yet:
+  - No loop has run on a phone, in an app or in the browser.
+  - The app has not made a real TypeSafe call. The earlier PC check, 14/14
+    quiz questions at about 340 ms, used the old pilot.
+  - The `jev` approval card, Stop during a loop and the on-page badge have
+    not been seen on a device.
+  - Typing with `{choice}` in a real app is not checked.
+
 ### Live cards in the chat (mike-card) — 2026-12-05
 
 - A fenced `mike-card` JSON block in an assistant reply is drawn inside the

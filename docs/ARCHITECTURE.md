@@ -4244,3 +4244,35 @@ block stays as the fallback for an engine that cannot.
 - **Storage.** The level is stored HMAC-signed with an Android Keystore key,
   to detect edits to the stored file; same-UID access to the signing key has not been security-tested.
 - **Default.** The last pick is the default for the next chat the user starts.
+
+
+## Jev as a tool: typed judgments and loops Mike configures — 2026-12-11
+
+- **Why.** A model turn takes seconds. Jev (TypeSafe System One) answers a
+  typed question (choice, noul, score) in a few hundred ms. A screen that
+  changes faster than a turn, or a judgment that repeats many times, goes to
+  Jev; Mike stays the planner.
+- **One tool, two modes.** `jev(mode=ask)` is one request of up to 32
+  questions inside a turn. `jev(mode=run)` runs a `JevLoop` from a spec Mike
+  writes per task: `watch` (what to read), `ask` (1-8 questions; a choice with
+  criteria `"candidates"` is asked over the elements on screen), `rules` (first
+  match; tap_choice, tap, type, key, note, stop), `minConfidence`, `delay`
+  (random min-max plus extra for low confidence, cancelled when the screen
+  changes) and limits (`durationMs` up to 540 s, under Claude Code's 600 s tool
+  ceiling; `maxActions`; `maxRounds`). The spec is validated whole before
+  anything runs. Not `workflow_runner`: that runs fixed steps, this reacts to
+  each new screen.
+- **Surfaces.** `JevLoop` (core, JVM) owns timing and policy over a
+  `JevSurface`. `JevScreenSurface` reads any app through `read_ui` and acts
+  through `tap_node`, `set_text`, `type_text` and `key` on the per-chat
+  composite, so their guards still hold (a Send tap still asks).
+  `JevBrowserSurface` reads the internal browser's page with
+  `quiz_pilot.js` and taps natively. `browser(operation=pilot)` is the quiz
+  preset of the same loop.
+- **Safety.** One approval per run, its text generated from the spec (app,
+  minutes, actions, delay, that text goes to TypeSafe, a page script if any).
+  Stop is checked every round and in every wait. The first action of a round
+  re-checks that the screen still matches what Jev judged. Leaving the app for
+  3 s or the page's host ends the loop. The key is read from `typesafe.key`
+  (chat folder or app files) and never appears in arguments, results or logs.
+- **Taught** in the bundled `jev` skill.

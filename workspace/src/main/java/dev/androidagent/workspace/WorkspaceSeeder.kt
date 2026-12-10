@@ -77,6 +77,7 @@ object WorkspaceSeeder {
         "connected-apps",
         "media-output-check",
         "agent-ui",
+        "jev",
     )
 
     /** Files a skill ships beside its SKILL.md. The asset API cannot be walked cheaply, so they are named. */
