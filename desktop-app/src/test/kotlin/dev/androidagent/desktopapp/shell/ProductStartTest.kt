@@ -30,6 +30,7 @@ import dev.androidagent.desktopapp.node.FakeClaudeHost
 import dev.androidagent.desktopapp.node.FakeRuntimeHost
 import dev.androidagent.desktopapp.node.FakeSecretBox
 import dev.androidagent.desktopapp.tray.FakeTrayPort
+import dev.androidagent.node.Consent
 import dev.androidagent.node.NodePhase
 import dev.androidagent.node.NodeState
 import dev.androidagent.node.local.NodeUpdater
@@ -45,6 +46,8 @@ import org.junit.Test
 import java.io.File
 import java.io.IOException
 import java.util.Collections
+import java.util.logging.Handler
+import java.util.logging.LogRecord
 
 class ProductStartTest {
     private val root = TestRoots.make()
@@ -233,5 +236,56 @@ class ProductStartTest {
         val deps = deps(onWindow = { session -> control = session.env.control })
         assertEquals(0, ProductApp.start(LaunchArgs(root = root), deps))
         assertTrue(control is ProductControl)
+    }
+
+    @Test
+    fun `a background start whose node failed shows the window, once`() {
+        var shownBefore: Boolean? = null
+        var shownAfter: Boolean? = null
+        var shownAgain: Boolean? = null
+        val code = ProductApp.start(
+            LaunchArgs(background = true, root = root),
+            deps(onWindow = { session ->
+                shownBefore = session.shell.shown
+                val failed = NodeState(phase = NodePhase.FAILED, problem = "Mike could not read or write its folder.")
+                session.onState(failed)
+                shownAfter = session.shell.shown
+                // The user hides it again: a repeated state does not bring it back.
+                session.shell.hide()
+                session.onState(failed)
+                shownAgain = session.shell.shown
+            }),
+        )
+        assertEquals(0, code)
+        assertEquals(false, shownBefore)
+        assertEquals(true, shownAfter)
+        assertEquals(false, shownAgain)
+    }
+
+    @Test
+    fun `one log line says the node is ready with its phase and the number of chats, and nothing private`() {
+        val lines = Collections.synchronizedList(mutableListOf<String>())
+        val handler = object : Handler() {
+            override fun publish(record: LogRecord) {
+                lines += record.message.orEmpty()
+            }
+            override fun flush() {}
+            override fun close() {}
+        }
+        val logger = MikeLog.logger("mike.session")
+        logger.addHandler(handler)
+        try {
+            ProductApp.start(
+                LaunchArgs(root = root),
+                deps(onWindow = { session ->
+                    val ready = NodeState(phase = NodePhase.READY, consent = Consent(accepted = true))
+                    session.onState(ready)
+                    session.onState(ready)
+                }),
+            )
+        } finally {
+            logger.removeHandler(handler)
+        }
+        assertEquals(lines.toString(), listOf("The node is ready: phase READY, 0 chats, consent true"), lines.filter { it.startsWith("The node is ready") })
     }
 }

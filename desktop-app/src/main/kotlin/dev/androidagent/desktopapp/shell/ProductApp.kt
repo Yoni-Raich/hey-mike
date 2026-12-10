@@ -374,6 +374,8 @@ class ProductSession internal constructor(
     private var tray: TrayBinding? = null
     private var attention: AttentionDriver? = null
     private var tasks: StartupTasks? = null
+    private var failureShown = false
+    private var readyLogged = false
 
     /**
      * Starts the real node: the updater, `DesktopNode.start`, then the node is shown; a failure shows the failed
@@ -447,7 +449,17 @@ class ProductSession internal constructor(
     /** One node state, on the UI thread. */
     internal fun onState(state: NodeState) {
         tasks?.onState(state)
+        if (state.phase == NodePhase.FAILED && !failureShown) {
+            // A start with Windows has no window and no tray yet: show the window once, or the failure is only in the log.
+            failureShown = true
+            log.warning("The node failed to start; the window is shown")
+            shell.bringToFront()
+        }
         if (state.phase != NodePhase.READY) return
+        if (!readyLogged) {
+            readyLogged = true
+            log.info("The node is ready: phase ${state.phase}, ${state.chats.size} chats, consent ${state.consent.accepted}")
+        }
         updateGate.onState(state)
         val binding = tray ?: TrayBinding(
             parts.tray, parts.lightTaskbar, env::strings, ShellTrayActions(this), deps.extraTrayEntries, paused = ::paused,
