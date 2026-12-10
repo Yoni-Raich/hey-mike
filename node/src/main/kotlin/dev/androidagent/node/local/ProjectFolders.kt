@@ -123,6 +123,7 @@ internal object FolderSentences {
     const val IN_ENGINE_SETTINGS = "This folder is part of Codex's or Claude's own settings. Choose a folder outside them."
     const val HOLDS_ENGINE_SETTINGS =
         "This folder holds Codex's or Claude's own settings. Choose a folder that does not, for example a folder inside it."
+    const val FOLDER_GONE = "This chat's folder is not on this computer any more: choose it again, or another one."
     const val CHAT_IN_ENGINE_SETTINGS =
         "This chat's folder holds Codex's or Claude's own settings, so Mike runs nothing there. Start a new chat in another folder."
 }

@@ -477,6 +477,26 @@ class ChatIntentsTest {
         assertNull(moved.composer.blocked)
     }
 
+    /**
+     * M5 of the review: a turn that starts later (here a waiting turn the queue starts) checks the
+     * folder again: the run does not reach the engine, says why, and the chat shows the folder missing.
+     */
+    @Test
+    fun `a waiting turn whose folder went meanwhile fails with the sentence and opens no thread`() = runTest {
+        val h = harness()
+        h.quiet()
+        val project = folder("ילך בקרוב")
+        val chatId = h.newChat(folder = project.path)
+        val opened = h.codex.opened.size
+        assertTrue(project.delete())
+        h.node.core.queue.enqueue(QueuedTurn("later", chatId, "Go on"))
+        h.quiet()
+        assertEquals("No thread was opened in a folder that is gone", opened, h.codex.opened.size)
+        val chat = h.chat(chatId)
+        assertEquals(FolderSentences.FOLDER_GONE, chat.run.failure)
+        assertTrue(chat.summary!!.folder!!.missing)
+    }
+
     @Test
     fun `a blank title is INVALID and a rename shows at once`() = runTest {
         val h = harness()

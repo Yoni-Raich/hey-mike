@@ -73,6 +73,12 @@ import java.util.concurrent.ConcurrentHashMap
  */
 internal class NodeEngineRouter(
     private val engines: Map<EngineKind, AgentEngine>,
+    /**
+     * Called before a chat's session is opened, for every run however it started (a message, a
+     * waiting turn, a helper's wake, a limit's continue) and for a level change: it throws, with a
+     * sentence for the user, when the chat may not run now (its folder is gone or holds an engine's settings).
+     */
+    private val beforeOpen: (chatId: String) -> Unit = {},
     /** The chats of the store, read to find the engine of a thread not opened since start-up. */
     private val sessions: () -> List<ChatSession> = { emptyList() },
 ) : AgentEngine {
@@ -130,8 +136,10 @@ internal class NodeEngineRouter(
         return engine(kind).openSession(workspace, threadId, model, tools).also { opened(it, kind, model) }
     }
 
-    override suspend fun openSession(chat: ChatContext, workspace: File, threadId: String?, model: String?, tools: List<ToolDefinition>): String =
-        engine(chat.kind).openSession(chat, workspace, threadId, model, tools).also { opened(it, chat.kind, model) }
+    override suspend fun openSession(chat: ChatContext, workspace: File, threadId: String?, model: String?, tools: List<ToolDefinition>): String {
+        beforeOpen(chat.sessionId)
+        return engine(chat.kind).openSession(chat, workspace, threadId, model, tools).also { opened(it, chat.kind, model) }
+    }
 
     private class OpenedWith(val model: String?)
 

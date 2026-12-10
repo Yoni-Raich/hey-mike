@@ -184,6 +184,15 @@ internal class ChatIntents(private val core: NodeCore) {
         return missing
     }
 
+    /**
+     * Before a run of [chatId] reaches its engine, however it started: its project folder is read
+     * again, and a folder that is gone, or holds an engine's settings, stops it with the sentence.
+     */
+    fun checkBeforeRun(chatId: String) {
+        check(!refreshFolder(chatId)) { FolderSentences.FOLDER_GONE }
+        folderRefusal(chatId)?.let { throw IllegalStateException(it) }
+    }
+
     /** Text the node itself puts in the composer (a refused message given back): the draft's version goes up. */
     fun setDraftByNode(chatId: String, text: String) = draftBook.setByNode(chatId, text)
 
