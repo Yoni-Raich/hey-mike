@@ -82,6 +82,19 @@ class RunViewsTest {
         assertNull(runViewOf(idle.copy(run = live(RunPhase.THINKING), limit = limitStop()), "Codex reached its usage limit.").failure)
     }
 
+    /** M6 of the review: an engine's raw failure names no path of the computer, whatever the engine said. */
+    @Test
+    fun `a failure and an ended run's status name no path of the computer`() {
+        val raw = failed("Cannot run program \"C:\\Users\\someone\\AppData\\claude.exe\" (in directory \"\\\\server\\share\\פרויקט\"): error=2")
+        val view = runViewOf(idle.copy(outcome = raw), null)
+        assertEquals("Cannot run program \"a file on this computer\" (in directory \"a file on this computer\"): error=2", view.failure)
+        assertFalse(view.status, view.status.contains("someone") || view.status.contains("server"))
+        val unix = failed("ENOENT: no such file, open '/home/someone/.config/x.json'. Try again.")
+        assertEquals("ENOENT: no such file, open 'a file on this computer'.", runViewOf(idle.copy(outcome = unix), null).failure)
+        // A web address is not a path.
+        assertEquals("Could not reach https://api.example.com/v1/chat.", runViewOf(idle.copy(outcome = failed("Could not reach https://api.example.com/v1/chat.")), null).failure)
+    }
+
     @Test
     fun `startedAt is the run's`() {
         val view = runViewOf(idle.copy(run = live(RunPhase.TOOL, startedAt = 4_242, tool = "shell")), null)
