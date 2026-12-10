@@ -34,6 +34,8 @@ import java.nio.channels.FileChannel
 import java.nio.channels.FileLock
 import java.nio.channels.OverlappingFileLockException
 import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.FileSystemException
+import java.nio.file.Path
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
@@ -258,20 +260,43 @@ class SingleInstance(
 
 /**
  * Writes [text] in UTF-8 to a temporary file next to [file], then moves it over [file]; a reader sees the old
- * text or the new, never a part. The temporary file is removed when anything fails.
+ * text or the new, never a part. The temporary file is removed when anything fails. Windows refuses the move for a
+ * few milliseconds while another process has the old file open, so a refused move is tried again up to [MOVE_TRIES]
+ * times, [MOVE_PAUSE_MILLIS] apart ([move] and [pause] are parameters for tests).
  */
-internal fun writeFileAtomically(file: File, text: String) {
+internal fun writeFileAtomically(
+    file: File,
+    text: String,
+    move: (Path, Path) -> Unit = ::moveOver,
+    pause: (Long) -> Unit = { Thread.sleep(it) },
+) {
     val dir = file.absoluteFile.parentFile
     if (!dir.isDirectory && !dir.mkdirs() && !dir.isDirectory) throw IOException("Could not make the folder")
     val temp = File.createTempFile("${file.name}.", ".tmp", dir)
     try {
         temp.writeText(text, Charsets.UTF_8)
-        try {
-            Files.move(temp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-        } catch (_: AtomicMoveNotSupportedException) {
-            Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        var tries = 0
+        while (true) {
+            try {
+                move(temp.toPath(), file.toPath())
+                break
+            } catch (e: FileSystemException) {
+                if (++tries >= MOVE_TRIES) throw e
+                pause(MOVE_PAUSE_MILLIS)
+            }
         }
     } finally {
         if (temp.exists()) temp.delete()
+    }
+}
+
+private const val MOVE_TRIES = 5
+private const val MOVE_PAUSE_MILLIS = 20L
+
+private fun moveOver(from: Path, to: Path) {
+    try {
+        Files.move(from, to, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+    } catch (_: AtomicMoveNotSupportedException) {
+        Files.move(from, to, StandardCopyOption.REPLACE_EXISTING)
     }
 }
