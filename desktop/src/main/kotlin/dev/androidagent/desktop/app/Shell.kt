@@ -288,7 +288,7 @@ private fun ChatArea(
                 }
             }
         }
-        ToastStack(ui.toasts, onAction = { ui.toasts.remove(it) }, Modifier.matchParentSize(), onExpire = { ui.toasts.remove(it) })
+        ToastStack(ui.toasts, onAction = { it.onAction?.invoke(); ui.toasts.remove(it) }, Modifier.matchParentSize(), onExpire = { ui.toasts.remove(it) })
     }
 }
 

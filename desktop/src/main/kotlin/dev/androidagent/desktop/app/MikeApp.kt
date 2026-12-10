@@ -76,10 +76,12 @@ fun MikeApp(client: NodeClient, ui: AppState, env: AppEnvironment, mode: ThemeMo
         env.themeMode(ui.prefs)
     }
     val reducedMotion by env.look.reducedMotion.collectAsState()
+    // The system's text size (Windows' "Text size") scales the text only, on top of the app's zoom.
+    val textScale by env.look.textScale.collectAsState()
     // Measured outside the zoomed theme, in pixels; the shell turns it into its own dp.
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val windowWidthPx = constraints.maxWidth
-        MikeTheme(shownMode, shownLanguage, scale = ui.prefs.zoom, reducedMotion = reducedMotion) {
+        MikeTheme(shownMode, shownLanguage, scale = ui.prefs.zoom, reducedMotion = reducedMotion, textScale = textScale) {
             OverlayHost {
                 val router = remember(client, ui, env) { KeyRouter(client, ui, env) }
                 val regions = remember(router) { RegionFocus().also { router.regions = it } }
@@ -109,7 +111,7 @@ fun MikeApp(client: NodeClient, ui: AppState, env: AppEnvironment, mode: ThemeMo
                         // In the shell the toasts sit over the chat area; in every other screen and node phase over the window (A12).
                         val inShell = node.phase == NodePhase.READY && node.consent.accepted && screen == Screen.Main
                         if (!inShell) {
-                            ToastStack(ui.toasts, onAction = { ui.toasts.remove(it) }, Modifier.matchParentSize(), onExpire = { ui.toasts.remove(it) })
+                            ToastStack(ui.toasts, onAction = { it.onAction?.invoke(); ui.toasts.remove(it) }, Modifier.matchParentSize(), onExpire = { ui.toasts.remove(it) })
                         }
                     }
                 }

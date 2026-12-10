@@ -22,6 +22,10 @@
 package dev.androidagent.desktop.settings
 
 import dev.androidagent.desktop.app.Command
+import dev.androidagent.desktop.firstrun.FirstRunStringsEn
+import dev.androidagent.desktop.firstrun.FirstRunStringsHe
+import dev.androidagent.desktop.messages.MessagesStringsEn
+import dev.androidagent.desktop.messages.MessagesStringsHe
 import dev.androidagent.desktop.text.Bidi
 
 /**
@@ -44,6 +48,7 @@ interface SettingsStrings {
     val devices: String
     val privacy: String
     val about: String
+    val advanced: String
 
     // General.
     val language: String
@@ -231,6 +236,23 @@ interface SettingsStrings {
     fun noticesNote(file: String): String
     val fonts: String
     val libraries: String
+
+    // Engines: Claude's sign-in in a terminal (plan 2E), first run's words.
+    val openTerminalToSignIn: String
+    val finishInTerminal: String
+    val terminalFailed: String
+
+    // Advanced (plan 2E).
+    val logsTitle: String
+    val openFolder: String
+    val diagnosticsTitle: String
+    val diagnosticsNote: String
+    val makeDiagnostics: String
+    fun diagnosticsSaved(path: String): String
+    val diagnosticsFailed: String
+    val showInFolder: String
+    val firstRunSteps: String
+    val showAgain: String
 }
 
 /** The name of [command] in [this] language. */
@@ -248,6 +270,7 @@ object SettingsStringsEn : SettingsStrings {
     override val devices = "Devices"
     override val privacy = "Privacy"
     override val about = "About and updates"
+    override val advanced = "Advanced"
 
     override val language = "Language"
     override val languageNote = "The whole window mirrors for Hebrew. Messages always follow their own text."
@@ -432,6 +455,21 @@ object SettingsStringsEn : SettingsStrings {
     override fun noticesNote(file: String) = "The full texts are in $file."
     override val fonts = "Fonts"
     override val libraries = "Libraries"
+
+    override val openTerminalToSignIn get() = FirstRunStringsEn.openTerminalToSignIn
+    override val finishInTerminal get() = FirstRunStringsEn.finishInTerminal
+    override val terminalFailed get() = FirstRunStringsEn.terminalFailed
+
+    override val logsTitle = "Logs"
+    override val openFolder = "Open folder"
+    override val diagnosticsTitle = "Diagnostics file"
+    override val diagnosticsNote = "A file with Mike's logs and versions, for a bug report. It holds no chat text and no sign-in details."
+    override val makeDiagnostics = "Make the file"
+    override fun diagnosticsSaved(path: String) = "Saved: ${Bidi.ltr(path, rtl = false)}"
+    override val diagnosticsFailed = "Mike could not make the file."
+    override val showInFolder get() = MessagesStringsEn.showInFolder
+    override val firstRunSteps = "First-run steps"
+    override val showAgain = "Show again"
 }
 
 object SettingsStringsHe : SettingsStrings {
@@ -450,6 +488,7 @@ object SettingsStringsHe : SettingsStrings {
     override val devices = "מכשירים"
     override val privacy = "פרטיות"
     override val about = "אודות ועדכונים"
+    override val advanced = "מתקדם"
 
     override val language = "שפה"
     override val languageNote = "בעברית כל החלון מתהפך. הודעות תמיד הולכות לפי הטקסט שלהן."
@@ -634,6 +673,21 @@ object SettingsStringsHe : SettingsStrings {
     override fun noticesNote(file: String) = "הנוסח המלא נמצא ב־${ltr(file)}."
     override val fonts = "גופנים"
     override val libraries = "ספריות"
+
+    override val openTerminalToSignIn get() = FirstRunStringsHe.openTerminalToSignIn
+    override val finishInTerminal get() = FirstRunStringsHe.finishInTerminal
+    override val terminalFailed get() = FirstRunStringsHe.terminalFailed
+
+    override val logsTitle = "יומנים"
+    override val openFolder = "פתיחת התיקייה"
+    override val diagnosticsTitle = "קובץ אבחון"
+    override val diagnosticsNote = "קובץ עם היומנים והגרסאות של Mike, לדיווח על תקלה. אין בו תוכן צ'אטים ולא פרטי התחברות."
+    override val makeDiagnostics = "יצירת הקובץ"
+    override fun diagnosticsSaved(path: String) = "נשמר: ${ltr(path)}"
+    override val diagnosticsFailed = "\u200FMike לא הצליח ליצור את הקובץ."
+    override val showInFolder get() = MessagesStringsHe.showInFolder
+    override val firstRunSteps = "שלבי הפתיחה"
+    override val showAgain = "הצגה מחדש"
 }
 
 private fun englishName(command: Command): String = when (command) {

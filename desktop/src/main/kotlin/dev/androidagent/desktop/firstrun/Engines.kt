@@ -50,6 +50,10 @@ import androidx.compose.ui.text.input.TextFieldValue
 import dev.androidagent.desktop.app.AppActions
 import dev.androidagent.desktop.app.AppState
 import dev.androidagent.desktop.app.NodeClient
+import dev.androidagent.desktop.app.TerminalPlace
+import dev.androidagent.desktop.app.rememberTerminalSignIn
+import dev.androidagent.desktop.app.terminalOffered
+import dev.androidagent.desktop.app.terminalSignIn
 import dev.androidagent.desktop.components.MikeTextField
 import dev.androidagent.desktop.components.PrimaryButton
 import dev.androidagent.desktop.components.QuietButton
@@ -150,7 +154,7 @@ private fun EngineCard(
         }
         when (kind) {
             Engine.CODEX -> CodexBody(engine, strings, env, ui, client, send)
-            else -> ClaudeBody(engine, strings, env, send)
+            else -> ClaudeBody(engine, strings, env, ui, client, send)
         }
     }
 }
@@ -406,11 +410,13 @@ private fun SignedInLine(engine: EngineState, signIn: SignIn.SignedIn, strings: 
 
 /**
  * Claude: not installed (`Open install page`, `Check again`); found and signed out (`Sign in
- * inside Claude Code, then check again.`); signed in; a failure or a state not known (one line
- * and `Check again`). Its buttons come from [claudeActions].
+ * inside Claude Code, then check again.`, and `Open a terminal to sign in` when the product can
+ * open one); signed in; a failure or a state not known (one line and `Check again`). Its buttons
+ * come from [claudeActions]. After `Open a terminal to sign in`, the wait (`Finish the sign-in in
+ * the terminal…`) or the failure shows under the buttons; the wait ends when the card leaves.
  */
 @Composable
-private fun ClaudeBody(engine: EngineState, strings: MikeStrings, env: AppEnvironment, send: (Intent) -> Unit) {
+private fun ClaudeBody(engine: EngineState, strings: MikeStrings, env: AppEnvironment, ui: AppState, client: NodeClient, send: (Intent) -> Unit) {
     val colors = LocalMikeColors.current
     val s = strings.firstRun
     val kind = engine.kind
@@ -431,14 +437,27 @@ private fun ClaudeBody(engine: EngineState, strings: MikeStrings, env: AppEnviro
             SignIn.Unknown, SignIn.Unrecognized -> Caption(s.unknownSignIn, FirstRunTags.neutral(kind), colors.text2, top)
         }
     }
-    CardActions(claudeActions(engine, strings, env, send))
+    val terminal = ui.terminalSignIn(TerminalPlace.FIRST_RUN)
+    val openTerminal = rememberTerminalSignIn(ui, TerminalPlace.FIRST_RUN, client, env, kind)
+    val offered = terminalOffered(engine, env)
+    CardActions(claudeActions(engine, strings, env, send, if (offered) openTerminal else null, terminal.opening))
+    if (terminal.waiting) Caption(s.finishInTerminal, FirstRunTags.terminalWaiting(kind), colors.text2, Modifier.padding(top = MikeDimens.space8))
+    if (terminal.failed) Caption(s.terminalFailed, FirstRunTags.terminalFailed(kind), colors.failed, Modifier.padding(top = MikeDimens.space8))
 }
 
 /**
- * The buttons of Claude's card, in order. Plan 2E adds `Open a terminal to sign in` here, for a
- * Claude that is found and signed out.
+ * The buttons of Claude's card, in order. For a Claude that is found and signed out,
+ * [openTerminal] (given only when the product can open a terminal) is the primary `Open a
+ * terminal to sign in`, before `Check again`; it is disabled while [opening].
  */
-internal fun claudeActions(engine: EngineState, strings: MikeStrings, env: AppEnvironment, send: (Intent) -> Unit): List<CardAction> {
+internal fun claudeActions(
+    engine: EngineState,
+    strings: MikeStrings,
+    env: AppEnvironment,
+    send: (Intent) -> Unit,
+    openTerminal: (() -> Unit)? = null,
+    opening: Boolean = false,
+): List<CardAction> {
     val kind = engine.kind
     val check = checkAgain(kind, strings, env, send)
     return when (engine.runtime.stage) {
@@ -446,7 +465,14 @@ internal fun claudeActions(engine: EngineState, strings: MikeStrings, env: AppEn
             CardAction(strings.firstRun.openInstallPage, FirstRunTags.openInstallPage(kind), { env.platform.openLink(CLAUDE_INSTALL_PAGE) }, MikeIcons.openExternal),
             check,
         )
-        RuntimeStage.READY, RuntimeStage.RUNNING -> if (engine.signIn is SignIn.SignedIn) emptyList() else listOf(check)
+        RuntimeStage.READY, RuntimeStage.RUNNING -> when {
+            engine.signIn is SignIn.SignedIn -> emptyList()
+            openTerminal != null && engine.signIn == SignIn.SignedOut -> listOf(
+                CardAction(strings.firstRun.openTerminalToSignIn, FirstRunTags.openTerminal(kind), openTerminal, MikeIcons.terminal, ActionKind.PRIMARY, enabled = !opening),
+                check,
+            )
+            else -> listOf(check)
+        }
         RuntimeStage.PREPARING, RuntimeStage.ERROR, RuntimeStage.UNKNOWN -> listOf(check)
     }
 }

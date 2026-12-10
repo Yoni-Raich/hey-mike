@@ -25,6 +25,8 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import dev.androidagent.desktop.app.Screen
+import dev.androidagent.desktop.app.TerminalPlace
+import dev.androidagent.desktop.app.terminalSignIn
 import dev.androidagent.desktop.firstrun.FirstPlace
 import dev.androidagent.desktop.firstrun.FirstRunStep
 import dev.androidagent.desktop.firstrun.firstRunScreen
@@ -32,6 +34,7 @@ import dev.androidagent.desktop.gallery.CaseList
 import dev.androidagent.desktop.gallery.Frame
 import dev.androidagent.desktop.gallery.ScreenCase
 import dev.androidagent.desktop.testing.Arranged
+import dev.androidagent.desktop.testing.RecordingAppControl
 import dev.androidagent.desktop.testing.appCase
 import dev.androidagent.node.Consent
 import dev.androidagent.node.Engine
@@ -163,6 +166,29 @@ object FirstRunCases : CaseList {
                 "'Continue' enabled",
             ),
         ) { it.with(Engine.CODEX, ready, SignIn.SignedIn("personal")).with(Engine.CLAUDE, ready, SignIn.SignedOut) },
+        appCase(
+            "firstrun/claude-terminal", listOf("F08"),
+            listOf(
+                "Plan 2E: Claude found and signed out, and the product can open a terminal: 'Sign in inside Claude Code, then check again.',",
+                "then a primary 'Open a terminal to sign in' with the terminal icon, and 'Check again' beside it; nothing under the buttons",
+            ),
+            node = SampleNodes::firstRun, frame = mockup,
+            control = { RecordingAppControl(terminalEngines = setOf(Engine.CLAUDE)) },
+            arrange = { at(FirstRunStep.ENGINES) { it.with(Engine.CLAUDE, ready, SignIn.SignedOut) } },
+        ),
+        appCase(
+            "firstrun/claude-terminal-waiting", listOf("F08"),
+            listOf(
+                "After the click: the same buttons, and under them 'Finish the sign-in in the terminal. Mike checks every few seconds.' in text-2",
+                "Hebrew: the sentence reads right to left, Mike in it left to right",
+            ),
+            node = SampleNodes::firstRun, frame = mockup,
+            control = { RecordingAppControl(terminalEngines = setOf(Engine.CLAUDE)) },
+            arrange = {
+                at(FirstRunStep.ENGINES) { it.with(Engine.CLAUDE, ready, SignIn.SignedOut) }
+                ui.terminalSignIn(TerminalPlace.FIRST_RUN).waiting = true
+            },
+        ),
         engines(
             "engines-failed", listOf("F09"),
             listOf(

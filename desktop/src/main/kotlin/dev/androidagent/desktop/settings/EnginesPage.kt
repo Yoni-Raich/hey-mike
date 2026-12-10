@@ -42,6 +42,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
+import dev.androidagent.desktop.app.TerminalPlace
+import dev.androidagent.desktop.app.rememberTerminalSignIn
+import dev.androidagent.desktop.app.terminalOffered
+import dev.androidagent.desktop.app.terminalSignIn
 import dev.androidagent.desktop.components.Label
 import dev.androidagent.desktop.components.PrimaryButton
 import dev.androidagent.desktop.components.QuietButton
@@ -127,6 +131,10 @@ private fun EngineCard(ctx: SettingsContext, engine: EngineState) {
     val kind = engine.kind
     val control = SettingsTags.engineCard(kind)
     val enabled = !engine.busy
+    // Claude found and signed out: the product's terminal is the way in (plan 2E), in place of Sign in.
+    val terminal = if (kind == Engine.CLAUDE) ctx.ui.terminalSignIn(TerminalPlace.SETTINGS) else null
+    val openTerminal = if (kind == Engine.CLAUDE) rememberTerminalSignIn(ctx.ui, TerminalPlace.SETTINGS, ctx.client, ctx.env, kind) else null
+    val offered = terminalOffered(engine, ctx.env)
     SettingCard(Modifier.testTag(control)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8)) {
             Icon(if (kind == Engine.CODEX) MikeIcons.thought else MikeIcons.terminal, contentDescription = null, tint = colors.text, modifier = Modifier.size(MikeDimens.iconButton))
@@ -138,7 +146,7 @@ private fun EngineCard(ctx: SettingsContext, engine: EngineState) {
         Label(line, MikeType.caption, if (error) colors.failed else colors.text3, Modifier.testTag(SettingsTags.engineVersion(kind)), maxLines = 3)
         if (engine.runtime.stage == RuntimeStage.PREPARING) Meter(engine.runtime.progress ?: 0f, colors.accent)
 
-        SignInLine(ctx, engine)
+        SignInLine(ctx, engine, offerSignIn = !offered)
 
         if (kind == Engine.CODEX) Accounts(ctx, enabled)
 
@@ -159,18 +167,26 @@ private fun EngineCard(ctx: SettingsContext, engine: EngineState) {
                     }
                 RuntimeStage.PREPARING, RuntimeStage.UNKNOWN -> Unit
             }
+            if (offered && openTerminal != null && terminal != null) {
+                PrimaryButton(s.openTerminalToSignIn, openTerminal, Modifier.testTag(SettingsTags.openTerminal(kind)), enabled = enabled && !terminal.opening, icon = MikeIcons.terminal, small = true)
+            }
             if (kind == Engine.CLAUDE && engine.runtime.stage != RuntimeStage.UNKNOWN) {
                 QuietButton(strings.core.checkAgain, { ctx.send(control, RefreshAccount(ctx.id(), kind)) }, Modifier.testTag(SettingsTags.checkAgain(kind)), enabled = enabled, icon = MikeIcons.refresh, small = true)
             }
         }
+        if (terminal?.waiting == true) Label(s.finishInTerminal, MikeType.caption, colors.text2, Modifier.testTag(SettingsTags.terminalWaiting(kind)), maxLines = 3)
+        if (terminal?.failed == true) Label(s.terminalFailed, MikeType.caption, colors.failed, Modifier.testTag(SettingsTags.terminalFailed(kind)), maxLines = 3)
         Text(if (kind == Engine.CODEX) s.codexNote else s.claudeNote, style = MikeType.caption, color = colors.text3)
         RefusalLine(ctx, control)
     }
 }
 
-/** The sign-in of [engine] and its one action: Sign in, Sign out (asks first) or Cancel. Unknown kinds offer nothing. */
+/**
+ * The sign-in of [engine] and its one action: Sign in, Sign out (asks first) or Cancel. Unknown
+ * kinds offer nothing; no Sign in when not [offerSignIn] (the card offers a terminal instead).
+ */
 @Composable
-private fun SignInLine(ctx: SettingsContext, engine: EngineState) {
+private fun SignInLine(ctx: SettingsContext, engine: EngineState, offerSignIn: Boolean = true) {
     val colors = LocalMikeColors.current
     val strings = LocalStrings.current
     val s = strings.settings
@@ -196,8 +212,9 @@ private fun SignInLine(ctx: SettingsContext, engine: EngineState) {
         when (engine.signIn) {
             is SignIn.SignedIn ->
                 SecondaryButton(s.signOut, { ctx.confirm(SettingsConfirm.SignOutEngine(kind)) }, Modifier.testTag(SettingsTags.signOut(kind)), enabled = enabled, small = true)
-            SignIn.SignedOut, is SignIn.Failed ->
+            SignIn.SignedOut, is SignIn.Failed -> if (offerSignIn) {
                 PrimaryButton(strings.core.signIn, { ctx.send(control, StartSignIn(ctx.id(), kind)) }, Modifier.testTag(SettingsTags.signIn(kind)), enabled = enabled, small = true)
+            }
             is SignIn.InProgress ->
                 QuietButton(strings.core.cancel, { ctx.send(control, CancelSignIn(ctx.id(), kind)) }, Modifier.testTag(SettingsTags.cancelSignIn(kind)), small = true)
             SignIn.Unknown, SignIn.Unrecognized -> Unit

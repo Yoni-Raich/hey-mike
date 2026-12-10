@@ -124,4 +124,16 @@ object SettingsTags {
     const val updateAction = "settings:updateAction"
     const val releaseNotes = "settings:releaseNotes"
     const val notices = "settings:notices"
+
+    // Engines: Claude's sign-in in a terminal (plan 2E).
+    fun openTerminal(engine: Engine): String = "settings:openTerminal:${engine.name}"
+    fun terminalWaiting(engine: Engine): String = "settings:terminalWaiting:${engine.name}"
+    fun terminalFailed(engine: Engine): String = "settings:terminalFailed:${engine.name}"
+
+    // Advanced (plan 2E).
+    const val logsPath = "settings:logsPath"
+    const val openLogs = "settings:openLogs"
+    const val makeDiagnostics = "settings:makeDiagnostics"
+    const val diagnosticsFailed = "settings:diagnosticsFailed"
+    const val showFirstRun = "settings:showFirstRun"
 }

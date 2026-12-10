@@ -62,8 +62,9 @@ val MikeScales = 0.8f..2.0f
 
 /**
  * The whole look of Mike: colours of [mode], the layout direction of [language], the density
- * times [scale] (kept to [MikeScales]), and a Material 3 theme filled from the tokens so a stock
- * Material component inside takes the design's colours and Heebo.
+ * times [scale] (kept to [MikeScales]), the font scale times [textScale] (the system's text size,
+ * so only text grows), and a Material 3 theme filled from the tokens so a stock Material
+ * component inside takes the design's colours and Heebo.
  */
 @Composable
 fun MikeTheme(
@@ -71,12 +72,13 @@ fun MikeTheme(
     language: Language,
     scale: Float = 1f,
     reducedMotion: Boolean = false,
+    textScale: Float = 1f,
     content: @Composable () -> Unit,
 ) {
     val colors = MikeColors.of(mode)
     val outer = LocalDensity.current
     val factor = scale.coerceIn(MikeScales)
-    val density = remember(outer, factor) { Density(outer.density * factor, outer.fontScale) }
+    val density = remember(outer, factor, textScale) { Density(outer.density * factor, outer.fontScale * textScale) }
     val scheme = remember(colors) { materialScheme(colors) }
     MaterialTheme(colorScheme = scheme, typography = materialTypography) {
         CompositionLocalProvider(

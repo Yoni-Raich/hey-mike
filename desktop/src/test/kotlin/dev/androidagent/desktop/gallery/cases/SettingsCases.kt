@@ -25,12 +25,15 @@ import dev.androidagent.desktop.app.Command
 import dev.androidagent.desktop.app.Screen
 import dev.androidagent.desktop.app.SettingsSection
 import dev.androidagent.desktop.app.Surface
+import dev.androidagent.desktop.app.TerminalPlace
+import dev.androidagent.desktop.app.terminalSignIn
 import dev.androidagent.desktop.gallery.CaseList
 import dev.androidagent.desktop.gallery.ScreenCase
 import dev.androidagent.desktop.settings.KeyRefusal
 import dev.androidagent.desktop.settings.SettingsConfirm
 import dev.androidagent.desktop.settings.settingsModel
 import dev.androidagent.desktop.testing.Arranged
+import dev.androidagent.desktop.testing.RecordingAppControl
 import dev.androidagent.desktop.testing.appCase
 import dev.androidagent.node.AppUpdate
 import dev.androidagent.node.Engine
@@ -283,6 +286,29 @@ object SettingsCases : CaseList {
                 "The node asked `OpenSettings(accounts)`: Settings opens on Engines and accounts (ruling 13), that page chosen in the list.",
             ),
             arrange = { ui.screen = Screen.Settings(SettingsSection.fromRequest("accounts")) },
+        ),
+        appCase(
+            "settings/claude-terminal", listOf("G03"),
+            listOf(
+                "Plan 2E: Claude found and signed out, and the product can open a terminal: `Signed out` in `needs` and no Sign in on Claude's card;",
+                "a primary `Open a terminal to sign in` with the terminal icon beside `Check again`, and under the buttons",
+                "`Finish the sign-in in the terminal. Mike checks every few seconds.` in `text-2` (the wait after a click). Codex keeps its own Sign in.",
+            ),
+            node = SampleNodes::signedOut,
+            control = { RecordingAppControl(terminalEngines = setOf(Engine.CLAUDE)) },
+            arrange = {
+                ui.terminalSignIn(TerminalPlace.SETTINGS).waiting = true
+                page(SettingsSection.ENGINES)
+            },
+        ),
+        appCase(
+            "settings/advanced", listOf("G09"),
+            frameLook + listOf(
+                "Plan 2E: Advanced, last in the page list under About. Three cards: Logs with the folder's path in mono, left to right also in Hebrew, and `Open folder`;",
+                "Diagnostics file with its note (no chat text, no sign-in details) and `Make the file`; First-run steps with `Show again`.",
+            ),
+            control = { RecordingAppControl(logsFolder = "C:\\Users\\מיכל לוי\\AppData\\Local\\HeyMike\\logs") },
+            arrange = { page(SettingsSection.ADVANCED) },
         ),
     )
 }

@@ -57,9 +57,10 @@ import kotlinx.coroutines.delay
 /**
  * One in-app toast (DESIGN §4.8): [text], and an [action] word that runs something (`Undo`
  * where the contract allows it). [id] tells two toasts with the same words apart. Both texts are
- * plain: the toast isolates each in its own direction.
+ * plain: the toast isolates each in its own direction. [onAction] is what the action runs, when
+ * the toast carries it (the window's stacks call it before they remove the toast).
  */
-class ToastModel(val id: String, val text: String, val action: String? = null)
+class ToastModel(val id: String, val text: String, val action: String? = null, val onAction: (() -> Unit)? = null)
 
 /**
  * The in-app toasts of a region (DESIGN §4.8, mockup `.toastin`): each 40 high, `raised`,

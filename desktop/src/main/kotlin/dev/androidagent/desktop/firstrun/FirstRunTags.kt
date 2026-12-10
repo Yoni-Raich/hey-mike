@@ -78,6 +78,9 @@ object FirstRunTags {
     fun note(engine: Engine) = "firstRun:note:${id(engine)}"
     fun checkAgain(engine: Engine) = "firstRun:checkAgain:${id(engine)}"
     fun openInstallPage(engine: Engine) = "firstRun:openInstallPage:${id(engine)}"
+    fun openTerminal(engine: Engine) = "firstRun:openTerminal:${id(engine)}"
+    fun terminalWaiting(engine: Engine) = "firstRun:terminalWaiting:${id(engine)}"
+    fun terminalFailed(engine: Engine) = "firstRun:terminalFailed:${id(engine)}"
     const val continueButton = "firstRun:continue"
 
     // 4 First place

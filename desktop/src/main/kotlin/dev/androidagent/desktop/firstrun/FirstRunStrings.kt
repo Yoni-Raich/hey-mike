@@ -112,6 +112,11 @@ interface FirstRunStrings {
     val keepInTray: String
     val startWithWindows: String
     val start: String
+
+    // Claude's sign-in in a terminal (plan 2E)
+    val openTerminalToSignIn: String
+    val finishInTerminal: String
+    val terminalFailed: String
 }
 
 object FirstRunStringsEn : FirstRunStrings {
@@ -182,6 +187,10 @@ object FirstRunStringsEn : FirstRunStrings {
     override val keepInTray = "Keep Mike in the tray when I close the window"
     override val startWithWindows = "Start Mike when I sign in to Windows"
     override val start = "Start"
+
+    override val openTerminalToSignIn = "Open a terminal to sign in"
+    override val finishInTerminal = "Finish the sign-in in the terminal. Mike checks every few seconds."
+    override val terminalFailed = "Mike could not open a terminal."
 }
 
 object FirstRunStringsHe : FirstRunStrings {
@@ -251,4 +260,8 @@ object FirstRunStringsHe : FirstRunStrings {
     override val keepInTray = "להשאיר את Mike במגש כשסוגרים את החלון"
     override val startWithWindows = "להפעיל את Mike בכניסה ל-Windows"
     override val start = "התחלה"
+
+    override val openTerminalToSignIn = "פתיחת מסוף להתחברות"
+    override val finishInTerminal = "יש להשלים את ההתחברות במסוף. Mike בודק כל כמה שניות."
+    override val terminalFailed = "${RLM}Mike לא הצליח לפתוח מסוף."
 }

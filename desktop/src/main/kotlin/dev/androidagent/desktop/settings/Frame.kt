@@ -150,6 +150,7 @@ internal val settingsPages: List<SettingsPageEntry> = listOf(
     SettingsPageEntry(SettingsTab.DEVICES, MikeIcons.computer, { it.devices }) { DevicesPage(it) },
     SettingsPageEntry(SettingsTab.PRIVACY, MikeIcons.privacy, { it.privacy }) { PrivacyPage(it) },
     SettingsPageEntry(SettingsTab.ABOUT, MikeIcons.info, { it.about }) { AboutPage(it) },
+    SettingsPageEntry(SettingsTab.ADVANCED, MikeIcons.advanced, { it.advanced }) { AdvancedPage(it) },
 )
 
 /**

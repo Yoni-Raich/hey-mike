@@ -32,6 +32,7 @@ import dev.androidagent.desktop.app.AppState
 import dev.androidagent.desktop.app.MikeApp
 import dev.androidagent.desktop.app.NodeClient
 import dev.androidagent.desktop.components.OverlayHost
+import dev.androidagent.desktop.env.AppControl
 import dev.androidagent.desktop.env.AppEnvironment
 import dev.androidagent.desktop.env.UiPrefs
 import dev.androidagent.desktop.gallery.Frame
@@ -70,6 +71,7 @@ fun appCase(
     look: List<String>,
     node: () -> ScriptedNode = SampleNodes::busy,
     frame: Frame = Frame.Window,
+    control: () -> AppControl = { AppControl.None },
     arrange: Arranged.() -> Unit = {},
     content: (@Composable Arranged.() -> Unit)? = null,
 ): ScreenCase = ScreenCase(id, states, look, frame) {
@@ -82,6 +84,7 @@ fun appCase(
             clock = { SampleNodes.NOW },
             look = FakeSystemLook(dark = mode == ThemeMode.DARK, reducedMotion = true, language = language),
             prefs = MemoryPrefsStore(UiPrefs(language = language)),
+            control = control(),
         )
         Arranged(made, NodeClient(made, scope, env), AppState(env.prefs.load()), env).apply(arrange)
     }
@@ -100,7 +103,7 @@ fun appCase(
  * [language] (the system's: a language picked in the app's preferences takes its place), on the node [node] makes on the test's node scope ([SampleNodes.live] unless
  * given; its time is the test's virtual time). The client runs on the UI's own scope, as in the
  * real window. The environment is [testEnvironment] with
- * [platform], [notifier], the clock at [SampleNodes.NOW] and the preferences [prefs]; the app's
+ * [platform], [notifier], [control], the clock at [SampleNodes.NOW] and the preferences [prefs]; the app's
  * state is made from them as a real start would make it. The rules of [UiTest] hold: after a
  * click, a key or a change, call `advance(0)` before asserting.
  */
@@ -111,6 +114,7 @@ fun appTest(
     heightPx: Int = 900,
     density: Float = 1f,
     prefs: UiPrefs = UiPrefs(),
+    control: AppControl = AppControl.None,
     block: AppTest.() -> Unit,
 ) = uiTest(widthPx, heightPx, density) {
     val platform = FakePlatform()
@@ -121,6 +125,7 @@ fun appTest(
         notifier = notifier,
         look = FakeSystemLook(language = language),
         prefs = MemoryPrefsStore(prefs),
+        control = control,
     )
     val made = node(scope)
     val state = AppState(env.prefs.load())

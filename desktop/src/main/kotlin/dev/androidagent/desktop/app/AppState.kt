@@ -398,9 +398,9 @@ sealed interface Screen {
     data class Settings(val page: SettingsSection = SettingsSection.GENERAL) : Screen
 }
 
-/** The pages of Settings (DESIGN §4.6, ruling 13: the ten minus Advanced). */
+/** The pages of Settings (DESIGN §4.6, ruling 13), Advanced last (plan 2E). */
 enum class SettingsSection {
-    GENERAL, CHATS, ENGINES, MEMORY, USAGE, KEYBOARD, DEVICES, PRIVACY, ABOUT;
+    GENERAL, CHATS, ENGINES, MEMORY, USAGE, KEYBOARD, DEVICES, PRIVACY, ABOUT, ADVANCED;
 
     companion object {
         /** The page a node's `OpenSettings(page)` names (ruling 13); General for any other. */
