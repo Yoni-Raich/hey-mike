@@ -206,7 +206,7 @@ internal fun FindBar(find: FindModel, messages: List<ChatMessageView>, pane: Pan
 }
 
 /** Mockup `.find`: radius 10 (the token of that radius is the attachment chip's). */
-private val FIND_RADIUS = MikeDimens.attachmentChipRadius
+private val FIND_RADIUS = MikeDimens.findBarRadius
 
 /** Mockup `.find`: the text 180 wide, plus the search icon of 16 and its gap. Not a theme token yet ("Wanted in shared code"). */
-private val FIELD_WIDTH = 204.dp
+private val FIELD_WIDTH = MikeDimens.findField

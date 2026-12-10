@@ -80,6 +80,9 @@ data class Chord(val key: Key, val ctrl: Boolean = false, val shift: Boolean = f
 
     override fun toString(): String = text
 
+    /** The form a key cap or a tooltip shows: the keys with a space between them, `Ctrl K` (task W, C2). */
+    val label: String get() = text.replace('+', ' ')
+
     companion object {
         /** The chord of a key-down [event]; null for a key up or a key with no name here. The number pad's Enter is Enter. */
         fun of(event: KeyEvent): Chord? {

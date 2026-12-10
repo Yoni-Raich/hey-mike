@@ -165,7 +165,7 @@ fun modelChipText(selection: ModelSelection, strings: ChipsStrings): String {
 }
 
 /** A key's chord as the design writes it beside a control (`Ctrl Shift P`). */
-internal fun KeyMap.shown(command: Command): String = chord(command).text.replace('+', ' ')
+internal fun KeyMap.shown(command: Command): String = chord(command).label
 
 /**
  * The row of chips under the composer (DESIGN §4.2, mockups 01 and 07): the picked skill, the

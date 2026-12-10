@@ -103,7 +103,7 @@ fun SideArea(node: NodeState, chat: ChatState?, pane: PaneModel?, client: NodeCl
                 strings.side.closeSideArea,
                 { ui.side.open = false },
                 Modifier.testTag(SideTags.close).padding(end = MikeDimens.space8),
-                key = ui.keyMap.chord(Command.TOGGLE_SIDE).text.replace('+', ' '),
+                key = ui.keyMap.chord(Command.TOGGLE_SIDE).label,
             )
         }
         val body = Modifier.weight(1f).fillMaxWidth()

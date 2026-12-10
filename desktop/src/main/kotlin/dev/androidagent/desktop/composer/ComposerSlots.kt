@@ -300,7 +300,7 @@ fun Composer(node: NodeState, chat: ChatState, pane: PaneModel, paneIndex: Int, 
         Anchored(ComposerTags.attach(paneIndex), close) {
             Menu(
                 listOf(
-                    MenuItem(strings.composer.attachFilesMenu, { close(); attach() }, key = ui.keyMap.chord(Command.ATTACH_FILES).text.replace('+', ' '), icon = MikeIcons.attach),
+                    MenuItem(strings.composer.attachFilesMenu, { close(); attach() }, key = ui.keyMap.chord(Command.ATTACH_FILES).label, icon = MikeIcons.attach),
                     MenuItem(strings.composer.pasteFromClipboard, { close(); paste() }, icon = MikeIcons.paste),
                 ),
                 close,
@@ -424,7 +424,7 @@ private fun ComposerBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(MikeDimens.space4),
             ) {
-                KeyCap(if (ctrlSends) OTHER_WITH_CTRL_SENDING else keys.chord(Command.SEND_OTHER).text.replace('+', ' '))
+                KeyCap(if (ctrlSends) OTHER_WITH_CTRL_SENDING else keys.chord(Command.SEND_OTHER).label)
                 Text(
                     if (other == Delivery.QUEUE) strings.composer.queueInstead else strings.composer.steerInstead,
                     style = MikeType.caption, color = colors.text3, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -448,7 +448,7 @@ private fun ComposerBar(
         val stopping = view.forced == DeliveryForce.STOPPING
         if (composer.canStop || stopping) {
             StopButton(
-                label = strings.core.stop, key = keys.chord(Command.STOP_CHAT).text.replace('+', ' '),
+                label = strings.core.stop, key = keys.chord(Command.STOP_CHAT).label,
                 enabled = composer.canStop, reason = strings.core.stopping.takeIf { !composer.canStop },
                 paneIndex = paneIndex, onClick = onStop,
             )

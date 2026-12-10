@@ -343,6 +343,6 @@ private fun EmptyList(ui: AppState, actions: ListActions, modifier: Modifier) {
 }
 
 /** The chord of [command] as a key cap shows it (`Ctrl K`), from the user's keys. */
-private fun keys(ui: AppState, command: Command): String = ui.keyMap.chord(command).text.replace('+', ' ')
+private fun keys(ui: AppState, command: Command): String = ui.keyMap.chord(command).label
 
 private const val TICK = 1_000L

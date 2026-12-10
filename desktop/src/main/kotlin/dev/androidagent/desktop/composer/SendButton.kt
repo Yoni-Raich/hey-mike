@@ -54,7 +54,7 @@ fun sendIcon(delivery: Delivery, answers: Boolean): ImageVector = when {
  * with the swap of `UiPrefs.sendWithCtrlEnter`: then Ctrl+Enter sends.
  */
 fun sendKey(keyMap: KeyMap, ctrlEnterSends: Boolean): String =
-    keyMap.chord(if (ctrlEnterSends) Command.SEND_OTHER else Command.SEND).text.replace('+', ' ')
+    keyMap.chord(if (ctrlEnterSends) Command.SEND_OTHER else Command.SEND).label
 
 /**
  * The round primary button of the composer (DESIGN §4.2): `primary` fill, its icon and label

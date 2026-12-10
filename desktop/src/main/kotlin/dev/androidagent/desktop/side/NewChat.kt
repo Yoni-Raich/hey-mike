@@ -136,7 +136,7 @@ val offeredEngines: List<Engine> = listOf(Engine.CODEX, Engine.CLAUDE)
 private const val RECENT = 5
 
 /** Mockup 08: the picker's column is at most 560 wide. Not a token of the theme ("Wanted in shared code"). */
-private val PICKER_WIDTH = 560.dp
+private val PICKER_WIDTH = MikeDimens.placePicker
 
 /** One row of the place picker. */
 sealed interface Place {
@@ -543,7 +543,7 @@ private fun PlaceRow(
                 MikeType.caption,
                 if (place.missing) colors.failed else colors.text3,
             )
-            Place.Choose -> KeyCap(ui.keyMap.chord(Command.NEW_CHAT_IN_FOLDER).text.replace('+', ' '))
+            Place.Choose -> KeyCap(ui.keyMap.chord(Command.NEW_CHAT_IN_FOLDER).label)
             Place.General -> Unit
         }
     }

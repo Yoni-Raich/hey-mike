@@ -128,7 +128,7 @@ internal fun Footer(node: NodeState, client: NodeClient, ui: AppState, env: AppE
                 label = strings.core.settings,
                 onClick = { ui.screen = Screen.Settings() },
                 modifier = Modifier.testTag(StatusTags.footerSettings),
-                key = ui.keyMap.chord(Command.SETTINGS).text.replace('+', ' '),
+                key = ui.keyMap.chord(Command.SETTINGS).label,
             )
         }
     }

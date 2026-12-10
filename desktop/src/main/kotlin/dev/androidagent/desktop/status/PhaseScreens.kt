@@ -285,7 +285,7 @@ private fun NeedsLink(text: String, onClick: () -> Unit) {
 }
 
 /** The chord of [command] as a key cap shows it (`Ctrl N`), from the user's keys. */
-private fun keys(ui: AppState, command: Command): String = ui.keyMap.chord(command).text.replace('+', ' ')
+private fun keys(ui: AppState, command: Command): String = ui.keyMap.chord(command).label
 
 private val ORB = MikeDimens.space56 + MikeDimens.space8
 private val ICON = MikeDimens.space40

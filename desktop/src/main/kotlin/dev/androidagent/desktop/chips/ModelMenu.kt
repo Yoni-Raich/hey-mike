@@ -496,8 +496,8 @@ internal class Stops {
 }
 
 /** The two columns of DESIGN §5.7: 200 and 300. Not in `MikeDimens` yet (see the task B8 report). */
-private val START_COLUMN = 200.dp
-private val END_COLUMN = 300.dp
+private val START_COLUMN = MikeDimens.modelMenuStart
+private val END_COLUMN = MikeDimens.modelMenuEnd
 private const val SETTINGS = "settings"
 private const val DEFAULT = "default"
 private const val EFFORTS = "efforts"

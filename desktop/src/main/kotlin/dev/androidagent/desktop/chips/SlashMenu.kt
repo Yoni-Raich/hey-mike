@@ -347,7 +347,7 @@ private fun FilterLine(value: TextFieldValue, onValueChange: (TextFieldValue) ->
 }
 
 /** Not in the design: as wide as the permission menu's neighbour, room for a command and its description. */
-private val SLASH_MENU = 360.dp
+private val SLASH_MENU = MikeDimens.slashMenu
 
 /** Not in the design: the list scrolls past this height (about seven rows with their second lines). */
-private val SLASH_LIST_MAX = 360.dp
+private val SLASH_LIST_MAX = MikeDimens.slashListMax
