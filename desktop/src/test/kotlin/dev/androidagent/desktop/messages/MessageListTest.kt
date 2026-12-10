@@ -150,24 +150,24 @@ class MessageListTest {
     }
 
     @Test
-    fun `C4 the hover bar sits above the message and hides none of its text`() = appTest(busy) {
-        open(SampleIds.IDLE)
-        val id = "${SampleIds.IDLE}-m2"
-        hover(id)
-        val bar = compose.onNodeWithTag(MessagesTags.actions(id)).fetchSemanticsNode().boundsInRoot
-        val first = compose.onAllNodes(
-            hasText("Three short novels", substring = true) and hasAnyAncestor(hasTestTag(MessagesTags.row(id))),
-            useUnmergedTree = true,
-        ).fetchSemanticsNodes().first().boundsInRoot
-        val above = compose.onAllNodes(
-            hasText("Suggest three short novels", substring = true) and hasAnyAncestor(hasTestTag(MessagesTags.row("${SampleIds.IDLE}-m1"))),
-            useUnmergedTree = true,
-        ).fetchSemanticsNodes().first().boundsInRoot
-        // The bar is centred on the gap: it reaches into the reply and into the message above by less than half a line each.
-        val into = bar.bottom - first.top
-        val intoAbove = above.bottom - bar.top
-        assertTrue("the bar ($bar) covers half the reply's first line ($first)", into < first.height / 2f)
-        assertTrue("the bar ($bar) covers half the message above ($above)", intoAbove < LINE / 2f)
+    fun `C4 the hover bar lies beside the reply's first line, not over its words, in both languages`() {
+        for (language in dev.androidagent.desktop.text.Language.entries) {
+            appTest(busy, language = language) {
+                open(SampleIds.IDLE)
+                val id = "${SampleIds.IDLE}-m2"
+                hover(id)
+                val bar = compose.onNodeWithTag(MessagesTags.actions(id)).fetchSemanticsNode().boundsInRoot
+                val node = compose.onAllNodes(
+                    hasText("Three short novels", substring = true) and hasAnyAncestor(hasTestTag(MessagesTags.row(id))),
+                    useUnmergedTree = true,
+                ).fetchSemanticsNodes().first()
+                val layout = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+                node.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layout)
+                val inkRight = node.boundsInRoot.left + layout.first().getLineRight(0)
+                // The English reply starts at the left in either window, so its bar sits at the right, past its words.
+                assertTrue("$language: the bar ($bar) lies over the first line, which ends at $inkRight", bar.left >= inkRight)
+            }
+        }
     }
 
     @Test
@@ -231,8 +231,6 @@ class MessageListTest {
         val chat = node.chat(ui.panes[0].chatId)
         return runBlocking { messageRows(chat.first()).lastIndex }
     }
-
-    private val LINE = 24f
 
     private fun AppTest.hover(messageId: String) {
         compose.onNodeWithTag(MessagesTags.row(messageId)).performMouseInput { moveTo(center) }

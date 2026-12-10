@@ -243,8 +243,8 @@ object MessagesCases : CaseList {
             "messages/hover-actions", listOf("P27"),
             listOf(
                 "The pointer on the reply: a small raised bar at its top end with `Copy`, `Copy as Markdown` and `Quote in reply`.",
-                "It sits above the reply's top end, its bottom on the reply's first line: no word of the reply is under it (task C4).",
-                "In Hebrew it is at the top left.",
+                "It sits in the gap at the reply's top, at the end of the reply's own direction, beside its first line, never over its words (task C4).",
+                "In Hebrew the English reply still starts at the left, so its bar is at the top right.",
             ),
             frame = part,
             arrange = { ui.openChat(SampleIds.IDLE) },
