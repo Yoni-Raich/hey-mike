@@ -1,5 +1,5 @@
 import java.util.Properties
-plugins { id("com.android.application"); kotlin("android"); kotlin("plugin.compose") }
+plugins { id("com.android.application"); kotlin("android"); kotlin("plugin.compose"); kotlin("plugin.serialization") }
 val appVersion = Properties().apply { rootProject.file("version.properties").inputStream().use(::load) }
 configurations.configureEach { exclude(group = "org.jetbrains", module = "annotations-java5") }
 val versionCodeOverride = project.findProperty("versionCodeOverride")?.toString()?.toIntOrNull()
@@ -80,6 +80,7 @@ dependencies {
     implementation(project(":web"))
     implementation(project(":core")); implementation(project(":workspace")); implementation(project(":runtime"))
     implementation(project(":engine-codex")); implementation(project(":engine-claude")); implementation(project(":mcp-loopback")); implementation(project(":adb")); implementation(project(":device-tools")); implementation(project(":overlay")); implementation(project(":voice")); implementation(project(":a11y")); implementation(project(":automations")); implementation(project(":remote"))
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
@@ -102,6 +103,7 @@ dependencies {
     androidTestImplementation(platform("androidx.compose:compose-bom:2024.12.01"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+    testImplementation("com.squareup.okhttp3:okhttp-tls:4.12.0")
     testImplementation("junit:junit:4.13.2")
 }
 
