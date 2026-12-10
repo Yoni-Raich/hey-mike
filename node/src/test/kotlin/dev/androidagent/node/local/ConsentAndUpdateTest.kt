@@ -54,7 +54,7 @@ class ConsentAndUpdateTest {
     private var opened: LocalNodeHarness? = null
     private var own: LocalMikeNode? = null
 
-    private fun TestScope.harness(): LocalNodeHarness = LocalNodeHarness(this, temp.root).also { opened = it }
+    private fun TestScope.harness(): LocalNodeHarness = LocalNodeHarness(this, temp.root, consent = false).also { opened = it }
 
     @After
     fun close() {
@@ -148,6 +148,7 @@ class ConsentAndUpdateTest {
             NodePlatform(
                 info = p.info, dataRoot = p.dataRoot, sessions = p.sessions, meta = p.meta, engines = p.engines,
                 secrets = p.secrets, memory = p.memory, updater = updater, clock = p.clock, context = p.context,
+                engineSettings = p.engineSettings, closeWaitMillis = p.closeWaitMillis,
             ),
         ).also { own = it }
     }

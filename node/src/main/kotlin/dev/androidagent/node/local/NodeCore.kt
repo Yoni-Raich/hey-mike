@@ -78,7 +78,11 @@ internal class NodeCore(val platform: NodePlatform, val scope: CoroutineScope) {
     val settings = NodeSettingsFile(File(platform.dataRoot, "settings.json"), platform.defaults, platform.clock)
     val seal = PermissionSeal(File(platform.dataRoot, "permission.key"), platform.secrets)
     val refs = FileRefs(platform.sessions) { chatId -> platform.meta.meta.value[chatId]?.folder }
-    val router = NodeEngineRouter(platform.engines.mapValues { it.value.engine }) { platform.sessions.sessions.value }
+    val router = NodeEngineRouter(
+        platform.engines.mapValues { it.value.engine },
+        sessions = { platform.sessions.sessions.value },
+        beforeOpen = { chatId -> chatIntents.checkBeforeRun(chatId) },
+    )
     val requests = Requests(platform.clock)
     val titles = ChatTitleManager(platform.sessions, router)
 

@@ -81,6 +81,12 @@ internal class StagedFiles(private val core: NodeCore, private val flow: Mutable
     private val entries = LinkedHashMap<String, List<Entry>>()
     private val listFile = File(core.platform.dataRoot, "staged-files.json")
 
+    /** How long [stage] and [stageChatFile] may read, real milliseconds. A test makes it short. */
+    @Volatile var copyWaitMillis: Long = COPY_WAIT_MILLIS
+
+    /** For tests: runs on the copy's thread before the first file is copied, as a slow disk. */
+    @Volatile var beforeCopy: (() -> Unit)? = null
+
     /** Delete the copies a closed node left staged, and start with an empty list. */
     fun start() {
         synchronized(lock) {
@@ -103,25 +109,40 @@ internal class StagedFiles(private val core: NodeCore, private val flow: Mutable
     /** What waits to go with [chatId]'s next message, in the order staged. */
     fun of(chatId: String): List<Entry> = synchronized(lock) { entries[chatId].orEmpty() }
 
-    /** Copy [paths] for [chatId]; null when every one was staged. */
+    /**
+     * Copy [paths] for [chatId]; null when every one was staged. At most [MAX_FILES] files and
+     * [MAX_TOTAL_BYTES] together, and the copy (with its hashing) is given [copyWaitMillis] of
+     * real time, checked as it reads: past it every copy made is deleted and the answer is
+     * [TOO_SLOW]. A read the system itself never returns from is not bounded here; a stop does not
+     * wait for it (stops have their own lane in the gate).
+     */
     fun stage(chatId: String, paths: List<String>): Refusal? {
+        if (paths.size > MAX_FILES) return Refusal(RefusalCode.INVALID, TOO_MANY)
         val sources = paths.map { File(it) }
+        var total = 0L
         for (source in sources) {
             if (!source.isAbsolute) return Refusal(RefusalCode.INVALID, "Give each file by its full path.")
             if (!source.exists()) return Refusal(RefusalCode.NOT_FOUND, "One of the files is not there any more.")
             if (!source.isFile) return Refusal(RefusalCode.INVALID, "One of the paths is a folder, not a file.")
             if (source.length() > MAX_BYTES) return Refusal(RefusalCode.INVALID, TOO_BIG)
+            total += source.length()
         }
+        if (total > MAX_TOTAL_BYTES) return Refusal(RefusalCode.INVALID, TOO_MUCH)
         val made = ArrayList<Entry>()
+        val deadline = System.nanoTime() + copyWaitMillis * 1_000_000
         try {
+            beforeCopy?.invoke()
             for (source in sources) {
-                val entry = copy(chatId, source)
+                val entry = copy(chatId, source, deadline)
                 if (entry == null) {
                     made.forEach(::deleteCopy)
                     return Refusal(RefusalCode.INVALID, TOO_BIG)
                 }
                 made += entry
             }
+        } catch (_: TooSlow) {
+            made.forEach(::deleteCopy)
+            return Refusal(RefusalCode.FAILED, TOO_SLOW)
         } catch (e: Exception) {
             made.forEach(::deleteCopy)
             return Refusal(RefusalCode.FAILED, "Mike could not copy one of the files.")
@@ -139,8 +160,11 @@ internal class StagedFiles(private val core: NodeCore, private val flow: Mutable
         if (ref.chatId != chatId) return Refusal(RefusalCode.INVALID, "That file belongs to another chat.")
         val file = core.refs.resolve(ref) ?: return Refusal(RefusalCode.NOT_FOUND, "This chat has no such file.")
         if (!file.isFile) return Refusal(RefusalCode.INVALID, "That is a folder, not a file.")
+        val deadline = System.nanoTime() + copyWaitMillis * 1_000_000
         val hash = try {
-            file.inputStream().use { input -> hashOf(input, null) }
+            file.inputStream().use { input -> hashOf(input, null, deadline) }
+        } catch (_: TooSlow) {
+            return Refusal(RefusalCode.FAILED, TOO_SLOW_TO_READ)
         } catch (e: Exception) {
             return Refusal(RefusalCode.FAILED, "Mike could not read that file.")
         }
@@ -180,12 +204,12 @@ internal class StagedFiles(private val core: NodeCore, private val flow: Mutable
     // ---- Copies ----
 
     /** [source] copied into [chatId]'s private folder, its sha256 taken on the way; null when it grew past [MAX_BYTES]. */
-    private fun copy(chatId: String, source: File): Entry? {
+    private fun copy(chatId: String, source: File, deadline: Long): Entry? {
         val folder = File(File(core.platform.sessions.privateFolder(chatId), ATTACHMENTS), UUID.randomUUID().toString())
         folder.mkdirs()
         val target = File(folder, safeName(source.name))
         val hash = try {
-            source.inputStream().use { input -> target.outputStream().use { output -> hashOf(input, output) } }
+            source.inputStream().use { input -> target.outputStream().use { output -> hashOf(input, output, deadline) } }
         } catch (e: Exception) {
             target.delete()
             folder.delete()
@@ -245,6 +269,14 @@ internal class StagedFiles(private val core: NodeCore, private val flow: Mutable
         /** The largest file that can be staged: 50 MB, as on the phone. */
         const val MAX_BYTES = 50L * 1024 * 1024
         const val TOO_BIG = "A file must be under 50 MB."
+        /** The most files one `StageFiles` takes, and the most bytes they hold together. */
+        const val MAX_FILES = 20
+        const val MAX_TOTAL_BYTES = 200L * 1024 * 1024
+        const val TOO_MANY = "Attach up to 20 files at a time."
+        const val TOO_MUCH = "The files together must be under 200 MB."
+        const val COPY_WAIT_MILLIS = 60_000L
+        const val TOO_SLOW = "Copying the files took too long, so Mike stopped and attached none. Copy them to this computer first, then attach them."
+        const val TOO_SLOW_TO_READ = "Reading that file took too long, so Mike did not attach it."
         const val ATTACHMENTS = "attachments"
         private val LIST = ListSerializer(String.serializer())
         private val json = Json { ignoreUnknownKeys = true }
@@ -253,11 +285,12 @@ internal class StagedFiles(private val core: NodeCore, private val flow: Mutable
          * The bytes of [input], written to [output] when given, as lower-case hex sha256; null
          * when more than [MAX_BYTES] came.
          */
-        fun hashOf(input: java.io.InputStream, output: java.io.OutputStream?): String? {
+        fun hashOf(input: java.io.InputStream, output: java.io.OutputStream?, deadline: Long = Long.MAX_VALUE): String? {
             val digest = MessageDigest.getInstance("SHA-256")
             val buffer = ByteArray(64 * 1024)
             var total = 0L
             while (true) {
+                if (deadline != Long.MAX_VALUE && System.nanoTime() - deadline > 0) throw TooSlow()
                 val count = input.read(buffer)
                 if (count < 0) break
                 total += count
@@ -271,22 +304,21 @@ internal class StagedFiles(private val core: NodeCore, private val flow: Mutable
         /** A name `FileRefs` takes on every system: letters, digits, `. _ -` and spaces; no trailing dot or space. */
         fun safeName(name: String): String {
             val cleaned = name.replace(Regex("[^\\p{L}\\p{N}._ -]"), "_").take(100).trimEnd('.', ' ').trimStart(' ')
-            val device = cleaned.substringBefore('.').uppercase(Locale.ROOT)
+            // As Windows reads it: the part before the first dot, spaces at its end ignored ("CON .txt", "COM¹.log").
+            val device = cleaned.substringBefore('.').trimEnd(' ').uppercase(Locale.ROOT)
             return when {
                 cleaned.isEmpty() || cleaned == "." || cleaned == ".." -> "attachment"
-                device in DEVICES -> "_$cleaned"
+                device in FileRefs.DEVICES -> "_$cleaned"
                 else -> cleaned
             }
-        }
-
-        private val DEVICES: Set<String> = buildSet {
-            addAll(listOf("CON", "PRN", "AUX", "NUL"))
-            for (name in listOf("COM", "LPT")) for (digit in 1..9) add("$name$digit")
         }
 
         private fun mimeTypeOf(name: String): String? = runCatching { URLConnection.guessContentTypeFromName(name) }.getOrNull()
     }
 }
+
+/** A copy or a read went past its time. */
+private class TooSlow : Exception()
 
 /** The same file of the same chat. */
 internal fun FileRef.sameFile(other: FileRef): Boolean = chatId == other.chatId && root == other.root && path == other.path

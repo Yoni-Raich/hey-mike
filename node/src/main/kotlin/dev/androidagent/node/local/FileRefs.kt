@@ -141,7 +141,8 @@ class FileRefs(private val sessions: SessionStore, private val folderOf: (chatId
         /** How many file hashes [attachmentOf] keeps. */
         private const val HASHES_KEPT = 1_000
         private val RESERVED = setOf('<', '>', ':', '"', '|', '?', '*')
-        private val DEVICES: Set<String> = buildSet {
+        /** Windows device names, upper case: a file name whose part before the first dot (spaces trimmed) is one opens the device. */
+        internal val DEVICES: Set<String> = buildSet {
             addAll(listOf("CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"))
             for (name in listOf("COM", "LPT")) {
                 for (digit in 1..9) add("$name$digit")

@@ -68,7 +68,7 @@ abstract class SubmitNodeTest {
     ): LocalNodeHarness {
         check(opened == null) { "A test opens one harness" }
         if (consent) acceptTerms(root)
-        return LocalNodeHarness(this, root, wrap = wrap, notifier = notifier, vault = vault).also { opened = it }
+        return LocalNodeHarness(this, root, wrap = wrap, notifier = notifier, vault = vault, consent = consent).also { opened = it }
     }
 
     /** The node's settings file says the user accepted the terms. */

@@ -83,11 +83,13 @@ import kotlinx.coroutines.launch
  * only (which `forRemote` strips), the pasted code goes to the engine and nowhere else, and no
  * notice names an account file or a folder.
  *
- * **Codex accounts** need `platform.codexAccounts`. A switch closes the Codex engine, so no
- * app-server writes `auth.json` while the vault swaps it, activates the account, and then tells a
- * `CodexPair` its account changed so the chat server is given the new token before its next turn.
- * While it runs the queue is paused and Codex reads signed in as unknown, so no Codex turn starts
- * under the swap. `core.switchCodexAccount` is the same switch, for a chat that ran out of usage.
+ * **Codex accounts** need `platform.codexAccounts`. A switch is `CodexPair.swapAccount`: both
+ * Codex engines close, the vault activates the account and both open again, all under the pair's
+ * locks, so no app-server writes `auth.json` while the vault swaps it and none starts on the old
+ * account in between. While it runs the queue is paused, a turn sent now for Codex is refused
+ * ([switchingAccount]), and Codex reads signed in as unknown; a run that reaches the engine anyway
+ * (a helper waking its parent, a limit's continue) waits for the swap and runs on the new account.
+ * `core.switchCodexAccount` is the same switch, for a chat that ran out of usage.
  *
  * State: the flows are changed with `update`; [loginJobs] and [switching] are guarded by [lock].
  * Intents run one at a time in the gate, so a check and the mark it sets are not interleaved.
@@ -366,6 +368,9 @@ internal class EngineIntents(private val core: NodeCore) {
         return switchMarked(vault, accountId)
     }
 
+    /** Whether a Codex account switch runs now; a turn sent now for Codex is refused while it does. */
+    fun switchingAccount(): Boolean = synchronized(lock) { switching }
+
     private fun markSwitching() {
         synchronized(lock) { switching = true }
         states.update(EngineKind.CODEX) { it.copy(busy = true, signIn = SignIn.Unknown) }
@@ -381,10 +386,14 @@ internal class EngineIntents(private val core: NodeCore) {
         return try {
             // A Codex run that started after the caller's check and before the pause: not under it.
             if (chatsRun(EngineKind.CODEX)) return false
-            // No app-server may write auth.json while the vault swaps it.
-            engine.close()
-            vault.activate(accountId)
-            if (engine is CodexPair) engine.accountChanged()
+            // No app-server may write auth.json while the vault swaps it, and none may start on the
+            // old account in between: the pair closes, swaps and opens again under its own locks.
+            if (engine is CodexPair) {
+                engine.swapAccount { vault.activate(accountId) }
+            } else {
+                engine.close()
+                vault.activate(accountId)
+            }
             true
         } catch (e: CancellationException) {
             throw e

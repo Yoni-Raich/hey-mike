@@ -30,6 +30,7 @@ import dev.androidagent.node.ApprovalChoice
 import dev.androidagent.node.CancelLimitWait
 import dev.androidagent.node.CancelQueued
 import dev.androidagent.node.CancelSignIn
+import dev.androidagent.node.ChatIntent
 import dev.androidagent.node.CheckForUpdate
 import dev.androidagent.node.CheckStop
 import dev.androidagent.node.ClearMemory
@@ -113,6 +114,15 @@ import kotlinx.coroutines.launch
  * [scope], taken from an unlimited channel, so the intents of one UI take effect in the order it
  * performs them, and once.
  *
+ * **Stops have a lane of their own.** `StopChat`, `StopAll`, `CheckStop` and `ForceStop` go
+ * through a second coroutine, so a stop never waits behind a slow intent (a copy, an engine that
+ * does not answer). They only hold queues, stop runs or end a process, which the queue and the
+ * runs guard themselves. A stop may so overtake an intent that is about to start a run in the
+ * chat it stops (a `Submit`, a turn sent now): when a `StopChat` or `StopAll` ran while an intent
+ * of the main lane ran, it runs once more right after that intent ends (only about that chat, or
+ * any for `StopAll`), so the run it would have stopped had it waited is stopped too. That second
+ * run has no id of its own and no remembered result; a stop with nothing to stop has no effect.
+ *
  * Before [handle] runs, in this order:
  * - an intent that holds an `UNKNOWN` value of a contract enum is `Refused(INVALID)` (the fake's list);
  * - an intent this build cannot name answers `IntentResult.Unrecognized` (see [inspect]);
@@ -127,9 +137,12 @@ import kotlinx.coroutines.launch
  * Memory: a result is kept while it is younger than [KEEP_MILLIS] or among the latest
  * [KEEP_LATEST]; never more than [MAX_KEPT] results are kept.
  *
- * Once [scope] ends, every waiting intent and every later one answers `Refused(FAILED)`.
+ * Once [close] is called, every intent that has not started and every later one answers
+ * `Refused(FAILED, "Mike has closed.")`. The one whose handler runs is left to end and keeps its
+ * real answer; the node waits for it, bounded, and then [abandonRunning] answers it with a
+ * sentence that says it may have taken effect. Once [scope] ends the same holds.
  *
- * State: [entries] and [closed] are guarded by [lock]; [inFlight] is a state flow written under it.
+ * State: [entries], [closed] and [running] are guarded by [lock]; [inFlight] is a state flow written under it.
  * No lock is held across a suspension or a call to [handle].
  */
 internal class IntentGate(
@@ -146,24 +159,56 @@ internal class IntentGate(
         var at: Long = 0
     }
 
-    private class Work(val intent: Intent, val origin: Origin, val entry: Entry)
+    private class Work(val intent: Intent, val origin: Origin, val entry: Entry, val again: Boolean = false)
 
     private val lock = Any()
     /** Every intent id the gate knows, in the order it was performed (and so answered). */
     private val entries = LinkedHashMap<String, Entry>()
     private var closed = false
+    /** The entries whose handler runs now: at most one per lane. */
+    private val running = HashSet<Entry>()
+    /** The intent of the main lane whose handler runs now. */
+    private var mainIntent: Intent? = null
+    /** Stops that ran while [mainIntent] ran, to run again after it. */
+    private val overtaken = ArrayList<Pair<Intent, Origin>>()
     /** Intents taken and not answered yet. */
     private val inFlight = MutableStateFlow(0)
     private val inbox = Channel<Work>(Channel.UNLIMITED)
+    private val stopInbox = Channel<Work>(Channel.UNLIMITED)
 
     init {
         scope.launch {
             try {
-                for (work in inbox) runOne(work)
+                for (work in inbox) {
+                    runOne(work, main = true)
+                    againAfter(work.intent)
+                }
             } finally {
                 close()
             }
         }
+        scope.launch {
+            try {
+                for (work in stopInbox) runOne(work, main = false)
+            } finally {
+                close()
+            }
+        }
+    }
+
+    /** The stops that overtook [ran] and concern it, sent once more through the stop lane. */
+    private fun againAfter(ran: Intent) {
+        val again = synchronized(lock) {
+            mainIntent = null
+            val list = overtaken.filter { (stop, _) -> stop is StopAll || (stop is StopChat && (ran !is ChatIntent || ran.chatId == stop.chatId)) }
+            overtaken.clear()
+            if (closed) return
+            list.map { (stop, origin) ->
+                inFlight.value += 1
+                Work(stop, origin, Entry(stop.id, CompletableDeferred()), again = true)
+            }
+        }
+        for (work in again) if (stopInbox.trySend(work).isFailure) answer(work.entry, closedAnswer(work.intent))
     }
 
     suspend fun perform(intent: Intent, origin: Origin): IntentResult {
@@ -176,7 +221,8 @@ internal class IntentGate(
                 Entry(intent.id, CompletableDeferred()).also { entries[intent.id] = it }
             }
         }
-        if (first && inbox.trySend(Work(intent, origin, entry)).isFailure) answer(entry, closedAnswer(intent))
+        val lane = if (isStop(intent)) stopInbox else inbox
+        if (first && lane.trySend(Work(intent, origin, entry)).isFailure) answer(entry, closedAnswer(intent))
         return entry.answer.await()
     }
 
@@ -191,13 +237,21 @@ internal class IntentGate(
     /** Whether no intent waits in the gate or runs, now. */
     val isIdle: Boolean get() = inFlight.value == 0
 
-    private suspend fun runOne(work: Work) {
+    private suspend fun runOne(work: Work, main: Boolean) {
         val intent = work.intent
+        synchronized(lock) {
+            // Answered already: the gate closed before this one started.
+            if (work.entry.result != null) return
+            running += work.entry
+            if (main) mainIntent = intent
+            // A stop that runs beside an intent of the main lane runs once more after it.
+            else if (!work.again && mainIntent != null && (intent is StopChat || intent is StopAll)) overtaken += intent to work.origin
+        }
         val result = try {
             check(intent, work.origin) ?: handle(intent, work.origin)
         } catch (e: CancellationException) {
             if (!scope.isActive) {
-                answer(work.entry, closedAnswer(intent))
+                answer(work.entry, IntentResult.Refused(intent.id, RefusalCode.FAILED, CLOSED_MIDWAY))
                 throw e
             }
             IntentResult.Refused(intent.id, RefusalCode.FAILED, FAILED)
@@ -208,6 +262,7 @@ internal class IntentGate(
             IntentResult.Refused(intent.id, RefusalCode.FAILED, FAILED)
         }
         answer(work.entry, result)
+        synchronized(lock) { running -= work.entry }
     }
 
     /** The checks every intent passes before its handler; null when it may go on. */
@@ -249,14 +304,27 @@ internal class IntentGate(
         }
     }
 
-    /** Take no more intents: every waiting one and every later one answers `Refused(FAILED)`. Safe to call more than once. */
+    /**
+     * Take no more intents: every one that has not started and every later one answers
+     * `Refused(FAILED)`. The one that runs now goes on; see [abandonRunning]. Safe to call more than once.
+     */
     fun close() {
         val waiting = synchronized(lock) {
             closed = true
-            entries.values.filter { it.result == null }
+            entries.values.filter { it.result == null && it !in running }
         }
         inbox.close()
+        stopInbox.close()
         for (entry in waiting) answer(entry, IntentResult.Refused(entry.intentId, RefusalCode.FAILED, CLOSED))
+    }
+
+    /**
+     * After [close], when the node will wait no longer: the intent whose handler still runs is
+     * answered that Mike closed while doing it and that it may have taken effect. No effect when none runs.
+     */
+    fun abandonRunning() {
+        val left = synchronized(lock) { running.filter { it.result == null } }
+        for (entry in left) answer(entry, IntentResult.Refused(entry.intentId, RefusalCode.FAILED, CLOSED_MIDWAY))
     }
 
     private fun closedAnswer(intent: Intent) = IntentResult.Refused(intent.id, RefusalCode.FAILED, CLOSED)
@@ -267,6 +335,10 @@ internal class IntentGate(
         const val MAX_KEPT = 20_000
         const val FAILED = "Mike could not do this because of an error."
         const val CLOSED = "Mike has closed."
+        const val CLOSED_MIDWAY = "Mike closed while doing this. It may have taken effect: look before you try again."
+
+        /** The intents of the stop lane. */
+        fun isStop(intent: Intent): Boolean = intent is StopChat || intent is StopAll || intent is CheckStop || intent is ForceStop
 
         /**
          * Whether [intent] holds an `UNKNOWN` value of a contract enum, as the fake's `bad()` list.

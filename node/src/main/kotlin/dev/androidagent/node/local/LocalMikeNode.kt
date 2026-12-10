@@ -36,14 +36,17 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.logging.Logger
 
 /** Where an intent comes from: Mike's own window, or a UI on another machine. */
 sealed interface Origin {
@@ -109,19 +112,43 @@ class LocalMikeNode(platform: NodePlatform) : LocalNode, AutoCloseable {
     }
 
     /**
-     * Ends the node: the gate answers every waiting and later intent `Refused(FAILED)`, the groups
-     * close, the scope ends and the engines are closed. The store is not closed: the platform owns
-     * it. Safe to call more than once.
+     * Ends the node, in this order, each wait bounded by `platform.closeWaitMillis`:
+     * 1. the gate takes no more intents and answers every one that has not started `Refused(FAILED)`;
+     * 2. the intent that runs now is waited for and keeps its real answer; past the bound it is
+     *    answered that it may have taken effect (`Query.Outcome` keeps that answer);
+     * 3. the groups close (the drafts not yet written are written);
+     * 4. the scope is cancelled, and the engines are closed (a wedged Codex call does not hold this
+     *    back: `CodexPair.close` waits for its lock only so long);
+     * 5. the node waits for its scope to end, so a last write (a run's end, a steered message, a
+     *    draft) lands before the platform closes the store. Past the bound it logs a warning: a
+     *    write still running then may fail on the closed store.
+     *
+     * The waits run on `Dispatchers.IO`, not on the caller's thread. Do not call it on
+     * `platform.context` when that has one thread: the node's work cannot run then, so each wait
+     * lasts its whole bound (close still ends). The store is not closed: the platform owns it.
+     * Safe to call more than once.
      */
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         core.gate.close()
-        runBlocking { runCatching { core.closeGroups() } }
-        scope.cancel()
-        runBlocking { runCatching { core.router.close() } }
+        val bound = core.platform.closeWaitMillis
+        // Zero: what runs on the platform's context is not waited for; the rest runs to its end.
+        suspend fun <T> bounded(block: suspend () -> T): T? = if (bound > 0) withTimeoutOrNull(bound) { block() } else block()
+        runBlocking(Dispatchers.IO) {
+            if (bound > 0) withTimeoutOrNull(bound) { core.gate.idle() }
+            core.gate.abandonRunning()
+            bounded { runCatching { core.closeGroups() } }
+            val job = scope.coroutineContext.job
+            job.cancel()
+            bounded { runCatching { core.router.close() } }
+            if (bound > 0 && withTimeoutOrNull(bound) { job.join() } == null) {
+                LOG.warning("Mike closed before its last work ended; a change made at the very end may not be saved.")
+            }
+        }
     }
 
     private companion object {
         const val MAX_SETTLE_TURNS = 1_000_000
+        private val LOG: Logger = Logger.getLogger("dev.androidagent.node")
     }
 }

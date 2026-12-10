@@ -81,6 +81,30 @@ class PanelsTest : SubmitNodeTest() {
         assertTrue(card.buttons.all(PanelButtonView::primary))
     }
 
+    /**
+     * M7 of the review: a panel that would outlive its turn waited for an approval no intent can
+     * give, and filled the pending list. It is refused at once, with a sentence the model can act on.
+     */
+    @Test
+    fun `a panel that would outlive its turn is refused at once, and nothing waits`() = runTest {
+        val h = harness(wrap = { ToolCallingEngine(it) })
+        val chatId = h.chatOn(EngineKind.CODEX, "pinned")
+        val pinned = buildJsonObject {
+            panel.forEach { (key, value) -> if (key != "buttons") put(key, value) }
+            put("surface", "floating")
+            put("lifetime", "pinned")
+        }
+        h.script(chatId, ScriptedRun.build { tool("show_ui", pinned); reply("Ok") })
+        h.accepted(Submit(id(), chatId, "Pin it", Delivery.SEND))
+        repeat(3) { h.advance(1_000) }
+        settle(h)
+        val (result, _) = h.codex.lastToolResult()
+        assertFalse(result.text, result.success)
+        assertTrue(result.text, result.text.contains("cannot keep panels outside the chat"))
+        assertEquals(dev.androidagent.core.SavedPanelVault.Read.Empty, h.platform.savedPanels.read())
+        assertNull(h.chat(chatId).run.panel)
+    }
+
     @Test
     fun `AnswerPanel with a button reaches the tool as its result and clears the card`() = runTest {
         val (h, chatId) = chatWithPanel()

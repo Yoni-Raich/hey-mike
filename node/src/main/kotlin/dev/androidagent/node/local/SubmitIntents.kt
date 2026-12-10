@@ -42,6 +42,7 @@ import dev.androidagent.node.Submit
 import dev.androidagent.node.UnstageFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.UUID
 
@@ -77,7 +78,7 @@ internal class SubmitIntents(private val core: NodeCore) {
     /** The files that go with each chat's next message, in the order staged. */
     val staged = MutableStateFlow<Map<String, List<FileRef>>>(emptyMap())
 
-    private val files = StagedFiles(core, staged)
+    internal val files = StagedFiles(core, staged)
 
     /** Called once at start-up, after the node fixed the runs Mike closed under, before the first projection. */
     suspend fun start() {
@@ -120,9 +121,12 @@ internal class SubmitIntents(private val core: NodeCore) {
         // A project folder deleted outside Mike since the last look is noticed here, before any turn (FOLDER_MISSING).
         core.chatIntents.refreshFolder(chatId)
         val facts = core.states.factsNow(chatId) ?: return refused(RefusalCode.NOT_FOUND, "This chat does not exist.")
+        // A folder saved before the rule about the engines' settings: no turn runs in it.
+        core.chatIntents.folderRefusal(chatId)?.let { return refused(RefusalCode.INVALID, it) }
+        // First: before the terms no engine is read, so no chat is ready either; the terms are the reason.
+        if (!core.consented()) return refused(RefusalCode.NOT_ALLOWED, ACCEPT_TERMS_FIRST)
         val composer = composerOf(facts)
         if (!composer.canSubmit) return refused(RefusalCode.NOT_READY, "This chat cannot take a message now.")
-        if (core.settings.state.value.consentVersion == null) return refused(RefusalCode.NOT_ALLOWED, "Accept the terms first.")
 
         // A card that waits for typed text takes it, and nothing else happens (contract: no message is added).
         if (composer.answersRequest) {
@@ -200,7 +204,8 @@ internal class SubmitIntents(private val core: NodeCore) {
         val model = session.model ?: if (planMode) catalog.firstOrNull()?.id else null
         if (planMode && model == null) return Built.No(RefusalCode.NOT_READY, "Pick a model before you use plan mode.")
         val skill = intent.skill?.let { name ->
-            skillOf(chatId, session.engine, name) ?: return Built.No(RefusalCode.INVALID, "This chat has no such skill.")
+            val catalog = skillsOf(chatId, session.engine) ?: return Built.No(RefusalCode.NOT_READY, SKILLS_TOO_SLOW)
+            catalog.firstOrNull { it.name == name } ?: return Built.No(RefusalCode.INVALID, "This chat has no such skill.")
         }
         val paths = used.map { it.file.absolutePath }
         return Built.Turn(
@@ -218,17 +223,22 @@ internal class SubmitIntents(private val core: NodeCore) {
         )
     }
 
-    /** The engine's own skill named [name], as the engine needs it (its path); null when the engine has none such. */
-    private suspend fun skillOf(chatId: String, kind: dev.androidagent.core.EngineKind, name: String): AgentSkill? {
-        val engine = core.router.engineOf(kind) ?: return null
-        val catalog = try {
-            engine.skillCatalog(core.platform.sessions.workspace(chatId), false)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            return null
+    /**
+     * The engine's own skills for [chatId], as the engine needs them (their paths); empty when it
+     * has none or could not list them; null when it did not answer within [SKILLS_WAIT_MILLIS]: an
+     * engine that hangs must not hold the node's other intents.
+     */
+    private suspend fun skillsOf(chatId: String, kind: dev.androidagent.core.EngineKind): List<AgentSkill>? {
+        val engine = core.router.engineOf(kind) ?: return emptyList()
+        return withTimeoutOrNull(SKILLS_WAIT_MILLIS) {
+            try {
+                engine.skillCatalog(core.platform.sessions.workspace(chatId), false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
         }
-        return catalog.firstOrNull { it.name == name }
     }
 
     // ---- Commands (ruling 26) ----
@@ -339,5 +349,11 @@ internal class SubmitIntents(private val core: NodeCore) {
             "Context: $context",
         ).joinToString(" · ")
         core.platform.sessions.append(ChatMessage(UUID.randomUUID().toString(), chatId, MessageRole.NOTE, text, core.clock()))
+    }
+
+    internal companion object {
+        /** How long a message with a skill waits for the engine to list its skills. */
+        const val SKILLS_WAIT_MILLIS = 5_000L
+        const val SKILLS_TOO_SLOW = "The engine did not list its skills in time, so nothing was sent. Try again."
     }
 }

@@ -73,7 +73,8 @@ internal fun runViewOf(facts: ChatFacts, limitFailure: String?): RunView {
     return RunView(
         stage = stage,
         runId = live?.runId ?: ended?.runId ?: saved?.runId,
-        status = live?.status ?: ended?.status.orEmpty(),
+        // A live run's status is the node's own words; an ended run's may be an engine's error.
+        status = live?.status ?: withoutPaths(ended?.status).orEmpty(),
         tool = live?.tool,
         startedAt = (live ?: ended)?.startedAt,
         delegated = live?.delegated == true,
@@ -92,15 +93,37 @@ internal fun runViewOf(facts: ChatFacts, limitFailure: String?): RunView {
             facts.limit != null && limitFailure != null -> sentence(limitFailure)
             // A run a failure ended says why, also when what it did is not known.
             ended != null -> if (result == RunResult.FAILED || (result == RunResult.UNCERTAIN && ended.phase == RunPhase.ERROR)) {
-                sentence(ended.status) ?: sentence(facts.meta.lastResult?.failure)
+                sentence(withoutPaths(ended.status)) ?: sentence(withoutPaths(facts.meta.lastResult?.failure))
             } else {
                 null
             }
-            saved != null -> sentence(saved.failure).takeIf { result == RunResult.FAILED || result == RunResult.UNCERTAIN }
+            saved != null -> sentence(withoutPaths(saved.failure)).takeIf { result == RunResult.FAILED || result == RunResult.UNCERTAIN }
             else -> null
         },
     )
 }
+
+/** What an absolute path in a failure becomes. */
+private const val A_FILE = "a file on this computer"
+
+/** A drive or UNC path in quotes, or a Unix one of at least two names: the quotes are kept. */
+private val QUOTED_PATH = Regex("""(["'])(?:[A-Za-z]:[\\/]|\\\\|/[^\s"'/]+/)[^"'\r\n]*\1""")
+
+/** A drive or UNC path to the next space or quote. */
+private val WINDOWS_PATH = Regex("""(?<![\w/])(?:[A-Za-z]:[\\/]|\\\\)[^\s"'<>|]*""")
+
+/** A Unix path of at least two names, not a part of a web address or of a word. */
+private val UNIX_PATH = Regex("""(?<![\w:/.~-])/(?:[^\s"'/]+/)+[^\s"']*""")
+
+/**
+ * [text] with each absolute path of the computer replaced by "a file on this computer" (review
+ * M6): an engine's or a runtime's error ("Cannot run program "C:\…"", "in directory …") reaches the
+ * user as it is, and must name no path outside the chat's folders nor a user's name in one.
+ */
+internal fun withoutPaths(text: String?): String? = text
+    ?.replace(QUOTED_PATH) { it.groupValues[1] + A_FILE + it.groupValues[1] }
+    ?.replace(WINDOWS_PATH, A_FILE)
+    ?.replace(UNIX_PATH, A_FILE)
 
 /** Longest failure shown; a longer one is cut. */
 private const val MAX_FAILURE = 240

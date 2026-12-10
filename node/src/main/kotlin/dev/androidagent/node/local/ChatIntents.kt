@@ -45,6 +45,8 @@ import dev.androidagent.node.SetPlanMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.UUID
 
@@ -63,7 +65,9 @@ import java.util.UUID
  *   thread, no parked thread, no parent, nothing queued, not running) goes on `CloseBlankChat`,
  *   and at start-up every blank chat from the last run goes unless it holds a saved draft.
  * - **Folders.** A project folder must be absolute, exist, be a folder, and neither lie in nor
- *   hold Mike's own folders (the store's and the node's data folder); see [checkProjectFolder].
+ *   hold Mike's own folders (the store's and the node's data folder), nor be, lie in or hold a
+ *   folder of an engine's own settings (`NodePlatform.engineSettings`); see [checkProjectFolder].
+ *   A chat saved with such a folder before this rule takes no new turn ([folderRefusal]).
  *   It is kept by its canonical path and joins `recentFolders` (the latest [MAX_RECENT_FOLDERS],
  *   newest first). It changes only before the first message, or while it is missing. Whether a
  *   chat's folder is missing is read at start-up and again on every intent of this group about
@@ -97,6 +101,12 @@ internal class ChatIntents(private val core: NodeCore) {
 
     /** Mike's own folders, which no project folder may lie in or hold. */
     private val ownFolders: List<File> = listOfNotNull(platform.dataRoot, platform.storeRoot)
+
+    /** Why the chat's saved project folder may not be used now (it holds an engine's settings); null when it may. */
+    fun folderRefusal(chatId: String): String? =
+        platform.meta.meta.value[chatId]?.folder
+            ?.let { engineSettingsRefusal(it, platform.engineSettings) }
+            ?.let { FolderSentences.CHAT_IN_ENGINE_SETTINGS }
 
     /**
      * Called once at start-up, after the node fixed the runs Mike closed under, before the first
@@ -174,6 +184,15 @@ internal class ChatIntents(private val core: NodeCore) {
         return missing
     }
 
+    /**
+     * Before a run of [chatId] reaches its engine, however it started: its project folder is read
+     * again, and a folder that is gone, or holds an engine's settings, stops it with the sentence.
+     */
+    fun checkBeforeRun(chatId: String) {
+        check(!refreshFolder(chatId)) { FolderSentences.FOLDER_GONE }
+        folderRefusal(chatId)?.let { throw IllegalStateException(it) }
+    }
+
     /** Text the node itself puts in the composer (a refused message given back): the draft's version goes up. */
     fun setDraftByNode(chatId: String, text: String) = draftBook.setByNode(chatId, text)
 
@@ -185,7 +204,7 @@ internal class ChatIntents(private val core: NodeCore) {
             return IntentResult.Refused(intent.id, RefusalCode.UNSUPPORTED, "Mike cannot run this engine here.")
         }
         val folder = intent.folder?.let { path ->
-            when (val check = checkProjectFolder(path, ownFolders)) {
+            when (val check = checkProjectFolder(path, ownFolders, platform.engineSettings)) {
                 is FolderCheck.Refused -> return IntentResult.Refused(intent.id, RefusalCode.INVALID, check.message)
                 is FolderCheck.Taken -> check.path
             }
@@ -241,7 +260,7 @@ internal class ChatIntents(private val core: NodeCore) {
             return IntentResult.Refused(intent.id, RefusalCode.CONFLICT, "The folder can change only before the first message.")
         }
         val folder = intent.folder?.let { path ->
-            when (val check = checkProjectFolder(path, ownFolders)) {
+            when (val check = checkProjectFolder(path, ownFolders, platform.engineSettings)) {
                 is FolderCheck.Refused -> return IntentResult.Refused(intent.id, RefusalCode.INVALID, check.message)
                 is FolderCheck.Taken -> check.path
             }
@@ -406,7 +425,11 @@ internal class ChatIntents(private val core: NodeCore) {
         }
         core.editMeta(intent.chatId) { it.copy(permission = core.seal.sign(intent.chatId, intent.level)) }
         // The engine learns the level now when the chat is idle; while it runs, at its next turn.
-        quietly { core.reopenThread(intent.chatId) }
+        // In the node's scope and bounded, not in the gate: an engine that hangs must not hold the
+        // intents behind this one, and the next turn opens with the new level anyway.
+        val chatId = intent.chatId
+        // Not before the terms are accepted (they may have been withdrawn): no engine is asked then.
+        if (core.consented()) core.scope.launch { withTimeoutOrNull(REOPEN_WAIT_MILLIS) { quietly { core.reopenThread(chatId) } } }
         return IntentResult.Accepted(intent.id)
     }
 
@@ -426,6 +449,8 @@ internal class ChatIntents(private val core: NodeCore) {
 
     internal companion object {
         const val MAX_RECENT_FOLDERS = 10
+        /** How long a level change waits for the engine to open the chat's thread again. */
+        const val REOPEN_WAIT_MILLIS = 60_000L
 
         /** The distance between neighbouring pin orders after a renumbering, and after a pin at the end. */
         const val PIN_STEP = 1024L

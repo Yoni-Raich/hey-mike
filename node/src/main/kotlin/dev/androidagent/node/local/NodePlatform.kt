@@ -79,6 +79,20 @@ class NodePlatform(
      * cannot name it: then only [dataRoot] is checked here, and the store refuses a folder inside itself.
      */
     val storeRoot: File? = null,
+    /**
+     * Where the engines keep their own settings on this computer (the chat engine's `CODEX_HOME`,
+     * Claude's config folder): a project folder may neither be, lie in nor hold one of them. A
+     * computer passes [EngineSettingsFolders.standard] of its environment and the user's home, plus
+     * any other place its engines read; the node itself reads neither. Only the paths are compared;
+     * the node reads nothing in them. Empty: none is protected.
+     */
+    val engineSettings: List<File> = emptyList(),
+    /**
+     * How long `LocalMikeNode.close` waits at each step (the running intent, the groups, the
+     * engines, the node's last work) before it goes on. Zero: it waits for nothing that runs on
+     * [context], for a context the caller drives itself (a test's scheduler).
+     */
+    val closeWaitMillis: Long = 5_000,
 )
 
 /** One engine of the platform: the engine, its runtime, and what prepares and forgets for it. */

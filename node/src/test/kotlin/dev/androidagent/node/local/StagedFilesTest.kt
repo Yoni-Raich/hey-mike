@@ -93,6 +93,52 @@ class StagedFilesTest : SubmitNodeTest() {
         assertTrue(filesUnder(File(h.store.privateFolder(chatId), "attachments")).isEmpty())
     }
 
+    /** I1 of the review: one StageFiles takes at most 20 files and 200 MB together; nothing is copied past that. */
+    @Test
+    fun `21 files, or 200 MB together, are INVALID and nothing is copied`() = runTest {
+        val h = harness()
+        val chatId = h.chatOn(EngineKind.CODEX, "many")
+        val many = (1..21).map { source("קובץ $it.txt").absolutePath }
+        val tooMany = h.refused(StageFiles(id(), chatId, many))
+        assertEquals(RefusalCode.INVALID, tooMany.code)
+        assertEquals(StagedFiles.TOO_MANY, tooMany.message)
+        h.accepted(StageFiles(id(), chatId, many.take(20)))
+        assertEquals(20, h.chat(chatId).staged.size)
+
+        val other = h.chatOn(EngineKind.CODEX, "heavy")
+        val heavy = (1..5).map { n -> File(sources, "heavy $n.bin").apply { RandomAccessFile(this, "rw").use { it.setLength(45L * 1024 * 1024) } }.absolutePath }
+        val tooMuch = h.refused(StageFiles(id(), other, heavy))
+        assertEquals(RefusalCode.INVALID, tooMuch.code)
+        assertEquals(StagedFiles.TOO_MUCH, tooMuch.message)
+        assertTrue(h.chat(other).staged.isEmpty())
+        assertTrue(filesUnder(File(h.store.privateFolder(other), "attachments")).isEmpty())
+    }
+
+    /** I1: a copy that takes too long ends with a refusal that says so, and leaves no copy. */
+    @Test
+    fun `a copy past its time is FAILED with the sentence and leaves nothing`() = runTest {
+        val h = harness()
+        val chatId = h.chatOn(EngineKind.CODEX, "slow")
+        val files = h.node.core.submitIntents.files
+        files.copyWaitMillis = 50
+        files.beforeCopy = { Thread.sleep(200) }
+        val refused = h.refused(StageFiles(id(), chatId, listOf(source("a.txt").absolutePath, source("b.txt").absolutePath)))
+        assertEquals(RefusalCode.FAILED, refused.code)
+        assertEquals(StagedFiles.TOO_SLOW, refused.message)
+        assertTrue(h.chat(chatId).staged.isEmpty())
+        assertTrue(filesUnder(File(h.store.privateFolder(chatId), "attachments")).isEmpty())
+    }
+
+    /** M4 of the review: a copy is never named as a Windows device, with a space before the dot or a superscript digit. */
+    @Test
+    fun `a copy's name is never a Windows device name`() {
+        assertEquals("_CON .txt", StagedFiles.safeName("CON .txt"))
+        assertEquals("_COM¹.log", StagedFiles.safeName("COM¹.log"))
+        assertEquals("_lpt³", StagedFiles.safeName("lpt³"))
+        assertEquals("_nul", StagedFiles.safeName("nul"))
+        assertEquals("console.txt", StagedFiles.safeName("console.txt"))
+    }
+
     @Test
     fun `a missing path is NOT_FOUND`() = runTest {
         val h = harness()

@@ -95,14 +95,40 @@ internal class TestEngine(
 
     private fun status() = AccountStatus(fake.signedIn, if (fake.signedIn) label else "")
 
-    override suspend fun connect() = note("connect")
+    /**
+     * With [loads], this engine stands for an app-server on Mike's Codex home: a call that finds it
+     * closed starts it, and it reads the account live then ([loads]) into [loaded], as the real one
+     * reads `auth.json` once at its start. [close] forgets it. Null [loads]: nothing is modelled.
+     */
+    @Volatile var loads: (() -> String)? = null
+    @Volatile var loaded: String? = null
+    /** Every account [loaded] took, in order. */
+    val loadedHistory: MutableList<String> = Collections.synchronizedList(mutableListOf())
+
+    private fun load() {
+        val loads = loads ?: return
+        if (loaded == null) loaded = loads().also { loadedHistory += it }
+    }
+
+    /** Each connect waits on this when set, as an engine that is wedged while it starts. */
+    @Volatile var connectGate: CompletableDeferred<Unit>? = null
+
+    override suspend fun connect() {
+        note("connect")
+        connectGate?.await()
+        load()
+    }
     override suspend fun connect(kind: EngineKind) = connect()
     override suspend fun connect(kind: EngineKind, workspace: File) = connect()
-    override suspend fun account(): AccountStatus = status()
-    override suspend fun account(kind: EngineKind): AccountStatus = status()
-    override suspend fun account(kind: EngineKind, workspace: File): AccountStatus = status()
+    override suspend fun account(): AccountStatus {
+        load()
+        return status()
+    }
+    override suspend fun account(kind: EngineKind): AccountStatus = account()
+    override suspend fun account(kind: EngineKind, workspace: File): AccountStatus = account()
 
     override suspend fun login(): AccountStatus {
+        load()
         note("login")
         if (showsCode) return AccountStatus(false, "Complete sign-in in your browser", "https://example.test/device", loginCode)
         fake.signedIn = true
@@ -110,6 +136,7 @@ internal class TestEngine(
     }
 
     override suspend fun completeLogin(code: String): AccountStatus {
+        load()
         note("completeLogin")
         codes += code
         check(!failsCode) { "The code $code was refused for C:\\Users\\someone\\.claude\\token" }
@@ -118,11 +145,13 @@ internal class TestEngine(
     }
 
     override suspend fun logout() {
+        load()
         note("logout")
         fake.signedIn = false
     }
 
     override suspend fun refreshUsage() {
+        load()
         note("refreshUsage")
         if (limits.isNotEmpty()) fake.emit(EngineEvent.UsageChanged(null, limits = limits))
     }
@@ -147,6 +176,7 @@ internal class TestEngine(
     override suspend fun close() {
         note("close")
         closeGate?.await()
+        loaded = null
         fake.close()
     }
 }
@@ -164,6 +194,10 @@ internal class EngineTestNode(
     val pair: Boolean = false,
     val vault: Boolean = false,
     val secrets: SecretBox = FakeSecretBox(),
+    /** With it, the settings file says the user accepted the terms before the node starts. */
+    consent: Boolean = true,
+    /** Called before the node is made, so a test can watch the engines from their first call. */
+    beforeOpen: (EngineTestNode) -> Unit = {},
 ) : AutoCloseable {
     private val work = test.workScope()
     val log: MutableList<String> = Collections.synchronizedList(mutableListOf())
@@ -201,6 +235,11 @@ internal class EngineTestNode(
         private set
 
     init {
+        if (consent) {
+            dataRoot.mkdirs()
+            File(dataRoot, "settings.json").writeText("""{"consentVersion":1,"consentAt":0}""", Charsets.UTF_8)
+        }
+        beforeOpen(this)
         open()
     }
 
@@ -222,6 +261,8 @@ internal class EngineTestNode(
             defaults = NodeSettings(),
             clock = ::now,
             context = work.coroutineContext,
+            engineSettings = EngineSettingsFolders.standard(emptyMap(), File(root, "בית המשתמש")),
+            closeWaitMillis = 0,
         )
         node = LocalMikeNode(platform)
     }
