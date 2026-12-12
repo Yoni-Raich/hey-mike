@@ -890,12 +890,13 @@ SDK usage, limits and differences from the original proposal.
 
 ## Engine versions and Codex updates — 2026-10-18
 
-Phone Codex and computer fallback packages are pinned to 0.172.0 (updated
-2026-11-30), with official release SHA-256 pins for Android/Linux and Windows
-on ARM64 and x86_64. Phone Codex is bundled in the APK; an available-version
-notification does not install it. Updating the phone runtime requires a new
-Mike APK. The phone's Claude
-baseline is 2.1.302; the earlier 2.1.293 and 2.1.285 pins remain reusable for
+Phone Codex and computer fallback packages are pinned to 0.177.3 (updated
+2026-12-12), with official release SHA-256 pins for Android/Linux and Windows
+on ARM64 and x86_64. Phone Codex is bundled in the APK. An update to Mike installs
+it. Mike reads the model list from the app-server, including GPT-6.3 Astra
+when available to the signed-in account.
+
+The phone's Claude baseline is 2.1.302. The earlier 2.1.293 and 2.1.285 pins remain available for
 offline upgrade and rollback. The 0.163.0 package no longer contains zsh, so
 the APK no longer stages or links it. The helper-name patch still checks the
 two expected upstream strings and every extracted native file remains lib*.so.

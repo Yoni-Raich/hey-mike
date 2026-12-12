@@ -1,5 +1,18 @@
 # Progress
 
+## Codex 0.177.3 for GPT-6.3 Astra — 2026-12-12
+
+- Updated the Android runtime and the Windows and Linux fallback pins to the
+  official `rust-v0.177.3` packages. Dev version is 1248.
+- `python -m unittest tools.test_prepare_runtime tools.test_codex_runtime`
+  passed all 24 tests on the `dev` change.
+- The separate phone build 1248 also includes the Jev and desktop chat sync
+  changes from the previous phone build. Its APK build, app lint and scoped
+  Codex engine, runtime and remote tests passed. The installed phone reports
+  version 1248 and its live Codex model list includes `gpt-6.3-astra` with
+  persistent effort. A generation on the phone and the full release gate were
+  not run.
+
 ### Background browser visible after rotation — 2026-12-10
 
 - Reproduced on dev build 1244: a page opened in portrait rendered faint text

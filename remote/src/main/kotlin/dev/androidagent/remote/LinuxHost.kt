@@ -52,10 +52,10 @@ object LinuxHost : HostScripts {
     internal val THREAD_ID = Regex("[A-Za-z0-9-]{1,80}")
 
 
-    /** sha256 of `codex-app-server-package-<arch>-unknown-linux-musl.tar.gz`, rust-v0.172.0; the same pins as `tools/prepare_runtime.py`. */
+    /** sha256 of `codex-app-server-package-<arch>-unknown-linux-musl.tar.gz`, rust-v0.177.3; the same pins as `tools/prepare_runtime.py`. */
     val PACKAGE_SHA256 = mapOf(
-        "x86_64" to "5dca8bb097be5dc3844d167d6d5276f92be11b2b894a87cfce4332a7514c2731",
-        "aarch64" to "b012a69a2329e9cae4f7a6a9f3cf6c371e3866dc05608e3207249d4707e350ab",
+        "x86_64" to "1a60babf6e4b62981a2e67e95c4404b2263a4c2b1ca4e5c5e6aa65108993b81d",
+        "aarch64" to "cce9f4fa29922d3444a7de1171368f2dc3dfd659cf733018bb09b5ac88c6c172",
     )
 
     private val PRELUDE = """
