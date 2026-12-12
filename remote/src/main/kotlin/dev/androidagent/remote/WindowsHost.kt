@@ -47,12 +47,12 @@ data class FolderListing(
  * account to this app-server over SSH before any Codex call.
  */
 object WindowsHost : HostScripts {
-    const val CODEX_VERSION = "0.172.0"
+    const val CODEX_VERSION = "0.177.3"
 
-    /** sha256 of `codex-app-server-package-<arch>-pc-windows-msvc.tar.gz`, rust-v0.172.0. */
+    /** sha256 of `codex-app-server-package-<arch>-pc-windows-msvc.tar.gz`, rust-v0.177.3. */
     val PACKAGE_SHA256 = mapOf(
-        "x86_64" to "3375f63216cbc9584c8244aeef3ec21d89374b57c1174b958cbfdb931ebfc4b7",
-        "aarch64" to "a6999fec6820265f5d1dd51ac62668b38d3fb7f682f4ee780ef91a15ab5d6508",
+        "x86_64" to "2dd369cfcba5c45c9eac0e7190f470725a5583643e131830968d39d656a39943",
+        "aarch64" to "97392dd949fc3d852e845c5d0e72c41a51e2330e48f60f2fd3f5501646045c62",
     )
 
     private const val MARKER = "HEYMIKE "
