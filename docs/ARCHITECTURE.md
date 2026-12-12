@@ -1,5 +1,22 @@
 # Architecture
 
+### Background desktop chat sync — 2026-12-13
+
+Each sealed desktop link has a background switch. It defaults to on for
+existing and new pairings. Changing the route or replacing a link keeps the
+choice. The switch affects background transfers only. Stop sync still
+removes the pairing.
+
+The foreground loop and Android JobScheduler use the same transfer lock,
+identity checks and durable cursors. Leaving Mike requests a one-off catch-up.
+A network-constrained periodic job requests a check every 15 minutes, including
+after reboot and unlock. Android controls the timing. Neither job stores any
+peer data. Disabling or removing the last enabled link cancels both jobs.
+Each background pass stops at idle or a connection failure. Long backlogs
+request another slice after four minutes. A cancelled pass resumes from
+the last saved page. There is no continuous background polling or extra
+wake lock.
+
 ### Chat sync for saved SSH computers — 2026-12-12
 
 Android stores an optional computer ID, SSH host key and sync route in the
@@ -16,7 +33,7 @@ sync port. Closing the forward leaves project channels alive. Removing a
 computer stops its associated sync first. Stopping sync alone keeps the
 computer, credentials, projects and chat history.
 
-While the app is in front, each peer exchanges completed user and assistant
+Each peer exchanges completed user and assistant
 text and titles across the chat library. A changed pairing invalidates work
 in flight. SSH project bindings, engine threads, files and permissions stay
 local. Choosing a sync route does not move a running project.

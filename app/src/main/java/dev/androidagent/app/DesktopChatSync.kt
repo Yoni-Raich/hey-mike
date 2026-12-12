@@ -27,11 +27,13 @@ private data class DesktopPeer(
     val sent: Long = 0, val received: Long = 0,
     // Older pairings have no SSH computer. Only the user can attach one.
     val computerId: String? = null, val sshKey: String? = null, val viaSsh: Boolean = false,
+    val background: Boolean = true,
 )
 
 data class DesktopLinkRow(
     val name: String, val pin: String, val status: String,
     val host: String = "", val computerId: String? = null, val viaSsh: Boolean = false,
+    val background: Boolean = true,
 )
 
 internal class DesktopInvite private constructor(val host: String, val pin: String, val ticket: String) {
@@ -52,12 +54,16 @@ class DesktopChatSync internal constructor(
     private val file: SealedLinkFile,
     private val store: ChatSyncStore,
     private val remote: RemoteHub? = null,
+    private val schedule: ((Boolean, Boolean) -> Unit)? = null,
 ) {
     constructor(context: Context, store: ChatSyncStore, remote: RemoteHub) : this(
         SealedLinkFile(File(context.noBackupFilesDir, "desktop-links.bin"), KeystoreSecretBox("mike_desktop_links")),
-        store, remote,
+        store, remote, DesktopSyncJobs(context)::reconcile,
     )
     private val lock = Mutex()
+    // One owner for all transfers, including the interval while a cancelled socket unwinds.
+    private val transfers = Mutex()
+    @Volatile private var inFront = false
     private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
     private val generation = MutableStateFlow(0L)
@@ -69,8 +75,13 @@ class DesktopChatSync internal constructor(
 
     private fun publish(peers: List<DesktopPeer>) {
         rows.value = peers.map {
-            DesktopLinkRow(it.name, it.pin, statuses[it.pin] ?: "Connecting…", it.host, it.computerId, it.viaSsh)
+            DesktopLinkRow(it.name, it.pin, statuses[it.pin] ?: "Connecting…", it.host, it.computerId, it.viaSsh, it.background)
         }
+    }
+
+    private fun plan(peers: List<DesktopPeer>, leaving: Boolean = false) {
+        // System scheduling limits must never break pairing or an acknowledged transfer.
+        try { schedule?.invoke(peers.any { it.background }, leaving) } catch (_: RuntimeException) { }
     }
 
     private fun save(peers: List<DesktopPeer>, restart: Boolean = true) {
@@ -78,6 +89,7 @@ class DesktopChatSync internal constructor(
         if (restart) {
             statuses.clear()
             generation.update { it + 1 }
+            plan(peers, leaving = !inFront)
         }
         publish(peers)
     }
@@ -125,7 +137,8 @@ class DesktopChatSync internal constructor(
                     input.readUTF().take(80)
                 }
                 check(next.validComputer())
-                save(saved.filterNot { it == previous || it == old } + next.copy(name = name))
+                save(saved.filterNot { it == previous || it == old } +
+                    next.copy(name = name, background = (previous ?: old)?.background ?: true))
             }
         }
 
@@ -140,6 +153,14 @@ class DesktopChatSync internal constructor(
         }
     }
 
+    suspend fun setBackground(pin: String, enabled: Boolean) = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val saved = peers()
+            val peer = saved.single { it.pin == pin }
+            if (peer.background != enabled) save(saved.map { if (it == peer) it.copy(background = enabled) else it })
+        }
+    }
+
     suspend fun forget(pin: String) = remove { it.pin == pin }
     suspend fun forgetComputer(id: String) = remove { it.computerId == id }
 
@@ -151,13 +172,25 @@ class DesktopChatSync internal constructor(
     }
 
     fun foreground(active: Boolean) {
+        inFront = active
         job?.cancel()
-        job = if (!active) null else io.launch {
+        if (!active) {
+            job = null
+            io.launch {
+                lock.withLock {
+                    if (!inFront) runCatching { plan(peers(), leaving = true) }
+                }
+            }
+            return
+        }
+        job = io.launch {
             generation.collectLatest { revision ->
                 try {
-                    val saved = lock.withLock { peers().also(::publish) }
-                    coroutineScope {
-                        for (peer in saved) launch { sync(peer, revision) }
+                    transfers.withLock {
+                        val saved = lock.withLock { peers().also { plan(it); publish(it) } }
+                        coroutineScope {
+                            for (peer in saved) launch { sync(peer, revision, background = false) }
+                        }
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -168,10 +201,26 @@ class DesktopChatSync internal constructor(
         }
     }
 
-    private suspend fun sync(initial: DesktopPeer, revision: Long) {
+    /** True only when a long backlog needs another slice. Idle and offline peers stop polling. */
+    internal suspend fun background(budgetMs: Long = 240_000L): Boolean = withContext(Dispatchers.IO) {
+        if (inFront) return@withContext false
+        withTimeoutOrNull(budgetMs) {
+            transfers.withLock {
+                if (inFront) return@withLock
+                val revision = generation.value
+                val saved = lock.withLock { peers().filter { it.background } }
+                coroutineScope {
+                    for (peer in saved) launch { sync(peer, revision, background = true) }
+                }
+            }
+            false
+        } ?: !inFront
+    }
+
+    private suspend fun sync(initial: DesktopPeer, revision: Long, background: Boolean) {
         var peer = initial
         val context = currentCoroutineContext()
-        while (context.isActive && generation.value == revision) {
+        while (context.isActive && generation.value == revision && inFront != background) {
             var catchingUp = false
             try {
                 val outgoing = store.page(peer.sent)
@@ -207,6 +256,7 @@ class DesktopChatSync internal constructor(
                     publish(peers())
                 }
             }
+            if (background && !catchingUp) return
             delay(if (catchingUp) 40 else 3000)
         }
     }

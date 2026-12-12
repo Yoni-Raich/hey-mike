@@ -14,6 +14,10 @@ import dev.androidagent.remote.SshTarget
 import dev.androidagent.remote.SealedLinkFile
 import dev.androidagent.remote.SecretBox
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.tls.HandshakeCertificates
@@ -48,6 +52,10 @@ class DesktopChatSyncTest {
 
     @Test fun savedPairingRestoresAndExchangesFinishedText() = runBlocking { exchange(null, null) }
 
+    @Test(timeout = 30000) fun backgroundDrainsDirectLinkThenStopsAtIdle() = runBlocking {
+        exchange(null, null, background = true)
+    }
+
     @Test(timeout = 30000) fun pairedOverExistingSshThenSwitchesToDirectWithoutLosingProjectsOrChats() = runBlocking {
         val forwards = AtomicInteger()
         val ssh = SshServer.setUpDefaultServer().apply {
@@ -73,8 +81,8 @@ class DesktopChatSyncTest {
             saved.addProject("pc", "C:/work")
             saved.bind("chat", RemoteBinding("pc", "C:/work", "thread"))
             val before = saved.state.value
-            exchange(hub, computer)
-            assertEquals(2, forwards.get())
+            exchange(hub, computer, background = true)
+            assertEquals(3, forwards.get()) // Pair, transfer, idle check. Then foreground over direct TLS.
             assertEquals(before, saved.state.value)
             assertEquals("test", saved.password("pc"))
         } finally {
@@ -83,7 +91,7 @@ class DesktopChatSyncTest {
         }
     }
 
-    private suspend fun exchange(hub: RemoteHub?, computer: RemoteComputer?) {
+    private suspend fun exchange(hub: RemoteHub?, computer: RemoteComputer?, background: Boolean = false) {
         val identity = HeldCertificate.Builder().commonName("test").build()
         val tls = HandshakeCertificates.Builder().heldCertificate(identity).build().sslContext()
         val host = "127.0.0.2"
@@ -95,7 +103,7 @@ class DesktopChatSyncTest {
         var received: SyncPage? = null
         val store = object : ChatSyncStore {
             override suspend fun page(after: Long) = if (after == 0L) SyncPage(1, listOf(outgoing)) else SyncPage(1, emptyList())
-            override suspend fun merge(page: SyncPage) { received = page }
+            override suspend fun merge(page: SyncPage) { if (page.messages.isNotEmpty()) received = page }
         }
         val executor = Executors.newSingleThreadExecutor()
         try {
@@ -117,27 +125,33 @@ class DesktopChatSyncTest {
                         assertEquals(listOf(outgoing), ChatLink.receive(input).messages)
                         ChatLink.send(DataOutputStream(peer.getOutputStream()), SyncPage(2, listOf(incoming)))
                     }
-                    if (computer != null) server.accept().use { peer ->
-                        peer.soTimeout = 10000
-                        val input = DataInputStream(peer.getInputStream())
-                        assertEquals(ChatLink.protocol, input.readUTF())
-                        assertEquals("sync", input.readUTF())
-                        assertEquals(key, input.readUTF())
-                        assertEquals(2L, input.readLong())
-                        assertEquals(SyncPage(1, emptyList()), ChatLink.receive(input))
-                        ChatLink.send(DataOutputStream(peer.getOutputStream()), SyncPage(2, emptyList()))
+                    repeat((if (background) 1 else 0) + (if (computer != null) 1 else 0)) {
+                        server.accept().use { peer ->
+                            peer.soTimeout = 10000
+                            val input = DataInputStream(peer.getInputStream())
+                            assertEquals(ChatLink.protocol, input.readUTF())
+                            assertEquals("sync", input.readUTF())
+                            assertEquals(key, input.readUTF())
+                            assertEquals(2L, input.readLong())
+                            assertEquals(SyncPage(1, emptyList()), ChatLink.receive(input))
+                            ChatLink.send(DataOutputStream(peer.getOutputStream()), SyncPage(2, emptyList()))
+                        }
                     }
                 }
                 val pin = ChatLink.pin(identity.certificate)
                 DesktopChatSync(sealed, store, hub).pair("mike-sync:1:$host:$pin:$invite", computer, viaSsh = computer != null)
                 val restored = DesktopChatSync(sealed, store, hub)
                 try {
-                    restored.foreground(true)
+                    if (background) {
+                        assertFalse(withTimeout(10000) { restored.background() })
+                        assertTrue(sealed.read()!!.decodeToString().contains("\"sent\":1,\"received\":2"))
+                    } else restored.foreground(true)
                     withTimeout(10000) { restored.computers.first { it.singleOrNull()?.status == "Connected" } }
                     assertEquals(listOf(incoming), received?.messages)
                     if (computer != null) {
                         assertTrue(restored.computers.value.single().viaSsh)
                         restored.configure(pin, computer, viaSsh = false)
+                        if (background) restored.foreground(true)
                         withTimeout(10000) { restored.computers.first { it.single().status == "Connected" && !it.single().viaSsh } }
                         assertEquals(computer.id, restored.computers.value.single().computerId)
                         restored.forgetComputer(computer.id)
@@ -147,6 +161,77 @@ class DesktopChatSyncTest {
                 } finally { restored.foreground(false) }
             }
         } finally { executor.shutdownNow() }
+    }
+
+    @Test(timeout = 10000) fun leavingTheAppSchedulesWorkAfterTheForegroundTransferStops() = runBlocking {
+        val file = SealedLinkFile(File(tmp.root, "handoff"), box)
+        file.write("""[{"name":"PC","host":"127.0.0.2","pin":"${ChatLink.token()}","key":"${ChatLink.token()}"}]""".toByteArray())
+        val started = CompletableDeferred<Unit>()
+        val stopped = CompletableDeferred<Unit>()
+        val scheduled = CompletableDeferred<Unit>()
+        val calls = AtomicInteger()
+        val store = object : ChatSyncStore {
+            override suspend fun page(after: Long): SyncPage {
+                if (calls.incrementAndGet() == 1) {
+                    started.complete(Unit)
+                    try { awaitCancellation() } finally { stopped.complete(Unit) }
+                }
+                assertTrue(stopped.isCompleted)
+                throw java.io.IOException("offline")
+            }
+            override suspend fun merge(page: SyncPage) = error("no reply")
+        }
+        val client = DesktopChatSync(file, store, schedule = { enabled, leaving ->
+            if (enabled && leaving) scheduled.complete(Unit)
+        })
+        client.foreground(true)
+        try {
+            started.await()
+            assertFalse(client.background())
+            assertEquals(1, calls.get())
+        } finally { client.foreground(false) }
+        scheduled.await()
+        assertFalse(client.background())
+        assertEquals(2, calls.get())
+    }
+
+    @Test(timeout = 10000) fun cancelledOrTimedOutWorkPreservesProgressAndRespectsOptOut() = runBlocking {
+        val pin = ChatLink.token()
+        val file = SealedLinkFile(File(tmp.root, "history"), box)
+        val initial = """[{"name":"PC","host":"127.0.0.2","pin":"$pin","key":"${ChatLink.token()}","sent":8,"received":12}]""".toByteArray()
+        file.write(initial)
+        val calls = AtomicInteger()
+        val started = CompletableDeferred<Unit>()
+        val store = object : ChatSyncStore {
+            override suspend fun page(after: Long): SyncPage {
+                assertEquals(8L, after)
+                calls.incrementAndGet()
+                started.complete(Unit)
+                awaitCancellation()
+            }
+            override suspend fun merge(page: SyncPage) = error("cancelled work cannot merge")
+        }
+        val plans = mutableListOf<Pair<Boolean, Boolean>>()
+        val client = DesktopChatSync(file, store, schedule = { on, leaving -> plans += on to leaving })
+        val first = async { client.background() }
+        started.await()
+        val other = async { client.background(100) }
+        assertTrue(other.await())
+        assertEquals(1, calls.get())
+        first.cancelAndJoin()
+        assertArrayEquals(initial, file.read())
+        assertTrue(client.background(150))
+        assertEquals(2, calls.get())
+        client.setBackground(pin, false)
+        assertFalse(DesktopChatSync(file, store).background())
+        assertEquals(2, calls.get())
+        assertFalse(client.computers.value.single().background)
+        assertFalse(plans.last().first)
+        client.setBackground(pin, true)
+        assertTrue(plans.last().first)
+        assertArrayEquals(initial, file.read())
+        client.forget(pin)
+        assertFalse(plans.last().first)
     }
 
     @Test fun attachesOldSyncWithoutResettingCursorsAndRejectsUntrustedRoutes() = runBlocking {

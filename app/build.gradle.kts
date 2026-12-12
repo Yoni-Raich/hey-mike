@@ -104,6 +104,7 @@ dependencies {
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation("com.squareup.okhttp3:okhttp-tls:4.12.0")
+    testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("org.apache.sshd:sshd-core:2.15.0")
     testImplementation("junit:junit:4.13.2")
 }

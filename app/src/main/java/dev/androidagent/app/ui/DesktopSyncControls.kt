@@ -85,6 +85,15 @@ internal fun DesktopSyncControls(
     @Composable fun controls(peer: DesktopLinkRow, computer: RemoteComputer?) {
         val route = if (peer.viaSsh) "SSH" else "Direct"
         Text("Chat sync · $route · ${peer.status}", style = MaterialTheme.typography.bodyMedium)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                Text("Background sync", style = MaterialTheme.typography.bodyMedium)
+                Text("Check for new chats while Mike is closed or the screen is locked. Android may delay updates.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(checked = peer.background, enabled = !busy,
+                onCheckedChange = { enabled -> change { sync.setBackground(peer.pin, enabled) } })
+        }
         Row {
             TextButton(enabled = !busy, onClick = { selection = SyncSelection(peer, null, computer?.id) }) {
                 Text("Manage sync")
@@ -166,7 +175,7 @@ private fun SyncOptions(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(listOfNotNull(request.peer?.name, host).joinToString(" · "))
-                if (invite != null) Text("Both devices receive the titles and text of all existing and future chats.",
+                if (invite != null) Text("Both devices receive the titles and text of all existing and future chats. You can turn off background sync in Computers.",
                     Modifier.padding(top = 8.dp))
                 if (request.computerId == null && computers.isNotEmpty()) {
                     Text("Save under", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleSmall)

@@ -1,5 +1,25 @@
 # Progress
 
+### Background desktop sync — 2026-12-13
+
+- Added a per-desktop background switch, an exit catch-up and a persistent
+  network job. Both routes resume from the sealed pairing. A foreground
+  transfer and a background transfer cannot run at the same time.
+- Built `:app:assembleDevDebug :app:lintDevDebug --no-daemon` with version
+  overrides 1250 and 0.17.0-dev.background-sync-1250. Lint reported 0 errors
+  and 24 warnings, including a newer Robolectric version. Tests use 4.14.1
+  as in workspace. Checked the app ID, version, job permission, v2 debug
+  signature and 16 KiB page alignment. Copied the APK to phone Downloads
+  and verified the size (352329367 bytes).
+- `:app:testDevDebugUnitTest` passed 225. Includes Robolectric on API 30
+  and 35, real local TLS and SSH, cursor resume, handoff, cancellation,
+  timeout, opt-out and last-link removal. `:workspace:testDebugUnitTest`
+  LocalChatSyncTest passed. `:remote:testDebugUnitTest` SshLinkTest passed
+  6 and skipped 2 external integration cases. No full release gate.
+- The installed 1249 phone and Windows 1235 had already exchanged current
+  chats in the foreground. Installation of 1250, screen-off transfers,
+  reboot and OS scheduling under battery restrictions remain unverified.
+
 ### Link chat sync to an existing SSH computer — 2026-12-12
 
 - In Computers, scan from a saved computer or attach an existing standalone
