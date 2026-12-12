@@ -43,7 +43,7 @@ object ChatLink {
         input.readFully(bytes)
         return Json.decodeFromString<SyncPage>(bytes.toString(Charsets.UTF_8)).also { it.validate() }
     }
-    fun <T> connect(host: String, pinned: String, action: (DataInputStream, DataOutputStream) -> T): T {
+    fun <T> connect(host: String, pinned: String, endpointPort: Int = port, action: (DataInputStream, DataOutputStream) -> T): T {
         require(validToken(pinned))
         val trust = object : X509TrustManager {
             override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
@@ -55,9 +55,9 @@ object ChatLink {
         }
         val context = SSLContext.getInstance("TLSv1.3").apply { init(null, arrayOf<TrustManager>(trust), null) }
         return Socket().use { raw ->
-            raw.connect(InetSocketAddress(host, port), 4000)
+            raw.connect(InetSocketAddress(host, endpointPort), 4000)
             raw.soTimeout = 10000
-            (context.socketFactory.createSocket(raw, host, port, true) as SSLSocket).use { tls ->
+            (context.socketFactory.createSocket(raw, host, endpointPort, true) as SSLSocket).use { tls ->
                 tls.enabledProtocols = arrayOf("TLSv1.3")
                 tls.startHandshake()
                 val output = DataOutputStream(tls.outputStream)

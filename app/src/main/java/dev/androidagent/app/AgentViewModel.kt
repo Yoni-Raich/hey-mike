@@ -987,6 +987,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     fun removeComputer(id: String) = task {
         val chats = graph.computers.state.value.bindings.filterValues { it.computerId == id }.keys
         check(chats.none { graph.coordinator.phaseOf(it) != null }) { "Stop the chat running on this computer first." }
+        graph.desktopChatSync.forgetComputer(id)
         graph.remote.disconnect(id)
         chats.forEach { chat -> graph.queue.cancelSession(chat); graph.limitRecovery.forget(chat); graph.sessions.deleteSession(chat) }
         antigravityUsageJobs.remove(id)?.cancel()

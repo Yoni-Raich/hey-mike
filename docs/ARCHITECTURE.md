@@ -1,5 +1,26 @@
 # Architecture
 
+### Chat sync for saved SSH computers — 2026-12-12
+
+Android stores an optional computer ID, SSH host key and sync route in the
+sealed desktop pairing. A QR pins the desktop TLS key. Matching a home or
+VPN address only suggests a computer for confirmation. Old standalone links
+open as before and can be attached without a new QR. A route change keeps
+both page cursors. Replacing a paired desktop requires confirmation and
+starts a new exchange after successful pairing.
+
+Both routes use the same TLS 1.3 client and desktop protocol. The SSH route
+opens a temporary loopback forward on the selected computer's pinned SSH
+connection. The destination must be one of its saved addresses on the fixed
+sync port. Closing the forward leaves project channels alive. Removing a
+computer stops its associated sync first. Stopping sync alone keeps the
+computer, credentials, projects and chat history.
+
+While the app is in front, each peer exchanges completed user and assistant
+text and titles across the chat library. A changed pairing invalidates work
+in flight. SSH project bindings, engine threads, files and permissions stay
+local. Choosing a sync route does not move a running project.
+
 ### Phone-owned cross-engine user memory — 2026-11-25
 
 Personal facts, communication preferences, family/people context and ongoing

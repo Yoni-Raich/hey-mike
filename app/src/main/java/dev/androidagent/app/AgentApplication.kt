@@ -99,7 +99,6 @@ class AgentGraph(private val app: Application) {
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val sessions = LocalSessionStore(app)
-    val desktopChatSync = DesktopChatSync(app, sessions)
     val runtime = AndroidRuntimeHost(app)
     /** Phone-owned personal memory profile injected across Codex, Claude, computers and Voice. */
     val userMemory = dev.androidagent.core.UserMemoryStore(
@@ -138,6 +137,7 @@ class AgentGraph(private val app: Application) {
         },
         userMemory = userMemory::promptBlock,
     )
+    val desktopChatSync = DesktopChatSync(app, sessions, remote)
     /**
      * Anthropic's Claude Code on this phone. Never bundled: it is downloaded
      * only when the user asks in Settings or onboarding, then run unmodified

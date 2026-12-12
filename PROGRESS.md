@@ -1,5 +1,24 @@
 # Progress
 
+### Link chat sync to an existing SSH computer — 2026-12-12
+
+- In Computers, scan from a saved computer or attach an existing standalone
+  link. Manage sync switches between direct TLS and TLS over saved SSH.
+  The SSH destination must match the QR address and have a pinned host key.
+  Stop sync keeps the SSH computer, projects and history.
+- Phone branch based on 2627519b with the four runtime files from 3408ac63
+  to retain Codex 0.177.3. Built with version overrides 1249 and
+  0.17.0-dev.ssh-sync-1249. Dev Debug assemble, app lint (0 errors, 23
+  warnings), APK signature and zipalign checks passed.
+- Passed DesktopChatSyncTest (3), LocalChatSyncTest (1) and the SshLinkTest
+  loopback test. A separate JVM check used the installed Windows 0.17.1233
+  server classes, the Android client and two isolated JVM stores. Both held
+  21 unique messages via SSH, then 23 after switching to direct and adding
+  a message at each end. No personal conversations were used.
+- APK copied to phone Downloads, size checked. Installation, camera scan,
+  live network reachability and physical-device sync are unverified.
+  No full release gate.
+
 ### Jev as a generic tool: ask and loops Mike configures — 2026-12-11
 
 - New tool `jev`. `mode=ask` sends one request of typed judgments (choice,

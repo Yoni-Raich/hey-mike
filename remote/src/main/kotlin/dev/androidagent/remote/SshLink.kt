@@ -207,6 +207,21 @@ class SshLink(private val target: SshTarget) : Closeable {
         }
     }
 
+    /** Only the short-lived forward belongs to sync. Other channels may be running chats. */
+    internal fun <T> withChatForward(host: String, expectedKey: String, usePort: (Int) -> T): T {
+        val live = synchronized(this) {
+            check(trustedHostKey == expectedKey && connect().key == expectedKey)
+            checkNotNull(session)
+        }
+        val local = "127.0.0.1"
+        val port = live.setPortForwardingL(local, 0, host, ChatLink.port, null, CONNECT_TIMEOUT_MS)
+        return try {
+            usePort(port)
+        } finally {
+            if (live.isConnected) live.delPortForwardingL(local, port)
+        }
+    }
+
     /** One isolated SSH session owns this reverse listener. Closing that session removes it. */
     internal fun forwardPhoneLoopback(phonePort: Int): Int {
         require(phonePort in 1..65535)

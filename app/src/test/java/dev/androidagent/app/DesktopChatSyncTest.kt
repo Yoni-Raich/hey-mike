@@ -4,6 +4,13 @@ import dev.androidagent.core.ChatSyncStore
 import dev.androidagent.core.SharedMessage
 import dev.androidagent.core.SyncPage
 import dev.androidagent.remote.ChatLink
+import dev.androidagent.remote.HostOs
+import dev.androidagent.remote.RemoteBinding
+import dev.androidagent.remote.RemoteComputer
+import dev.androidagent.remote.RemoteHub
+import dev.androidagent.remote.RemoteStore
+import dev.androidagent.remote.SshLink
+import dev.androidagent.remote.SshTarget
 import dev.androidagent.remote.SealedLinkFile
 import dev.androidagent.remote.SecretBox
 import kotlinx.coroutines.flow.first
@@ -11,6 +18,13 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
+import org.apache.sshd.common.session.Session
+import org.apache.sshd.common.util.net.SshdSocketAddress
+import org.apache.sshd.server.SshServer
+import org.apache.sshd.server.auth.password.PasswordAuthenticator
+import org.apache.sshd.server.forward.AcceptAllForwardingFilter
+import org.apache.sshd.server.forward.TcpForwardingFilter
+import org.apache.sshd.server.keyprovider.SimpleGeneratorHostKeyProvider
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -22,19 +36,59 @@ import java.net.InetAddress
 import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 class DesktopChatSyncTest {
     @get:Rule val tmp = TemporaryFolder()
 
-    @Test fun savedPairingRestoresAndExchangesFinishedText() = runBlocking {
+    private val box = object : SecretBox {
+        override fun seal(plain: ByteArray) = plain
+        override fun open(sealed: ByteArray) = sealed
+    }
+
+    @Test fun savedPairingRestoresAndExchangesFinishedText() = runBlocking { exchange(null, null) }
+
+    @Test(timeout = 30000) fun pairedOverExistingSshThenSwitchesToDirectWithoutLosingProjectsOrChats() = runBlocking {
+        val forwards = AtomicInteger()
+        val ssh = SshServer.setUpDefaultServer().apply {
+            host = "127.0.0.1"
+            port = 0
+            keyPairProvider = SimpleGeneratorHostKeyProvider(File(tmp.root, "ssh.key").toPath())
+            passwordAuthenticator = PasswordAuthenticator { user, password, _ -> user == "tester" && password == "test" }
+            forwardingFilter = object : AcceptAllForwardingFilter() {
+                override fun canConnect(type: TcpForwardingFilter.Type, address: SshdSocketAddress, session: Session): Boolean {
+                    if (address.hostName != "127.0.0.2" || address.port != ChatLink.port) return false
+                    forwards.incrementAndGet()
+                    return true
+                }
+            }
+            start()
+        }
+        val saved = RemoteStore(File(tmp.root, "computers"), box)
+        val hub = RemoteHub(saved)
+        try {
+            val key = SshLink(SshTarget("127.0.0.1", ssh.port, "tester", "test", null)).use { it.connect().key }
+            val computer = saved.save(RemoteComputer("pc", "Pc", "127.0.0.1", ssh.port, "tester",
+                hostKey = key, vpnHost = "127.0.0.2", os = HostOs.WINDOWS), "test")
+            saved.addProject("pc", "C:/work")
+            saved.bind("chat", RemoteBinding("pc", "C:/work", "thread"))
+            val before = saved.state.value
+            exchange(hub, computer)
+            assertEquals(2, forwards.get())
+            assertEquals(before, saved.state.value)
+            assertEquals("test", saved.password("pc"))
+        } finally {
+            hub.closeAll()
+            ssh.stop(true)
+        }
+    }
+
+    private suspend fun exchange(hub: RemoteHub?, computer: RemoteComputer?) {
         val identity = HeldCertificate.Builder().commonName("test").build()
         val tls = HandshakeCertificates.Builder().heldCertificate(identity).build().sslContext()
         val host = "127.0.0.2"
         val invite = ChatLink.token()
-        val sealed = SealedLinkFile(File(tmp.root, "peers"), object : SecretBox {
-            override fun seal(plain: ByteArray) = plain
-            override fun open(sealed: ByteArray) = sealed
-        })
+        val sealed = SealedLinkFile(File(tmp.root, "peers"), box)
         val outgoing = SharedMessage(UUID.randomUUID().toString(), "Chat", "CODEX", 1,
             UUID.randomUUID().toString(), "user", "מה נשמע?", 2)
         val incoming = outgoing.copy(id = UUID.randomUUID().toString(), role = "assistant", text = "All good", time = 3)
@@ -63,17 +117,59 @@ class DesktopChatSyncTest {
                         assertEquals(listOf(outgoing), ChatLink.receive(input).messages)
                         ChatLink.send(DataOutputStream(peer.getOutputStream()), SyncPage(2, listOf(incoming)))
                     }
+                    if (computer != null) server.accept().use { peer ->
+                        peer.soTimeout = 10000
+                        val input = DataInputStream(peer.getInputStream())
+                        assertEquals(ChatLink.protocol, input.readUTF())
+                        assertEquals("sync", input.readUTF())
+                        assertEquals(key, input.readUTF())
+                        assertEquals(2L, input.readLong())
+                        assertEquals(SyncPage(1, emptyList()), ChatLink.receive(input))
+                        ChatLink.send(DataOutputStream(peer.getOutputStream()), SyncPage(2, emptyList()))
+                    }
                 }
-                DesktopChatSync(sealed, store).pair("mike-sync:1:$host:" + ChatLink.pin(identity.certificate) + ":" + invite)
-                val restored = DesktopChatSync(sealed, store)
+                val pin = ChatLink.pin(identity.certificate)
+                DesktopChatSync(sealed, store, hub).pair("mike-sync:1:$host:$pin:$invite", computer, viaSsh = computer != null)
+                val restored = DesktopChatSync(sealed, store, hub)
                 try {
                     restored.foreground(true)
                     withTimeout(10000) { restored.computers.first { it.singleOrNull()?.status == "Connected" } }
-                    exchange.get(10, TimeUnit.SECONDS)
                     assertEquals(listOf(incoming), received?.messages)
+                    if (computer != null) {
+                        assertTrue(restored.computers.value.single().viaSsh)
+                        restored.configure(pin, computer, viaSsh = false)
+                        withTimeout(10000) { restored.computers.first { it.single().status == "Connected" && !it.single().viaSsh } }
+                        assertEquals(computer.id, restored.computers.value.single().computerId)
+                        restored.forgetComputer(computer.id)
+                        assertTrue(restored.computers.value.isEmpty())
+                    }
+                    exchange.get(10, TimeUnit.SECONDS)
                 } finally { restored.foreground(false) }
             }
         } finally { executor.shutdownNow() }
-        Unit
+    }
+
+    @Test fun attachesOldSyncWithoutResettingCursorsAndRejectsUntrustedRoutes() = runBlocking {
+        val pin = ChatLink.token()
+        val file = SealedLinkFile(File(tmp.root, "legacy"), box)
+        file.write("""[{"name":"PC","host":"10.1.2.3","pin":"$pin","key":"${ChatLink.token()}","sent":8,"received":12}]""".toByteArray())
+        val saved = RemoteStore(File(tmp.root, "computers"), box)
+        val pc = saved.save(RemoteComputer("pc", "Pc", "10.1.2.3", user = "tester", hostKey = "known"), "test")
+        val client = DesktopChatSync(file, object : ChatSyncStore {
+            override suspend fun page(after: Long): SyncPage = error("unexpected sync")
+            override suspend fun merge(page: SyncPage) = error("unexpected sync")
+        }, RemoteHub(saved))
+        client.configure(pin, pc, true)
+        assertEquals("pc", client.computers.value.single().computerId)
+        val linked = file.read()!!
+        assertTrue(linked.decodeToString().contains("\"sent\":8,\"received\":12"))
+        val other = saved.save(pc.copy(id = "other", host = "10.1.2.4"), "test")
+        assertTrue(runCatching { client.configure(pin, other, true) }.isFailure)
+        assertTrue(runCatching { client.pair("mike-sync:1:10.1.2.3:${ChatLink.token()}:${ChatLink.token()}", pc) }.isFailure)
+        saved.update("pc") { it.copy(hostKey = "changed") }
+        assertTrue(runCatching { client.configure(pin, pc, true) }.isFailure)
+        assertArrayEquals(linked, file.read())
+        client.forget(pin)
+        assertTrue(client.computers.value.isEmpty())
     }
 }
