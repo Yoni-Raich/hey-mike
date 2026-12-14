@@ -1,6 +1,7 @@
 package dev.androidagent.desktopapp.shell
 
 import dev.androidagent.core.ChatMessage
+import dev.androidagent.core.ChatSyncStore
 import dev.androidagent.core.SyncPage
 import dev.androidagent.remote.ChatLink
 import dev.androidagent.remote.SecretBox
@@ -69,6 +70,36 @@ class ChatSyncIntegrationTest {
                 phone.deleteSession(chat.id)
                 phone.merge(response)
                 assertNull(phone.getSession(chat.id))
+
+                // Android 1249 can send these old IDs, but its receiver requires UUIDs.
+                val old = phone.createSession()
+                val briefs = List(ChatSyncStore.PAGE_SIZE) { index ->
+                    ChatMessage("manager-brief:" + "%024x".format(index), old.id, "assistant", "Brief", 300L + index)
+                }
+                briefs.forEach { phone.append(it) }
+                val tail = message.copy(id = UUID.randomUUID().toString(), sessionId = old.id, createdAt = 400)
+                phone.append(tail)
+                val batch = phone.page(0)
+                assertEquals(briefs.map { it.id }, batch.messages.map { it.id })
+                val before = desktop.page(0).cursor
+                val sample = batch.messages.first()
+                for (bad in listOf(sample.copy(chat = sample.id), sample.copy(role = "user"),
+                    sample.copy(id = sample.id + "0"), sample.copy(id = "manager-brief:../../bad"))) {
+                    assertThrows(Exception::class.java) {
+                        exchange(pin, key, before, batch.copy(messages = listOf(sample, bad)))
+                    }
+                    assertNull(desktop.getSession(old.id))
+                }
+                val ack = exchange(pin, key, before, batch)
+                assertTrue(ack.messages.isEmpty())
+                assertTrue(ack.cursor > before)
+                assertEquals(ack, exchange(pin, key, before, batch))
+                val mixed = batch.copy(messages = listOf(sample) + phone.page(batch.cursor).messages)
+                val next = exchange(pin, key, ack.cursor, mixed)
+                assertEquals(listOf(tail.id), next.messages.map { it.id })
+                phone.merge(next)
+                assertEquals(briefs + tail, desktop.messages(old.id).first())
+                assertEquals(briefs + tail, phone.messages(old.id).first())
             }
         } }
     }

@@ -40,6 +40,11 @@ local. Choosing a sync route does not move a running project.
 
 ### Phone and desktop chat sync
 
+Legacy TaskDesk assistant messages may use a manager-brief key with 24
+lowercase hex digits. Desktop stores these keys unchanged. It skips these
+rows in replies to phones that expect UUIDs, but sends the full page cursor
+so the next request can get past a page of only legacy messages.
+
 Windows Settings → Devices creates a single-use QR invitation for a selected IPv4 address.
 The phone pins the desktop certificate key, pairs once over TLS 1.3 and keeps a per-pair
 secret in Android Keystore-backed storage. Windows protects its identity and peer secret

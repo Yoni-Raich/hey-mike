@@ -1,5 +1,17 @@
 # Progress
 
+## Android and Desktop local integration — 2026-12-14
+
+- Combined 33978aad and a9130427. Carried over the local Desktop preview's
+  legacy briefing fix and TLS test. Left its English-only UI and orb changes
+  separate. Fixed a stale Android keystore import after the module move.
+- Passed on Temurin 17 with Gradle and --no-daemon:
+  `:desktop-app:test --tests "*ChatSyncIntegrationTest*" :app:testDevDebugUnitTest
+  --tests "*Desktop*Sync*" :workspace:testDebugUnitTest --tests "*LocalChatSync*"
+  :app:assembleDevDebug` (10 tests passed). Also passed 28 tests with
+  `python -B -m unittest tools.test_prepare_runtime tools.test_codex_runtime`.
+- No device pairing, Desktop packaging, live engine run, lint or release gate.
+
 ## Android integration check — 2026-12-14
 
 - Combined dev 3408ac63 with phone preview d6aac064. Kept the dev version

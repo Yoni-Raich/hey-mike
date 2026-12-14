@@ -98,7 +98,9 @@ class ChatSyncServer(folder: File, box: SecretBox, private val store: ChatSyncSt
                 val uploaded = ChatLink.receive(input)
                 val page = runBlocking { require(authorized()); store.merge(uploaded); store.page(since) }
                 require(authorized())
-                ChatLink.send(output, page)
+                // Old phones upload their own TaskDesk rows but reject non-UUIDs on receipt.
+                // Keep the original IDs in the store and advance even past an all-brief page.
+                ChatLink.send(output, page.copy(messages = page.messages.filterNot { it.isLegacyBrief() }))
             }
         }
     }

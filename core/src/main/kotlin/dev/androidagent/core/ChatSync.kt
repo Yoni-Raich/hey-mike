@@ -3,13 +3,19 @@ package dev.androidagent.core
 import kotlinx.serialization.Serializable
 import java.util.UUID
 
+// TaskDesk used the first 12 SHA-256 bytes as a stable briefing key before its removal.
+private val managerBrief = Regex("manager-brief:[0-9a-f]{24}")
+
 /** A completed text turn. Engine thread ids, paths and permissions always belong to the local device. */
 @Serializable
 data class SharedMessage(val chat: String, val title: String, val engine: String, val opened: Long,
                          val id: String, val role: String, val text: String, val time: Long,
                          val titleRevision: Long = 0) {
+    fun isLegacyBrief() = role == "assistant" && managerBrief.matches(id)
+
     fun validate() {
-        require(UUID.fromString(chat).toString() == chat && UUID.fromString(id).toString() == id)
+        require(UUID.fromString(chat).toString() == chat)
+        require(isLegacyBrief() || UUID.fromString(id).toString() == id)
         require(role == "user" || role == "assistant")
         require(opened >= 0 && time >= 0 && title.length <= 1024 && titleRevision in 0 until Long.MAX_VALUE)
     }
