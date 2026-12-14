@@ -1,6 +1,6 @@
 # 08. Target architecture
 
-This is the design for the rebuilt Mike app. Current-app evidence is from `21ef985b`. Feature IDs come from [05](05-product-spec.md). Use [06](06-settings-and-ux.md) for screens and [07](07-constraints.md) for implementation limits. During the side-by-side period it runs under a temporary identity with its own storage and authorities. The final release updates current Mike in place under the current IDs and signer, migrates its stores and keeps its component names, as in 05 and the [build plan](10-build-plan.md#app-identity-and-repo). (`app/build.gradle.kts:9-29`, `app/src/main/AndroidManifest.xml:69,166-177`, `docs/rebuild/05-product-spec.md:5-9`.)
+Compare this target with the [live module map](../MODULES.md). The current Windows app uses a node contract and JVM store. The proposed desktop host has a separate role. This is the design for the rebuilt Mike app. Current-app evidence is from `21ef985b`. Feature IDs come from [05](05-product-spec.md). Use [06](06-settings-and-ux.md) for screens and [07](07-constraints.md) for implementation limits. During the side-by-side period it runs under a temporary identity with its own storage and authorities. The final release updates current Mike in place under the current IDs and signer, migrates its stores and keeps its component names, as in 05 and the [build plan](10-build-plan.md#app-identity-and-repo). (`app/build.gradle.kts:9-29`, `app/src/main/AndroidManifest.xml:69,166-177`, `docs/rebuild/05-product-spec.md:5-9`.)
 
 ## Modules and dependency rules
 

@@ -1,7 +1,9 @@
 # Permissions and privacy
 
-Hey Mike can send screen content to a cloud Codex service and can control
-the phone. Read this page before granting optional permissions.
+Mike can act on a phone and send task context to a model or a computer.
+Review the engine, computer and permissions before sharing sensitive data.
+The table groups common permissions. Check the merged manifest for your build.
+Android grants and Mike's action approvals are separate.
 
 ## Declared permissions
 
@@ -9,6 +11,12 @@ the phone. Read this page before granting optional permissions.
 |---|---|---|
 | `INTERNET` | Codex sign-in, app-server traffic, and update checks | Network traffic can leave the phone. |
 | `ACCESS_NETWORK_STATE` | Report network state and diagnose connectivity | Reads connection state. |
+| Contacts and calendar read/write | Search and create entries | Can expose names, numbers and events or change records. |
+| SMS, phone and call log | Read messages or recent calls, send a text or make a call | Can expose private exchanges and cause charges. |
+| Media and legacy storage read access | Find and open photos, audio or videos | Scope depends on Android version and selection. |
+| Location, including background access | Location requests and place rules | A saved rule may observe location outside the app. |
+| Bluetooth and nearby device access | Check connections | Can expose device names and connection state. |
+| Usage access, notification policy and system settings | Usage queries and device controls | Special access can expose app usage or change device behavior. |
 | `ACCESS_WIFI_STATE` | Wireless Debugging discovery support | Reads Wi-Fi state. |
 | `CHANGE_WIFI_MULTICAST_STATE` | Support Android NSD discovery for Wireless ADB | Controls multicast-lock state for discovery. |
 | `SYSTEM_ALERT_WINDOW` | Floating control card during device control | Lets the card appear above other apps. |
@@ -27,23 +35,11 @@ used for screen observation, taps, typing, scrolling, and screenshots when
 available. The input method is another user-selected Android service used for
 Unicode input and is restored after the operation.
 
-**Notification access** is a third user-enabled capability, used only by
-standing rules, and it is the one that reads other apps' content. It is off
-until granted by hand in Settings, and no app can grant it to itself. What it
-does with a posted notification, in this order:
-
-1. notifications from Hey Mike itself are dropped, so a rule cannot trigger
-   itself;
-2. ongoing and group-summary notifications are dropped;
-3. **the package is checked before the title or the body is read**, against the
-   apps named by the rules that are currently on. A notification from any other
-   app is never looked at, and with no notification rule saved the service reads
-   nothing at all;
-4. only then are the title and text extracted, matched **on the phone**, and
-   discarded.
-
-Nothing is kept. There is no notification log, no history of what arrived, and
-no tool that can ask for one. The rule journal stores timestamps only.
+**Notification access** is enabled in Android settings. Standing rules can
+match notifications. Communications tools can also list active notifications,
+reply, use an available button, open a notification or dismiss it. A notification
+may expose private text even when no rule matches it. Review notification access
+separately from permission to post notifications.
 
 ## What can leave the phone
 
@@ -59,8 +55,11 @@ that matches on the body of a message but whose prompt uses only the sender's
 name never transmits that body; the reply when the rule is saved lists exactly
 which fields it will send. Matching itself happens on the phone.
 
-The model service is not local. Review the account and service terms that apply
-to your Codex account before using the app with private data.
+The selected provider can receive task data. Remote runs can also send
+instructions, files and tool results to the selected computer. A paired
+desktop can receive completed text messages and titles across the chat library.
+Background sync can continue after you leave the app. Stop sync to remove
+the pairing. Copies already transferred may remain on the other device.
 
 The app's local CONNECT proxy resolves and tunnels allowlisted OpenAI HTTPS
 destinations. It does not terminate TLS or record request bodies. Diagnostics

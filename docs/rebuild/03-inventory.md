@@ -1,6 +1,6 @@
 # 03. Current Mike inventory
 
-Snapshot at `21ef985b` on `origin/dev`. This is a source inventory. Recorded builds, installs and real-device runs are in `PROGRESS.md:3-148`. The Antigravity usage change has code and build evidence. Its phone UI was still pending (`PROGRESS.md:150`). The Corrections section records older claims that differ from current code.
+For the combined Android and Windows source use the [module map](../MODULES.md). This inventory predates the Windows node, the shared JVM changes and background chat sync. Snapshot at `21ef985b` on `origin/dev`. This is a source inventory. Recorded builds, installs and real-device runs are in `PROGRESS.md:3-148`. The Antigravity usage change has code and build evidence. Its phone UI was still pending (`PROGRESS.md:150`). The Corrections section records older claims that differ from current code.
 
 ## Modules
 

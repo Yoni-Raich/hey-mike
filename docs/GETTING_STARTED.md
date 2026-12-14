@@ -5,10 +5,13 @@ recovery path for the phone you connect.
 
 ## Requirements
 
-- Windows, PowerShell, Git, JDK 17, and Python 3.
-- Android SDK platform tools and an Android 11+ device (`minSdk 30`).
-- A supported ARM64 Android phone for the practical runtime path today.
-- A Codex account for sign-in.
+- Use Git, JDK 17 and Python 3. The examples use Windows PowerShell.
+- Install Android SDK platform 35 and platform tools. Check the [CI setup](../.github/workflows/android.yml)
+  for the pinned NDK. Set ANDROID_HOME to the SDK folder in a new worktree.
+- Use an ARM64 phone with Android 11 or later for on-device runtime checks.
+  Sign-in is needed for a live provider run. Local unit tests use fixtures.
+- For Windows packaging use Temurin 21 with jpackage. See the
+  [Desktop handoff](MIKE_DESKTOP_HANDOFF.md) for the separate QA data folder.
 
 The project also packages an x86_64 runtime for emulator builds. The current
 x86_64 app-server path exits with `SIGSYS` (159), so an emulator install does
@@ -17,7 +20,7 @@ not prove that chat or device control works.
 ## Build
 
 ```powershell
-git clone https://github.com/Yoni-Raich/hey-mike.git
+git clone --branch dev https://github.com/Yoni-Raich/hey-mike.git
 cd hey-mike
 .\gradlew.bat :app:assembleDevDebug --no-daemon
 ```
@@ -36,8 +39,13 @@ production-signed release.
 ```powershell
 adb devices -l
 adb -s <serial> install -r app\build\outputs\apk\dev\debug\app-dev-debug.apk
-adb -s <serial> shell am start -n dev.androidagent.app.dev/.MainActivity
+adb -s <serial> shell am start -n dev.androidagent.app.dev/dev.androidagent.app.MainActivity
 ```
+
+Replace `<serial>` with the selected device ID. The example uses the default
+Gradle output folder. If a worktree redirects builds, use the APK from the
+matching build folder. Check the package, version and signing key first.
+Keep app data in place. Stop if an update fails due to a signing mismatch.
 
 Choose the intended `<serial>` before every device operation. Do not use a
 device reported as `unauthorized` or `offline`. If more than one device is

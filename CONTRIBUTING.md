@@ -7,7 +7,11 @@ evidence and small changes matter more than broad claims.
 
 - Read [AGENTS.md](AGENTS.md), [PROGRESS.md](PROGRESS.md), and
   [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+- Check your branch and base. Read the [plan](docs/PLAN.md) and find the
+  [owning module](docs/MODULES.md). Run its [focused tests](docs/TESTING.md).
 - Keep changes inside the requested scope and preserve unrelated work.
+- Update the plan when priorities change. Put architecture decisions in the
+  architecture notes and dated test results in the progress log.
 - Do not commit credentials, tokens, pairing codes, keystores, raw private
   screen captures, or generated build output.
 

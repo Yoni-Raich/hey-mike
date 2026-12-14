@@ -5,26 +5,25 @@ explicit when reporting a result.
 
 ## Useful commands
 
-Run these from the repository root in PowerShell:
+Run the relevant commands from the root. Windows examples use PowerShell.
 
 ```powershell
-.\gradlew.bat test --no-daemon
-.\gradlew.bat :app:assembleDevDebug --no-daemon
-.\gradlew.bat :device-tools:test :core:test --no-daemon
-python -m unittest tools.test_prepare_runtime
+.\gradlew.bat :core:test --tests "*AgentRunsTest*" --no-daemon
+.\gradlew.bat :device-tools:testDebugUnitTest :automations:testDebugUnitTest --no-daemon
+.\gradlew.bat :app:assembleDevDebug :app:lintDevDebug --no-daemon
+.\gradlew.bat :desktop-app:test --tests "*ChatSyncIntegrationTest*" :app:testDevDebugUnitTest --tests "*Desktop*Sync*" :workspace:testDebugUnitTest --tests "*LocalChatSync*" --no-daemon
+python -m unittest tools.test_prepare_runtime tools.test_codex_runtime
+python .agents/skills/repo-maintenance/scripts/test_ci_history.py
 git diff --check
 ```
 
-The recorded v0.6.0 full validation also used:
+The [CI workflow](../.github/workflows/android.yml) lists the Ubuntu and Windows
+jobs. The full release gate is in [AGENTS.md](../AGENTS.md). Record the commit,
+JDK, task filters and skipped cases. Keep device and package checks separate.
 
-```powershell
-.\gradlew.bat test assembleDevRelease assembleDevDebugAndroidTest :voice:lintDebug --no-daemon
-```
-
-That full gate passed on 2026-09-08. The focused screen-awake change passed
-`:core:test`, `:app:testDevDebugUnitTest`, `:overlay:testDebugUnitTest`, and
-`:app:assembleDevDebug` on 2026-09-09. These are recorded results, not a claim
-that every later environment will pass.
+For a sync change, verify pairing on both routes, background resume after a
+disconnect, cancellation, retries without duplicates and a page of legacy IDs.
+Check text and titles only. Confirm permissions and engine sessions stay local.
 
 ## Evidence levels
 
@@ -124,14 +123,11 @@ phone and Android version before changing any code.
 
 ## Current gaps
 
-No standing rule has ever fired on hardware: the checklist above has not been
-run. The `:automations` module also has no unit tests of its own — it is alarms,
-broadcasts and a notification listener, which need an instrumented run.
-
-The full signed-in phone chat and complete device-control flow are not proven.
-Physical checks are still needed for the Accessibility service, realtime voice,
-overlay visuals, recovery, Wireless ADB pairing/reconnect, and several device
-tools. The emulator runtime is also not a substitute for an ARM64 phone.
+Run the automation unit tests above for rule changes. Use the phone checklist
+for real alarms, permissions, notification delivery and rule actions.
+For parallel chats, check that only one run controls the screen and that Stop
+blocks new calls for that run. Use an ARM64 phone for runtime evidence.
+Check voice, overlays and ADB recovery on the hardware you intend to support.
 
 CI runs `:app:lintDevDebug` and it is expected to pass. Do not claim that
 project-wide lint is green because scoped tests or `:voice:lintDebug` pass;

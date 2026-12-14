@@ -1,5 +1,10 @@
 # State machine map
 
+This review predates the combined Desktop and Android preview. For new work,
+check [module ownership](MODULES.md), then trace the current implementation.
+For concurrent chats start with `AgentRuns` and `DeviceLease` in `:core`.
+For cross-device history check [sync](ARCHITECTURE.md#phone-and-desktop-chat-sync).
+
 Source review: 2026-11-10 (refreshed on `dev` 2026-11-24), on `refactor/state-machines-20261110`.
 This covers the actual production files in `dev` after Manager removal (#160),
 agent UI panels (#163/#166) and Antigravity integration (#168/#169). It does not

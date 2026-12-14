@@ -1,11 +1,8 @@
 # Known issues
 
-Hey Mike is a Developer Preview. The following limits are known and should
-be treated as part of the current product state.
-
-- The complete signed-in Codex chat and device-control flow is not yet proven
-  on a supported phone. Login setup evidence is not the same as a signed-in
-  streamed conversation.
+Check these limits against the exact build you are testing. Prior device
+runs are recorded in [progress](../PROGRESS.md). Repeat the affected flow
+after a runtime, package or permission change.
 - The x86_64 emulator app-server exits with `SIGSYS` (159). Use an ARM64 phone
   as the practical runtime target until this is fixed and re-tested.
 - Physical validation is incomplete for realtime voice, Accessibility control,
@@ -19,8 +16,8 @@ be treated as part of the current product state.
   running. Enabling it while the package is cold can leave the service crashed.
 - Some Xiaomi/HyperOS phones can refuse ADB installation without a SIM. This is
   a device security policy, not an app workaround.
-- One phone supports one active agent run at a time. Local Stop prevents new
-  work and interrupts active work, but completed side effects cannot be undone.
+- Chats can run in parallel. Only one run can control the phone screen at a
+  time. Stop blocks new actions for that run. Completed actions remain.
 - Realtime voice is experimental. Audio routing, interruption, latency, and
   transcript quality still need physical-device validation.
 

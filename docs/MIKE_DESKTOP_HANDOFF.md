@@ -1,15 +1,17 @@
-# Mike Desktop: where it stands and what comes next
+# Mike Desktop handoff
 
-Written 2026-12-10, with pull request #178 (`feat/mike-desktop` into `dev`).
-Read this first if you continue the work. It carries what was known only in
-the working notes of the people and agents who built stage 2; those notes are
-not in the repository.
+Use the [current plan](PLAN.md) for integration work. The stage 2 review below
+records PR #178 on 10 December 2026. Reproduce a finding on the selected
+commit before treating it as open. The review covers a different build from
+the combined Android and Desktop preview.
 
 ## Local chat sync preview
 
-The stage 2 status below records the original PR. The sync branch adds QR pairing and
-bidirectional chat text and title replication. See the phone and desktop chat sync section
-in `docs/ARCHITECTURE.md` for the current scope and the two entry points.
+The combined source adds QR pairing, direct and SSH routes, Android background
+jobs and compatibility with old briefing IDs. See [architecture](ARCHITECTURE.md)
+and [focused tests](TESTING.md#useful-commands). Verify both routes on devices
+before making a release claim. Keep the separate English-only desktop design
+out of the baseline until language support is decided.
 
 ## 1. State in one page
 

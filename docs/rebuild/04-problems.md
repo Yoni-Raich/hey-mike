@@ -1,6 +1,6 @@
 # Current design problems
 
-Source snapshot `21ef985b`. This audit uses main code, tests, project docs and Git history. Phone results are cited from the repo's test records. High means the issue can block a core flow or weaken Stop or approval. Medium means it can cause wrong behavior or make a common change hard to verify. Low means the main cost is small inconsistencies, extra code or old guidance.
+Recheck each finding against the [integration plan](../PLAN.md) before opening a fix. In particular, check shared UI logic and the node contract before proposing a second implementation. Source snapshot `21ef985b`. This audit uses main code, tests, project docs and Git history. Phone results are cited from the repo's test records. High means the issue can block a core flow or weaken Stop or approval. Medium means it can cause wrong behavior or make a common change hard to verify. Low means the main cost is small inconsistencies, extra code or old guidance.
 
 ## Duplicated code
 

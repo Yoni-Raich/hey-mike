@@ -1,5 +1,18 @@
 # Progress
 
+## Development guide and module map — 2026-12-14
+
+- Reviewed the combined source at f4141e75. Start at [the docs index](docs/INDEX.md).
+  The active plan covers both apps. The rebuild specs retain their source baseline.
+- Corrected old claims about single-run execution, notification access, local-only
+  chat data, missing automation tests and the public release number.
+- Ran `.\gradlew.bat -q :moduleMap :core:test --tests "*AgentRunsTest*" --no-daemon`
+  on JDK 17. All 56 tests passed. Compared the module names in settings, Gradle
+  output and the guide. All three had the same 31 entries. Checked local link
+  targets in the edited Markdown and ran `git diff --check`.
+- No external link, device, install, release, full CI or agent replay check.
+  Earlier entries describe their own builds and branches.
+
 ## Android and Desktop local integration — 2026-12-14
 
 - Combined 33978aad and a9130427. Carried over the local Desktop preview's
@@ -1698,7 +1711,7 @@ zero failures/errors. Python: 24 runtime checks and 8 maintenance checks passed.
 Fifteen synthetic API 35 emulator UI/lifecycle/storage tests passed. App lint:
 zero errors, 21 warnings, three information items. UI evidence and remaining
 phone-runtime gaps are recorded in
-[`tasks-assistant-unified-20261029.md`](docs/testing/tasks-assistant-unified-20261029.md).
+[the original test record](https://github.com/Yoni-Raich/hey-mike/blob/6cad930bceceabdb16cdc9957ce1c293477a35db/docs/testing/tasks-assistant-unified-20261029.md).
 No hosting-phone update or real account/background task is part of this merge.
 
 ### Selected account, privacy and control features — 2026-10-29

@@ -1,5 +1,26 @@
 # Architecture
 
+## Current integration
+
+The [development plan](PLAN.md) tracks the combined source. The entries below
+record decisions at different revisions. The MVP section describes the first
+phone build. For current concurrency, follow `AgentRuns` and `DeviceLease`.
+
+- **One chat, one active turn.** Separate chats can run concurrently. Screen
+  control is exclusive. A second run must wait while another owns the screen.
+  Stop revokes tool access before interrupting the run.
+- **Two applications.** Android wires permissions, local tools and the phone
+  runtime. The Windows app wires a node, a JVM store and desktop runtime.
+  They share engine adapters and data types. UI code consumes app events.
+- **Separate connections.** SSH selects where a task runs. Pairing controls
+  which chat history can sync. Files, permissions and engine threads stay
+  local to their owner. See [sync](#phone-and-desktop-chat-sync).
+- **Evidence.** Record scoped results in [progress](../PROGRESS.md). Keep
+  package checks and real-device observations separate from unit tests.
+
+Start with the [current module map](MODULES.md) to find the owner of a change.
+The [rebuild design](rebuild/08-architecture.md) describes the proposed layout.
+
 ### Background desktop chat sync — 2026-12-13
 
 Each sealed desktop link has a background switch. It defaults to on for

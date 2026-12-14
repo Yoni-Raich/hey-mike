@@ -1,6 +1,6 @@
 # 09. Parity test plan
 
-The new Mike can replace current Mike after every required check below passes and the owner signs off. Phase 1 runs under the temporary ID, with current Mike and the rebuild installed and usable side by side. Phase 2 runs the same commit under the final ID as an update over current Mike. The source baseline is `21ef985b`. Each check starts at `NOT TESTED` for the rebuild candidate. ([Release goal](05-product-spec.md#release-goal), [Coverage and parity sign-off](05-product-spec.md#coverage-and-parity-sign-off), `AGENTS.md:37`.)
+Keep these rebuild results separate from the [current test record](../../PROGRESS.md). Add coverage for direct and SSH history sync, background resume, older message IDs and pairing removal when rebasing this plan. The new Mike can replace current Mike after every required check below passes and the owner signs off. Phase 1 runs under the temporary ID, with current Mike and the rebuild installed and usable side by side. Phase 2 runs the same commit under the final ID as an update over current Mike. The source baseline is `21ef985b`. Each check starts at `NOT TESTED` for the rebuild candidate. ([Release goal](05-product-spec.md#release-goal), [Coverage and parity sign-off](05-product-spec.md#coverage-and-parity-sign-off), `AGENTS.md:37`.)
 
 ## Run the gate
 

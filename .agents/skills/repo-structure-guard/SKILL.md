@@ -40,16 +40,7 @@ and agent instructions. Do not add random files to the root.
 
 | Path | Owns | Keep here |
 |---|---|---|
-| `app/` | Compose UI, app lifecycle, wiring, packaging | App code and app tests/resources |
-| `core/` | Contracts, coordinator, run state, cancellation | Neutral business contracts and tests |
-| `engine-codex/` | Codex app-server JSON-RPC | Protocol and event mapping |
-| `runtime/` | Runtime staging and process supervision | Runtime code and tests |
-| `workspace/` | Sessions, files, artifacts, session folders | Workspace code and tests |
-| `adb/` | Pairing identity, discovery, transport | ADB code and tests |
-| `device-tools/` | The only agent device gateway | Device actions and tests |
-| `a11y/` | Optional accessibility observation/control | Accessibility code and tests |
-| `overlay/` | Floating card, status, local Stop | Overlay code and tests |
-| `voice/` | Realtime microphone, speaker, and voice lifecycle | Voice code and tests |
+| Android, Windows, shared JVM and SDK modules | [Module map](../../../docs/MODULES.md) | Source, tests and resources in the owning module |
 | `docs/` | Architecture, setup, testing, releases, history | Human-facing project docs |
 | `tools/` | Build and runtime preparation helpers | Deterministic developer tools |
 | `research/runtime/` | Pinned runtime sources and reproducibility notes | Runtime source and notes, not APK output |
@@ -105,24 +96,13 @@ just because it is also written in `SKILL.md` format.
 
 ## Change ownership rules
 
-Use the smallest owner surface that solves the task:
-
-- UI or lifecycle wiring belongs in `app`.
-- Shared contracts belong in `core`.
-- Codex protocol behavior belongs in `engine-codex`.
-- Runtime binary staging or process behavior belongs in `runtime` and
-  `tools/prepare_runtime.py`.
-- Sessions and durable files belong in `workspace`.
-- Pairing and transport belong in `adb`.
-- Phone actions belong in `device-tools`; do not add a second device gateway.
-- Accessibility behavior belongs in `a11y`.
-- Floating controls and local Stop belong in `overlay`.
-- Audio and realtime voice belong in `voice`.
-- Documentation-only changes belong in `docs/` or the named public root file.
-
-Do not solve a module problem by copying code into another module. If a new
-cross-module contract is needed, define it in `core` and record the boundary
-in `docs/ARCHITECTURE.md`.
+Use [the module map](../../../docs/MODULES.md) to find the owner and its tests.
+Run `.\gradlew.bat -q :moduleMap --no-daemon` to check direct dependencies.
+Android actions go through `:device-tools`. Keep shared run types in `:core`,
+the Desktop UI contract in `:node-contract` and Connect types in `:connect-protocol`.
+Keep Android storage in `:workspace` and computer storage in `:store-jvm`.
+Record boundary changes in `docs/ARCHITECTURE.md` and update the map.
+Keep developer docs in `docs/` or an existing public root file.
 
 ## Files that must never be committed
 
@@ -191,13 +171,8 @@ Use the smallest useful check first:
 .\gradlew.bat :device-tools:test :core:test --no-daemon
 ```
 
-For release evidence, run the full gate from `AGENTS.md`:
-
-```powershell
-.\gradlew.bat test assembleDevRelease assembleDevDebugAndroidTest :voice:lintDebug --no-daemon
-python -m unittest tools.test_prepare_runtime
-git diff --check
-```
+For release evidence use the complete gate in [AGENTS.md](../../../AGENTS.md).
+Check the [workflow](../../../.github/workflows/android.yml) for current CI tasks.
 
 The CI workflow is smaller than the full gate. Do not claim the full gate from
 a green CI run. `:app:lintDevDebug` is expected to pass; do not make it pass by

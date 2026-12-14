@@ -1,6 +1,6 @@
 # 06. Settings and UX
 
-This is the proposed UI for the rebuilt app in [05. Product spec](05-product-spec.md). Current behavior is based on `21ef985b`. The layout, registry and defaults below are build requirements for the new app. Use [07. Constraints](07-constraints.md) for platform and release checks. See [03. Inventory](03-inventory.md) for current screens, settings and storage.
+Review the Android settings and Windows screens separately against the [current plan](../PLAN.md). Keep Hebrew and mixed-direction cases in the review for both surfaces. This is the proposed UI for the rebuilt app in [05. Product spec](05-product-spec.md). Current behavior is based on `21ef985b`. The layout, registry and defaults below are build requirements for the new app. Use [07. Constraints](07-constraints.md) for platform and release checks. See [03. Inventory](03-inventory.md) for current screens, settings and storage.
 
 ## Settings
 

@@ -1,5 +1,9 @@
 # Mike Desktop, stage 2: roadmap
 
+This is the original standalone Windows roadmap. For implemented work see the
+[stage 2 review](../../MIKE_DESKTOP_HANDOFF.md). Continue cross-device work
+from the [current plan](../../PLAN.md), including Android sync and recovery.
+
 Date: 2026-12-07. Written by the architect. Stage 2 of
 `docs/superpowers/specs/2026-12-07-mike-desktop-design.md`: desktop Mike alone,
 on Windows, with no phone involved.

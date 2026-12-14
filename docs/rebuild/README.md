@@ -1,8 +1,16 @@
-# Hey Mike rebuild
+# Rebuild proposal
 
-Use this handoff to rebuild Mike on a side branch of the same repository. The rebuilt app first runs next to current Mike under a temporary application ID, then ships as an in-place update over current Mike with the same application IDs, the same signer, a higher versionCode and a mandatory migration of existing data. The source baseline is commit `21ef985b` on `origin/dev`. Keep current Mike shipping until the new app passes parity on a real phone using the exact signed release APK, an upgrade over current Mike passes, and the owner approves the switch. (`app/build.gradle.kts:9-29`, `AGENTS.md:37`, [Release goal](05-product-spec.md#release-goal), [Switch decision](09-parity-test-plan.md#switch-decision).)
+For active work start with the [development plan](../PLAN.md) and
+[current modules](../MODULES.md). The numbered documents, specs and demos
+in this folder describe a proposed replacement. They use source baseline
+`21ef985b`. The original design branch `rebuild/next` started at `83a708d8`.
+Review later runtime, pairing, sync, Desktop and UI changes before reusing a spec.
 
-The working branch is `rebuild/next`, created from `origin/dev` at `83a708d8`. The imported specs describe `21ef985b`. Before porting the runtime or ADB pairing, review the changes between those two commits. See the commit rules in [AGENTS.md](../../AGENTS.md#workflow).
+The proposal tests a separate app identity first. Switching the existing
+app requires the same application IDs and signer, a higher version code,
+migration of existing data, phone parity, an upgrade test with the exact
+signed APK and owner approval. See [release goal](05-product-spec.md#release-goal)
+and [switch decision](09-parity-test-plan.md#switch-decision).
 
 ## Reading order
 

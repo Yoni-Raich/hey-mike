@@ -1,6 +1,6 @@
 # 10. Build plan
 
-Rebuild Mike on a side branch of the same repository from the contracts in [08](08-architecture.md) and [module specs](specs/). Use [05](05-product-spec.md) for what ships, [06](06-settings-and-ux.md) for UI and settings, [07](07-constraints.md) for hard limits, and [09](09-parity-test-plan.md) for cutover. The source for ports is `21ef985b`. [01](01-history.md), [02](02-lessons-from-history.md), [03](03-inventory.md) and [04](04-problems.md) record the history, failure cases, current behavior and code to replace.
+For work on the existing apps follow the [active development plan](../PLAN.md). Before starting a port, compare the original baseline with the selected revision and record which existing modules and tests can be reused. The original plan is to rebuild Mike on a side branch of the same repository from the contracts in [08](08-architecture.md) and [module specs](specs/). Use [05](05-product-spec.md) for what ships, [06](06-settings-and-ux.md) for UI and settings, [07](07-constraints.md) for hard limits, and [09](09-parity-test-plan.md) for cutover. The source for ports is `21ef985b`. [01](01-history.md), [02](02-lessons-from-history.md), [03](03-inventory.md) and [04](04-problems.md) record the history, failure cases, current behavior and code to replace.
 
 ## App identity and repo
 

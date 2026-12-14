@@ -1,6 +1,6 @@
 # 05. Product spec for the new Mike
 
-Evidence baseline `21ef985b` on `origin/dev`. Requirements below describe the new app. Sources describe the current app and its lessons. [Settings and UX](06-settings-and-ux.md) defines the screens and controls. [Constraints](07-constraints.md) defines platform and release checks.
+Use P01–P23 for the proposed rebuild. For changes to the Android and Windows apps that exist today, use the [current plan](../PLAN.md) and verify parity against both apps. Evidence baseline `21ef985b` on `origin/dev`. Requirements below describe the new app. Sources describe the current app and its lessons. [Settings and UX](06-settings-and-ux.md) defines the screens and controls. [Constraints](07-constraints.md) defines platform and release checks.
 
 ## Release goal
 

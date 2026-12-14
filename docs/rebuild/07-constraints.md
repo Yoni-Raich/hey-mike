@@ -1,6 +1,6 @@
 # Rebuild constraints
 
-These rules apply to the new Mike. The checks below are required evidence for the rebuild. The source references describe the current app at `21ef985b` or the history that led to each rule. Run hardware checks on test data and record the device, OS, build, and result.
+For the current apps, apply the [repository rules](../../AGENTS.md) and [release checklist](../RELEASES.md). The additional migration and cutover checks here apply to the rebuild. These rules apply to the new Mike. The checks below are required evidence for the rebuild. The source references describe the current app at `21ef985b` or the history that led to each rule. Run hardware checks on test data and record the device, OS, build, and result.
 
 ## App identity, Android packaging, and release
 
