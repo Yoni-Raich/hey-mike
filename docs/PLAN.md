@@ -40,7 +40,48 @@ Update this file when priorities or acceptance criteria change. Put completed
 checks in [progress](../PROGRESS.md) and durable rules in [architecture](ARCHITECTURE.md).
 Use [the module map](MODULES.md) to select an owner. Keep one logical change per commit.
 
-The [rebuild proposal](rebuild/README.md) covers a possible replacement and
-migration. Its baseline and feature IDs belong to that proposal. The
-[Desktop handoff](MIKE_DESKTOP_HANDOFF.md) records the stage 2 review.
-Recheck open findings before treating them as current defects.
+## Rebuild and migration decisions
+
+The original proposal used source baseline `21ef985b`. Recheck each item
+against both applications before scheduling a port. A separate Gradle root
+and a new desktop host were proposed. The existing Windows app already has
+a local node, store and runtime.
+
+- Keep work in this repository on a side branch. Test a replacement beside
+  the existing app under a temporary ID first. Keep the current app usable.
+- For cutover, use the original IDs and signer with a higher version code.
+  Preserve component names and migrate every store. Test an upgrade with
+  the exact signed candidate. Check sessions, messages, files, rules, settings,
+  memory and pairing recovery. Device transfer excludes sign-ins and
+  device-bound secrets. Verify exclusions before enabling any transfer.
+- Require real-phone parity, a successful in-place upgrade and owner sign-off
+  before switching. Record the target devices, engines and providers.
+- Keep SSH as a fallback. Decisions on a relay, Linux host, installer signing,
+  backup policy, minimum Android version, memory scheduling and changes to
+  permissions or feature scope remain open.
+
+### Parity checklist
+
+| Original scope | What to verify |
+| --- | --- |
+| P01–P06 | Setup, updates, library, composer, engine switching, account limits and recovery |
+| P07–P13 | Steering, queue, Stop, delegation, screen access, ADB, phone tools, approvals and voice |
+| P14–P16 and P23 | Computer reconnect, host pairing, browser navigation, workspace and file transfer |
+| P17–P20 | Workflow resume, standing rules, panels, connected apps and account reads |
+| P21–P22 | Restart, durable data, diagnostics, memory across engines and deletion |
+
+### Windows review
+
+Test permission changes during a running turn. Confirm what the current turn
+can still do and make Stop easy to reach. Review edits to provider settings
+across engines, consent text and the installer trust model. Check narrow panes,
+rename fields, hover controls, keyboard focus, queued edits, mixed text and
+tray behavior. Reproduce old findings on the candidate before filing a defect.
+
+### Design references
+
+- [Desktop mockups](design/mike-desktop/mockups/index.html) and [onboarding](design/NEW_USER_EXPERIENCE.md)
+- [Chat workspace](rebuild/prototypes/chat-workspace.html), [active chat](rebuild/prototypes/active-chat.html) and [settings](rebuild/prototypes/settings-hub.html)
+- For the original requirements run `git show dd59ebb2:docs/rebuild/README.md`.
+  For the Windows checklist run `git show dd59ebb2:docs/MIKE_DESKTOP_HANDOFF.md`.
+  List old plans with `git ls-tree -r --name-only dd59ebb2 docs/superpowers`.

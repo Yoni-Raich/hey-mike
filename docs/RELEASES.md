@@ -6,9 +6,20 @@ and complete phone E2E are established.
 ## Choose the channel
 
 Check [published releases](https://github.com/Yoni-Raich/hey-mike/releases)
-and [dev nightly](DEV_NIGHTLY.md) at release time. Compare package, version
+and [dev nightly](#dev-nightly) at release time. Compare package, version
 code and signer with the intended upgrade device. A local version override
 can differ from the values in the checkout.
+
+## Dev nightly
+
+The [nightly workflow](../.github/workflows/dev-nightly.yml) checks dev on
+push, on schedule and on manual dispatch. An unchanged release commit can skip
+the build. The nightly uses a test-signed Dev Debug APK and an increasing
+version code. Android requires a matching signer and user confirmation.
+
+Keep the existing test key in the repository secrets `DEV_KEYSTORE_BASE64`,
+`DEV_KEYSTORE_PASSWORD`, `DEV_KEY_ALIAS` and `DEV_KEY_PASSWORD`. Never commit
+key material or print it in logs.
 
 ## Historical example
 

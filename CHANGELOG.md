@@ -451,4 +451,4 @@
 
 All entries describe repository changes, not a promise that every feature is
 verified on every Android device. See [Testing](docs/TESTING.md) and
-[Known issues](docs/KNOWN_ISSUES.md).
+[Device limits](docs/TESTING.md#local-setup-and-installation).

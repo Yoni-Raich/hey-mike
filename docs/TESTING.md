@@ -25,6 +25,44 @@ For a sync change, verify pairing on both routes, background resume after a
 disconnect, cancellation, retries without duplicates and a page of legacy IDs.
 Check text and titles only. Confirm permissions and engine sessions stay local.
 
+## Local setup and installation
+
+Use Git, Python 3, JDK 17, Android SDK platform 35 and platform tools.
+Set ANDROID_HOME in a new worktree. See the [CI workflow](../.github/workflows/android.yml)
+for the NDK version. Use the matching build folder if outputs are redirected.
+
+Run `adb devices -l` first. Select the intended entry in state `device`.
+Check the package, signer and version. Stop on a mismatch. Use an in-place
+update only on the approved target. Replace both placeholders below.
+
+```powershell
+adb -s <serial> install -r <apk>
+adb -s <serial> shell am start -n dev.androidagent.app.dev/dev.androidagent.app.MainActivity
+```
+
+Use ARM64 hardware for runtime checks. The x86_64 emulator has seen SIGSYS
+(exit 159). Start the app before enabling accessibility by hand. A cold
+service can stay unbound. Respect Xiaomi installation restrictions.
+Wireless ADB is optional. Check permissions, floating Stop, sign-in and a real
+tool call separately. Check microphone and audio routing for voice changes.
+See [permissions and privacy](PERMISSIONS_AND_PRIVACY.md).
+
+## Windows checks
+
+Use an ASCII checkout path, JDK 17 and a dedicated QA root. Package with
+Temurin 21 and jpackage. Never use the live profile for tests.
+
+```powershell
+.\gradlew.bat :desktop:runSample -Psample=live -Plang=he -Ptheme=dark --no-daemon
+.\gradlew.bat :desktop-app:runFakeEngines "-Pqa.root=$PWD\desktop-app\build\qa\sample" --no-daemon
+```
+
+The first command shows a fake node. The second uses the real product with
+scripted engines. Try `qa:approval`, `qa:question`, `qa:slow`, `qa:limit`,
+`qa:fail` and `qa:stuck`. Check tray, restart, keyboard and cancellation.
+Run the packaged self-check and record its exit code before a separate
+live-engine test. See [release checks](RELEASES.md).
+
 ## Evidence levels
 
 - **PASS** means the named command or observation completed successfully.
@@ -144,4 +182,4 @@ For a stateful phone, install both APKs with `adb -s <serial> install -r`, enabl
 Accessibility by hand if needed, and run only a selected instrumentation class
 with `adb -s <serial> shell am instrument ...`. Even then, instrumentation
 force-stops the package, so it cannot observe a live Accessibility service in
-the same process. See [Known issues](KNOWN_ISSUES.md).
+the same process. Check accessibility separately outside instrumentation.

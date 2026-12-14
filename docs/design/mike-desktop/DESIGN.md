@@ -1,8 +1,7 @@
 # Mike Desktop — product design
 
 Date: 2026-12-07. Status: accepted by the architect on 2026-12-07 with the rulings in section 14; shown to the user for comments.
-Scope: the Windows desktop app of stage 2 of
-[`2026-12-07-mike-desktop-design.md`](../../superpowers/specs/2026-12-07-mike-desktop-design.md),
+Scope: the Windows desktop app of stage 2 (see the [current plan](../../PLAN.md)),
 with room kept for stages 4–6 (phone link, one chat list, move).
 Mockups: [`mockups/index.html`](mockups/index.html).
 

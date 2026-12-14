@@ -126,7 +126,7 @@ one row, such as "5 actions on your phone", that you can open.
   [advanced flow](https://android-developers.googleblog.com/2026/03/android-developer-verification.html).
 
 More: [Permissions and privacy](docs/PERMISSIONS_AND_PRIVACY.md) ·
-[Known issues](docs/KNOWN_ISSUES.md) · [Changelog](CHANGELOG.md)
+[Device limits](docs/TESTING.md#local-setup-and-installation) · [Changelog](CHANGELOG.md)
 
 Found a bug? [Open an issue](https://github.com/Yoni-Raich/hey-mike/issues).
 Please don't include passwords, pairing codes, tokens or screenshots with
@@ -185,7 +185,7 @@ cd hey-mike
 On Windows, run `.\gradlew.bat :app:assembleDevDebug --no-daemon`.
 The first build downloads and verifies the pinned runtime files.
 
-See [Getting started](docs/GETTING_STARTED.md), [Testing](docs/TESTING.md),
+See [setup and tests](docs/TESTING.md), [architecture](docs/ARCHITECTURE.md),
 [Release process](docs/RELEASES.md) and [PROGRESS.md](PROGRESS.md).
 
 ### Contributing
@@ -218,4 +218,17 @@ not covered by either option; see [NOTICE](NOTICE) and the
 [Codex app-server license](third_party/licenses/openai-codex-app-server-0.159.2-Apache-2.0.txt).
 
 Hey Mike is an independent project and is not affiliated with or endorsed
-by OpenAI or Google. All docs: [docs/INDEX.md](docs/INDEX.md).
+by OpenAI or Google.
+
+## Developer reference
+
+| Need | Open |
+| --- | --- |
+| Decide what to build | [Plan](docs/PLAN.md) |
+| Find the owner and understand the flow | [Modules](docs/MODULES.md) and [architecture](docs/ARCHITECTURE.md) |
+| Follow the repository rules | [Agent instructions](AGENTS.md) |
+| Validate a change or ship it | [Testing](docs/TESTING.md) and [releases](docs/RELEASES.md) |
+
+[Progress](PROGRESS.md) records results for specific commits.
+See [privacy](docs/PERMISSIONS_AND_PRIVACY.md) and [SDK testing](docs/MIKE_CONNECT_TESTING.md)
+for the separate permission and integration checks.
