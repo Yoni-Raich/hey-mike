@@ -2,6 +2,11 @@
 
 ## 14 December 2026 · PR 179
 
+- The Windows run at e160ebf2 failed in StagedFilesTest. The prompt uses
+  absolute paths while localFile returns canonical paths. Check the full
+  attachment list by canonical path and require absolute input paths.
+  Local JDK 17 `:node:test --no-daemon --no-parallel` passed 413, skipped 1.
+
 - At 8875a6be the Windows and Linux jobs timed out on mid-download cancellation.
   On Windows with JDK 17 the test took 30.031 s. Closing the response on
   cancellation brought it to 0.010 s. The Linux Claude fixture now sets a

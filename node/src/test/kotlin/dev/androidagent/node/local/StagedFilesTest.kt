@@ -207,9 +207,12 @@ class StagedFilesTest : SubmitNodeTest() {
         h.accepted(Submit(id(), chatId, "Look at these", Delivery.SEND))
         h.quiet()
         val turn = h.codex.turns.single()
-        assertTrue(turn.prompt.startsWith("Look at these"))
-        assertTrue(turn.prompt.contains(textCopy.absolutePath))
-        assertFalse(turn.prompt.contains(imageCopy.absolutePath))
+        // The runner's temp folder can use a Windows short name. localFile resolves it.
+        val header = "Look at these\n\nAttached files in this session:\n"
+        assertTrue(turn.prompt, turn.prompt.startsWith(header))
+        val paths = turn.prompt.removePrefix(header).lines().map { File(it) }
+        assertTrue(paths.all { it.isAbsolute })
+        assertEquals(listOf(textCopy.canonicalFile), paths.map { it.canonicalFile })
         assertEquals(listOf(imageCopy.canonicalFile), turn.images.map { it.canonicalFile })
         val chat = h.chat(chatId)
         val message = chat.user("Look at these")
