@@ -26,6 +26,7 @@ import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,6 +50,7 @@ class DesktopCodexHost internal constructor(
     private val inherited: () -> Map<String, String>,
     /** The command for the app-server executable; [appServerCommand] in production. */
     private val command: (executable: File) -> List<String>,
+    private val probeDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : RuntimeHost {
     constructor(
         paths: DesktopPaths,
@@ -77,7 +79,7 @@ class DesktopCodexHost internal constructor(
      * prepare that waited in the installer while a start finished never covers that start's `RUNNING`.
      */
     override suspend fun prepare() {
-        if (withContext(Dispatchers.IO) { installer.isInstalled() }) {
+        if (withContext(probeDispatcher) { installer.isInstalled() }) {
             // Installed meanwhile (by another host): an old "missing" or failure no longer holds.
             synchronized(statusLock) {
                 val phase = state.value.phase

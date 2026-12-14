@@ -26,8 +26,6 @@ import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
-import kotlin.coroutines.CoroutineContext
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
@@ -97,8 +95,9 @@ class DesktopCodexHostTest {
         installer: CodexPackageInstaller = installed(),
         codexHome: File? = null,
         environment: Map<String, String> = inherited,
+        probeDispatcher: CoroutineDispatcher = Dispatchers.IO,
         command: (File) -> List<String> = { FakeChild.command("sleep") },
-    ) = DesktopCodexHost(paths, installer, codexHome, { environment }, command).also { hosts += it }
+    ) = DesktopCodexHost(paths, installer, codexHome, { environment }, command, probeDispatcher).also { hosts += it }
 
     private suspend fun DesktopCodexHost.start(): Process = startAppServer().also { started += it }
 
@@ -364,41 +363,30 @@ class DesktopCodexHostTest {
             release.await(30, TimeUnit.SECONDS)
             PackageServer.sendWhole(exchange, bytes)
         }
-        val host = host(installer = installer(server.url))
-        // The start holds the install and downloads.
-        val start = launch(Dispatchers.Default) { started += host.startAppServer() }
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
-        while (server.requests.get() == 0 && System.nanoTime() < deadline) delay(20)
-        assertEquals(1, server.requests.get())
-        // The second prepare runs on one thread through a dispatcher that counts its dispatches: the first starts
-        // it, the second resumes it after its install check on Dispatchers.IO found nothing installed. From there it
-        // runs without suspending until it waits for the installer, which the start holds. So once a task queued
-        // after that second dispatch has run, the prepare is known to wait inside the installer. Its thread is then
-        // kept busy until the start has finished, so its last status write comes after RUNNING.
         val thread = Executors.newSingleThreadExecutor()
+        val caller = thread.asCoroutineDispatcher()
         val gate = CountDownLatch(1)
-        val dispatches = AtomicInteger()
-        val caller = object : CoroutineDispatcher() {
-            override fun dispatch(context: CoroutineContext, block: Runnable) {
-                dispatches.incrementAndGet()
-                thread.execute(block)
-            }
-        }
+        val host = host(installer = installer(server.url), probeDispatcher = caller)
         try {
-            val preparing = launch(caller) { host.prepare() }
-            withTimeout(30_000) { while (dispatches.get() < 2) delay(10) }
-            withContext(Dispatchers.IO) { thread.submit {}.get(30, TimeUnit.SECONDS) }
-            assertEquals("the prepare resumed again: it did not wait in the installer", 2, dispatches.get())
-            assertFalse(preparing.isCompleted)
+            val start = launch(Dispatchers.Default) { started += host.startAppServer() }
+            withTimeout(30_000) { while (server.requests.get() == 0) delay(20) }
+            assertEquals(1, server.requests.get())
+
+            // Use the caller for the file probe too. It cannot suspend at a dispatcher
+            // switch, so the undispatched launch returns at the held installer mutex.
+            // Queue any later resume behind the gate until the process is running.
             thread.execute { gate.await(30, TimeUnit.SECONDS) }
+            val preparing = launch(caller, start = CoroutineStart.UNDISPATCHED) { host.prepare() }
+            assertFalse(preparing.isCompleted)
             release.countDown()
             withTimeout(30_000) { start.join() }
             assertEquals(RuntimePhase.RUNNING, host.status.value.phase)
             gate.countDown()
             withTimeout(30_000) { preparing.join() }
         } finally {
+            release.countDown()
             gate.countDown()
-            thread.shutdown()
+            caller.close()
         }
         assertEquals(RuntimePhase.RUNNING, host.status.value.phase)
         assertTrue(started.single().isAlive)

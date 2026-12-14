@@ -1,5 +1,14 @@
 # Progress
 
+## 15 December 2026 · PR 179
+
+- Windows CI and all eight packaged checks passed at 6da5a4f6. Linux
+  timed out in DesktopCodexHostTest. A fast file probe can return without
+  a second dispatch. The test now runs that probe on the caller, waits at
+  the installer lock and holds the resume until RUNNING. Production still
+  uses Dispatchers.IO. Local Windows `:runtime-desktop:test --rerun`
+  passed 133 and skipped 5. Both CI jobs need to run on this revision.
+
 ## 14 December 2026 · PR 179
 
 - At b25a08cb Windows CI showed question marks in the JNA DLL path
