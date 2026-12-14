@@ -2,6 +2,14 @@
 
 ## 14 December 2026 · PR 179
 
+- At b25a08cb Windows CI showed question marks in the JNA DLL path
+  even on JDK 21. For Windows test hosts whose code page cannot encode
+  the Hebrew fixture, put JNA and SQLite DLLs under build/tmp/test-native.
+  The report, link and database paths still contain Hebrew. Local rerun
+  with `-Dnative.encoding=Cp1252` passed and both DLLs used that folder.
+  This tests the fallback in the suite only. A real app data root outside
+  the Windows code page still needs a separate check.
+
 - At 3bab5ab0 Windows CI passed the attachment test, then failed to load
   native libraries in desktop-app. Run that suite with the packaging JDK
   when supplied on Windows. Locally, inheriting PowerShell 7's module path

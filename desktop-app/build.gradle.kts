@@ -91,11 +91,19 @@ val listShippedLibraries = tasks.register("listShippedLibraries") {
 // The Compose test API is marked experimental at 1.8.2, as in :desktop.
 tasks.compileTestKotlin { compilerOptions { optIn.add("androidx.compose.ui.test.ExperimentalTestApi") } }
 tasks.test {
-    // Exercise the same native loader as the Windows package. The self-check
-    // extracts JNA and SQLite under a Hebrew path even on English Windows.
+    // Exercise the same native loader as the Windows package.
     if (System.getProperty("os.name").startsWith("Windows")) {
         providers.gradleProperty("mike.packagingJdk").orNull?.let { home ->
             executable = file("$home/bin/java.exe").absolutePath
+        }
+        // Windows can lose characters in DLL paths outside its ANSI code page.
+        // Keep the Hebrew database and report paths. Only redirect DLL extraction.
+        val encoding = System.getProperty("native.encoding") ?: System.getProperty("sun.jnu.encoding")
+        if (!charset(encoding).newEncoder().canEncode("מייק בדיקה קישור")) {
+            val nativeDir = layout.buildDirectory.dir("tmp/test-native").get().asFile
+            doFirst { nativeDir.mkdirs() }
+            systemProperty("jna.tmpdir", nativeDir.absolutePath)
+            systemProperty("org.sqlite.tmpdir", nativeDir.absolutePath)
         }
     }
     testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
