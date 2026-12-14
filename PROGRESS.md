@@ -2,6 +2,14 @@
 
 ## 14 December 2026 · PR 179
 
+- At 3bab5ab0 Windows CI passed the attachment test, then failed to load
+  native libraries in desktop-app. Run that suite with the packaging JDK
+  when supplied on Windows. Locally, inheriting PowerShell 7's module path
+  hid Get-FileHash in Windows PowerShell. Let it find its own modules.
+  With Gradle on 17 and the Windows package on 21, all 341 desktop-app
+  tests passed. createDistributable and all eight Mike.exe --self-check
+  checks passed here. The installer test uses a stand-in. CI still pending.
+
 - The Windows run at e160ebf2 failed in StagedFilesTest. The prompt uses
   absolute paths while localFile returns canonical paths. Check the full
   attachment list by canonical path and require absolute input paths.

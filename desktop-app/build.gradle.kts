@@ -91,6 +91,14 @@ val listShippedLibraries = tasks.register("listShippedLibraries") {
 // The Compose test API is marked experimental at 1.8.2, as in :desktop.
 tasks.compileTestKotlin { compilerOptions { optIn.add("androidx.compose.ui.test.ExperimentalTestApi") } }
 tasks.test {
+    // Exercise the same native loader as the Windows package. The self-check
+    // extracts JNA and SQLite under a Hebrew path even on English Windows.
+    if (System.getProperty("os.name").startsWith("Windows")) {
+        providers.gradleProperty("mike.packagingJdk").orNull?.let { home ->
+            executable = file("$home/bin/java.exe").absolutePath
+        }
+    }
+    testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
     systemProperty("java.awt.headless", "true")
     maxHeapSize = "2g"
     dependsOn(listShippedLibraries)

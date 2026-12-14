@@ -62,7 +62,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
       # Run the desktop modules in sequence. Separate test JVMs can race
       # while loading native UI libraries on a clean Windows runner.
-      - run: ./gradlew.bat :runtime-desktop:test :store-jvm:test :node:test :desktop:test :desktop-app:test :desktop-app:createDistributable "-Pmike.packagingJdk=$env:JAVA_HOME_21_X64" --no-daemon --no-parallel
+      - run: ./gradlew.bat :desktop-app:test :runtime-desktop:test :store-jvm:test :node:test :desktop:test :desktop-app:createDistributable "-Pmike.packagingJdk=$env:JAVA_HOME_21_X64" --no-daemon --no-parallel
       # Mike.exe is a windowed program: Start-Process -Wait is what waits for it
       # and gives its exit code.
       - name: Self-check of the packaged app

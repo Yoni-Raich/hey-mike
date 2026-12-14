@@ -54,7 +54,7 @@ object PowerShell {
     )
 
     /**
-     * Starts it detached from Mike's streams (stdin closed, output discarded), with exactly [environment]; not
+     * Starts it detached from Mike's streams with [environment] except for the module path; not
      * through EngineProcesses, so what it starts is not in an engine's job.
      */
     fun start(script: String, environment: Map<String, String>): Process {
@@ -63,6 +63,8 @@ object PowerShell {
             .redirectError(ProcessBuilder.Redirect.DISCARD)
         builder.environment().clear()
         builder.environment().putAll(environment)
+        // Let Windows PowerShell find its own modules. PowerShell 7's path can hide Get-FileHash.
+        builder.environment().remove("PSModulePath")
         val process = builder.start()
         runCatching { process.outputStream.close() }
         return process
