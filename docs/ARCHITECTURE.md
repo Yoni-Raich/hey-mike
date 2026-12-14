@@ -1,5 +1,43 @@
 # Architecture
 
+### Background desktop chat sync — 2026-12-13
+
+Each sealed desktop link has a background switch. It defaults to on for
+existing and new pairings. Changing the route or replacing a link keeps the
+choice. The switch affects background transfers only. Stop sync still
+removes the pairing.
+
+The foreground loop and Android JobScheduler use the same transfer lock,
+identity checks and durable cursors. Leaving Mike requests a one-off catch-up.
+A network-constrained periodic job requests a check every 15 minutes, including
+after reboot and unlock. Android controls the timing. Neither job stores any
+peer data. Disabling or removing the last enabled link cancels both jobs.
+Each background pass stops at idle or a connection failure. Long backlogs
+request another slice after four minutes. A cancelled pass resumes from
+the last saved page. There is no continuous background polling or extra
+wake lock.
+
+### Chat sync for saved SSH computers — 2026-12-12
+
+Android stores an optional computer ID, SSH host key and sync route in the
+sealed desktop pairing. A QR pins the desktop TLS key. Matching a home or
+VPN address only suggests a computer for confirmation. Old standalone links
+open as before and can be attached without a new QR. A route change keeps
+both page cursors. Replacing a paired desktop requires confirmation and
+starts a new exchange after successful pairing.
+
+Both routes use the same TLS 1.3 client and desktop protocol. The SSH route
+opens a temporary loopback forward on the selected computer's pinned SSH
+connection. The destination must be one of its saved addresses on the fixed
+sync port. Closing the forward leaves project channels alive. Removing a
+computer stops its associated sync first. Stopping sync alone keeps the
+computer, credentials, projects and chat history.
+
+Each peer exchanges completed user and assistant
+text and titles across the chat library. A changed pairing invalidates work
+in flight. SSH project bindings, engine threads, files and permissions stay
+local. Choosing a sync route does not move a running project.
+
 ### Phone-owned cross-engine user memory — 2026-11-25
 
 Personal facts, communication preferences, family/people context and ongoing
@@ -1347,6 +1385,18 @@ internal pages exist, including release builds, and disabled after the last
 page closes or the service stops. Anyone already authorized for ADB can inspect
 these pages while it is enabled; this is an intentional control channel, not a
 hidden debug flag.
+
+**Local network (decided 2026-12-06).** `WebUrlPolicy` still refuses this
+phone and the network it sits on, because a page can ask the agent to open
+another page. A host on the user's own network (10/8, 172.16/12, 192.168/16,
+Tailscale 100.64/10, IPv6 fc00::/7, `.local`) can be opened after the user
+approves that one host: `BrowserSession.open` gets a `Blocked` with
+`grantHost`, asks through the same approval path as uploads, and only a yes
+calls `grantLocalNetwork`. The grant is per host, in memory for the process,
+and never covers loopback, link-local (cloud metadata), reserved ranges or a
+name that now resolves to them. The manifest allows cleartext traffic so an
+`http://` home server loads; `WebUrlPolicy` therefore opens `http` only for a
+granted host and keeps the open web https-only.
 
 **Targets.** `BrowserSession` puts a helper in an isolated world to produce
 bounded semantic DOM snapshots, page reading text, stable element refs, and
@@ -4235,3 +4285,35 @@ block stays as the fallback for an engine that cannot.
 - **Storage.** The level is stored HMAC-signed with an Android Keystore key,
   to detect edits to the stored file; same-UID access to the signing key has not been security-tested.
 - **Default.** The last pick is the default for the next chat the user starts.
+
+
+## Jev as a tool: typed judgments and loops Mike configures — 2026-12-11
+
+- **Why.** A model turn takes seconds. Jev (TypeSafe System One) answers a
+  typed question (choice, noul, score) in a few hundred ms. A screen that
+  changes faster than a turn, or a judgment that repeats many times, goes to
+  Jev; Mike stays the planner.
+- **One tool, two modes.** `jev(mode=ask)` is one request of up to 32
+  questions inside a turn. `jev(mode=run)` runs a `JevLoop` from a spec Mike
+  writes per task: `watch` (what to read), `ask` (1-8 questions; a choice with
+  criteria `"candidates"` is asked over the elements on screen), `rules` (first
+  match; tap_choice, tap, type, key, note, stop), `minConfidence`, `delay`
+  (random min-max plus extra for low confidence, cancelled when the screen
+  changes) and limits (`durationMs` up to 540 s, under Claude Code's 600 s tool
+  ceiling; `maxActions`; `maxRounds`). The spec is validated whole before
+  anything runs. Not `workflow_runner`: that runs fixed steps, this reacts to
+  each new screen.
+- **Surfaces.** `JevLoop` (core, JVM) owns timing and policy over a
+  `JevSurface`. `JevScreenSurface` reads any app through `read_ui` and acts
+  through `tap_node`, `set_text`, `type_text` and `key` on the per-chat
+  composite, so their guards still hold (a Send tap still asks).
+  `JevBrowserSurface` reads the internal browser's page with
+  `quiz_pilot.js` and taps natively. `browser(operation=pilot)` is the quiz
+  preset of the same loop.
+- **Safety.** One approval per run, its text generated from the spec (app,
+  minutes, actions, delay, that text goes to TypeSafe, a page script if any).
+  Stop is checked every round and in every wait. The first action of a round
+  re-checks that the screen still matches what Jev judged. Leaving the app for
+  3 s or the page's host ends the loop. The key is read from `typesafe.key`
+  (chat folder or app files) and never appears in arguments, results or logs.
+- **Taught** in the bundled `jev` skill.

@@ -987,6 +987,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     fun removeComputer(id: String) = task {
         val chats = graph.computers.state.value.bindings.filterValues { it.computerId == id }.keys
         check(chats.none { graph.coordinator.phaseOf(it) != null }) { "Stop the chat running on this computer first." }
+        graph.desktopChatSync.forgetComputer(id)
         graph.remote.disconnect(id)
         chats.forEach { chat -> graph.queue.cancelSession(chat); graph.limitRecovery.forget(chat); graph.sessions.deleteSession(chat) }
         antigravityUsageJobs.remove(id)?.cancel()
@@ -1420,7 +1421,9 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         val id = current.value ?: return
         graph.scope.launch {
             try { block(id) } catch (cancelled: CancellationException) { throw cancelled }
-            catch (failure: Exception) { error(failure.message ?: "Something went wrong.") }
+            catch (failure: Exception) {
+                error(failure.message ?: "Couldn't change what this chat does at its limit (${failure::class.simpleName}).")
+            }
         }
     }
 
@@ -2391,7 +2394,9 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     private fun parsePort(value: String): Int = value.trim().toIntOrNull()?.takeIf { it in 1..65535 } ?: kotlin.error("Enter a port from 1 to 65535.")
     private fun task(block: suspend () -> Unit): Job = viewModelScope.launch {
         try { block() } catch (cancelled: CancellationException) { throw cancelled }
-        catch (failure: Exception) { error(failure.message ?: "Something went wrong.") }
+        // A failure with no message still names its kind, so "Copy" gives
+        // something a bug report can use.
+        catch (failure: Exception) { error(failure.message ?: "That didn't work (${failure::class.simpleName}).") }
     }
 }
 

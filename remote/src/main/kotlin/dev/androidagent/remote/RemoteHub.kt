@@ -707,6 +707,19 @@ class RemoteHub(
         catch (error: Exception) { link.close(); throw error }
     }
 
+    /** Forward only to a saved address of this computer, never an arbitrary QR destination. */
+    suspend fun <T> withDesktopSync(computerId: String, host: String, expectedKey: String, usePort: (Int) -> T): T =
+        withContext(Dispatchers.IO) {
+            fun verify() {
+                val saved = checkNotNull(store.computer(computerId))
+                check(saved.hostKey == expectedKey && host in saved.hosts)
+            }
+            verify()
+            val link = connection(computerId).link
+            verify()
+            link.withChatForward(host, expectedKey, usePort)
+        }
+
     private suspend fun connection(computerId: String, onAttempt: (RemoteRoute) -> Unit = {}): Connection = linkLock.withLock {
         links[computerId]?.let { return@withLock it }
         var missed: SshUnreachable? = null

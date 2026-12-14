@@ -1,5 +1,16 @@
 # Progress
 
+## Android integration check — 2026-12-14
+
+- Combined dev 3408ac63 with phone preview d6aac064. Kept the dev version
+  for a local build only. The separate Desktop branch is still under review.
+- Fixed mixed line endings in app/build.gradle.kts. The musl license host
+  timed out. Reused the pinned license and CA bundle after SHA-256 checks.
+- Passed `./gradlew.bat :core:test --tests "*Jev*" :web:testDebugUnitTest
+  :workspace:testDebugUnitTest :app:testDevDebugUnitTest --tests "*Desktop*Sync*"
+  :app:assembleDevDebug --no-daemon`. XML totals were 106 passed, 14 skipped
+  in workspace and no failures. No device test, lint or full release gate.
+
 ## Codex 0.177.3 for GPT-6.3 Astra — 2026-12-12
 
 - Updated the Android runtime and the Windows and Linux fallback pins to the
@@ -26,6 +37,68 @@
   passed on Windows (39 browser tests). `git diff --check` passed.
 - Still to verify on a physical phone with this change: rotate with a page
   open, check the video, and take a browser screenshot while the page is hidden.
+
+### Background desktop sync — 2026-12-13
+
+- Added a per-desktop background switch, an exit catch-up and a persistent
+  network job. Both routes resume from the sealed pairing. A foreground
+  transfer and a background transfer cannot run at the same time.
+- Built `:app:assembleDevDebug :app:lintDevDebug --no-daemon` with version
+  overrides 1250 and 0.17.0-dev.background-sync-1250. Lint reported 0 errors
+  and 24 warnings, including a newer Robolectric version. Tests use 4.14.1
+  as in workspace. Checked the app ID, version, job permission, v2 debug
+  signature and 16 KiB page alignment. Copied the APK to phone Downloads
+  and verified the size (352329367 bytes).
+- `:app:testDevDebugUnitTest` passed 225. Includes Robolectric on API 30
+  and 35, real local TLS and SSH, cursor resume, handoff, cancellation,
+  timeout, opt-out and last-link removal. `:workspace:testDebugUnitTest`
+  LocalChatSyncTest passed. `:remote:testDebugUnitTest` SshLinkTest passed
+  6 and skipped 2 external integration cases. No full release gate.
+- The installed 1249 phone and Windows 1235 had already exchanged current
+  chats in the foreground. Installation of 1250, screen-off transfers,
+  reboot and OS scheduling under battery restrictions remain unverified.
+
+### Link chat sync to an existing SSH computer — 2026-12-12
+
+- In Computers, scan from a saved computer or attach an existing standalone
+  link. Manage sync switches between direct TLS and TLS over saved SSH.
+  The SSH destination must match the QR address and have a pinned host key.
+  Stop sync keeps the SSH computer, projects and history.
+- Phone branch based on 2627519b with the four runtime files from 3408ac63
+  to retain Codex 0.177.3. Built with version overrides 1249 and
+  0.17.0-dev.ssh-sync-1249. Dev Debug assemble, app lint (0 errors, 23
+  warnings), APK signature and zipalign checks passed.
+- Passed DesktopChatSyncTest (3), LocalChatSyncTest (1) and the SshLinkTest
+  loopback test. A separate JVM check used the installed Windows 0.17.1233
+  server classes, the Android client and two isolated JVM stores. Both held
+  21 unique messages via SSH, then 23 after switching to direct and adding
+  a message at each end. No personal conversations were used.
+- APK copied to phone Downloads, size checked. Installation, camera scan,
+  live network reachability and physical-device sync are unverified.
+  No full release gate.
+
+### Jev as a generic tool: ask and loops Mike configures — 2026-12-11
+
+- New tool `jev`. `mode=ask` sends one request of typed judgments (choice,
+  noul, score). `mode=run` runs a `JevLoop` from a spec Mike writes per task:
+  watch, ask, rules, minConfidence, delay and limits. It works on any app
+  through accessibility (`JevScreenSurface`) or on the internal browser page
+  (`JevBrowserSurface`). `browser(operation=pilot)` is now the quiz preset of
+  the same loop. Taught in the new bundled `jev` skill. Design in
+  `docs/ARCHITECTURE.md`.
+- `:core:test :web:testDebugUnitTest :workspace:testDebugUnitTest
+  :app:assembleDevDebug :app:lintDevDebug` passed: 1189 tests, 0 failures,
+  including 19 new Jev tests (spec rejection, rules, confidence gate, delay
+  cancelled on change, sig re-check before acting, Stop, auth error, gateway
+  approval, denial, browser forwarding and key handling). `git diff --check`
+  is clean. The APK reports `dev.androidagent.app.dev` 1246.
+- Not tested yet:
+  - No loop has run on a phone, in an app or in the browser.
+  - The app has not made a real TypeSafe call. The earlier PC check, 14/14
+    quiz questions at about 340 ms, used the old pilot.
+  - The `jev` approval card, Stop during a loop and the on-page badge have
+    not been seen on a device.
+  - Typing with `{choice}` in a real app is not checked.
 
 ### Live cards in the chat (mike-card) — 2026-12-05
 
@@ -57,6 +130,34 @@
   state is lost when the app restarts; card values do not go back to the model;
   no card from the computer Claude or from Claude on the phone was tried; no
   stepper, choice, toggle or bar from a model was seen on the phone.
+### Unslop pass on settings, status and the composer — 2026-12-04
+
+- Branch `design/settings-unslop`: settings hub grouped by headings on the
+  chat's black, only rows that need something are marked, one readiness line,
+  Status sheet scrolls, sentence-case sheet headings, Mike's neutrals for
+  surfaces and snackbars, clearer Usage, rules and error-banner text.
+- Composer: quiet chips have no outline (only Full access keeps one) and the
+  Skills sparkle is neutral; the skills and commands menu uses sentence-case
+  headings and text rows without letter tiles; "Add context" has no X and
+  shows round icons in place of outlined boxes.
+- While a chat runs: the Steer/Queue toggle is one muted line, "Joins this
+  turn · Queue instead" (the reverse in Queue mode; only the reason when
+  steering is not possible). The old note was cut to "Join…" beside Stop and
+  Send. "Up next" is a section on the canvas without a card or numbered
+  circles; a queue held by Stop is the one amber line, with Resume queue.
+  "Next" on the model chip is no longer amber.
+- `gradlew.bat :app:testDevDebugUnitTest :app:assembleDevDebug
+  :app:lintDevDebug :app:assembleDevDebugAndroidTest --no-daemon`: EXIT=0
+  (after each step).
+- Device: `0.17.0-dev.unslop-1240` (1240) installed with `adb install -r -t`
+  on the Redmi 12 test phone and on the chat phone (`install_apk`).
+  Screencaps on the Redmi show the settings hub on black with headings and no
+  cards, the chips without outlines, the skills menu without tiles, the Add
+  context sheet with round icons, the dark snackbar and the status headings
+  as intended.
+- Gaps: Steer/Queue and Up next were not seen on a device (that needs a live
+  run, which spends quota); their images are drawn from the code. The
+  androidTest APK was compiled, not run. The full release gate was not run.
 
 ### First wireless ADB pairing, and the Android 17 dialog — 2026-11-30
 

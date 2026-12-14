@@ -1,0 +1,120 @@
+<!doctype html>
+<!-- Settings hub direction from the unslop visit 2026-12-03.
+     Product: Mike's settings, where the user decides what Mike may do.
+     Use: a quick check in passing, one hand, usually when something is off.
+     Character: quiet; the same black canvas as the chat; nothing speaks unless it needs you.
+     Bright spot: the dot orb, small, at the top; it turns amber when Mike is blocked.
+     Signature: done rows end in a chevron only; one line at the top names what is off.
+     Open with ?state=blocked to see the top line when something needs a fix.
+     Copy for the blocked state ("Turned off", "Mike can't tap the screen") is proposed, not in the app. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=412">
+<title>Settings hub</title>
+<style>
+  :root {
+    --bg: #000; --text: #ECECEC; --muted: #9A9A9A; --faint: #5E5E5E;
+    --mint: #83D9CA; --amber: #F2B45A; --rule: #161616;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { background: var(--bg); color: var(--text);
+    font-family: Roboto, "Segoe UI", system-ui, sans-serif; width: 412px; }
+  .status { height: 36px; }
+  header { display: flex; align-items: center; gap: 14px; padding: 18px 20px 8px; }
+  header h1 { font-size: 26px; font-weight: 700; letter-spacing: -0.2px; }
+  .ready { display: flex; align-items: center; gap: 14px; padding: 18px 24px 22px; }
+  .ready canvas { width: 40px; height: 40px; flex: none; }
+  .ready p { font-size: 15px; line-height: 21px; color: var(--muted); }
+  .ready b { color: var(--mint); font-weight: 500; }
+  .ready.blocked b { color: var(--amber); }
+  .ready .fix { color: var(--mint); font-weight: 500; white-space: nowrap; }
+  h2 { font-size: 13px; font-weight: 500; color: var(--faint);
+    padding: 22px 24px 4px; }
+  .row { display: flex; align-items: center; gap: 18px; min-height: 64px;
+    padding: 10px 20px 10px 24px; }
+  .row svg.i { width: 22px; height: 22px; flex: none; stroke: var(--muted);
+    fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .row .t { flex: 1; min-width: 0; }
+  .row .t div { font-size: 17px; line-height: 23px; font-weight: 500; }
+  .row .t span { display: block; font-size: 14px; line-height: 19px; color: var(--muted); margin-top: 2px; }
+  .row .chev { width: 18px; height: 18px; stroke: var(--faint); fill: none; stroke-width: 2; flex: none; }
+  .row .act { font-size: 14px; color: var(--mint); font-weight: 500; flex: none; }
+  .row.needs .t span::before { content: ""; display: inline-block; width: 7px; height: 7px;
+    border-radius: 50%; background: var(--faint); margin-right: 7px; vertical-align: 1px; }
+  .row.blocked .t span::before { background: var(--amber); }
+</style>
+</head>
+<body>
+<div class="status"></div>
+<header>
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#ECECEC" stroke-width="2" stroke-linecap="round"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>
+  <h1>Settings</h1>
+</header>
+
+<div class="ready" id="ready">
+  <canvas id="orb" width="120" height="120"></canvas>
+  <p id="readyText"><b>Mike is ready.</b> Everything needed is on.</p>
+</div>
+
+<h2>What Mike can do</h2>
+<div id="abilities"></div>
+
+<h2>How Mike works</h2>
+<div id="works"></div>
+
+<script>
+const ICON = {
+  eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
+  wifi: '<path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19" r=".8"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
+  down: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+  brain: '<path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 1V5a2 2 0 0 0-3-1zM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 1"/>',
+  link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  rule: '<path d="M5 6h14M5 12h14M5 18h9"/>',
+};
+const chev = '<svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>';
+function row(icon, title, summary, action, kind) {
+  const needs = !!action;
+  return `<div class="row${needs ? ' needs' : ''}${kind ? ' ' + kind : ''}">
+    <svg class="i" viewBox="0 0 24 24">${ICON[icon]}</svg>
+    <div class="t"><div>${title}</div><span>${summary}</span></div>
+    ${needs ? `<span class="act">${action}</span>` : ''}${chev}</div>`;
+}
+const blocked = new URLSearchParams(location.search).get('state') === 'blocked';
+document.getElementById('abilities').innerHTML = [
+  blocked ? row('eye', 'See and tap the screen', 'Turned off', 'Turn on', 'blocked')
+          : row('eye', 'See and tap the screen', 'With the floating Stop button'),
+  row('bell', 'Show progress', 'Allowed'),
+  row('wifi', 'Run commands and install apps', 'Optional · Mike can set it up for you', 'Set up'),
+  row('clock', 'Read notifications', 'For rules that react to messages'),
+  row('mic', 'Hear you', 'Allowed'),
+  row('down', 'Install app updates', 'Allowed'),
+].join('');
+document.getElementById('works').innerHTML = [
+  row('brain', 'Memory', 'Empty · learns nightly'),
+  row('link', 'Account connections', 'Gmail and other apps from your AI accounts'),
+  row('rule', 'Ask before sending', 'Every message asks first'),
+].join('');
+if (blocked) {
+  const r = document.getElementById('ready');
+  r.classList.add('blocked');
+  document.getElementById('readyText').innerHTML =
+    '<b>Mike can’t tap the screen.</b> <span class="fix">Turn on</span>';
+}
+// Dot orb: points on a sphere, front ones brighter.
+const c = document.getElementById('orb'), g = c.getContext('2d');
+const tint = blocked ? [242, 180, 90] : [131, 217, 202];
+const N = 90, R = 50;
+for (let k = 0; k < N; k++) {
+  const y = 1 - (k / (N - 1)) * 2, rad = Math.sqrt(1 - y * y), th = k * 2.39996;
+  const x = Math.cos(th) * rad, z = Math.sin(th) * rad;
+  const a = 0.25 + 0.75 * (z + 1) / 2;
+  g.fillStyle = `rgba(${tint[0]},${tint[1]},${tint[2]},${a})`;
+  g.beginPath(); g.arc(60 + x * R, 60 + y * R, 2.2 + 1.6 * (z + 1) / 2, 0, 7); g.fill();
+}
+</script>
+</body>
+</html>

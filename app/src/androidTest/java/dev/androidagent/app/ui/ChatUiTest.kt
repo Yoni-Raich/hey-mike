@@ -274,9 +274,10 @@ class ChatUiTest {
             phase = RunPhase.THINKING, sessionId = "ui-fixture", status = "Thinking")),
             AgentUiActions(onSteer = { steered = it }, onQueue = { text, _ -> queued = text })) }
         compose.onNodeWithContentDescription("Message input").performClick().performTextInput("אחר כך תסכם")
-        compose.onNodeWithText("Joins the running turn").assertIsDisplayed()
-        compose.onNodeWithText("Queue").performClick()
+        compose.onNodeWithText("Joins this turn").assertIsDisplayed()
+        compose.onNodeWithText("Queue instead").performClick()
         compose.onNodeWithText("Runs after this turn").assertIsDisplayed()
+        compose.onNodeWithText("Steer instead").assertIsDisplayed()
         screenshot("chat-queue-choice")
         compose.onNodeWithContentDescription("Queue message").performClick()
         compose.runOnIdle {

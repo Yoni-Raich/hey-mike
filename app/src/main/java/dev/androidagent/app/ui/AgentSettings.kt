@@ -30,6 +30,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,6 +54,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Assistant
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DataUsage
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -108,7 +110,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -215,6 +222,10 @@ internal fun AgentSettingsSheet(state: AgentUiState, actions: AgentUiActions) {
         // make it walk detail then hub. Verified on device.
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
         modifier = Modifier.fillMaxHeight(0.94f),
+        // Without this the sheet reads surfaceContainerLow, which the dark
+        // scheme leaves unset, and settings showed Material's purple-gray
+        // instead of the black the chat uses.
+        containerColor = MaterialTheme.colorScheme.background,
     ) {
         BackHandler { if (route != null) routeName = null else actions.onCloseSettings() }
         Column(
@@ -273,31 +284,46 @@ private fun SettingsHub(state: AgentUiState, onOpen: (SettingsRoute) -> Unit) {
     fun row(item: SetupItem) = rows.first { it.item == item }
 
     // The orb says at a glance whether Mike can act, the same way the chat's
-    // top bar does, and one sentence says what to do if not.
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            AgentOrb(
-                modifier = Modifier.size(72.dp),
-                phase = RunPhase.IDLE,
-                idleColor = if (ready) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+    // top bar does. One line, not a card: when all is well it has little to
+    // say, and when something is off it names that thing and opens it.
+    val first = rows.firstOrNull { it.importance == SetupImportance.REQUIRED && it.state != SetupState.DONE }
+    val more = SetupChecklist.outstanding(rows) - 1
+    val lead = if (ready) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val line = buildAnnotatedString {
+        withStyle(SpanStyle(color = lead, fontWeight = FontWeight.Medium)) {
+            append(if (ready) "Mike is ready. " else "Mike needs your help. ")
+        }
+        withStyle(SpanStyle(color = muted)) {
+            append(
+                when {
+                    ready -> "Everything needed is on."
+                    first == null -> "${SetupChecklist.headline(rows)}."
+                    more > 0 -> "${first.item.route().title()}, and $more more."
+                    else -> "${first.item.route().title()}."
+                },
             )
-            Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    if (ready) "Mike is ready" else "Mike needs your help",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = if (ready) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error,
-                )
-                Text(
-                    if (ready) "Everything needed is on. Mike asks before adding more." else
-                        "${SetupChecklist.headline(rows)}. Everything else is fine.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+        }
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (first != null) Modifier.clickable { onOpen(first.item.route()) } else Modifier)
+            .padding(horizontal = 4.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AgentOrb(
+            modifier = Modifier.size(40.dp),
+            phase = RunPhase.IDLE,
+            idleColor = if (ready) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error,
+        )
+        Text(
+            line,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f).padding(start = 14.dp),
+        )
+        if (first != null) {
+            Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = muted)
         }
     }
 
@@ -320,9 +346,9 @@ private fun SettingsHub(state: AgentUiState, onOpen: (SettingsRoute) -> Unit) {
         AbilityRow(
             SettingsRoute.AUTOMATIONS,
             if (access) SetupState.DONE else SetupState.PENDING,
-            if (access) "On · for rules that react to messages" else "Asked when a rule needs it",
+            if (access) "Rules can react to messages" else "Asked when a rule needs it",
             onOpen,
-            title = "Read notifications",
+            title = "Read notifications for rules",
         )
         AbilityRow(SettingsRoute.MICROPHONE, row(SetupItem.MICROPHONE).state, row(SetupItem.MICROPHONE).summary, onOpen)
         AbilityRow(SettingsRoute.INSTALL_UPDATES, row(SetupItem.INSTALL_UPDATES).state, row(SetupItem.INSTALL_UPDATES).summary, onOpen)
@@ -395,8 +421,15 @@ private fun SettingsHub(state: AgentUiState, onOpen: (SettingsRoute) -> Unit) {
             summary = activeUsagePrimary(
                 state,
                 UsageSummary.windows(state.usageLimits, System.currentTimeMillis() / 1000L),
-            )?.fraction?.let { "${((1f - it) * 100).roundToInt()}% of the quota left" }
-                ?: "Token usage and account quota",
+            )?.let { window ->
+                // Name the window: "0% of the quota left" read as all of it
+                // gone, while a weekly window could still have most left.
+                window.fraction?.let { used ->
+                    val left = ((1f - used) * 100).roundToInt()
+                    val reset = window.resetText?.takeIf { left == 0 }?.let { " · $it" }.orEmpty()
+                    "${window.label} · $left% left$reset"
+                }
+            } ?: "Token usage and account quota",
             onClick = { onOpen(SettingsRoute.USAGE) },
         )
         SettingsHubRow(
@@ -435,7 +468,7 @@ private fun SettingsHub(state: AgentUiState, onOpen: (SettingsRoute) -> Unit) {
 private fun combined(screen: SetupRow, floating: SetupRow): Pair<SetupState, String> = when {
     screen.state != SetupState.DONE -> screen.state to screen.summary
     floating.state != SetupState.DONE -> floating.state to "Stop button not allowed · Mike can't act yet"
-    else -> SetupState.DONE to "On · with the floating Stop button"
+    else -> SetupState.DONE to "With the floating Stop button"
 }
 
 @Composable
@@ -451,8 +484,10 @@ private fun AbilityRow(
         title = title,
         summary = summary,
         state = state,
+        // A done row ends in its chevron only. The summary already says how
+        // it stands, and the spoken label still says "Done".
         action = when (state) {
-            SetupState.DONE -> "On"
+            SetupState.DONE -> null
             SetupState.BLOCKED -> "Fix"
             SetupState.WORKING -> "…"
             SetupState.PENDING -> "Set up"
@@ -597,20 +632,16 @@ internal fun ColumnScope.PanelSettingsControl(control: dev.androidagent.core.Pan
 
 @Composable
 private fun HubGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f)),
-    ) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
-            Text(
-                title,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
-            )
-            content()
-        }
+    // Spacing and a quiet heading group the rows, the same way the chat
+    // groups messages. A gray card per group stacked four slabs on the canvas.
+    Column(modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
+        Text(
+            title,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+            modifier = Modifier.padding(start = 4.dp, bottom = 2.dp).semantics { heading() },
+        )
+        content()
     }
 }
 

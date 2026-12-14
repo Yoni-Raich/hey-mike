@@ -196,6 +196,20 @@ private val AgentDarkColors = darkColorScheme(
     onSurface = Color(0xFFF2F2F2),
     surfaceVariant = Color(0xFF303030),
     onSurfaceVariant = Color(0xFFAAAAAA),
+    // Sheets, menus, dialogs and the drawer read these. Left unset they fell
+    // back to Material's purple-gray (#1D1B20 and up). Same steps, no hue.
+    surfaceDim = Color(0xFF141414),
+    surfaceBright = Color(0xFF3A3A3A),
+    surfaceContainerLowest = Color(0xFF0F0F0F),
+    surfaceContainerLow = Color(0xFF1A1A1A),
+    surfaceContainer = Color(0xFF1E1E1E),
+    surfaceContainerHigh = Color(0xFF282828),
+    surfaceContainerHighest = Color(0xFF333333),
+    // Snackbars read the inverse roles. Unset, they flashed light gray over
+    // the black chat.
+    inverseSurface = Color(0xFF262626),
+    inverseOnSurface = Color(0xFFF2F2F2),
+    inversePrimary = Color(0xFF83D9CA),
     // Used by the approval card and the one-time-code box. Without them the
     // scheme fell through to the Material baseline purple.
     tertiaryContainer = Color(0xFF1E3A34),
@@ -1358,29 +1372,29 @@ private fun ErrorBanner(message: String, onRetry: () -> Unit, onDismiss: () -> U
         color = MaterialTheme.colorScheme.errorContainer,
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // The message is the headline. A fixed "Something went wrong"
+            // above it made every failure look the same.
+            Row(verticalAlignment = Alignment.Top) {
                 Icon(Icons.Outlined.ErrorOutline, null, tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(20.dp))
+                    modifier = Modifier.padding(top = 2.dp).size(20.dp))
                 Spacer(Modifier.width(10.dp))
-                Text("Something went wrong", Modifier.weight(1f), fontWeight = FontWeight.Medium)
-                IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, "Dismiss error") }
-            }
-            // The message itself is what tells the user whether this is theirs
-            // to fix. Hiding all of it behind a toggle made every failure look
-            // the same.
-            SelectionContainer {
-                Text(
-                    message,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    maxLines = if (expanded) Int.MAX_VALUE else 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                SelectionContainer(Modifier.weight(1f)) {
+                    Text(
+                        message,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        maxLines = if (expanded) Int.MAX_VALUE else 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Outlined.Close, "Dismiss error", modifier = Modifier.size(18.dp))
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = onRetry) { Text("Try again") }
                 TextButton(onClick = { clipboard.setText(AnnotatedString(message)) }) { Text("Copy") }
-                if (message.length > 120) {
+                if (message.length > 160) {
                     TextButton(onClick = { expanded = !expanded }) {
                         Text(if (expanded) "Less" else "More")
                     }

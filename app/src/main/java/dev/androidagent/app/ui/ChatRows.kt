@@ -201,6 +201,7 @@ private val TOOL_ACTIONS = mapOf(
     "run_workflow" to ("Ran a workflow" to "Running a workflow"),
     "workflow_runner" to ("Ran a workflow" to "Running a workflow"),
     "act_plan" to ("Ran a sequence" to "Working through a sequence"),
+    "jev" to ("Asked Jev" to "Working with Jev"),
 )
 
 /** "read_ui" as a finished step: "Read the screen". Unknown tools read as their name. */

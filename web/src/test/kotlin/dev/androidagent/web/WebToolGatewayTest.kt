@@ -38,7 +38,7 @@ class WebToolGatewayTest {
     @Test fun timingLogHasNoTargetsOrFailureMessage() = runBlocking {
         val logs = mutableListOf<String>()
         host.failure = IOException("private.example/user-secret")
-        val measured = WebToolGateway(host, logs::add).also { it.beginRun("test", File("private-chat")) }
+        val measured = WebToolGateway(host, timingLog = logs::add).also { it.beginRun("test", File("private-chat")) }
         val result = measured.invoke("browser", Json.parseToJsonElement("""{"operation":"fill","text":"private-field","value":"secret-text"}""").jsonObject)
         assertFalse(result.success)
         assertTrue(result.text.contains("timings:"))
@@ -57,7 +57,7 @@ class WebToolGatewayTest {
     @Test fun stopPropagatesAndLogsCancellation() = runBlocking {
         val logs = mutableListOf<String>()
         host.delayMs = 60_000
-        val measured = WebToolGateway(host, logs::add).also { it.beginRun("test", File("chat")) }
+        val measured = WebToolGateway(host, timingLog = logs::add).also { it.beginRun("test", File("chat")) }
         val job = launch { measured.invoke("browser", Json.parseToJsonElement("""{"operation":"snapshot"}""").jsonObject) }
         while (host.opened == 0) delay(1)
         job.cancelAndJoin()

@@ -36,6 +36,7 @@ import dev.androidagent.core.AutomationLibrary
 import dev.androidagent.core.AutomationToolGateway
 import dev.androidagent.core.CodexAccountVault
 import dev.androidagent.core.CompositeDeviceToolGateway
+import dev.androidagent.core.DeviceToolGateway
 import dev.androidagent.core.KnowledgeStore
 import dev.androidagent.core.KnowledgeToolGateway
 import dev.androidagent.core.LastUsageStore
@@ -136,6 +137,7 @@ class AgentGraph(private val app: Application) {
         },
         userMemory = userMemory::promptBlock,
     )
+    val desktopChatSync = DesktopChatSync(app, sessions, remote)
     /**
      * Anthropic's Claude Code on this phone. Never bundled: it is downloaded
      * only when the user asks in Settings or onboarding, then run unmodified
@@ -526,8 +528,24 @@ class AgentGraph(private val app: Application) {
         )
         return gateway
     }
-    private fun runTools(): CompositeDeviceToolGateway = CompositeDeviceToolGateway(
-        listOf(dev.androidagent.web.WebToolGateway(browserHost) { android.util.Log.i("MikeBrowserTiming", it) }, workflowTools, knowledgeTools,
+    private fun runTools(): CompositeDeviceToolGateway {
+        // Jev's loop acts through this chat's own tools (its browser page, its
+        // screen), so it routes through the composite it belongs to.
+        lateinit var composite: CompositeDeviceToolGateway
+        val jevTools = dev.androidagent.core.JevToolGateway(
+            router = { composite },
+            confirm = { request ->
+                runCoordinator.authorizeWorkflowStep(request).also { outcome ->
+                    if (outcome == WorkflowConfirmationOutcome.ALLOWED) leaveApprovalScreen()
+                }
+            },
+            keyHome = app.filesDir,
+        )
+        composite = runToolsWith(jevTools)
+        return composite
+    }
+    private fun runToolsWith(jevTools: DeviceToolGateway): CompositeDeviceToolGateway = CompositeDeviceToolGateway(
+        listOf(dev.androidagent.web.WebToolGateway(browserHost, app.filesDir) { android.util.Log.i("MikeBrowserTiming", it) }, jevTools, workflowTools, knowledgeTools,
             dev.androidagent.core.UserMemoryToolGateway(userMemory), automationTools,
             computerTools, copyFiles, dev.androidagent.core.ChatToolGateway(), connectedTools(),
             dev.androidagent.core.connections.AccountReadGateway(phoneEngine) {

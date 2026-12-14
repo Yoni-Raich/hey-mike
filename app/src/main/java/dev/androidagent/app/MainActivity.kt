@@ -234,10 +234,12 @@ class MainActivity : ComponentActivity() {
         // overlay, but remove its window until another app is visible.
         model.graph.overlay.setAppForeground(true)
         model.graph.appInFront.value = true
+        model.graph.desktopChatSync.foreground(true)
     }
     override fun onStop() {
         model.graph.overlay.setAppForeground(false)
         model.graph.appInFront.value = false
+        model.graph.desktopChatSync.foreground(false)
         super.onStop()
     }
     // Every grant the checklist tracks is flipped in a system Settings screen,

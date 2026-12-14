@@ -24,6 +24,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -76,6 +78,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -326,8 +329,11 @@ private fun StatusSheet(state: AgentUiState, actions: AgentUiActions, onDismiss:
     }
     val adbFix = adbFix(state.adbStatus)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = StatusSheetFill) {
+        // Scrolls: with banked resets listed, the Settings row at the end was
+        // cut in half and could not be reached.
         Column(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 20.dp),
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()
+                .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
@@ -338,7 +344,7 @@ private fun StatusSheet(state: AgentUiState, actions: AgentUiActions, onDismiss:
                 StatusDot(color = dot, size = 10.dp, pulsing = control.state == ControlState.WORKING)
                 Text(control.sentence(), fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
             }
-            StatusLabel("PHONE CONTROL")
+            StatusLabel("Phone control")
             Column {
                 BackendRow(
                     icon = Icons.Outlined.AccessibilityNew,
@@ -372,9 +378,9 @@ private fun StatusSheet(state: AgentUiState, actions: AgentUiActions, onDismiss:
             val computerLabel = state.activeSessionId?.let(state.remoteBindings::get)?.computerId
                 ?.let { id -> state.computers.firstOrNull { it.id == id }?.label }
             val usageTitle = if (state.activeEngine == EngineKind.ANTIGRAVITY && !computerLabel.isNullOrBlank()) {
-                "USAGE · ANTIGRAVITY · ${computerLabel.uppercase()}"
+                "Usage · Antigravity · $computerLabel"
             } else {
-                "USAGE · ${providerName(state.activeEngine).uppercase()}"
+                "Usage · ${providerName(state.activeEngine)}"
             }
             StatusLabel(usageTitle)
             if (windows.isEmpty()) {
@@ -409,7 +415,7 @@ private fun StatusSheet(state: AgentUiState, actions: AgentUiActions, onDismiss:
                 LoadingButtonContent(loading = state.isRefreshingAccount, icon = Icons.Outlined.Refresh, label = "Refresh usage", loadingLabel = "Refreshing…")
             }
             if (state.savedAccounts.accounts.isNotEmpty() && state.activeEngine == EngineKind.CODEX) {
-                StatusLabel("ACCOUNT")
+                StatusLabel("Account")
                 AccountSwitcher(state, actions)
             }
             HorizontalDivider(color = RingTrack)
@@ -423,7 +429,9 @@ private fun StatusSheet(state: AgentUiState, actions: AgentUiActions, onDismiss:
 
 @Composable
 private fun StatusLabel(text: String) {
-    Text(text, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp, color = StatusMuted)
+    // Sentence case, like the settings headings. Tracked capitals here and
+    // sentence case there read as two different apps.
+    Text(text, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, color = StatusMuted, modifier = Modifier.semantics { heading() })
 }
 
 @Composable
