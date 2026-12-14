@@ -1,5 +1,17 @@
 # Progress
 
+## 14 December 2026 · PR 179
+
+- At 8875a6be the Windows and Linux jobs timed out on mid-download cancellation.
+  On Windows with JDK 17 the test took 30.031 s. Closing the response on
+  cancellation brought it to 0.010 s. The Linux Claude fixture now sets a
+  UTF-8 locale. The routing test starts collectors before sending events.
+- Local Gradle with JDK 17, --no-parallel and --no-daemon passed 162 tests
+  with 5 skipped across :runtime-desktop:test and the RoutingAgentEngineTest,
+  StagedFilesTest, BuildProofTest and SelfCheckTest filters in their modules.
+- Windows CI now runs modules in sequence after native UI initialization
+  failed on the clean runner. Full CI and live device checks remain open.
+
 ## 14 December 2026 · Local integration
 
 Start with the [plan](docs/PLAN.md), [architecture](docs/ARCHITECTURE.md)

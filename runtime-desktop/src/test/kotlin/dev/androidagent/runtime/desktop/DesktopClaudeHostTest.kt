@@ -66,6 +66,8 @@ class DesktopClaudeHostTest {
     /** A made-up environment: what a JVM needs to start, a temp folder for JNA, and a key that must never pass. */
     private val inherited: Map<String, String> = buildMap {
         if (EngineProcesses.isWindows) put("SystemRoot", System.getenv("SystemRoot")) else put("PATH", System.getenv("PATH"))
+        // The child JVM decodes Hebrew arguments and paths using the POSIX locale.
+        if (System.getProperty("os.name") == "Linux") put("LANG", "C.UTF-8")
         put("TEMP", System.getProperty("java.io.tmpdir"))
         put("TMP", System.getProperty("java.io.tmpdir"))
         put("ANTHROPIC_API_KEY", "secret")

@@ -271,10 +271,11 @@ class RoutingAgentEngineTest {
             assertEquals("agy:s-1", thread)
             assertTrue(runCatching { router.startVoice(thread, null, RealtimeTransport.WEBSOCKET, null) }.isFailure)
 
-            val toolEvent = async(Dispatchers.Default) {
+            // Subscribe both collectors before the fake host emits a non-replayed event.
+            val toolEvent = async(Dispatchers.Unconfined) {
                 withTimeout(5_000) { router.events.first { it is EngineEvent.ToolCall } as EngineEvent.ToolCall }
             }
-            val approvalEvent = async(Dispatchers.Default) {
+            val approvalEvent = async(Dispatchers.Unconfined) {
                 withTimeout(5_000) { router.events.first { it is EngineEvent.Approval } as EngineEvent.Approval }
             }
             router.startTurn(thread, "Check", emptyList())
