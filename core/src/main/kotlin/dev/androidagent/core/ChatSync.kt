@@ -1,0 +1,61 @@
+package dev.androidagent.core
+
+import kotlinx.serialization.Serializable
+import java.util.UUID
+
+// TaskDesk used the first 12 SHA-256 bytes as a stable briefing key before its removal.
+private val managerBrief = Regex("manager-brief:[0-9a-f]{24}")
+
+/** A completed text turn. Engine thread ids, paths and permissions always belong to the local device. */
+@Serializable
+data class SharedMessage(val chat: String, val title: String, val engine: String, val opened: Long,
+                         val id: String, val role: String, val text: String, val time: Long,
+                         val titleRevision: Long = 0) {
+    fun isLegacyBrief() = role == "assistant" && managerBrief.matches(id)
+
+    fun validate() {
+        require(UUID.fromString(chat).toString() == chat)
+        require(isLegacyBrief() || UUID.fromString(id).toString() == id)
+        require(role == "user" || role == "assistant")
+        require(opened >= 0 && time >= 0 && title.length <= 1024 && titleRevision in 0 until Long.MAX_VALUE)
+    }
+}
+
+@Serializable
+data class SyncPage(val cursor: Long, val messages: List<SharedMessage>) {
+    fun validate() {
+        require(cursor >= 0 && messages.size <= ChatSyncStore.PAGE_SIZE)
+        messages.forEach { it.validate() }
+    }
+}
+
+interface ChatSyncStore {
+    suspend fun page(after: Long): SyncPage
+    suspend fun merge(page: SyncPage)
+    companion object {
+        const val PAGE_SIZE = 8
+        private const val eligible = "role IN ('assistant','user') AND state='complete'"
+        val schema = listOf(
+            "CREATE TABLE IF NOT EXISTS sync_messages(seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS sync_hidden(id TEXT PRIMARY KEY)",
+            "CREATE TABLE IF NOT EXISTS sync_titles(chat TEXT PRIMARY KEY, rev INTEGER NOT NULL)",
+            """CREATE TRIGGER IF NOT EXISTS sync_rename AFTER UPDATE OF title ON sessions WHEN OLD.title != NEW.title BEGIN
+                INSERT OR IGNORE INTO sync_titles(chat,rev) VALUES(NEW.id,0);
+                UPDATE sync_titles SET rev=rev+1 WHERE chat=NEW.id;
+                INSERT OR REPLACE INTO sync_messages(id) SELECT id FROM messages WHERE session=NEW.id AND $eligible ORDER BY created,id LIMIT 1;
+            END""",
+            "CREATE TRIGGER IF NOT EXISTS sync_added AFTER INSERT ON messages WHEN NEW.role IN ('user','assistant') AND NEW.state='complete' BEGIN INSERT OR IGNORE INTO sync_messages(id) VALUES(NEW.id); END",
+            "CREATE TRIGGER IF NOT EXISTS sync_finished AFTER UPDATE OF state ON messages WHEN NEW.role IN ('user','assistant') AND NEW.state='complete' BEGIN INSERT OR IGNORE INTO sync_messages(id) VALUES(NEW.id); END",
+            "CREATE TRIGGER IF NOT EXISTS sync_removed AFTER DELETE ON sessions BEGIN INSERT OR IGNORE INTO sync_hidden VALUES(OLD.id); END",
+        )
+        const val backfill = "INSERT OR IGNORE INTO sync_messages(id) SELECT id FROM messages WHERE ${eligible} ORDER BY created,rowid"
+        const val read = "SELECT l.seq,s.id,s.title,s.engine,s.created,m.id,m.role,m.text,m.created,COALESCE(t.rev,0) FROM sync_messages l JOIN messages m ON m.id=l.id JOIN sessions s ON s.id=m.session LEFT JOIN sync_titles t ON t.chat=s.id WHERE l.seq>? AND m.state='complete' ORDER BY l.seq LIMIT 8"
+        const val rename = """UPDATE sessions SET title=?,title_pending=0 WHERE id=? AND
+            (? > COALESCE((SELECT rev FROM sync_titles WHERE chat=sessions.id),0) OR
+            (? = COALESCE((SELECT rev FROM sync_titles WHERE chat=sessions.id),0) AND title < ?))"""
+        const val rememberRevision = "INSERT OR REPLACE INTO sync_titles(chat,rev) VALUES(?,?)"
+        const val newChat = "INSERT OR IGNORE INTO sessions(id,title,engine,created,updated,title_pending,catch_up) VALUES(?,?,?,?,?,0,0)"
+        const val newMessage = "INSERT OR IGNORE INTO messages(id,session,role,text,created,state,attachments) VALUES(?,?,?,?,?,'complete','[]')"
+        const val touch = "UPDATE sessions SET updated=MAX(updated,?),catch_up=MIN(COALESCE(catch_up,?),?) WHERE id=?"
+    }
+}

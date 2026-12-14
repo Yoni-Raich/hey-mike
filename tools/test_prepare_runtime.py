@@ -1,3 +1,4 @@
+import contextlib
 import gzip
 import hashlib
 import io
@@ -6,10 +7,12 @@ import tarfile
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tools.prepare_runtime import (
     CODE_MODE_HOST_ANDROID_NAME,
     CODE_MODE_HOST_NAME,
+    DOWNLOAD_RETRY_DELAY_SECONDS,
     EM_AARCH64,
     EM_X86_64,
     LIB_MAPPING,
@@ -17,6 +20,8 @@ from tools.prepare_runtime import (
     MUSL_LOADER_ABIS,
     MUSL_LOADER_LIB_NAME,
     MUSL_LOADER_MEMBER,
+    download_package,
+    ensure_pinned_download,
     extract_archive_member,
     is_extractable_lib_name,
     patch_code_mode_host_lookup,
@@ -217,6 +222,58 @@ class MuslLoaderTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             stage_musl_loader(apk, str(jnilibs), hashlib.sha256(loader).hexdigest(), len(loader))
         self.assertFalse((jnilibs / MUSL_LOADER_LIB_NAME).exists())
+
+
+class DownloadTest(unittest.TestCase):
+    URL = "https://example.invalid/runtime.tgz"
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.dest = Path(self.directory.name) / "runtime.tgz"
+        sleep = mock.patch("time.sleep")
+        self.sleep = sleep.start()
+        self.addCleanup(sleep.stop)
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def test_download_passes_a_timeout(self):
+        with mock.patch("urllib.request.urlopen", return_value=io.BytesIO(b"payload")) as urlopen:
+            download_package(self.URL, str(self.dest))
+        urlopen.assert_called_once_with(self.URL, timeout=60)
+
+    def test_download_retries_then_succeeds(self):
+        responses = [TimeoutError("slow"), TimeoutError("slow"), io.BytesIO(b"payload")]
+        with mock.patch("urllib.request.urlopen", side_effect=responses) as urlopen:
+            download_package(self.URL, str(self.dest))
+        self.assertEqual(urlopen.call_count, 3)
+        self.assertEqual(self.sleep.call_args_list, [mock.call(DOWNLOAD_RETRY_DELAY_SECONDS)] * 2)
+        self.assertEqual(self.dest.read_bytes(), b"payload")
+        self.assertFalse(Path(str(self.dest) + ".part").exists())
+
+    def test_cached_file_with_wrong_hash_fails_and_is_removed(self):
+        self.dest.write_bytes(b"truncated")
+        expected = hashlib.sha256(b"the whole file").hexdigest()
+        stderr = io.StringIO()
+        with mock.patch("urllib.request.urlopen") as urlopen, contextlib.redirect_stderr(stderr):
+            with self.assertRaises(SystemExit):
+                ensure_pinned_download(str(self.dest), self.URL, expected)
+        urlopen.assert_not_called()
+        self.assertFalse(self.dest.exists())
+        self.assertIn("SHA-256 mismatch", stderr.getvalue())
+        self.assertIn("removed", stderr.getvalue())
+
+    def test_download_fails_after_three_attempts(self):
+        stderr = io.StringIO()
+        with mock.patch("urllib.request.urlopen", side_effect=TimeoutError("timed out")) as urlopen, \
+                contextlib.redirect_stderr(stderr):
+            with self.assertRaises(SystemExit):
+                download_package(self.URL, str(self.dest))
+        self.assertEqual(urlopen.call_count, 3)
+        self.assertIn(self.URL, stderr.getvalue())
+        self.assertIn("timed out", stderr.getvalue())
+        self.assertFalse(self.dest.exists())
+        self.assertFalse(Path(str(self.dest) + ".part").exists())
 
 
 if __name__ == "__main__":

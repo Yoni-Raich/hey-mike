@@ -201,9 +201,24 @@ class SshLink(private val target: SshTarget) : Closeable {
             }
             while (!channel.isClosed && System.nanoTime() < deadline) Thread.sleep(20)
             if (!channel.isClosed || readers.any { it.isAlive }) error("The computer did not answer within ${timeoutMs / 1000} s")
-            return ExecResult(stdout.toString(Charsets.UTF_8), stderr.toString(Charsets.UTF_8), channel.exitStatus)
+            return ExecResult(String(stdout.toByteArray(), Charsets.UTF_8), String(stderr.toByteArray(), Charsets.UTF_8), channel.exitStatus)
         } finally {
             channel.disconnect()
+        }
+    }
+
+    /** Only the short-lived forward belongs to sync. Other channels may be running chats. */
+    internal fun <T> withChatForward(host: String, expectedKey: String, usePort: (Int) -> T): T {
+        val live = synchronized(this) {
+            check(trustedHostKey == expectedKey && connect().key == expectedKey)
+            checkNotNull(session)
+        }
+        val local = "127.0.0.1"
+        val port = live.setPortForwardingL(local, 0, host, ChatLink.port, null, CONNECT_TIMEOUT_MS)
+        return try {
+            usePort(port)
+        } finally {
+            if (live.isConnected) live.delPortForwardingL(local, port)
         }
     }
 

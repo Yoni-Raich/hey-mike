@@ -1,0 +1,273 @@
+/*
+ * Hey Mike - an on-device Android AI agent.
+ * Copyright (C) 2025-2026 Yoni Raich
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ *
+ * This file is part of Hey Mike, which is dual-licensed. You may use it under
+ * the terms of the GNU Affero General Public License, version 3, as published
+ * by the Free Software Foundation, or under a commercial license from the
+ * copyright holder. See LICENSE, LICENSE-COMMERCIAL.md and NOTICE.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License
+ * for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+
+
+package dev.androidagent.desktop.messages
+
+import dev.androidagent.node.ChatMessageView
+import dev.androidagent.node.ChatState
+import dev.androidagent.node.MessageRole
+import dev.androidagent.node.MessageState
+import dev.androidagent.node.RunResult
+import dev.androidagent.node.RunStage
+import dev.androidagent.node.RunView
+
+/**
+ * What one message is drawn as. Roles and states are strings (a newer node may send others):
+ * an unknown role or an unknown state is [PLAIN], the text and nothing more.
+ */
+enum class MessageKind {
+    /** A user message: the bubble at the end of the column. */
+    USER,
+
+    /** A finished assistant reply, through Markdown. */
+    REPLY,
+
+    /** An assistant reply still being written. */
+    STREAMING,
+
+    /** A reply a Stop ended: dimmed, with `Interrupted`. */
+    INTERRUPTED,
+
+    /** A message in the state ERROR or FAILED: its text with a failed mark. */
+    FAILED,
+
+    /** A `show_ui` panel that closed (EXPIRED, EXPIRED_AFTER_TAPS): one quiet line with its title. */
+    EXPIRED,
+
+    /** A NOTE or SYSTEM message: a quiet line, centred between two rules. */
+    NOTE,
+
+    /** A REMOTE_ACTIVITY or SUBAGENT message: a quiet line led by the role's name. */
+    ROLE_LINE,
+
+    /** A role or a state this build does not know: the text, plain. */
+    PLAIN,
+}
+
+/** One row of the message list, in the order drawn, the oldest first. [key] is stable while the chat lives. */
+sealed interface Row {
+    val key: String
+
+    /** A message that is not a step. */
+    data class Message(val message: ChatMessageView, val kind: MessageKind) : Row {
+        override val key: String get() = message.id
+    }
+
+    /**
+     * The `TOOL` messages between two other rows (DESIGN §4.2): one group, known by the id of its
+     * first step. [live] when it is the last of the messages and the run is live; [running] is
+     * the text of the step that runs now (the run's tool, else its status), when there is one.
+     */
+    data class Activity(val id: String, val steps: List<ChatMessageView>, val live: Boolean, val running: String? = null) : Row {
+        override val key: String get() = "group:$id"
+    }
+
+    /** What runs now, when the run is on a tool and no group ends the chat to hold the line. */
+    data class Running(val text: String) : Row {
+        override val key: String get() = "running"
+    }
+
+    /** `Thinking…`: the run thinks and nothing streams yet. */
+    data object Thinking : Row {
+        override val key: String get() = "thinking"
+    }
+
+    /**
+     * The error block of a failed run (DESIGN §4.2, ruling 11): the node's [failure] text, and
+     * [retryText], the last user message's text, when Retry may send it again (null when that
+     * message had attachments, or there is none).
+     */
+    data class TurnFailed(val runId: String?, val failure: String, val retryText: String?) : Row {
+        override val key: String get() = "failed"
+    }
+
+    /** A run whose outcome is unknown (ruling 11). [details] is what `Copy details` copies. */
+    data class Uncertain(val details: String) : Row {
+        override val key: String get() = "uncertain"
+    }
+
+    /** The note after a stop (ruling 11): no counts. */
+    data object Stopped : Row {
+        override val key: String get() = "stopped"
+    }
+}
+
+/** How many steps a live group shows (DESIGN §4.2: the newest four). */
+const val LIVE_STEPS = 4
+
+/**
+ * The rows of [chat], pure: messages in order, each run of `TOOL` messages folded into one
+ * [Row.Activity], then what the run adds at the end: the running line, the thinking line, the
+ * error block, the uncertain block or the stopped note.
+ */
+fun messageRows(chat: ChatState): List<Row> {
+    val run = chat.run
+    val rows = mutableListOf<Row>()
+    var steps = mutableListOf<ChatMessageView>()
+    fun closeGroup() {
+        if (steps.isEmpty()) return
+        rows += Row.Activity(steps.first().id, steps, live = false)
+        steps = mutableListOf()
+    }
+    for (message in chat.messages) {
+        if (message.role == MessageRole.TOOL) {
+            steps += message
+        } else {
+            closeGroup()
+            rows += Row.Message(message, kindOf(message))
+        }
+    }
+    closeGroup()
+
+    val waitsOnUser = run.approval != null || run.question != null || run.panel != null
+    val runningText = runningText(run).takeIf { !waitsOnUser }
+    val last = rows.lastOrNull()
+    if (run.active && last is Row.Activity) {
+        rows[rows.lastIndex] = last.copy(live = true, running = runningText)
+    } else if (run.active && runningText != null) {
+        rows += Row.Running(runningText)
+    }
+    val streaming = (rows.lastOrNull() as? Row.Message)?.kind == MessageKind.STREAMING
+    if (run.stage == RunStage.THINKING && !waitsOnUser && !streaming) rows += Row.Thinking
+
+    if (!run.active) {
+        when (run.result) {
+            RunResult.FAILED -> if (chat.limit?.stop == null) rows += Row.TurnFailed(run.runId, failureText(run), retryText(chat))
+            RunResult.UNCERTAIN -> rows += Row.Uncertain(listOfNotNull(run.failure, run.status.takeIf { it.isNotBlank() }, run.runId).joinToString("\n"))
+            RunResult.STOPPED -> rows += Row.Stopped
+            RunResult.COMPLETED, RunResult.UNKNOWN, null -> Unit
+        }
+    }
+    return rows
+}
+
+/** The kind of a message that is not a step: by role first, then by state. */
+fun kindOf(message: ChatMessageView): MessageKind {
+    val state = message.state
+    if (state !in KNOWN_STATES) return MessageKind.PLAIN
+    val failed = state == MessageState.ERROR || state == MessageState.FAILED
+    return when (message.role) {
+        MessageRole.USER -> MessageKind.USER
+        MessageRole.ASSISTANT -> when (state) {
+            MessageState.STREAMING -> MessageKind.STREAMING
+            MessageState.INTERRUPTED -> MessageKind.INTERRUPTED
+            MessageState.ERROR, MessageState.FAILED -> MessageKind.FAILED
+            MessageState.EXPIRED, MessageState.EXPIRED_AFTER_TAPS -> MessageKind.EXPIRED
+            else -> MessageKind.REPLY
+        }
+        MessageRole.SYSTEM, MessageRole.NOTE -> if (failed) MessageKind.FAILED else MessageKind.NOTE
+        MessageRole.REMOTE_ACTIVITY, MessageRole.SUBAGENT -> if (failed) MessageKind.FAILED else MessageKind.ROLE_LINE
+        else -> MessageKind.PLAIN
+    }
+}
+
+private val KNOWN_STATES = setOf(
+    MessageState.COMPLETE, MessageState.STREAMING, MessageState.INTERRUPTED, MessageState.ERROR,
+    MessageState.FAILED, MessageState.EXPIRED, MessageState.EXPIRED_AFTER_TAPS,
+)
+
+/** The step that runs now: the run's tool, else its status, while the run is on a tool. */
+private fun runningText(run: RunView): String? {
+    if (!run.active || (run.stage != RunStage.TOOL && run.stage != RunStage.CONTROLLING)) return null
+    return run.tool?.takeIf { it.isNotBlank() } ?: run.status.takeIf { it.isNotBlank() }
+}
+
+private fun failureText(run: RunView): String = run.failure?.takeIf { it.isNotBlank() } ?: run.status
+
+/** The text Retry sends: the last user message's, when it had no attachments (ruling 11). */
+private fun retryText(chat: ChatState): String? {
+    val last = chat.messages.lastOrNull { it.role == MessageRole.USER } ?: return null
+    return last.text.takeIf { last.attachments.isEmpty() && it.isNotBlank() }
+}
+
+/** One find match: [range] of the text of [messageId]. */
+data class FindMatch(val messageId: String, val range: IntRange)
+
+/**
+ * Every place [query] is in the chat's messages, in the order they are drawn, case ignored, not
+ * overlapping. The find bar counts these (`2 of 9`); the list scrolls to and paints the current one.
+ */
+fun findMatches(chat: ChatState, query: String): List<FindMatch> {
+    if (query.isEmpty()) return emptyList()
+    val matches = mutableListOf<FindMatch>()
+    for (message in chat.messages) {
+        var from = 0
+        while (true) {
+            val at = message.text.indexOf(query, from, ignoreCase = true)
+            if (at < 0) break
+            matches += FindMatch(message.id, at until at + query.length)
+            from = at + query.length
+        }
+    }
+    return matches
+}
+
+/**
+ * [markdown] as plain text, for `Copy`: code fences, heading and quote marks, emphasis, inline
+ * code ticks and link targets taken away; list marks and line breaks kept.
+ */
+fun plainText(markdown: String): String {
+    val lines = mutableListOf<String>()
+    var inFence = false
+    for (line in markdown.lines()) {
+        if (line.trimStart().startsWith("```") || line.trimStart().startsWith("~~~")) {
+            inFence = !inFence
+            continue
+        }
+        if (inFence) {
+            lines += line
+            continue
+        }
+        var out = line
+        out = HEADING.replace(out, "")
+        out = QUOTE.replace(out, "")
+        out = IMAGE.replace(out) { it.groupValues[1] }
+        out = LINK.replace(out) { it.groupValues[1] }
+        out = INLINE_CODE.replace(out) { it.groupValues[1] }
+        out = BOLD.replace(out) { it.groupValues[2] }
+        out = STRIKE.replace(out) { it.groupValues[1] }
+        out = ITALIC_STAR.replace(out) { it.groupValues[1] }
+        out = ITALIC_UNDERSCORE.replace(out) { it.groupValues[1] }
+        lines += out
+    }
+    return lines.joinToString("\n").trim('\n')
+}
+
+private val HEADING = Regex("^\\s{0,3}#{1,6}\\s+")
+private val QUOTE = Regex("^\\s{0,3}>\\s?")
+private val IMAGE = Regex("!\\[([^\\]]*)]\\([^)]*\\)")
+private val LINK = Regex("\\[([^\\]]+)]\\([^)]*\\)")
+private val INLINE_CODE = Regex("`([^`]+)`")
+private val BOLD = Regex("(\\*\\*|__)(.+?)\\1")
+private val STRIKE = Regex("~~(.+?)~~")
+private val ITALIC_STAR = Regex("(?<![\\w*])\\*(?!\\s)(.+?)(?<!\\s)\\*(?![\\w*])")
+private val ITALIC_UNDERSCORE = Regex("(?<!\\w)_(?!\\s)(.+?)(?<!\\s)_(?!\\w)")
+
+/**
+ * [existing] composer text with [text] added at its end as a Markdown quote, a blank line
+ * before it when there was text, and a blank line after it, where the user types.
+ */
+fun quoteInto(existing: String, text: String): String = buildString {
+    val before = existing.trimEnd()
+    if (before.isNotEmpty()) append(before).append("\n\n")
+    append(text.trim('\n').lines().joinToString("\n") { if (it.isEmpty()) ">" else "> $it" })
+    append("\n\n")
+}

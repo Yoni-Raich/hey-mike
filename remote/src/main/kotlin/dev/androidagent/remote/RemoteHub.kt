@@ -707,6 +707,19 @@ class RemoteHub(
         catch (error: Exception) { link.close(); throw error }
     }
 
+    /** Forward only to a saved address of this computer, never an arbitrary QR destination. */
+    suspend fun <T> withDesktopSync(computerId: String, host: String, expectedKey: String, usePort: (Int) -> T): T =
+        withContext(Dispatchers.IO) {
+            fun verify() {
+                val saved = checkNotNull(store.computer(computerId))
+                check(saved.hostKey == expectedKey && host in saved.hosts)
+            }
+            verify()
+            val link = connection(computerId).link
+            verify()
+            link.withChatForward(host, expectedKey, usePort)
+        }
+
     private suspend fun connection(computerId: String, onAttempt: (RemoteRoute) -> Unit = {}): Connection = linkLock.withLock {
         links[computerId]?.let { return@withLock it }
         var missed: SshUnreachable? = null
@@ -1018,7 +1031,7 @@ class RemoteHub(
                     }
                 },
                 // Fixed labels only: never log commands, paths, arguments, or error messages.
-                diagnostic = { phase, reason -> android.util.Log.i("MikeSsh", "claude $phase $reason") },
+                diagnostic = { phase, reason -> java.util.logging.Logger.getLogger("MikeSsh").info("claude $phase $reason") },
             ).also { started += it; started.removeAll { old -> !old.isAlive } }
         }
 

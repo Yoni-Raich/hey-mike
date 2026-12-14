@@ -1,0 +1,106 @@
+package dev.androidagent.desktopapp.shell
+
+import dev.androidagent.core.ChatMessage
+import dev.androidagent.core.ChatSyncStore
+import dev.androidagent.core.SyncPage
+import dev.androidagent.remote.ChatLink
+import dev.androidagent.remote.SecretBox
+import dev.androidagent.store.JvmSessionStore
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.util.UUID
+
+class ChatSyncIntegrationTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    @Test fun realTlsPairsOnceAndResumesWithoutDuplicatingMessages() = runBlocking {
+        val credentials = tmp.newFolder()
+        val box = object : SecretBox {
+            override fun seal(plain: ByteArray) = plain
+            override fun open(sealed: ByteArray) = sealed
+        }
+        val host = "127.0.0.1"
+        val key = ChatLink.token()
+        JvmSessionStore(tmp.newFolder()).use { desktop -> JvmSessionStore(tmp.newFolder()).use { phone ->
+            val chat = phone.createSession()
+            val message = ChatMessage(UUID.randomUUID().toString(), chat.id, "user", "שלום", 100)
+            phone.append(message)
+            val sent = phone.page(0)
+            var pin: String
+            fun exchange(pin: String, token: String, cursor: Long, upload: SyncPage): SyncPage = ChatLink.connect(host, pin) { input, output ->
+                output.writeUTF("sync"); output.writeUTF(token); output.writeLong(cursor)
+                ChatLink.send(output, upload)
+                ChatLink.receive(input)
+            }
+            ChatSyncServer(credentials, box, desktop).use { server ->
+                val invite = server.invite(host).split(':')
+                pin = invite[3]
+                fun pair() = ChatLink.connect(host, pin) { input, output ->
+                    output.writeUTF("pair"); output.writeUTF(invite[4]); output.writeUTF(key); output.flush()
+                    input.readUTF()
+                }
+                assertTrue(pair().isNotEmpty())
+                assertThrows(Exception::class.java) { pair() }
+                assertThrows(Exception::class.java) { exchange(ChatLink.token(), key, 0, sent) }
+                assertThrows(Exception::class.java) { exchange(pin, ChatLink.token(), 0, sent) }
+                assertTrue(desktop.sessions.value.isEmpty())
+                exchange(pin, key, 0, sent) // Simulate a reply lost before the phone saves its cursor.
+                phone.merge(exchange(pin, key, 0, sent))
+                assertEquals(listOf(message), desktop.messages(chat.id).first())
+            }
+            ChatSyncServer(credentials, box, desktop).use {
+                val reply = message.copy(id = UUID.randomUUID().toString(), role = "assistant", text = "Same chat", createdAt = 200)
+                desktop.append(reply)
+                val response = exchange(pin, key, 0, sent)
+                phone.merge(response); phone.merge(response)
+                assertEquals(listOf(message, reply), phone.messages(chat.id).first())
+                val empty = exchange(pin, key, response.cursor, phone.page(sent.cursor))
+                assertTrue(empty.messages.isEmpty())
+                desktop.rename(chat.id, "Renamed on the PC")
+                val renamed = exchange(pin, key, response.cursor, SyncPage(0, emptyList()))
+                phone.merge(renamed)
+                assertEquals("Renamed on the PC", phone.getSession(chat.id)?.title)
+                phone.rename(chat.id, "Renamed on the phone")
+                exchange(pin, key, renamed.cursor, phone.page(0))
+                assertEquals("Renamed on the phone", desktop.getSession(chat.id)?.title)
+                phone.deleteSession(chat.id)
+                phone.merge(response)
+                assertNull(phone.getSession(chat.id))
+
+                // Android 1249 can send these old IDs, but its receiver requires UUIDs.
+                val old = phone.createSession()
+                val briefs = List(ChatSyncStore.PAGE_SIZE) { index ->
+                    ChatMessage("manager-brief:" + "%024x".format(index), old.id, "assistant", "Brief", 300L + index)
+                }
+                briefs.forEach { phone.append(it) }
+                val tail = message.copy(id = UUID.randomUUID().toString(), sessionId = old.id, createdAt = 400)
+                phone.append(tail)
+                val batch = phone.page(0)
+                assertEquals(briefs.map { it.id }, batch.messages.map { it.id })
+                val before = desktop.page(0).cursor
+                val sample = batch.messages.first()
+                for (bad in listOf(sample.copy(chat = sample.id), sample.copy(role = "user"),
+                    sample.copy(id = sample.id + "0"), sample.copy(id = "manager-brief:../../bad"))) {
+                    assertThrows(Exception::class.java) {
+                        exchange(pin, key, before, batch.copy(messages = listOf(sample, bad)))
+                    }
+                    assertNull(desktop.getSession(old.id))
+                }
+                val ack = exchange(pin, key, before, batch)
+                assertTrue(ack.messages.isEmpty())
+                assertTrue(ack.cursor > before)
+                assertEquals(ack, exchange(pin, key, before, batch))
+                val mixed = batch.copy(messages = listOf(sample) + phone.page(batch.cursor).messages)
+                val next = exchange(pin, key, ack.cursor, mixed)
+                assertEquals(listOf(tail.id), next.messages.map { it.id })
+                phone.merge(next)
+                assertEquals(briefs + tail, desktop.messages(old.id).first())
+                assertEquals(briefs + tail, phone.messages(old.id).first())
+            }
+        } }
+    }
+}

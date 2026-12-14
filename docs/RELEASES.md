@@ -3,9 +3,27 @@
 Hey Mike releases are Developer Preview artifacts until production signing
 and complete phone E2E are established.
 
-## Current public artifact
+## Choose the channel
 
-The latest public artifact is v0.13.0:
+Check [published releases](https://github.com/Yoni-Raich/hey-mike/releases)
+and [dev nightly](#dev-nightly) at release time. Compare package, version
+code and signer with the intended upgrade device. A local version override
+can differ from the values in the checkout.
+
+## Dev nightly
+
+The [nightly workflow](../.github/workflows/dev-nightly.yml) checks dev on
+push, on schedule and on manual dispatch. An unchanged release commit can skip
+the build. The nightly uses a test-signed Dev Debug APK and an increasing
+version code. Android requires a matching signer and user confirmation.
+
+Keep the existing test key in the repository secrets `DEV_KEYSTORE_BASE64`,
+`DEV_KEYSTORE_PASSWORD`, `DEV_KEY_ALIAS` and `DEV_KEY_PASSWORD`. Never commit
+key material or print it in logs.
+
+## Historical example
+
+The v0.13.0 developer preview used these values.
 
 - package: `dev.androidagent.app.dev`;
 - versionCode: `27`;
@@ -46,12 +64,10 @@ The downloaded APK must also have that package, a higher versionCode, and the
 installed app's signing certificate before the installer opens. Keep the
 metadata, APK manifest, and actual signing certificate aligned.
 
-The current public v0.13.0 APK uses the **dev** package, while the latest Dev
-Nightly also uses it with version codes above 1000. Before another public dev
-preview, pick a versionCode higher than the latest Nightly and the target
-phones. A first `prod` package release installs beside the existing dev app;
-it will not upgrade that package or move its private account and chat data.
-Choose the package and migration plan before cutting the next artifact.
+For an update, choose a version code higher than all builds being upgraded
+within the package, including previews. A first prod install beside dev starts
+with separate data. Decide how to handle account and chat migration before
+publishing.
 
 Release candidates should be built from the validated `main` history. Keep
 `dev` builds for integration and testing. A flavor named `prod` does not by
@@ -59,11 +75,14 @@ itself provide production signing or production readiness.
 
 ## Validation recipe
 
-```powershell
-.\gradlew.bat test assembleDevRelease assembleDevDebugAndroidTest :voice:lintDebug --no-daemon
-python -m unittest tools.test_prepare_runtime
-git diff --check
-```
+Run the full gate in [AGENTS.md](../AGENTS.md) and record the results for
+the candidate commit. Compare the [CI jobs](../.github/workflows/android.yml)
+with the checks you ran locally.
+
+For Windows, build the distribution, run its packaged self-check and record
+the exit code. When shipping the MSI, run `:desktop-app:releaseMsi`. Verify the
+version and SHA-256 sidecar. State whether the installer is signed. A checksum
+alone cannot confirm who made the package.
 
 For a candidate APK, also verify its package and version with Android build
 tools, check zip alignment, and verify APK Signature Scheme v3. Record the
@@ -72,8 +91,8 @@ record must say clearly when a physical device was not tested.
 
 ## Signing and distribution
 
-The current public APK uses a local debug key. Users should treat it as a
-testing artifact and install it only when they accept that trust boundary.
+Treat any APK signed with a debug key as test-only. Verify the certificate
+for each release and document its intended audience.
 Production distribution needs a separately managed release key, a documented
 key-protection process, a production package choice, and fresh phone E2E proof.
 Do not commit keystores, credentials, pairing codes, or tokens.

@@ -91,4 +91,5 @@ Only say a task needs Wireless ADB when a remedy explicitly says that tool needs
 - **`user-preferences`** — the user's default apps and named places, in one file shared by every chat. Check it before asking which app or place the user means.
 - **`browser`** — Hey Mike's internal web pages, DOM targets, page reading and a sequence of actions in one call. Read it before browsing a website.
 - **`agent-ui`** — `show_ui` panels: the blocks, the live settings controls, what comes back and how secrets are kept out of the chat history; and `mike-card` live cards (calculators in your answer). Read it before the first panel or card in a chat.
+- **`jev`** — Jev, a fast judgment model: `jev(mode="ask")` for many quick typed judgments (classify, pick, score), and `jev(mode="run")` for a loop that watches an app or web page and acts by your rules faster than a turn (live quizzes, sorting a feed). Read it before the first `jev` call.
 - **`connected-apps`** — apps that expose their own functions to Mike. Use `connected_apps` to discover, describe and call enabled capabilities. Read this before using a direct app connection.

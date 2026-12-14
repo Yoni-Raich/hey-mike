@@ -84,6 +84,7 @@ import androidx.compose.ui.unit.sp
 import dev.androidagent.remote.RemoteAccess
 import dev.androidagent.remote.RemoteComputer
 import dev.androidagent.remote.RemoteSetup
+import dev.androidagent.uilogic.folderName
 
 private val SheetFill = Color(0xFF1B1B1B)
 private val Ink = Color(0xFFEDEDED)
@@ -162,19 +163,15 @@ private fun stepsText(os: dev.androidagent.remote.HostOs) =
  */
 @Composable
 internal fun ComputersSheet(state: AgentUiState, actions: AgentUiActions) {
-    // With no computer yet, opening this screen means "add one": go straight to the
-    // setup steps instead of a list that holds a single button.
-    val firstRun = state.computers.isEmpty() && !state.computersUnreadable
-    var draft by remember { mutableStateOf(if (firstRun) ComputerDraft(isDefault = true) else null) }
+    // A sync-only desktop is usable even before the first SSH computer is saved.
+    var draft by remember { mutableStateOf<ComputerDraft?>(null) }
     // A new computer starts on the PC's setup steps; an edit skips them.
-    var onSetupStep by remember { mutableStateOf(firstRun) }
+    var onSetupStep by remember { mutableStateOf(false) }
     var guideOs by remember { mutableStateOf(dev.androidagent.remote.HostOs.WINDOWS) }
     val back: () -> Unit = {
         when {
             state.folderBrowser != null -> actions.onCloseFolderBrowser()
             draft != null && !onSetupStep && draft?.id == null -> onSetupStep = true
-            // The first computer's steps are the screen's start: Back leaves it.
-            draft != null && onSetupStep && draft?.id == null && state.computers.isEmpty() -> actions.onCloseComputers()
             draft != null -> draft = null
             else -> actions.onCloseComputers()
         }
@@ -259,28 +256,30 @@ private fun ColumnScope.ComputerList(
                 modifier = Modifier.padding(vertical = 8.dp),
             )
         }
-        if (state.computers.isEmpty()) {
-            EmptyComputers(onAdd)
-            return@Column
-        }
-        // The default first: it is the one a chat opens on when none is picked.
-        state.computers.sortedByDescending { it.id == state.defaultComputerId }.forEach { computer ->
-            ComputerCard(
-                computer = computer,
-                isDefault = computer.id == state.defaultComputerId,
-                setup = state.computerSetup[computer.id],
-                codex = state.computerCodexVersions[computer.id],
-                claude = state.computerClaude[computer.id],
-                claudeSignIn = state.computerClaudeSignIn[computer.id],
-                actions = actions,
-                onEdit = onEdit,
-            )
-            Spacer(Modifier.height(10.dp))
-        }
-        OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            Icon(Icons.Outlined.Add, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text("Add another computer")
+        DesktopSyncControls(state.computers) { sync, hasLinks ->
+            if (state.computers.isEmpty() && !hasLinks) {
+                EmptyComputers(onAdd)
+                return@DesktopSyncControls
+            }
+            state.computers.sortedByDescending { it.id == state.defaultComputerId }.forEach { computer ->
+                ComputerCard(
+                    computer = computer,
+                    isDefault = computer.id == state.defaultComputerId,
+                    setup = state.computerSetup[computer.id],
+                    codex = state.computerCodexVersions[computer.id],
+                    claude = state.computerClaude[computer.id],
+                    claudeSignIn = state.computerClaudeSignIn[computer.id],
+                    actions = actions,
+                    onEdit = onEdit,
+                    syncControls = { sync(computer) },
+                )
+                Spacer(Modifier.height(10.dp))
+            }
+            OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Icon(Icons.Outlined.Add, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Add SSH computer")
+            }
         }
     }
 }
@@ -317,6 +316,7 @@ private fun ComputerCard(
     claudeSignIn: dev.androidagent.remote.ComputerClaudeSignInState?,
     actions: AgentUiActions,
     onEdit: (RemoteComputer) -> Unit,
+    syncControls: @Composable () -> Unit,
 ) {
     var confirmRemove by rememberSaveable(computer.id) { mutableStateOf(false) }
     val busy = setup is RemoteSetup.Working
@@ -362,6 +362,7 @@ private fun ComputerCard(
             }
         }
         SetupLine(computer, setup, actions)
+        syncControls()
         if (setup is RemoteSetup.Ready) {
             Column(Modifier.padding(start = 32.dp, top = 8.dp)) {
                 DetailLine("Codex", codex?.running ?: codex?.selected ?: setup.probe.codexVersion)
@@ -395,7 +396,7 @@ private fun ComputerCard(
         AlertDialog(
             onDismissRequest = { confirmRemove = false },
             title = { Text("Remove ${computer.label}?") },
-            text = { Text("Its chats are deleted from this phone. Nothing on the computer changes, and Codex stays installed there.") },
+            text = { Text("This stops linked desktop sync and deletes its SSH chats from this phone. Copies on the computer stay there.") },
             confirmButton = { TextButton(onClick = { confirmRemove = false; actions.onRemoveComputer(computer.id) }) { Text("Remove") } },
             dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text("Cancel") } },
         )
@@ -775,6 +776,3 @@ internal fun childPath(parent: String, name: String): String {
     val separator = if (parent.startsWith("/")) "/" else "\\"
     return if (parent.endsWith("\\") || parent.endsWith("/")) parent + name else "$parent$separator$name"
 }
-
-internal fun folderName(path: String): String =
-    path.trimEnd('\\', '/').substringAfterLast('\\').substringAfterLast('/').ifBlank { path }

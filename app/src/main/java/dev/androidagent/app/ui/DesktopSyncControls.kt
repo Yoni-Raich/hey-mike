@@ -1,0 +1,221 @@
+package dev.androidagent.app.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import dev.androidagent.app.AgentApplication
+import dev.androidagent.app.DesktopInvite
+import dev.androidagent.app.DesktopLinkRow
+import dev.androidagent.remote.RemoteComputer
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+private class SyncSelection(val peer: DesktopLinkRow?, val code: String?, val computerId: String?)
+
+@Composable
+internal fun DesktopSyncControls(
+    computers: List<RemoteComputer>,
+    content: @Composable (controls: @Composable (RemoteComputer) -> Unit, hasLinks: Boolean) -> Unit,
+) {
+    val app = LocalContext.current.applicationContext as? AgentApplication
+    if (app == null) {
+        content({}, false)
+        return
+    }
+    val sync = app.graph.desktopChatSync
+    val peers by sync.computers.collectAsState()
+    val scope = rememberCoroutineScope()
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var target by rememberSaveable { mutableStateOf<String?>(null) }
+    var selection by remember { mutableStateOf<SyncSelection?>(null) }
+    var stopping by remember { mutableStateOf<DesktopLinkRow?>(null) }
+    val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
+        val code = result.contents ?: return@rememberLauncherForActivityResult
+        val invite = runCatching { DesktopInvite.parse(code) }.getOrNull()
+        if (invite == null) {
+            error = "Scan a pairing QR from Mike Desktop."
+        } else {
+            val known = peers.firstOrNull { it.pin == invite.pin }
+            when {
+                target != null && known?.computerId != null && known.computerId != target ->
+                    error = "This desktop is already linked to another computer. Manage that link first."
+                else -> selection = SyncSelection(known, code, target ?: known?.computerId)
+            }
+        }
+    }
+    fun scan(id: String?) {
+        target = id
+        error = null
+        scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+            .setPrompt("Mike Desktop → Settings → Devices → Phone chat sync").setBeepEnabled(false))
+    }
+    fun change(action: suspend () -> Unit) {
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                action()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                error = "Could not update sync. Check the connection and, for pairing, scan a fresh QR."
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    TextButton(onClick = { scan(null) }, enabled = !busy) { Text("Scan desktop QR") }
+    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    val standalone = peers.filter { peer -> computers.none { it.id == peer.computerId } }
+    @Composable fun controls(peer: DesktopLinkRow, computer: RemoteComputer?) {
+        val route = if (peer.viaSsh) "SSH" else "Direct"
+        Text("Chat sync · $route · ${peer.status}", style = MaterialTheme.typography.bodyMedium)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                Text("Background sync", style = MaterialTheme.typography.bodyMedium)
+                Text("Check for new chats while Mike is closed or the screen is locked. Android may delay updates.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(checked = peer.background, enabled = !busy,
+                onCheckedChange = { enabled -> change { sync.setBackground(peer.pin, enabled) } })
+        }
+        Row {
+            TextButton(enabled = !busy, onClick = { selection = SyncSelection(peer, null, computer?.id) }) {
+                Text("Manage sync")
+            }
+            TextButton(enabled = !busy, onClick = { stopping = peer }) { Text("Stop sync") }
+        }
+    }
+    for (peer in standalone) {
+        if (peer.pin.isEmpty()) {
+            Text(peer.status, color = MaterialTheme.colorScheme.error)
+        } else {
+            OutlinedCard(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+                Column(Modifier.padding(14.dp)) {
+                    Text(peer.name, style = MaterialTheme.typography.titleMedium)
+                    controls(peer, null)
+                }
+            }
+        }
+    }
+    content({ computer ->
+        val linked = peers.firstOrNull { it.computerId == computer.id }
+        if (linked != null) {
+            controls(linked, computer)
+        } else {
+            TextButton(enabled = !busy, onClick = { scan(computer.id) }) { Text("Sync chats with Mike Desktop") }
+            for (peer in standalone.filter { it.host in computer.hosts }) {
+                TextButton(enabled = !busy, onClick = { selection = SyncSelection(peer, null, computer.id) }) {
+                    Text("Link existing sync · ${peer.name}")
+                }
+            }
+        }
+    }, peers.isNotEmpty())
+    selection?.let { request ->
+        key(request) {
+            SyncOptions(request, computers, peers, onDismiss = { selection = null },
+                onScan = { selection = null; scan(it) },
+                onConfirm = { computer, tunnel, replace ->
+                    selection = null
+                    change {
+                        if (request.code != null) sync.pair(request.code, computer, tunnel, replace)
+                        else sync.configure(checkNotNull(request.peer).pin, computer, tunnel)
+                    }
+                })
+        }
+    }
+    stopping?.let { peer ->
+        AlertDialog(onDismissRequest = { stopping = null }, title = { Text("Stop syncing with ${peer.name}?") },
+            text = { Text("Chat history stays on both devices. SSH projects and connections stay available.") },
+            confirmButton = { TextButton(onClick = {
+                stopping = null
+                change { sync.forget(peer.pin) }
+            }) { Text("Stop sync") } },
+            dismissButton = { TextButton(onClick = { stopping = null }) { Text("Cancel") } })
+    }
+}
+
+@Composable
+private fun SyncOptions(
+    request: SyncSelection,
+    computers: List<RemoteComputer>,
+    peers: List<DesktopLinkRow>,
+    onDismiss: () -> Unit,
+    onScan: (String?) -> Unit,
+    onConfirm: (RemoteComputer?, Boolean, String?) -> Unit,
+) {
+    val invite = request.code?.let(DesktopInvite::parse)
+    val host = invite?.host ?: checkNotNull(request.peer).host
+    val match = computers.singleOrNull { host in it.hosts }
+    var selected by remember { mutableStateOf(request.computerId ?: match?.id) }
+    val computer = computers.firstOrNull { it.id == selected }
+    val old = computer?.let { c -> peers.firstOrNull { it.computerId == c.id && it.pin != request.peer?.pin } }
+    val canTunnel = computer?.hostKey != null && host in computer.hosts
+    var tunnel by remember(selected) { mutableStateOf(request.peer?.viaSsh == true && canTunnel) }
+    val replacing = old != null && invite != null
+    val allowed = (selected == null || computer != null) && (old == null || replacing) && (!tunnel || canTunnel)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (replacing) "Replace sync for ${computer?.label}?" else "Desktop chat sync") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(listOfNotNull(request.peer?.name, host).joinToString(" · "))
+                if (invite != null) Text("Both devices receive the titles and text of all existing and future chats. You can turn off background sync in Computers.",
+                    Modifier.padding(top = 8.dp))
+                if (request.computerId == null && computers.isNotEmpty()) {
+                    Text("Save under", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleSmall)
+                    for (item in computers) {
+                        SyncOption("${item.label} · ${item.address}", selected == item.id) { selected = item.id }
+                    }
+                    SyncOption("Separate desktop", selected == null) { selected = null }
+                }
+                if (computer != null) {
+                    Text("Sync for ${computer.label}", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleSmall)
+                    if (host !in computer.hosts) {
+                        Text("This address differs from the saved SSH addresses. Check that it is the same computer.")
+                    }
+                    SyncOption("Direct · Wi-Fi or VPN", !tunnel) { tunnel = false }
+                    if (canTunnel) SyncOption("Through saved SSH connection", tunnel) { tunnel = true }
+                    Text("Project chats still run over SSH.", style = MaterialTheme.typography.bodySmall)
+                }
+                if (old != null) Text(if (replacing) "This replaces the sync link to ${old.name}. Existing chats stay."
+                    else "This computer already has a sync link. Manage it on its card.")
+                if (invite == null) {
+                    TextButton(onClick = { onScan(selected) }) { Text("Scan a new QR") }
+                }
+            }
+        },
+        confirmButton = { TextButton(enabled = allowed, onClick = { onConfirm(computer, tunnel, old?.pin) }) {
+            Text(when {
+                replacing -> "Replace sync"
+                invite != null -> "Pair and sync"
+                else -> "Save"
+            })
+        } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun SyncOption(label: String, selected: Boolean, choose: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected, role = Role.RadioButton, onClick = choose),
+        verticalAlignment = Alignment.CenterVertically) {
+        RadioButton(selected, onClick = null)
+        Text(label, Modifier.padding(start = 8.dp))
+    }
+}

@@ -37,7 +37,7 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
-class LocalSessionStore(context: Context) : SessionStore {
+class LocalSessionStore(context: Context) : SessionStore, ChatSyncStore {
     private val appContext = context.applicationContext
     private val base = File(context.filesDir, "sessions").apply { mkdirs() }
     private val db = Database(context).writableDatabase
@@ -45,7 +45,51 @@ class LocalSessionStore(context: Context) : SessionStore {
     private val streams = ConcurrentHashMap<String, MutableStateFlow<List<ChatMessage>>>()
     private val sessionStream = MutableStateFlow(loadSessions())
     override val sessions: StateFlow<List<ChatSession>> = sessionStream.asStateFlow()
-    init { db.execSQL("UPDATE messages SET state='interrupted' WHERE state='streaming'") }
+    init {
+        db.beginTransaction()
+        try {
+            val first = db.rawQuery("SELECT 1 FROM sqlite_master WHERE name='sync_messages'", null).use { !it.moveToFirst() }
+            ChatSyncStore.schema.forEach { db.execSQL(it) }
+            if (first) db.execSQL(ChatSyncStore.backfill)
+            db.execSQL("UPDATE messages SET state='interrupted' WHERE state='streaming'")
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
+    override suspend fun page(after: Long): SyncPage = mutate {
+        var cursor = after
+        val rows = db.rawQuery(ChatSyncStore.read, arrayOf(after.toString())).use { r -> buildList {
+            while (r.moveToNext()) {
+                cursor = r.getLong(0)
+                add(SharedMessage(r.getString(1), r.getString(2), r.getString(3), r.getLong(4),
+                    r.getString(5), r.getString(6), r.getString(7), r.getLong(8), r.getLong(9)))
+            }
+        } }
+        SyncPage(cursor, rows)
+    }
+
+    override suspend fun merge(page: SyncPage) = mutate {
+        page.validate()
+        val changed = mutableSetOf<String>()
+        db.beginTransaction()
+        try {
+            for (m in page.messages) {
+                if (db.rawQuery("SELECT 1 FROM sync_hidden WHERE id=?", arrayOf(m.chat)).use { it.moveToFirst() }) continue
+                db.execSQL(ChatSyncStore.newChat, arrayOf(m.chat, m.title, m.engine, m.opened, m.time))
+                db.execSQL(ChatSyncStore.rename, arrayOf(m.title, m.chat, m.titleRevision, m.titleRevision, m.title))
+                if (db.rawQuery("SELECT changes()", null).use { it.moveToFirst(); it.getInt(0) > 0 }) {
+                    db.execSQL(ChatSyncStore.rememberRevision, arrayOf(m.chat, m.titleRevision))
+                    changed += m.chat
+                }
+                db.execSQL(ChatSyncStore.newMessage, arrayOf(m.id, m.chat, m.role, m.text, m.time))
+                if (!db.rawQuery("SELECT changes()", null).use { it.moveToFirst(); it.getInt(0) > 0 }) continue
+                db.execSQL(ChatSyncStore.touch, arrayOf(m.time, m.time - 1, m.time - 1, m.chat))
+                changed += m.chat
+            }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+        changed.forEach { refresh(it) }
+    }
 
     override suspend fun createSession(engine: EngineKind): ChatSession = mutate { create(engine) }
     override suspend fun createChildSession(parentSessionId: String, engine: EngineKind, title: String): ChatSession = mutate {
@@ -157,11 +201,14 @@ class LocalSessionStore(context: Context) : SessionStore {
         changed
     }
     override suspend fun deleteSession(sessionId: String) = mutate {
-        val folder = workspace(sessionId).parentFile!!
+        // Not workspace(): that seeds the folder, which writes into it and
+        // removes files there, before the check below.
+        val folder = workspaceDirectory(sessionId).parentFile!!
         require(folder.canonicalFile.parentFile == base.canonicalFile)
         db.beginTransaction()
         try { db.delete("messages", "session=?", arrayOf(sessionId)); db.delete("sessions", "id=?", arrayOf(sessionId)); db.setTransactionSuccessful() } finally { db.endTransaction() }
-        folder.deleteRecursively()
+        // Only the chat's own folder; a link inside it is removed, never followed.
+        runCatching { base.toPath().toRealPath() }.getOrNull()?.let { LinkSafeFiles.removeTree(folder.toPath(), it) }
         streams.remove(sessionId)?.value = emptyList()
         refresh()
     }

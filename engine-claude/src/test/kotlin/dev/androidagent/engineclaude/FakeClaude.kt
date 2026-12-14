@@ -105,6 +105,8 @@ internal class FakeClaude(val args: List<String>, val cwd: File, val env: Map<St
      * process reads as alive until the test calls [finish].
      */
     @Volatile var lingerOnKill = false
+    /** Like a CLI that does not exit when its stdin is closed: only a kill or [finish] ends it. */
+    @Volatile var ignoreClosedStdin = false
 
     init {
         thread(isDaemon = true, name = "fake-claude-stdin") {
@@ -115,7 +117,7 @@ internal class FakeClaude(val args: List<String>, val cwd: File, val env: Map<St
                 }
             } catch (_: IOException) {
             }
-            finish(0)
+            if (!ignoreClosedStdin) finish(0)
         }
     }
 

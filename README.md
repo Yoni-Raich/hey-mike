@@ -42,24 +42,10 @@ every phone today), and a ChatGPT account with Codex access.
    browser or file manager to install unknown apps.
 
 > [!IMPORTANT]
-> ### Google Play Protect will probably block the install
->
-> Play Protect blocks apps that come from outside Google Play and ask for
-> sensitive permissions. Hey Mike needs **Accessibility**, the permission
-> that lets it see and tap the screen, so Play Protect treats it as risky, even
-> though it is not. You may see *"App blocked"* or *"Unsafe app blocked"*.
->
-> - If the warning offers **Install anyway**, tap it.
-> - If it doesn't, turn Play Protect scanning off **for the install only**:
->   1. Open the **Google Play Store** app.
->   2. Tap your **profile icon** (top right) → **Play Protect** → **Settings** ⚙.
->   3. Turn off **Scan apps with Play Protect**.
->   4. Install the APK.
->   5. **Go back and turn Play Protect on again.**
->
-> Only do this for an APK you downloaded from this repository's
-> [Releases](https://github.com/Yoni-Raich/hey-mike/releases/latest)
-> page. Each release lists the file's SHA-256 so you can check it.
+> Check the release source, package, signer and published checksum before
+> installing. Keep Play Protect enabled. If Android blocks installation,
+> stop and review the warning. Accessibility can read and act on your screen.
+> See [permissions and privacy](docs/PERMISSIONS_AND_PRIVACY.md).
 
 ## 2. Set up the app
 
@@ -122,10 +108,10 @@ one row, such as "5 actions on your phone", that you can open.
 > **This is a Developer Preview.** Expect rough edges. The APK is signed with a
 > test key, and not every feature has been tested on every phone.
 
-- **Your data goes to the cloud while a task runs.** The agent runs on your
-  phone, but the model is OpenAI's Codex service. Your messages, the screen
-  text the agent reads, and screenshots when it needs them are sent to it.
-  Sessions and settings are stored only on the phone.
+- **Check where a task runs.** Your provider can receive messages, screen text,
+  tool results and screenshots. Remote runs also involve the selected computer.
+  A paired desktop can receive chat text and titles in the background.
+  Review [permissions and privacy](docs/PERMISSIONS_AND_PRIVACY.md).
 - **Keep secrets off the screen** while the agent works, and don't let it
   handle passwords or payments.
 - **Screens can lie.** A web page or message can contain text that tries to
@@ -140,7 +126,7 @@ one row, such as "5 actions on your phone", that you can open.
   [advanced flow](https://android-developers.googleblog.com/2026/03/android-developer-verification.html).
 
 More: [Permissions and privacy](docs/PERMISSIONS_AND_PRIVACY.md) ·
-[Known issues](docs/KNOWN_ISSUES.md) · [Changelog](CHANGELOG.md)
+[Device limits](docs/TESTING.md#local-setup-and-installation) · [Changelog](CHANGELOG.md)
 
 Found a bug? [Open an issue](https://github.com/Yoni-Raich/hey-mike/issues).
 Please don't include passwords, pairing codes, tokens or screenshots with
@@ -152,27 +138,26 @@ private information. To report a security problem, see [SECURITY.md](SECURITY.md
 
 ### How it works
 
+Start with the [development plan](docs/PLAN.md) and [module map](docs/MODULES.md).
+Check your branch for Desktop and sync support before testing.
+
 ```mermaid
 flowchart LR
-    You([You: text or voice]) --> App[Hey Mike app]
-    App <-->|JSON-RPC| Codex[Codex app-server<br/>on the phone]
-    Codex <-->|HTTPS| Model[(Codex model<br/>in the cloud)]
-    Codex -->|tool calls| Gateway[Device gateway]
+    App[Android app] --> Core[Run coordinator]
+    Core --> Engines[Codex and Claude adapters]
+    Core --> SSH[Remote computer over SSH]
+    Core --> Gateway[Phone device tools]
     Gateway --> A11y[Accessibility]
-    Gateway --> ADB[Wireless ADB<br/>to the same phone]
-    A11y --> Phone[Your apps]
-    ADB --> Phone
-    App --> Pill[Floating pill<br/>status and Stop]
+    Gateway --> ADB[Optional ADB]
+    App <-->|Paired history sync| Windows[Windows app]
+    Windows --> Node[Local node]
+    Node --> Engines
 ```
 
-- The app runs the official Codex app-server binary on the phone and talks to
-  it over JSON-RPC. The UI shows app events, never raw model output.
-- Every device action goes through one gateway, which knows which tools are
-  available, shows the control state and enforces Stop. Stop blocks new
-  actions first, then interrupts the one in progress.
-- Modules: `app`, `core`, `engine-codex`, `runtime`, `workspace`, `adb`,
-  `a11y`, `device-tools`, `overlay`, `voice`. See
-  [Architecture](docs/ARCHITECTURE.md).
+Chats can run in parallel. Only one run holds the screen lease at a time.
+Stop blocks new tool calls before interrupting the run. Completed actions
+remain in effect. The [architecture notes](docs/ARCHITECTURE.md) cover
+engine switching, storage and recovery.
 
 ### Connect your app to Mike
 
@@ -188,23 +173,19 @@ package contents, release versions and the remaining production gates.
 
 ### Build from source
 
-You need Git, JDK 17, Python 3, and the Android SDK with platform tools.
+Use the development branch for a new checkout. Check the requested base
+before working on an existing branch.
 
 ```bash
-git clone https://github.com/Yoni-Raich/hey-mike.git
+git clone --branch dev https://github.com/Yoni-Raich/hey-mike.git
 cd hey-mike
-./gradlew :app:assembleDevDebug
+./gradlew :app:assembleDevDebug --no-daemon
 ```
 
-On Windows, use `.\gradlew.bat :app:assembleDevDebug`. The first build
-downloads the pinned Codex app-server and CA bundle and checks their hashes.
-Install on a chosen device:
+On Windows, run `.\gradlew.bat :app:assembleDevDebug --no-daemon`.
+The first build downloads and verifies the pinned runtime files.
 
-```bash
-adb -s <serial> install -r app/build/outputs/apk/dev/debug/app-dev-debug.apk
-```
-
-See [Getting started](docs/GETTING_STARTED.md), [Testing](docs/TESTING.md),
+See [setup and tests](docs/TESTING.md), [architecture](docs/ARCHITECTURE.md),
 [Release process](docs/RELEASES.md) and [PROGRESS.md](PROGRESS.md).
 
 ### Contributing
@@ -237,4 +218,17 @@ not covered by either option; see [NOTICE](NOTICE) and the
 [Codex app-server license](third_party/licenses/openai-codex-app-server-0.159.2-Apache-2.0.txt).
 
 Hey Mike is an independent project and is not affiliated with or endorsed
-by OpenAI or Google. All docs: [docs/INDEX.md](docs/INDEX.md).
+by OpenAI or Google.
+
+## Developer reference
+
+| Need | Open |
+| --- | --- |
+| Decide what to build | [Plan](docs/PLAN.md) |
+| Find the owner and understand the flow | [Modules](docs/MODULES.md) and [architecture](docs/ARCHITECTURE.md) |
+| Follow the repository rules | [Agent instructions](AGENTS.md) |
+| Validate a change or ship it | [Testing](docs/TESTING.md) and [releases](docs/RELEASES.md) |
+
+[Progress](PROGRESS.md) records results for specific commits.
+See [privacy](docs/PERMISSIONS_AND_PRIVACY.md) and [SDK testing](docs/MIKE_CONNECT_TESTING.md)
+for the separate permission and integration checks.
