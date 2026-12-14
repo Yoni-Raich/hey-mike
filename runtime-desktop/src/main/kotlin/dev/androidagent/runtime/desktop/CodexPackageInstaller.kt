@@ -315,8 +315,13 @@ class CodexPackageInstaller internal constructor(
                 }
             }
         }
+        // JDK 17 can keep reading the response after a thread interrupt. The
+        // watchdog is cancelled with its parent even while fetch is blocked.
+        watchdog.invokeOnCompletion {
+            body.getAndSet(null)?.let { stream -> runCatching { stream.close() } }
+        }
         try {
-            runInterruptible(Dispatchers.IO) { fetch(lastBytes, body, progress) }
+            runInterruptible(Dispatchers.IO) { fetch(lastBytes, body, progress) { ensureActive() } }
         } catch (failure: IOException) {
             if (stalled.get()) throw IOException("no data for ${seconds()} s", failure)
             throw failure
@@ -325,7 +330,12 @@ class CodexPackageInstaller internal constructor(
         }
     }
 
-    private fun fetch(lastBytes: AtomicLong, body: AtomicReference<InputStream?>, progress: (Float?) -> Unit): String {
+    private fun fetch(
+        lastBytes: AtomicLong,
+        body: AtomicReference<InputStream?>,
+        progress: (Float?) -> Unit,
+        checkActive: () -> Unit,
+    ): String {
         val request = HttpRequest.newBuilder(URI.create(pin.url(arch)))
             .timeout(Duration.ofMillis(timeoutMillis))
             .GET()
@@ -334,6 +344,8 @@ class CodexPackageInstaller internal constructor(
         response.body().use { input ->
             lastBytes.set(System.nanoTime())
             body.set(input)
+            // Cancellation may have happened before the response arrived.
+            checkActive()
             if (response.statusCode() != 200) throw IOException("HTTP ${response.statusCode()}")
             val length = response.headers().firstValueAsLong("Content-Length").orElse(-1L)
             if (length > maxBytes) throw IOException(TOO_LARGE)
