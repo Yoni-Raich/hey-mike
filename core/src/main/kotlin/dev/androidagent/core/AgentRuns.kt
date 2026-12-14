@@ -43,6 +43,8 @@ interface TurnRunner {
     /** The phase of [sessionId]'s run, or null when that chat is not running. */
     fun phaseOf(sessionId: String): RunPhase?
     fun steer(sessionId: String, prompt: String)
+    /** Steer and say whether the engine took it. False: nothing was delivered and nothing was written to the chat. */
+    suspend fun trySteer(sessionId: String, prompt: String): Boolean { steer(sessionId, prompt); return true }
     /**
      * Start [turn] as a new run of its chat, never as steering input. False
      * when that chat is already running or no run can start, so the caller can
@@ -287,6 +289,9 @@ class AgentRuns(
 
     override fun steer(sessionId: String, prompt: String) { slotFor(sessionId)?.steer(prompt) }
 
+    /** That chat's run's [AgentCoordinator.trySteer]; false for a chat with no run. */
+    override suspend fun trySteer(sessionId: String, prompt: String): Boolean = slotFor(sessionId)?.trySteer(sessionId, prompt) ?: false
+
     /** Delegated steering is not a human answer to a child's pending gate. */
     fun canMessageChild(sessionId: String): Boolean = synchronized(this) {
         slotFor(sessionId)?.acceptsAgentMessage() ?: true
@@ -324,6 +329,23 @@ class AgentRuns(
     fun stop() = synchronized(this) {
         try { onStopSession(null) }
         finally { slots.forEach { it.stop() } }
+    }
+
+    /**
+     * Ask the engine again about [sessionId]'s unconfirmed stop. True when its
+     * run has now ended; false when that chat has no unconfirmed stop.
+     */
+    suspend fun checkStop(sessionId: String): Boolean =
+        slotFor(sessionId)?.takeIf { it.stopUnconfirmed() }?.checkStop() ?: false
+
+    /**
+     * End the engine process of [sessionId]'s unconfirmed stop and end its run
+     * with an unknown outcome. False when that chat has no unconfirmed stop.
+     */
+    suspend fun forceStop(sessionId: String): Boolean {
+        val slot = slotFor(sessionId)?.takeIf { it.stopUnconfirmed() } ?: return false
+        slot.forceStop()
+        return true
     }
 
     /** Words typed on the floating card, for the chat it shows: the one on the phone. */

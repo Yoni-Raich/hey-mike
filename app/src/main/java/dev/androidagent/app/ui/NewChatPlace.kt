@@ -64,6 +64,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.androidagent.uilogic.PcChats
 
 // The new-chat choice of where Mike works, in the side panel's own language:
 // a serif question, one card of rows, a monogram for each place. It was a

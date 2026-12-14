@@ -44,11 +44,12 @@ android {
         debug {
             if (nightlyKeystorePath != null) signingConfig = signingConfigs.getByName("devNightly")
         }
-        release { isMinifyEnabled = false; proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro") }
+        release { isMinifyEnabled = false; proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro", "jsch-rules.pro") }
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true; buildConfig = true }
+    lint { checkDependencies = true }
     sourceSets.getByName("main") {
         jniLibs.srcDir(layout.buildDirectory.dir("generated/runtime/jniLibs"))
         assets.srcDir(layout.buildDirectory.dir("generated/runtime/assets"))
@@ -82,6 +83,8 @@ tasks.matching { it.name == "assembleDevDebug" }.configureEach {
 }
 dependencies {
     implementation(project(":connect-host"))
+    implementation(project(":ui-logic"))
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation(project(":web"))
     implementation(project(":core")); implementation(project(":workspace")); implementation(project(":runtime"))
     implementation(project(":engine-codex")); implementation(project(":engine-claude")); implementation(project(":mcp-loopback")); implementation(project(":adb")); implementation(project(":device-tools")); implementation(project(":overlay")); implementation(project(":voice")); implementation(project(":a11y")); implementation(project(":automations")); implementation(project(":remote"))

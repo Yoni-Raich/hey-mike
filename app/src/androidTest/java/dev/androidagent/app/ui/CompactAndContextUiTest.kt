@@ -9,6 +9,7 @@ import android.graphics.Bitmap
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
+import dev.androidagent.uilogic.parseContextUsage
 
 class CompactAndContextUiTest {
     @get:Rule val compose = createComposeRule()

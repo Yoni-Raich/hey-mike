@@ -30,6 +30,7 @@ import shutil
 import struct
 import sys
 import tarfile
+import time
 import urllib.request
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -106,6 +107,12 @@ EM_X86_64 = 62
 ELF_MAGIC = b"\x7fELF"
 CODE_MODE_HOST_NAME = b"codex-code-mode-host"
 CODE_MODE_HOST_ANDROID_NAME = b"libcodex_codemode.so"
+# A stalled download once hung a build for an hour: every download retries, and each
+# socket operation (connect, each read) times out after 60 s. This is not a limit on
+# the whole download: a server that keeps sending slowly can take longer.
+DOWNLOAD_TIMEOUT_SECONDS = 60
+DOWNLOAD_ATTEMPTS = 3
+DOWNLOAD_RETRY_DELAY_SECONDS = 5
 
 
 def fail(message: str) -> "NoReturn":  # type: ignore[name-defined]
@@ -122,26 +129,39 @@ def sha256_file(path: str) -> str:
 
 
 def download_package(url: str, dest: str) -> None:
-    print("prepare_runtime: downloading " + url)
+    print("prepare_runtime: downloading " + url, flush=True)
     os.makedirs(os.path.dirname(os.path.abspath(dest)), exist_ok=True)
     tmp = dest + ".part"
-    try:
-        with urllib.request.urlopen(url) as response, open(tmp, "wb") as handle:
-            shutil.copyfileobj(response, handle, 1024 * 1024)
-    except Exception as exc:
-        if os.path.exists(tmp):
-            os.remove(tmp)
-        fail("download failed: %s" % exc)
+    for attempt in range(1, DOWNLOAD_ATTEMPTS + 1):
+        try:
+            with urllib.request.urlopen(url, timeout=DOWNLOAD_TIMEOUT_SECONDS) as response, open(
+                tmp, "wb"
+            ) as handle:
+                shutil.copyfileobj(response, handle, 1024 * 1024)
+            break
+        except Exception as exc:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+            if attempt == DOWNLOAD_ATTEMPTS:
+                fail("download failed after %d attempts: %s: %s" % (attempt, url, exc))
+            print(
+                "prepare_runtime: download attempt %d/%d failed: %s; retrying"
+                % (attempt, DOWNLOAD_ATTEMPTS, exc),
+                flush=True,
+            )
+            time.sleep(DOWNLOAD_RETRY_DELAY_SECONDS)
     os.replace(tmp, dest)
 
 
-def verify_hash(path: str, expected: str) -> None:
+def verify_hash(path: str, expected: str, remove_on_mismatch: bool = False) -> None:
+    """Fail on a wrong hash. With remove_on_mismatch (a cached download), delete the file first."""
     actual = sha256_file(path)
     if actual.lower() != expected.lower():
-        fail(
-            "SHA-256 mismatch for %s\n  expected %s\n  actual   %s"
-            % (path, expected, actual)
-        )
+        message = "SHA-256 mismatch for %s\n  expected %s\n  actual   %s" % (path, expected, actual)
+        if remove_on_mismatch:
+            os.remove(path)
+            message += "\n  removed the cached file; the next run downloads it again"
+        fail(message)
     print("prepare_runtime: sha256 ok " + actual)
 
 
@@ -490,7 +510,7 @@ def ensure_pinned_download(path: str, url: str, sha256: str) -> None:
     """Use the cached file or download it; either way the pinned hash must match."""
     if not os.path.isfile(path):
         download_package(url, path)
-    verify_hash(path, sha256)
+    verify_hash(path, sha256, remove_on_mismatch=True)
 
 
 def resolve(repo_path: str) -> str:
@@ -540,7 +560,7 @@ def main(argv: list[str]) -> int:
                 download_package(variant["url"], variant["package"])
             else:
                 fail("package not found: %s" % variant["package"])
-        verify_hash(variant["package"], variant["sha256"])
+        verify_hash(variant["package"], variant["sha256"], remove_on_mismatch=bool(variant["url"]))
         names = safe_extract(variant["package"], variant["package_dir"])
         print("prepare_runtime: extracted %d %s entries" % (len(names), variant["abi"]))
         check_required_layout(names)
@@ -566,7 +586,7 @@ def main(argv: list[str]) -> int:
             download_package(args.ca_url, ca_bundle)
         else:
             fail("CA bundle not found: %s" % ca_bundle)
-    verify_hash(ca_bundle, args.ca_sha256)
+    verify_hash(ca_bundle, args.ca_sha256, remove_on_mismatch=bool(args.ca_url))
     validate_ca_pem(ca_bundle)
     stage_assets(
         package_dir,

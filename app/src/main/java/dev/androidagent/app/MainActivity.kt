@@ -46,6 +46,7 @@ import dev.androidagent.app.ui.*
 import dev.androidagent.core.KeepAwakePolicy
 import java.io.File
 import java.util.UUID
+import dev.androidagent.uilogic.mimeTypeFor
 
 private const val MAX_PHOTOS = 10
 private const val STATE_PENDING_SHOT = "pending_shot"

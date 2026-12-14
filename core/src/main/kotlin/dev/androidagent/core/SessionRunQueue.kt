@@ -67,6 +67,9 @@ data class QueuedTurn(
     @kotlinx.serialization.Transient val dispatchGuard: (() -> Boolean)? = null,
 )
 
+/** Why a chat's queued turns wait for the user; see [SessionRunQueue.holds]. */
+enum class QueueHold { STOPPED, RESTARTED }
+
 /**
  * Turns wait here only while every run is busy, or while their own chat is
  * still running; a chat that is free starts at once, beside the others.
@@ -76,6 +79,13 @@ data class QueuedTurn(
  * user submits afterwards is a request to run now, so it runs as soon as the
  * device is free even while the queue is paused; the held work still waits
  * for Resume.
+ *
+ * With `holdPerChat` a chat can be held instead ([hold], [holdAll]): its
+ * queued turns, and any turn queued for it later, wait until [release] or
+ * [sendNow], or until its last queued turn leaves the queue, while other chats
+ * go on. Loading a saved queue then holds each chat with turns
+ * ([QueueHold.RESTARTED]) and does not pause the whole queue. Holds are not
+ * saved. Without `holdPerChat` there are no holds and loading pauses as above.
  */
 class SessionRunQueue(
     private val scope: CoroutineScope,
@@ -84,6 +94,8 @@ class SessionRunQueue(
     private val clock: () -> Long = System::currentTimeMillis,
     /** Told about a turn dropped for being stale, so it is reported rather than vanishing. */
     private val onExpired: (QueuedTurn) -> Unit = {},
+    /** Hold chats one by one instead of pausing the whole queue when a saved queue is loaded. */
+    private val holdPerChat: Boolean = false,
 ) {
     private val lock = Mutex()
     private val pending = MutableStateFlow<List<QueuedTurn>>(emptyList())
@@ -91,13 +103,31 @@ class SessionRunQueue(
     private val pausedState = MutableStateFlow(false)
     val paused = pausedState.asStateFlow()
 
+    // Guards the holds together with the in-memory queue, so a hold is
+    // dropped, or kept, in one step with the check of the chat's turns.
+    private val holdLock = Any()
+    private val holdState = MutableStateFlow<Map<String, QueueHold>>(emptyMap())
+    /** The chats whose queued turns wait for the user, with why. Always empty when `holdPerChat` is false. */
+    val holds = holdState.asStateFlow()
+    // The turn dispatch took out of the list to start, until that start is
+    // decided. It still counts as queued for the holds, so a start that fails
+    // and puts it back never finds its chat's hold judged by the gap.
+    private var inFlight: QueuedTurn? = null
+
     // Turns submitted since the last pause, which that pause does not hold
     // back. Not persisted: after a restart everything waits for Resume again.
     private val submittedNow: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     private val loaded = scope.launch {
         lock.withLock {
             pending.value = store.loadQueuedTurns()
-            if (pending.value.isNotEmpty()) pausedState.value = true
+            if (holdPerChat) {
+                // Each chat with saved turns waits for the user, not the whole queue.
+                synchronized(holdLock) {
+                    holdState.value = pending.value.associate { it.sessionId to QueueHold.RESTARTED } + holdState.value
+                }
+            } else if (pending.value.isNotEmpty()) {
+                pausedState.value = true
+            }
         }
     }
 
@@ -180,7 +210,148 @@ class SessionRunQueue(
     suspend fun cancel(id: String) { loaded.join(); lock.withLock { save(pending.value.filterNot { it.id == id }) } }
     suspend fun cancelSession(id: String) { loaded.join(); lock.withLock { save(pending.value.filterNot { it.sessionId == id }) } }
 
-    private suspend fun save(value: List<QueuedTurn>) { store.saveQueuedTurns(value); pending.value = value }
+    /**
+     * Hold [sessionId]'s queued turns, and any turn queued for it later. Kept
+     * also when it has none yet, so a turn queued while a stop is under way
+     * cannot start the moment that run ends. Does nothing without `holdPerChat`.
+     */
+    fun hold(sessionId: String, reason: QueueHold) {
+        if (!holdPerChat) return
+        synchronized(holdLock) { holdState.value = holdState.value + (sessionId to reason) }
+        redispatch()
+    }
+
+    /** Hold every chat that has queued turns. Does nothing without `holdPerChat`. */
+    fun holdAll(reason: QueueHold) {
+        if (!holdPerChat) return
+        synchronized(holdLock) {
+            val chats = pending.value.map { it.sessionId } + listOfNotNull(inFlight?.sessionId)
+            holdState.value = holdState.value + chats.distinct().associateWith { reason }
+        }
+        redispatch()
+    }
+
+    /** End [sessionId]'s hold, so its queued turns may start again. Does nothing without `holdPerChat`. */
+    fun release(sessionId: String) {
+        if (!holdPerChat) return
+        synchronized(holdLock) { holdState.value = holdState.value - sessionId }
+        redispatch()
+    }
+
+    /** Drop the hold when the chat has no queued turn, in one step with the check. True when it was dropped. */
+    fun releaseIfEmpty(sessionId: String): Boolean = synchronized(holdLock) {
+        if (sessionId !in holdState.value || pending.value.any { it.sessionId == sessionId } ||
+            inFlight?.sessionId == sessionId
+        ) return@synchronized false
+        holdState.value = holdState.value - sessionId
+        true
+    }
+
+    /**
+     * Replace the text of a waiting turn. Its id, place, model, effort,
+     * engine, skill and plan mode stay; the shown text is the new text.
+     * False when it is gone or has started. Throws [IllegalStateException]
+     * ("Type a message to queue."), as [enqueue] does, when [prompt] is blank
+     * and the turn carries no images; the turn is then left unchanged.
+     */
+    suspend fun edit(id: String, prompt: String): Boolean {
+        loaded.join()
+        return lock.withLock {
+            val at = pending.value.indexOfFirst { it.id == id }
+            if (at < 0) return@withLock false
+            check(prompt.isNotBlank() || pending.value[at].imagePaths.isNotEmpty()) { "Type a message to queue." }
+            save(pending.value.toMutableList().apply { this[at] = this[at].copy(prompt = prompt, displayPrompt = null) })
+            true
+        }
+    }
+
+    enum class SentNow {
+        /**
+         * Moved to the front of its chat's turns and released; it starts as
+         * soon as a run is free. Also while the whole queue is paused, and
+         * also when no run is free at this moment.
+         */
+        STARTED,
+        /** The chat's run took it as steering, and it left the queue. */
+        STEERED,
+        /** Its chat runs and cannot take it as steering now; it stays queued where it was. */
+        CANNOT_NOW,
+        /** No waiting turn has this id. */
+        GONE,
+    }
+
+    /**
+     * Start a waiting turn ahead of its chat's other turns, or steer it into
+     * the chat's run. A chat that is not running loses its hold and the turn
+     * goes first among its turns ([SentNow.STARTED]). A running chat takes it
+     * as steering when it can: not starting or stopping, no images, no app
+     * context, no live guard, and the runner confirms the steer
+     * ([TurnRunner.trySteer]); else [SentNow.CANNOT_NOW] and the turn stays
+     * where it was, its chat's hold untouched.
+     *
+     * The turn leaves the queue only after the steer was confirmed. A crash
+     * between that and the save can deliver its text a second time after a
+     * restart: a duplicate, never a loss.
+     */
+    suspend fun sendNow(id: String): SentNow {
+        loaded.join()
+        val sent = lock.withLock {
+            val turn = pending.value.firstOrNull { it.id == id } ?: return@withLock SentNow.GONE
+            val phase = coordinator.phaseOf(turn.sessionId)
+            if (phase == null) {
+                val list = pending.value.toMutableList()
+                val front = list.indexOfFirst { it.sessionId == turn.sessionId }
+                list.removeAt(list.indexOfFirst { it.id == id })
+                list.add(front, turn)
+                save(list)
+                synchronized(holdLock) { holdState.value = holdState.value - turn.sessionId }
+                submittedNow += turn.id
+                return@withLock SentNow.STARTED
+            }
+            // As in submit: a turn that needs a live guard is never steered, and
+            // app-supplied context never passes as the user's words.
+            if (phase == RunPhase.STARTING || phase == RunPhase.STOPPING || turn.imagePaths.isNotEmpty() ||
+                turn.requiresLiveGuard || turn.agentContext
+            ) return@withLock SentNow.CANNOT_NOW
+            if (!coordinator.trySteer(turn.sessionId, turn.prompt)) return@withLock SentNow.CANNOT_NOW
+            save(pending.value.filterNot { it.id == id })
+            SentNow.STEERED
+        }
+        if (sent == SentNow.STARTED) dispatch()
+        return sent
+    }
+
+    private fun redispatch() { scope.launch { loaded.join(); dispatch() } }
+
+    /**
+     * Write [value] as the queue. [starting] is the turn dispatch takes out to
+     * start: until [settled] it still counts as queued for the holds.
+     */
+    private suspend fun save(value: List<QueuedTurn>, starting: QueuedTurn? = null) {
+        store.saveQueuedTurns(value)
+        synchronized(holdLock) {
+            // A hold ends when its chat's last turn leaves the queue. A turn out
+            // only to be started is not gone yet.
+            if (holdState.value.isNotEmpty()) {
+                val before = pending.value.mapTo(HashSet()) { it.sessionId }
+                inFlight?.let { before += it.sessionId }
+                val after = value.mapTo(HashSet()) { it.sessionId }
+                starting?.let { after += it.sessionId }
+                val left = before - after
+                if (left.isNotEmpty()) holdState.value = holdState.value - left
+            }
+            inFlight = starting
+            pending.value = value
+        }
+    }
+
+    /**
+     * The start of the turn in flight is decided (started, refused and put
+     * back, or failed). When it did not go back, its
+     * chat's hold, if any, was placed after the turn was chosen (a held chat's
+     * turn is never chosen), so it stays, as a hold on a chat with no turns.
+     */
+    private fun settled() = synchronized(holdLock) { inFlight = null }
 
     private suspend fun dispatch() = lock.withLock {
         // One turn per free run, until the runs or the startable turns run out.
@@ -198,21 +369,29 @@ class SessionRunQueue(
                 dropped.forEach { onExpired(it) }
             }
             // While paused, only turns submitted since the pause may start. A
-            // chat still running keeps its next turn until that run ends.
+            // chat still running keeps its next turn until that run ends; a
+            // held chat keeps all of its turns.
+            val held = holdState.value
             val next = fresh.firstOrNull { turn ->
-                turn.sessionId !in refused && (!pausedState.value || turn.id in submittedNow) &&
+                turn.sessionId !in refused && turn.sessionId !in held && (!pausedState.value || turn.id in submittedNow) &&
                     coordinator.phaseOf(turn.sessionId) == null
             } ?: return@withLock
             // Dequeue durably before starting, so a process crash cannot replay side effects.
             val at = pending.value.indexOf(next)
-            save(pending.value - next)
-            if (!next.dispatchAllowed()) { submittedNow -= next.id; continue }
-            if (coordinator.start(next)) { submittedNow -= next.id; continue }
-            // Its chat started some other way since it was chosen (a child's
-            // update, a recovery). The turn goes back where it was and waits
-            // for that run, instead of joining it as an instruction.
-            save(pending.value.toMutableList().apply { add(at.coerceIn(0, size), next) })
-            refused += next.sessionId
+            save(pending.value - next, starting = next)
+            // Whatever happens from here (a guard or a write that throws), the
+            // turn is no longer in flight once this pass over it ends.
+            try {
+                if (!next.dispatchAllowed()) { submittedNow -= next.id; continue }
+                if (coordinator.start(next)) { submittedNow -= next.id; continue }
+                // Its chat started some other way since it was chosen (a child's
+                // update, a recovery). The turn goes back where it was and waits
+                // for that run, instead of joining it as an instruction.
+                save(pending.value.toMutableList().apply { add(at.coerceIn(0, size), next) })
+                refused += next.sessionId
+            } finally {
+                settled()
+            }
         }
     }
 

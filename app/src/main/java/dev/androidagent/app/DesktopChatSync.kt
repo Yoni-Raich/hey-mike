@@ -3,7 +3,6 @@ package dev.androidagent.app
 import android.content.Context
 import dev.androidagent.core.ChatSyncStore
 import dev.androidagent.remote.ChatLink
-import dev.androidagent.remote.KeystoreSecretBox
 import dev.androidagent.remote.RemoteComputer
 import dev.androidagent.remote.RemoteHub
 import dev.androidagent.remote.SealedLinkFile

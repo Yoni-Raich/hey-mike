@@ -29,17 +29,6 @@ import org.junit.Test
 /** What a message typed while the chat runs turns into, and how a queued one reads. */
 class SteerQueueComposerTest {
 
-    @Test fun aMessageTypedDuringARunSteersUnlessQueueIsChosen() {
-        assertEquals(Delivery.STEER, deliveryOf(Delivery.STEER, hasAttachments = false, starting = false))
-        assertEquals(Delivery.QUEUE, deliveryOf(Delivery.QUEUE, hasAttachments = false, starting = false))
-    }
-
-    @Test fun filesAndATurnStillStartingAlwaysQueue() {
-        // Steering carries text only, and a turn that has not started cannot take it yet.
-        assertEquals(Delivery.QUEUE, deliveryOf(Delivery.STEER, hasAttachments = true, starting = false))
-        assertEquals(Delivery.QUEUE, deliveryOf(Delivery.STEER, hasAttachments = false, starting = true))
-    }
-
     @Test fun aQueuedTurnNamesTheModelItWillRunWith() {
         val state = AgentUiState(
             activeEngine = EngineKind.CODEX,

@@ -22,7 +22,6 @@ package dev.androidagent.app.ui
 
 import dev.androidagent.core.AgentCommand
 import dev.androidagent.core.AgentModel
-import dev.androidagent.core.AgentSkill
 import dev.androidagent.core.EngineKind
 import dev.androidagent.core.UsageLimit
 import dev.androidagent.runtime.ClaudeInstallPhase
@@ -32,70 +31,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import dev.androidagent.uilogic.modelGroups
 
 class ComposerCommandsTest {
-    private val briefing = AgentSkill(
-        name = "daily-briefing",
-        description = "Calendar, weather and unread messages",
-        path = "/skills/daily-briefing/SKILL.md",
-        scope = "user",
-        displayName = "Daily briefing",
-        defaultPrompt = "תכין לי תדריך בוקר",
-    )
-
-    @Test fun slashOpensEverythingAndDollarOnlySkills() {
-        assertEquals(MenuQuery("", skillsOnly = false), menuQuery("/"))
-        assertEquals(MenuQuery("co", skillsOnly = false), menuQuery("/co"))
-        assertEquals(MenuQuery("da", skillsOnly = true), menuQuery("\$da"))
-    }
-
-    @Test fun theMenuClosesOnceTheDraftIsASentence() {
-        assertNull(menuQuery(""))
-        assertNull(menuQuery("hello"))
-        assertNull(menuQuery("/compact now"))
-        assertNull(menuQuery("/co\n"))
-    }
-
-    @Test fun onlyAWholeDraftNamesACommand() {
-        assertEquals(ComposerCommand.COMPACT, exactCommand("/compact"))
-        assertEquals(ComposerCommand.COMPACT, exactCommand(" /Compact "))
-        assertNull(exactCommand("/compactx"))
-        assertNull(exactCommand("compact"))
-    }
-
-    @Test fun skillsMatchTheirShownNameOrTheirId() {
-        assertTrue(briefing.matches("brief"))
-        assertTrue(briefing.matches("DAILY-"))
-        assertFalse(briefing.matches("taxi"))
-        assertTrue(ComposerCommand.RENAME.matches("re"))
-        assertFalse(ComposerCommand.STATUS.matches("re"))
-    }
-
-    @Test fun pickingASkillBringsItsPromptButKeepsTypedWords() {
-        assertEquals("תכין לי תדריך בוקר", draftAfterPicking(briefing, ""))
-        assertEquals("תכין לי תדריך בוקר", draftAfterPicking(briefing, "/brief"))
-        assertEquals("only the weather", draftAfterPicking(briefing, "only the weather"))
-        assertEquals("", draftAfterPicking(briefing.copy(defaultPrompt = null), "\$da"))
-    }
-
-    @Test fun aSentSkillLeadsWithItsIdAsCodexExpects() {
-        assertEquals("\$daily-briefing only the weather", withSkill(briefing, "only the weather"))
-        assertEquals("just text", withSkill(null, "just text"))
-    }
-
-    @Test fun matchesAreFoundWhateverTheCase() {
-        assertEquals(6..8, matchRange("Daily briefing", "BRI"))
-        assertNull(matchRange("Daily briefing", "taxi"))
-        assertNull(matchRange("Daily briefing", ""))
-    }
-
-    @Test fun onlyAFullHexColourIsKept() {
-        assertEquals(0xFFF2B155L, brandArgb("#F2B155"))
-        assertNull(brandArgb("orange"))
-        assertNull(brandArgb("#FFF"))
-        assertNull(brandArgb(null))
-    }
-
     @Test fun statusSaysWhatIsSetAndWhatIsLeft() {
         val state = AgentUiState(
             selectedModel = "gpt-5.6-luna",
@@ -210,19 +148,4 @@ class ComposerCommandsTest {
         assertTrue(engineCommands(AgentUiState(activeEngine = EngineKind.CODEX)).isEmpty())
     }
 
-    @Test fun engineCommandsMatchTheirNameOrAnAlias() {
-        val usage = claudeCommands.first { it.name == "usage" }
-        assertTrue(usage.matches("us"))
-        assertTrue(usage.matches("COST"))
-        assertFalse(usage.matches("goal"))
-    }
-
-    @Test fun aCommandWithoutArgumentsRunsAtOnceAndOneWithArgumentsWaitsForThem() {
-        val context = claudeCommands.first { it.name == "context" }
-        val goal = claudeCommands.first { it.name == "goal" }
-        assertTrue(context.runsAtOnce())
-        assertEquals("/context", context.draft())
-        assertFalse(goal.runsAtOnce())
-        assertEquals("/goal ", goal.draft())
-    }
 }

@@ -48,6 +48,8 @@ import io.noties.markwon.ext.strikethrough.StrikethroughPlugin
 import io.noties.markwon.syntax.Prism4jThemeDarkula
 import io.noties.markwon.syntax.SyntaxHighlightPlugin
 import io.noties.prism4j.Prism4j
+import dev.androidagent.uilogic.bindNumbersToLabels
+import dev.androidagent.uilogic.keepListsTogether
 
 /**
  * Mike's reply: its Markdown, with each `mike-card` fence drawn as a live

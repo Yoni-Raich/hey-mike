@@ -52,9 +52,12 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.androidagent.core.AgentModel
 import dev.androidagent.core.EngineKind
 import dev.androidagent.runtime.ClaudeInstallPhase
+import dev.androidagent.uilogic.effectiveEffort
+import dev.androidagent.uilogic.effortLabel
+import dev.androidagent.uilogic.modelGroups
+import dev.androidagent.uilogic.modelTitle
 
 // The model choice as a small menu over the chip, not a sheet over half the
 // screen: the intelligence levels first, because that is what changes from
@@ -62,10 +65,6 @@ import dev.androidagent.runtime.ClaudeInstallPhase
 //
 // The model page lists every engine's models, one group per account. Picking a
 // model of the other engine moves the chat there, at any point in the chat.
-
-/** The model page's groups, in the order shown: each engine that offers models, with them. */
-internal fun modelGroups(catalog: List<AgentModel>): List<Pair<EngineKind, List<AgentModel>>> =
-    EngineKind.entries.mapNotNull { kind -> catalog.filter { it.engine == kind }.takeIf { it.isNotEmpty() }?.let { kind to it } }
 
 /**
  * Whether the model page ends with a row that leads to the Claude setup: a
@@ -80,34 +79,6 @@ internal fun offersClaudeSetup(state: AgentUiState): Boolean {
 
 internal fun claudeSetupComputerId(state: AgentUiState): String? =
     state.activeSessionId?.let(state.remoteBindings::get)?.computerId
-
-/** "xhigh" as it reads in a menu: "Extra High". */
-internal fun effortLabel(value: String): String = when (value.trim().lowercase()) {
-    "xhigh", "x-high", "extra_high", "extra-high", "extra high" -> "Extra High"
-    else -> words(value)
-}
-
-/** "gpt-6-luna" as the chip shows it: "6 Luna". */
-internal fun shortModelName(id: String): String = words(id.removePrefix("gpt-"))
-
-/**
- * "gpt-6-luna" as a menu row: "GPT-6 Luna". The engine's own display name wins
- * when it says something other than the id.
- */
-internal fun modelTitle(id: String, displayName: String? = null): String {
-    displayName?.trim()?.takeIf { it.isNotEmpty() && !it.equals(id, ignoreCase = true) }?.let { return it }
-    return if (id.startsWith("gpt-")) "GPT-" + shortModelName(id) else shortModelName(id)
-}
-
-private fun words(text: String): String =
-    text.trim().split('-', '_', ' ').filter { it.isNotEmpty() }.joinToString(" ") { it.replaceFirstChar(Char::uppercase) }
-
-/** The level a turn runs at: the one chosen, else the one the model advertises as its own. */
-internal fun effectiveEffort(model: AgentModel?, selected: String?): String? {
-    model ?: return selected
-    val offered = model.reasoningEfforts.map { it.value }
-    return selected?.takeIf { it in offered } ?: model.defaultReasoningEffort?.takeIf { it in offered }
-}
 
 private val MenuFill = Color(0xFF2E2E2E)
 private val MenuMuted = Color(0xFF9A9A9A)

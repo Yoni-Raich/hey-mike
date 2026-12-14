@@ -1571,6 +1571,36 @@ class AgentCoordinatorTest {
         rig.close()
     }
 
+    @Test fun showMediaWithTwoFoldersReadsInTheRunsFolderAndFetchesIntoThePrivateFolder() = runTest {
+        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val engine = FakeEngine()
+        val inner = FakeStore()
+        // A store whose private folders are not its working folders, as a chat in a project has them.
+        val store = object : SessionStore by inner {
+            override fun privateFolder(sessionId: String) = File("private-$sessionId")
+        }
+        val calls = mutableListOf<List<Any>>()
+        val coordinator = AgentCoordinator(
+            scope, engine, store, FakeTools(FakeOverlay()), FakeOverlay(),
+            chatMedia = { _, _ -> error("The two-folder fetcher is used when it is given.") },
+            chatMediaInto = { sessionId, address, source, target ->
+                calls += listOf(sessionId, address, source, target)
+                File(File(target, "media"), address.substringAfterLast(':')).path
+            },
+        )
+        coordinator.send("one", "Show me")
+        runCurrent()
+        engine.emit(EngineEvent.ToolCall("m", "show_media", buildJsonObject {
+            put("files", kotlinx.serialization.json.buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive("phone:p.png")) })
+            put("caption", "Here")
+        }, "thread", "turn"))
+        runCurrent()
+
+        assertEquals(listOf(listOf<Any>("one", "phone:p.png", File("session-one"), File("private-one"))), calls)
+        assertEquals(listOf(File(File("private-one", "media"), "p.png").path), inner.messages.last().attachmentPaths)
+        scope.cancel()
+    }
+
     private class Rig(
         test: TestScope,
         grants: SendGrantStore = InMemorySendGrantStore(),

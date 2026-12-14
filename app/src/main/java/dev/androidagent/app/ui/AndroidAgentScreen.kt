@@ -173,6 +173,19 @@ import dev.androidagent.core.SetupChecklist
 import dev.androidagent.core.UsageSummary
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import dev.androidagent.uilogic.ActionsRow
+import dev.androidagent.uilogic.MessageRow
+import dev.androidagent.uilogic.RemoteActivityRow
+import dev.androidagent.uilogic.SUGGEST_WORKFLOWS_PROMPT
+import dev.androidagent.uilogic.chatListRows
+import dev.androidagent.uilogic.endsRtl
+import dev.androidagent.uilogic.expiredPanelNote
+import dev.androidagent.uilogic.expiredReceiptRtl
+import dev.androidagent.uilogic.folderName
+import dev.androidagent.uilogic.offersWorkflowSuggestion
+import dev.androidagent.uilogic.summary
+import dev.androidagent.uilogic.withRtlLines
+import dev.androidagent.uilogic.parseContextUsage
 
 /** Disabled fill and ink for the composer's circular buttons. */
 internal val DisabledFill = Color(0xFF444444)

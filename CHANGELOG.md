@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- Mike Desktop, the first release: a Windows program (`Mike.exe`, installed
+  per user from an MSI, no administrator) for chats with Codex and Claude Code
+  on your computer. English and Hebrew, dark and light, a tray icon with
+  notifications, close to the tray, optional Start with Windows (off unless you
+  turn it on), and update checks that install only when you click. Codex runs
+  from a copy Mike downloads after you accept the consent screen and signs in
+  inside Mike's own folder; your own Codex setup and login are not changed.
+  Claude Code is the `claude` you already have: Mike never bundles or updates
+  it, and sign-in happens in a terminal inside `claude`. Chats and settings are
+  in `%LOCALAPPDATA%\HeyMike`, which uninstalling leaves in place. A Codex chat
+  at "Ask first" is read-only, so every edit asks. Engine processes run in a Windows
+  job object, so they end when Mike quits or is ended. The installer is not code signed: Windows
+  SmartScreen may say it protected your PC; choose "More info", then "Run
+  anyway", and compare the file with its `.sha256`. Screen readers work through
+  NVDA or JAWS, not Narrator. The phone app does not change.
+
 - The updater checks the release package before offering it and checks the APK
   package, version code and signing certificate before installation.
 - Direct `shell uiautomator dump` is refused; use `read_ui` so a screen

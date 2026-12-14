@@ -30,7 +30,7 @@ import android.content.Intent
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import dev.androidagent.app.ui.summary
+import dev.androidagent.uilogic.summary
 import dev.androidagent.core.AgentRuns
 import dev.androidagent.core.EngineEvent
 import dev.androidagent.core.RunPhase

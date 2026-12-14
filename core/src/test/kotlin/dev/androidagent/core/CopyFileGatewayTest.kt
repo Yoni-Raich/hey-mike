@@ -150,6 +150,29 @@ class CopyFileGatewayTest {
         assertTrue(phone.stats.isEmpty())
     }
 
+    @Test fun withTwoFoldersAFetchedFileGoesToTheTargetAndNothingIsWrittenInTheSource() = runBlocking {
+        File(phoneRoot, "Pictures").mkdirs()
+        File(phoneRoot, "Pictures/p.png").writeText("png")
+        File(pcRoot, "clips").mkdirs()
+        File(pcRoot, "clips/demo.mp4").writeText("video")
+        val project = temp.newFolder("project with a name")
+        File(project, "shot.png").writeText("shot")
+        val private = temp.newFolder("sessions", "two", "private")
+        val gateway = CopyFileGateway(phone, { listOf(pc) }, { null }, meter, File(temp.root, "scratch"))
+
+        val fromPhone = File(gateway.chatMedia("phone:/Pictures/p.png", project, private))
+        assertEquals(File(private, "media/p.png").absoluteFile, fromPhone.absoluteFile)
+        assertEquals("png", fromPhone.readText())
+        assertEquals(File(private, "media/demo.mp4").absoluteFile, gateway.chatCopy("Pc:/clips/demo.mp4", project, private).absoluteFile)
+        // A file of the project is shown where it is: read in the source, not copied.
+        assertEquals(File(project, "shot.png").absoluteFile, File(gateway.chatMedia("chat:shot.png", project, private)).absoluteFile)
+        val outside = runCatching { gateway.chatMedia("chat:../secret.png", project, private) }.exceptionOrNull()
+        assertTrue(outside.toString(), outside is IllegalArgumentException)
+
+        assertEquals(listOf("shot.png"), project.list()!!.toList())
+        assertTrue(File(private, "media").listFiles()!!.none { it.name.endsWith(".part") })
+    }
+
     @Test fun theIdIsAnotherNameForAComputer() {
         File(pcRoot, "a.txt").writeText("a")
         val (gateway, ws) = gateway()

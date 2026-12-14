@@ -91,10 +91,9 @@ import dev.androidagent.core.LimitPlan
 import dev.androidagent.core.LimitStop
 import dev.androidagent.core.LimitTarget
 import kotlinx.coroutines.delay
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.util.Locale
+import dev.androidagent.uilogic.limitTimeLeft
+import dev.androidagent.uilogic.resetClock
 
 // A chat that ran out of usage used to end on a red line and wait for the user
 // to notice, come back and type "continue". This card says what happened and
@@ -107,29 +106,6 @@ private val LimitSheetFill = Color(0xFF1B1B1B)
 private val LimitOptionFill = Color(0xFF252525)
 private val LimitMuted = Color(0xFF8F8F8F)
 private val LimitFree = Color(0xFF22C55E)
-
-/** `14:30` today, `Tue 09:00` within the week, else the date. */
-internal fun resetClock(atMillis: Long, nowMillis: Long, zone: ZoneId = ZoneId.systemDefault()): String {
-    val at = Instant.ofEpochMilli(atMillis).atZone(zone)
-    val now = Instant.ofEpochMilli(nowMillis).atZone(zone)
-    val pattern = when {
-        at.toLocalDate() == now.toLocalDate() -> "HH:mm"
-        atMillis - nowMillis < 6 * 24 * 3_600_000L -> "EEE HH:mm"
-        else -> "d MMM, HH:mm"
-    }
-    return at.format(DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH))
-}
-
-/** `2h 14m`, `12m`, `under a minute`. */
-internal fun limitTimeLeft(millis: Long): String {
-    val minutes = (millis.coerceAtLeast(0) + 59_999) / 60_000
-    return when {
-        millis <= 60_000 -> "under a minute"
-        minutes < 60 -> "${minutes}m"
-        minutes < 48 * 60 -> "${minutes / 60}h ${(minutes % 60).toString().padStart(2, '0')}m"
-        else -> "${minutes / (24 * 60)}d ${(minutes % (24 * 60)) / 60}h"
-    }
-}
 
 /** Who a target is in one line: `Codex · dana@mail.com`. */
 internal fun LimitOption.title(): String = listOfNotNull(provider, account).joinToString(" · ")

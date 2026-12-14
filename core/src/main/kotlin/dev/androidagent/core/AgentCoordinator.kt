@@ -87,11 +87,38 @@ class AgentCoordinator(
     /**
      * Whether the user gave this chat full access: every approval it would
      * have asked for is answered Allow without a card. The host decides, and
-     * must keep the answer where the agent cannot write it.
+     * must keep the answer where the agent cannot write it. Also given to the
+     * engine in [ChatContext] when a turn opens the thread; an engine that
+     * takes its sandbox from the chat reads it there.
      */
     private val fullAccess: (String) -> Boolean = { false },
     /** Runs panels that outlive their turn; without it, show_ui refuses them. */
     private val panelHost: PanelHost? = null,
+    /** The wall clock, epoch millis, a run's [RunState.startedAt] is read from. */
+    private val now: () -> Long = System::currentTimeMillis,
+    /**
+     * Keep a run in STOPPING with stopConfirmed = false when its interrupt was
+     * not confirmed, instead of ending it; see [checkStop] and [forceStop].
+     * Declared before [adbStatus] so that stays the trailing parameter.
+     */
+    private val keepUnconfirmedStop: Boolean = false,
+    /**
+     * Called with the chat and the id of the user message a steer appended,
+     * after it is in the store and, for [trySteer], after it has answered;
+     * never when nothing was appended. It may run while the queue still holds
+     * its lock for a moment longer, so it must not wait on the queue. A
+     * failure of it does not undo the steer; it is written to the trace.
+     * Declared before [adbStatus] so that stays the trailing parameter.
+     */
+    private val onSteered: suspend (sessionId: String, messageId: String) -> Unit = { _, _ -> },
+    /**
+     * Like [chatMedia], with the folder a fetched file goes to apart from the one an address is
+     * read in: `show_media` reads addresses in the run's folder ([source]) and passes the chat's
+     * private folder ([SessionStore.privateFolder]) as [target], so nothing fetched lands in a
+     * project folder. When set it is used instead of [chatMedia]; null keeps [chatMedia].
+     * Declared before [adbStatus] so that stays the trailing parameter.
+     */
+    private val chatMediaInto: (suspend (sessionId: String, address: String, source: File, target: File) -> String)? = null,
     private val adbStatus: () -> AdbStatus = { AdbStatus() },
 ) : TurnRunner {
     // The card on the screen belongs to whichever run holds the phone. A chat
@@ -178,6 +205,8 @@ class AgentCoordinator(
      * needs the screen it was planned on.
      */
     private var screenSticky = false
+    /** The stop under way or left unconfirmed; only with [keepUnconfirmedStop]. Changed only under [lifecycleLock]. */
+    private var pendingStop: PendingStop? = null
 
     init { if (!share.routed) scope.launch { engine.events.collect { deliver(it) } } }
 
@@ -202,6 +231,8 @@ class AgentCoordinator(
     override fun canStart(): Boolean = availableState.value && !state.value.active
     override fun phaseOf(sessionId: String): RunPhase? = state.value.takeIf { it.active && it.sessionId == sessionId }?.phase
     override fun steer(sessionId: String, prompt: String) { if (phaseOf(sessionId) != null) steer(prompt) }
+    /** [trySteer] for [sessionId]'s run only: false when this coordinator runs another chat or none. */
+    override suspend fun trySteer(sessionId: String, prompt: String): Boolean = trySteerRun(prompt, sessionId)
 
     override fun send(
         sessionId: String,
@@ -247,7 +278,7 @@ class AgentCoordinator(
             // The chat's engine names every message this run shows; run() reads
             // it again from the store before anything is checked.
             runEngine = engineKind ?: sessions.sessions.value.firstOrNull { it.id == sessionId }?.engine ?: EngineKind.CODEX
-            mutableState.value = RunState(RunPhase.STARTING, sessionId, "Starting ${runEngine.label}", runId = UUID.randomUUID().toString())
+            mutableState.value = RunState(RunPhase.STARTING, sessionId, "Starting ${runEngine.label}", runId = UUID.randomUUID().toString(), startedAt = now())
             completion = runCompletion
             thread = null
             turn = null
@@ -299,7 +330,7 @@ class AgentCoordinator(
             overlaySpeech = null
             completion = null
             runJob = null
-            mutableState.value = RunState(RunPhase.THINKING, sessionId, "Voice ready", runId = UUID.randomUUID().toString())
+            mutableState.value = RunState(RunPhase.THINKING, sessionId, "Voice ready", runId = UUID.randomUUID().toString(), startedAt = now())
         }
     }
 
@@ -341,7 +372,7 @@ class AgentCoordinator(
             overlaySpeech = null
             runWorkspace = sessions.workspace(session.id)
             screenSticky = false
-            mutableState.value = RunState(RunPhase.THINKING, session.id, "Working", runId = UUID.randomUUID().toString())
+            mutableState.value = RunState(RunPhase.THINKING, session.id, "Working", runId = UUID.randomUUID().toString(), startedAt = now())
             token to runCompletion
         }
         // Before the turn's first words, so the chat shows why it woke.
@@ -403,7 +434,7 @@ class AgentCoordinator(
         val token = synchronized(lifecycleLock) {
             if (!availableState.value || state.value.active) return null
             availableState.value = false
-            mutableState.value = RunState(RunPhase.STARTING, null, label)
+            mutableState.value = RunState(RunPhase.STARTING, null, label, startedAt = now())
             epoch.incrementAndGet()
         }
         // Another chat may be driving the phone; the rule waits for it as long
@@ -414,7 +445,7 @@ class AgentCoordinator(
             if (leased && ours) {
                 deviceHeld = true
                 tools.beginRun(token.toString(), workspace)
-                mutableState.value = RunState(RunPhase.CONTROLLING, null, label, controlling = true)
+                mutableState.value = RunState(RunPhase.CONTROLLING, null, label, controlling = true, startedAt = state.value.startedAt)
             } else if (ours) {
                 mutableState.value = RunState(status = "Ready")
                 availableState.value = true
@@ -542,10 +573,15 @@ class AgentCoordinator(
             if (engineKind != null && before.engine != engineKind) sessions.setEngine(sessionId, engineKind)
             val sent = message(sessionId, if (agentContext) "note" else "user", displayPrompt ?: prompt, attachments = images.map { it.absolutePath })
             sessions.append(sent)
+            // The chat's level for this turn, read once: given to the engine when the
+            // thread opens and written here, so it can be found afterwards. A level
+            // that cannot be read is ASK, never FULL.
+            val full = runCatching { fullAccess(sessionId) }.getOrDefault(false)
             trace(sessionId, if (agentContext) "child_update" else "user", buildJsonObject {
                 put("text", prompt)
                 displayPrompt?.let { put("displayText", it) }
                 put("attachments", buildJsonArray { images.forEach { add(it.absolutePath) } })
+                put("fullAccess", full)
             })
             if (!agentContext) chatTitles.seed(sessionId, displayPrompt ?: prompt)
             val session = sessions.getSession(sessionId) ?: error("Chat no longer exists")
@@ -558,7 +594,8 @@ class AgentCoordinator(
             engine.connect(kind, work)
             check(engine.account(kind, work).signedIn) { "Sign in to ${kind.label} in Settings first." }
             ensureCurrent(token)
-            val openedThread = engine.openSession(work, session.engineThreadId, model, tools.definitions)
+            // The engine learns the chat and its level each time a turn opens the thread.
+            val openedThread = engine.openSession(ChatContext(sessionId, kind, full), work, session.engineThreadId, model, tools.definitions)
             synchronized(lifecycleLock) {
                 ensureCurrentLocked(token)
                 thread = openedThread
@@ -618,7 +655,7 @@ class AgentCoordinator(
                         assistantOutcome = "error"
                         mutableState.value = state.value.copy(
                             phase = RunPhase.ERROR, status = error.message ?: "Run failed", controlling = false,
-                            outcomeUnknown = awaitingTurn || turn != null,
+                            outcomeUnknown = awaitingTurn || turn != null, startedAt = null,
                             limit = UsageLimitText.recognize(error.message)?.copy(engine = runEngine),
                         )
                     }
@@ -844,6 +881,101 @@ class AgentCoordinator(
 
     fun steer(prompt: String) = steer(prompt, userReply = true)
 
+    /**
+     * Steer the current run and say whether the engine took it. True only when
+     * the run was current and could take a steer, `engine.steer` returned, and
+     * the steered user message was appended to the chat ([onSteered] is called
+     * with its id after the answer). False, with nothing written to the chat, when
+     * there is no run, it is starting, stopping or ended, the turn changed, or
+     * the engine threw.
+     *
+     * Unlike [steer], typed text is never taken as the answer to a waiting
+     * approval or question: the caller decides that before steering.
+     *
+     * Answers within [TRY_STEER_BOUND_MS] of waiting for the engine, false when
+     * that passes. The engine may still take the text after that; nothing is
+     * then written to the chat, so a caller that tries again may deliver it
+     * twice, never lose it. Once the engine has taken it, the answer waits for
+     * the message to be written to the store, and for nothing else; that write
+     * is the one wait that can outlast the bound.
+     */
+    suspend fun trySteer(prompt: String): Boolean = trySteerRun(prompt, onlyFor = null)
+
+    /** [trySteer]; with [onlyFor], false unless the run is that chat's, checked in the same lock that reads the turn. */
+    private suspend fun trySteerRun(prompt: String, onlyFor: String?): Boolean {
+        if (prompt.isBlank()) return false
+        val request = synchronized(lifecycleLock) {
+            val current = state.value
+            val currentThread = thread
+            val currentTurn = turn
+            if (!current.active || current.phase == RunPhase.STARTING || current.phase == RunPhase.STOPPING ||
+                currentThread.isNullOrBlank() || currentTurn.isNullOrBlank()) return false
+            if (onlyFor != null && current.sessionId != onlyFor) return false
+            SteerRequest(epoch.get(), current.sessionId ?: return false, currentThread, currentTurn, prompt)
+        }
+        val sessionId = request.sessionId!!
+        // Whoever sets it first decides: the steer, to write its message, or the
+        // caller, to answer false. A steer that loses writes nothing.
+        val decided = AtomicBoolean(false)
+        val answer = CompletableDeferred<Boolean>()
+        val job = launchControl {
+            try {
+                if (!isCurrentTurn(request.token, request.threadId, request.turnId)) return@launchControl
+                engine.steer(request.threadId, request.turnId, request.prompt)
+                val write = synchronized(lifecycleLock) {
+                    isCurrentTurnLocked(request.token, request.threadId, request.turnId) && decided.compareAndSet(false, true)
+                }
+                if (!write) return@launchControl
+                // Taken: the message is written even if a stop comes now.
+                withContext(NonCancellable) {
+                    val steered = message(sessionId, "user", request.prompt)
+                    val written = runCatching { sessions.append(steered) }.isSuccess
+                    // Answered first: the report and the trace below can
+                    // neither change nor delay it.
+                    answer.complete(written)
+                    if (written) {
+                        reportSteered(sessionId, steered.id)
+                        trace(sessionId, "user", buildJsonObject { put("text", request.prompt); put("source", "steer") })
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // The engine refused it: nothing is written, not even a system line.
+            }
+        }
+        job.invokeOnCompletion { answer.complete(false) }
+        val inTime = try {
+            withTimeoutOrNull(TRY_STEER_BOUND_MS) { answer.await() }
+        } catch (cancelled: CancellationException) {
+            // The caller gave up: unless the steer already won, it now never writes.
+            decided.compareAndSet(false, true)
+            throw cancelled
+        }
+        if (inTime != null) return inTime
+        // The bound passed. Unless the steer won just now, it never writes.
+        if (decided.compareAndSet(false, true)) return false
+        // It won: the engine took the text and its message is being written.
+        return answer.await()
+    }
+
+    /**
+     * Tell [onSteered] about a steered message already in the store. A handler
+     * that fails does not undo the steer: the failure is written to the trace.
+     */
+    private suspend fun reportSteered(sessionId: String, messageId: String) {
+        val failure = try {
+            onSteered(sessionId, messageId)
+            null
+        } catch (failed: Throwable) {
+            failed
+        } ?: return
+        trace(sessionId, "steer_report_failed", buildJsonObject {
+            put("messageId", messageId)
+            put("error", failure.message ?: failure::class.java.simpleName)
+        })
+    }
+
     internal fun steerAgentMessage(prompt: String) = steer(prompt, userReply = false)
 
     private fun steer(prompt: String, userReply: Boolean) {
@@ -870,7 +1002,10 @@ class AgentCoordinator(
                 engine.steer(request.threadId, request.turnId, request.prompt)
                 if (isCurrentTurn(request.token, request.threadId, request.turnId)) {
                     request.sessionId?.let {
-                        sessions.append(message(it, "user", request.prompt))
+                        val steered = message(it, "user", request.prompt)
+                        sessions.append(steered)
+                        // The message is in the store: report it even if a stop comes now.
+                        withContext(NonCancellable) { reportSteered(it, steered.id) }
                         trace(it, "user", buildJsonObject { put("text", request.prompt); put("source", "steer") })
                     }
                 }
@@ -920,6 +1055,11 @@ class AgentCoordinator(
             endVoice()
             return
         }
+        if (keepUnconfirmedStop && stopUnconfirmed()) {
+            // A second Stop on a stop the engine did not confirm asks it again.
+            scope.launch { checkStop() }
+            return
+        }
         val context = synchronized(lifecycleLock) {
             val snapshot = state.value
             if (!snapshot.active || snapshot.phase == RunPhase.STOPPING || completion?.isCompleted == true) return
@@ -951,6 +1091,7 @@ class AgentCoordinator(
             )
             awaitingTurn = false
             startupEvents.clear()
+            if (keepUnconfirmedStop) pendingStop = PendingStop(snapshot.sessionId, snapshot.runId, thread, turn)
             mutableState.value = snapshot.copy(phase = RunPhase.STOPPING, status = "Stopping", controlling = false, approval = null, question = null)
             result
         }
@@ -966,6 +1107,16 @@ class AgentCoordinator(
                 // running, a turn that cannot be interrupted is left to finish
                 // instead: no run owns its thread, so its tool calls are refused.
                 val engineStop = async {
+                    // Only an interrupt the engine answered confirms; closing it is forceStop's.
+                    if (keepUnconfirmedStop) {
+                        // The turn id read now: a TurnStarted may have named it since Stop.
+                        val (threadId, turnId) = synchronized(lifecycleLock) {
+                            val pending = pendingStop
+                            pending?.interruptedTurn = pending?.turnId
+                            (pending?.threadId ?: context.threadId) to (pending?.turnId ?: context.turnId)
+                        }
+                        return@async interruptAnswered(threadId, turnId, context.dispatchPending)
+                    }
                     val interrupted = runCatching {
                         withTimeout(2_000) {
                             when {
@@ -993,7 +1144,34 @@ class AgentCoordinator(
                     }
                 }
                 runCatching { overlay.setCaptureHidden(false) }
-                synchronized(lifecycleLock) {
+                var recheck = false
+                val keptUnconfirmed = synchronized(lifecycleLock) {
+                    // With the switch: the turn's own end seen meanwhile ends it
+                    // too; without either, the run stays STOPPING, its slot taken.
+                    val own = pendingStop.takeIf { keepUnconfirmedStop }
+                    val pending = own.takeIf { epoch.get() == context.stoppingEpoch }
+                    if (pending != null && !stopConfirmed && !pending.turnEnded) {
+                        pending.unconfirmed = true
+                        // A turn id learned after this stop's interrupt was sent: ask once more.
+                        if (pending.turnId != null && pending.turnId != pending.interruptedTurn) {
+                            pending.autoChecked = true
+                            recheck = true
+                        }
+                        mutableState.value = RunState(
+                            phase = RunPhase.STOPPING,
+                            sessionId = context.snapshot.sessionId,
+                            status = STOP_NOT_CONFIRMED,
+                            stopConfirmed = false,
+                            runId = context.snapshot.runId,
+                            // Still the same run: it keeps its start until it ends.
+                            startedAt = context.snapshot.startedAt,
+                        )
+                        return@synchronized true
+                    }
+                    if (own != null) pendingStop = null
+                    // An uncertain failure ended the turn: what it did is not known.
+                    val endedUnknown = !stopConfirmed && pending?.turnEnded == true && pending.endUncertain
+                    val confirmed = stopConfirmed || (pending?.turnEnded == true && !endedUnknown)
                     if (epoch.get() == context.stoppingEpoch) {
                         thread = null
                         turn = null
@@ -1003,19 +1181,172 @@ class AgentCoordinator(
                         completion = null
                         mutableState.value = RunState(
                             sessionId = context.snapshot.sessionId,
-                            status = if (stopConfirmed) "Stopped" else "Stopped locally; computer interruption could not be confirmed",
-                            stopConfirmed = stopConfirmed,
+                            status = if (confirmed) "Stopped" else if (endedUnknown) STOP_FORCED else "Stopped locally; computer interruption could not be confirmed",
+                            stopConfirmed = confirmed,
                             runId = context.snapshot.runId,
                             stopped = true,
                         )
                         context.snapshot.sessionId?.let { id -> mutableOutcomes.value = mutableOutcomes.value + (id to mutableState.value) }
                     }
+                    false
+                }
+                if (keptUnconfirmed) {
+                    // Its tools stay revoked and its calls are refused, so the phone
+                    // goes to whoever needs it; the slot stays taken until the end.
+                    if (context.device) share.lease.release(this@AgentCoordinator)
+                    if (recheck) scope.launch { checkStop() }
+                    return@withContext
                 }
                 runCatching { overlay.finish(OverlayState(OverlayPhase.DONE, "Stopped")) }
                 if (context.device) share.lease.release(this@AgentCoordinator)
                 availableState.value = true
             }
         }
+    }
+
+    /**
+     * For a stop that is not confirmed: ask the engine again. True when the run
+     * has now ended. Sends the interrupt again when the thread and turn are
+     * known and waits the same grace as [stop]; otherwise only reports. False,
+     * and nothing is sent, when there is no unconfirmed stop. A [forceStop]
+     * under way wins: an answer that comes during it ends nothing, and this
+     * says false until the force has ended the run.
+     */
+    suspend fun checkStop(): Boolean {
+        val (pending, threadId, turnId) = synchronized(lifecycleLock) {
+            val pending = pendingStop?.takeIf { it.unconfirmed && !it.forcing } ?: return false
+            Triple(pending, pending.threadId, pending.turnId)
+        }
+        if (threadId != null && turnId != null && interruptAnswered(threadId, turnId, dispatchPending = true)) {
+            endUnconfirmed(pending, confirmed = true)
+        }
+        return synchronized(lifecycleLock) { pendingStop !== pending }
+    }
+
+    /**
+     * For a stop that is not confirmed: end the engine's process and end the
+     * run with an unknown outcome. Always carried out once begun, even when the
+     * engine does not answer or blocks, and also after this coordinator's scope
+     * was cancelled; does nothing when there is no unconfirmed stop or its turn
+     * has already ended. The engine is given [FORCE_WAIT_MS] to end the
+     * process; after that its call is cancelled, so a late `close()` cannot
+     * close a connection a new turn has opened meanwhile.
+     */
+    suspend fun forceStop() {
+        val pending = synchronized(lifecycleLock) {
+            pendingStop?.takeIf { it.unconfirmed && !it.forcing && !it.turnEnded }?.also { it.forcing = true }
+        } ?: return
+        // Once forcing, nothing else ends the run: the end must come whatever
+        // happens on the way to it.
+        withContext(NonCancellable) {
+            try {
+                // Its own job, so an engine that blocks a thread cannot hold the end
+                // back, in a scope of its own on the same dispatcher: the
+                // coordinator's scope may be cancelled, and then would never run it.
+                val end = CoroutineScope(scope.coroutineContext.minusKey(Job) + Job()).launch {
+                    runCatching { pending.threadId?.let { engine.endProcess(it) } ?: engine.close() }
+                }
+                try {
+                    withTimeoutOrNull(FORCE_WAIT_MS) { end.join() }
+                } finally {
+                    end.cancel()
+                }
+            } finally {
+                endUnconfirmed(pending, confirmed = false)
+            }
+        }
+    }
+
+    /** A stop of this run was sent and not confirmed, and the run has not ended. */
+    internal fun stopUnconfirmed(): Boolean = synchronized(lifecycleLock) { pendingStop?.unconfirmed == true }
+
+    /**
+     * Interrupt and say whether the engine answered within the grace. With no
+     * turn, true only when none was sent. Any failure is false; only the
+     * caller's own cancellation is passed on.
+     */
+    private suspend fun interruptAnswered(threadId: String?, turnId: String?, dispatchPending: Boolean): Boolean = try {
+        withTimeout(2_000) {
+            if (threadId != null && turnId != null) { engine.interrupt(threadId, turnId); true } else !dispatchPending
+        }
+    } catch (failed: Throwable) {
+        currentCoroutineContext().ensureActive()
+        false
+    }
+
+    /**
+     * What [event] tells a stop of this run: the id of a turn that started
+     * after it, or that turn's end. A `Failure` of that turn, of its thread, or
+     * of no thread at all (the engine's connection died) is an end too; an
+     * uncertain one, and any one that names no thread and no turn, ends it as
+     * [forceStop] does, without ending the process. An unconfirmed stop ends here,
+     * in the same lock block that saw the end.
+     */
+    private fun noteStopEvent(event: EngineEvent) {
+        var ended = false
+        var recheck = false
+        synchronized(lifecycleLock) {
+            val pending = pendingStop ?: return
+            val eventThread = threadIdOf(event)
+            val eventTurn = turnIdOf(event)
+            val engineWide = event is EngineEvent.Failure && eventThread.isNullOrBlank() && eventTurn.isNullOrBlank()
+            if (!engineWide && (pending.threadId == null || eventThread != pending.threadId)) return
+            when (event) {
+                is EngineEvent.TurnStarted -> if (pending.turnId == null) {
+                    pending.turnId = event.turnId
+                    // Learned after the stop gave up: ask the engine once, unasked.
+                    if (pending.unconfirmed && !pending.autoChecked) {
+                        pending.autoChecked = true
+                        recheck = true
+                    }
+                }
+                is EngineEvent.TurnFinished, is EngineEvent.Failure ->
+                    if (!pending.turnEnded && (engineWide || pending.turnId == null || eventTurn.isNullOrBlank() || eventTurn == pending.turnId)) {
+                        pending.turnEnded = true
+                        // A failure that names no thread ("Sign-in failed") does not
+                        // say the turn stopped: never claimed as a confirmed stop.
+                        pending.endUncertain = engineWide || (event is EngineEvent.Failure && event.uncertain)
+                    }
+                else -> Unit
+            }
+            // While a force is under way only the force ends the run: the end is noted, nothing more.
+            if (pending.turnEnded && pending.unconfirmed && !pending.forcing) {
+                ended = endUnconfirmedLocked(pending, confirmed = !pending.endUncertain)
+            }
+        }
+        if (ended) afterUnconfirmedEnd()
+        if (recheck) scope.launch { checkStop() }
+    }
+
+    /** End an unconfirmed stop, once: as confirmed, or with an unknown outcome. */
+    private fun endUnconfirmed(pending: PendingStop, confirmed: Boolean) {
+        if (synchronized(lifecycleLock) { endUnconfirmedLocked(pending, confirmed) }) afterUnconfirmedEnd()
+    }
+
+    /** Under [lifecycleLock]. A forced stop is never ended as confirmed. True when it ended here. */
+    private fun endUnconfirmedLocked(pending: PendingStop, confirmed: Boolean): Boolean {
+        if (pendingStop !== pending || !pending.unconfirmed || (confirmed && pending.forcing)) return false
+        pendingStop = null
+        thread = null
+        turn = null
+        assistantId = null
+        assistantText.clear()
+        assistantOutcome = "complete"
+        completion = null
+        mutableState.value = RunState(
+            sessionId = pending.sessionId,
+            status = if (confirmed) "Stopped" else STOP_FORCED,
+            stopConfirmed = confirmed,
+            runId = pending.runId,
+            stopped = true,
+        )
+        pending.sessionId?.let { id -> mutableOutcomes.value = mutableOutcomes.value + (id to mutableState.value) }
+        return true
+    }
+
+    private fun afterUnconfirmedEnd() {
+        runCatching { overlay.finish(OverlayState(OverlayPhase.DONE, "Stopped")) }
+        availableState.value = true
     }
 
     /**
@@ -1426,6 +1757,7 @@ class AgentCoordinator(
     }
 
     private suspend fun handleEvent(event: EngineEvent) {
+        if (keepUnconfirmedStop) noteStopEvent(event)
         if (bufferStartupEvent(event)) return
         when (event) {
             is EngineEvent.TurnStarted -> synchronized(lifecycleLock) {
@@ -1456,16 +1788,21 @@ class AgentCoordinator(
                 val sessionId = state.value.sessionId ?: return
                 flushAssistantSegment()
                 val image = try { withContext(Dispatchers.IO) {
-                    val workspace = sessions.workspace(sessionId).canonicalFile
-                    val saved = event.savedPath?.let(::File)?.canonicalFile?.takeIf {
-                        it.toPath().startsWith(workspace.toPath()) && it.isFile && it.length() <= 20L * 1024 * 1024
+                    // Mike's own copy goes to the chat's private folder, never into a project.
+                    // On the phone that is the working folder: one ask per file, as before.
+                    val private = sessions.privateFolder(sessionId).canonicalFile
+                    val saved = event.savedPath?.let(::File)?.canonicalFile?.takeIf { file ->
+                        // The working folder is asked for only when the saved file is not in the private one.
+                        (file.toPath().startsWith(private.toPath()) ||
+                            file.toPath().startsWith(sessions.workspace(sessionId).canonicalFile.toPath())) &&
+                            file.isFile && file.length() <= 20L * 1024 * 1024
                     }
                     saved ?: run {
                         require(event.base64.length <= 28 * 1024 * 1024) { "Generated image exceeds the preview limit." }
                         val bytes = java.util.Base64.getDecoder().decode(event.base64)
                         require(bytes.isNotEmpty()) { "Generated image is empty." }
                         val ext = if (bytes.size > 2 && bytes[0] == 0xff.toByte() && bytes[1] == 0xd8.toByte()) "jpg" else "png"
-                        File(workspace, "images/${UUID.randomUUID()}.$ext").apply { parentFile!!.mkdirs(); writeBytes(bytes) }
+                        File(private, "images/${UUID.randomUUID()}.$ext").apply { parentFile!!.mkdirs(); writeBytes(bytes) }
                     }
                 } } catch (cancelled: CancellationException) { throw cancelled }
                 catch (failure: Exception) {
@@ -1708,7 +2045,7 @@ class AgentCoordinator(
                         synchronized(lifecycleLock) {
                             assistantOutcome = "error"
                             mutableState.value = state.value.copy(
-                                phase = RunPhase.ERROR, status = error,
+                                phase = RunPhase.ERROR, status = error, startedAt = null,
                                 limit = (event.limitReached ?: UsageLimitText.recognize(error))?.copy(engine = runEngine),
                             )
                         }
@@ -1745,7 +2082,7 @@ class AgentCoordinator(
                     synchronized(lifecycleLock) {
                         assistantOutcome = "error"
                         mutableState.value = state.value.copy(
-                            phase = RunPhase.ERROR, status = event.message, outcomeUnknown = event.uncertain,
+                            phase = RunPhase.ERROR, status = event.message, outcomeUnknown = event.uncertain, startedAt = null,
                             limit = (event.limitReached ?: UsageLimitText.recognize(event.message))?.copy(engine = runEngine),
                         )
                     }
@@ -2069,7 +2406,11 @@ class AgentCoordinator(
         val show = ChatTools.show(arguments).getOrElse {
             return toolRefusal("bad_request", it.message ?: "The files could not be read.")
         }
-        val fetch = chatMedia ?: return toolRefusal("unsupported", "This build cannot show media in the chat.")
+        val into = chatMediaInto
+        val fetch: suspend (String, File) -> String = when {
+            into != null -> { address, work -> into(sessionId, address, work, sessions.privateFolder(sessionId)) }
+            else -> chatMedia ?: return toolRefusal("unsupported", "This build cannot show media in the chat.")
+        }
         val work = synchronized(lifecycleLock) {
             if (!isCurrentTurnLocked(token, threadId, turnId)) throw CancellationException("Run stopped")
             mutableState.value = state.value.copy(phase = RunPhase.TOOL, controlling = false, status = "Getting media", toolName = ChatTools.SHOW)
@@ -2158,7 +2499,7 @@ class AgentCoordinator(
             require(bytes.isNotEmpty()) { "Image is empty" }
             val extension = if (bytes.size > 2 && bytes[0] == 0xff.toByte() && bytes[1] == 0xd8.toByte()) "jpg" else "png"
             val relative = "trace-artifacts/${UUID.randomUUID()}.$extension"
-            File(sessions.workspace(sessionId), relative).apply {
+            File(sessions.privateFolder(sessionId), relative).apply {
                 parentFile!!.mkdirs()
                 writeBytes(bytes)
             }
@@ -2536,6 +2877,25 @@ class AgentCoordinator(
         val device: Boolean,
     )
 
+    /**
+     * A stop with [keepUnconfirmedStop], from [stop] to the run's end. Every
+     * `var` is read and written only under the coordinator's lifecycle lock.
+     */
+    private class PendingStop(val sessionId: String?, val runId: String?, val threadId: String?, var turnId: String?) {
+        /** The turn's own end (TurnFinished or Failure) was seen. */
+        var turnEnded = false
+        /** That end was an uncertain Failure, or one that named no thread: what the turn did is not known. */
+        var endUncertain = false
+        /** The turn id the stop's own interrupt was sent for, if any. */
+        var interruptedTurn: String? = null
+        /** The coordinator already asked once by itself for a turn id learned late. */
+        var autoChecked = false
+        /** The stop's own steps are done and the engine did not confirm. */
+        var unconfirmed = false
+        /** [forceStop] took it; only [forceStop] ends it now. */
+        var forcing = false
+    }
+
     private data class VoiceStopContext(
         val stoppingEpoch: Long,
         val sessionId: String?,
@@ -2549,6 +2909,12 @@ class AgentCoordinator(
     /** Internal rather than private so tests can advance to the real deadline. */
     internal companion object {
         const val LOCAL_APPROVAL_TIMEOUT_MS = 120_000L
+        const val STOP_NOT_CONFIRMED = "Stop not confirmed"
+        const val STOP_FORCED = "Stopped; what the last step did is not known"
+        /** How long [forceStop] waits for the engine to end its process. */
+        const val FORCE_WAIT_MS = 2_000L
+        /** The longest [trySteer] waits for the engine before it answers false. */
+        const val TRY_STEER_BOUND_MS = 5_000L
 
         /** Reads of the screen that do not count as control, but whose handles the next tap uses. */
         private val SCREEN_READS = setOf("read_ui", "screenshot")

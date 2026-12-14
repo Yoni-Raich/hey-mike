@@ -60,7 +60,7 @@ import dev.androidagent.core.AssistantScreenText
 import dev.androidagent.core.EngineKind
 import dev.androidagent.core.QueuedTurn
 import dev.androidagent.core.RunPhase
-import dev.androidagent.app.ChatEngines
+import dev.androidagent.uilogic.ChatEngines
 import java.io.File
 import java.util.UUID
 

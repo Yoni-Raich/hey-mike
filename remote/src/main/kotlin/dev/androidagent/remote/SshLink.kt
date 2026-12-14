@@ -201,7 +201,7 @@ class SshLink(private val target: SshTarget) : Closeable {
             }
             while (!channel.isClosed && System.nanoTime() < deadline) Thread.sleep(20)
             if (!channel.isClosed || readers.any { it.isAlive }) error("The computer did not answer within ${timeoutMs / 1000} s")
-            return ExecResult(stdout.toString(Charsets.UTF_8), stderr.toString(Charsets.UTF_8), channel.exitStatus)
+            return ExecResult(String(stdout.toByteArray(), Charsets.UTF_8), String(stderr.toByteArray(), Charsets.UTF_8), channel.exitStatus)
         } finally {
             channel.disconnect()
         }
