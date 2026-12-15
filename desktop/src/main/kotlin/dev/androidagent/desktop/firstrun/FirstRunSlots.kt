@@ -35,7 +35,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import dev.androidagent.desktop.app.AppState
 import dev.androidagent.desktop.app.NodeClient
 import dev.androidagent.desktop.env.AppEnvironment
-import dev.androidagent.desktop.env.language
 import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
@@ -54,8 +53,6 @@ import dev.androidagent.node.NodeState
  * [Welcome], [Consent], [Engines], [FirstPlaceStep]. The step shown is the screen's,
  * `Screen.FirstRun(step)` (also `ui.firstRunScreen.step`).
  *
- * - The texts follow the language of the preferences at once, so the welcome step's language
- *   menu changes the step under it in the same frame, whatever language the caller gave.
  * - A node whose terms are not accepted shows first run from its first step (`Screen.FirstRun()`,
  *   set by `MikeApp`); after `I agree` the window stays here until the place step is done or
  *   skipped.
@@ -64,12 +61,8 @@ import dev.androidagent.node.NodeState
 @Composable
 fun FirstRun(node: NodeState, client: NodeClient, ui: AppState, env: AppEnvironment, modifier: Modifier = Modifier) {
     val model = ui.firstRunScreen
-    val language = env.language(ui.prefs)
     FirstRunEffects(node, ui, model)
-    CompositionLocalProvider(
-        LocalStrings provides MikeStrings.of(language),
-        LocalLayoutDirection provides if (language.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
-    ) {
+    run {
         Box(modifier.fillMaxSize().background(LocalMikeColors.current.canvas).testTag(FirstRunTags.firstRun)) {
             when (model.step) {
                 FirstRunStep.WELCOME -> Welcome(ui, env)

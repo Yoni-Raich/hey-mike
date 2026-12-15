@@ -36,7 +36,6 @@ import dev.androidagent.desktop.attention.NotificationPlanner
 import dev.androidagent.desktop.testing.AppTest
 import dev.androidagent.desktop.testing.RecordingNotifier
 import dev.androidagent.desktop.testing.appTest
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.node.ChatStatus
 import dev.androidagent.node.testkit.SampleIds
@@ -73,7 +72,7 @@ class TimingRulesTest {
 
     private fun AppTest.title(chatId: String): String = node.state.value.chats.first { it.id == chatId }.title
 
-    private val en = MikeStrings.of(Language.ENGLISH)
+    private val en = MikeStrings.English
 
     @Test
     fun `a status is said at most once per 5 s per chat with the latest one, an approval at once`() = appTest(busyNode) {
@@ -166,9 +165,9 @@ class TimingRulesTest {
             .fetchSemanticsNodes().map { n -> n.config[SemanticsProperties.Text].joinToString("") { it.text } }
 
     /** The app's texts at [clock], on the surfaces that show a time. */
-    private fun textsAt(clock: Long, language: Language = Language.ENGLISH): Map<String, List<String>> {
+    private fun textsAt(clock: Long): Map<String, List<String>> {
         val out = linkedMapOf<String, List<String>>()
-        appTest(busyNode, language = language, clock = { clock }) {
+        appTest(busyNode, clock = { clock }) {
             ui.openChat(SampleIds.WORKING)
             advance(0)
             out["list and pane"] = texts()

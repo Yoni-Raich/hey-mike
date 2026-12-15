@@ -136,7 +136,7 @@ private fun cut(text: String, max: Int): String {
 @Composable
 internal fun StatusText(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier, maxLines: Int = 1) {
     Text(
-        Bidi.auto(text, LocalStrings.current.language),
+        Bidi.auto(text),
         modifier = modifier.clearAndSetSemantics { this.text = AnnotatedString(spoken(text)) },
         style = style,
         color = color,

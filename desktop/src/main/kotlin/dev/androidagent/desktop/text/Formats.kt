@@ -28,12 +28,12 @@ import java.time.temporal.ChronoUnit
 import kotlin.math.roundToLong
 
 /**
- * Times, sizes and amounts in [language], in [zone]. Pure: the time always comes in as an
+ * Times, sizes and amounts in English, in [zone]. Pure: the time always comes in as an
  * argument (from `AppEnvironment.clock`), never from the system clock or the system locale.
- * Numbers use Western digits and a dot in both languages.
+ * Numbers use Western digits and a dot.
  */
-class Formats(val language: Language, val zone: ZoneId) {
-    private val words: CoreStrings = MikeStrings.of(language).core
+class Formats(val zone: ZoneId) {
+    private val words: CoreStrings = MikeStrings.English.core
 
     /** `14:20`, 24 hours. */
     fun clock(atMillis: Long): String {

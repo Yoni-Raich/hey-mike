@@ -29,13 +29,11 @@ import dev.androidagent.desktop.app.SettingsSection
 import dev.androidagent.desktop.firstrun.FirstRunStep
 import dev.androidagent.desktop.firstrun.FirstRunTags
 import dev.androidagent.desktop.settings.SettingsStringsEn
-import dev.androidagent.desktop.settings.SettingsStringsHe
 import dev.androidagent.desktop.settings.SettingsTags
 import dev.androidagent.desktop.settings.settingsPages
 import dev.androidagent.desktop.testing.AppTest
 import dev.androidagent.desktop.testing.RecordingAppControl
 import dev.androidagent.desktop.testing.appTest
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.node.WithdrawConsent
 import dev.androidagent.node.testkit.SampleNodes
 import kotlinx.coroutines.CoroutineScope
@@ -136,17 +134,16 @@ class AdvancedPageTest {
     }
 
     @Test
-    fun `the page in Hebrew holds no forbidden word`() =
-        appTest(busy, language = Language.HEBREW, control = RecordingAppControl(logsFolder = logs, diagnostics = null)) {
+    fun `the page holds no forbidden word`() =
+        appTest(busy, control = RecordingAppControl(logsFolder = logs, diagnostics = null)) {
             openAdvanced()
             tap(SettingsTags.makeDiagnostics)
             advance(0)
             val text = textUnder(SettingsTags.page(SettingsSection.ADVANCED))
-            val he = SettingsStringsHe
-            for (expected in listOf(he.logsTitle, he.openFolder, he.diagnosticsTitle, he.makeDiagnostics, he.firstRunSteps, he.showAgain, logs)) {
+            for (expected in listOf(en.logsTitle, en.openFolder, en.diagnosticsTitle, en.makeDiagnostics, en.firstRunSteps, en.showAgain, logs)) {
                 assertTrue("'$expected' in '$text'", text.contains(expected))
             }
-            assertTrue(text.contains(he.diagnosticsFailed.removePrefix("\u200F")))
-            assertNull(Regex("בוטל|שוחזר|הוחזר|(?i)cancell?ed|reverted|undone").find(text)?.value)
+            assertTrue(text.contains(en.diagnosticsFailed))
+            assertNull(Regex("(?i)cancell?ed|reverted|undone").find(text)?.value)
         }
 }

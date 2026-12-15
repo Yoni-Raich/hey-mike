@@ -41,7 +41,6 @@ import dev.androidagent.desktop.overlays.OverlaysTags
 import dev.androidagent.desktop.pane.PaneTags
 import dev.androidagent.desktop.testing.AppTest
 import dev.androidagent.desktop.testing.appTest
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.node.AnswerApproval
 import dev.androidagent.node.Engine
@@ -192,7 +191,7 @@ class StaleSurfaceTest {
         advance(0)
         assertNull("the edit closed", ui.panes[0].editingQueued)
         assertFalse(exists(DockTags.queueField(item)))
-        val words = MikeStrings.of(Language.ENGLISH).dock.queuedSent
+        val words = MikeStrings.English.dock.queuedSent
         assertEquals("a toast says it was sent", listOf(words), ui.toasts.map { it.text })
         assertTrue("nothing was sent from the closed edit", sent().none { it is dev.androidagent.node.EditQueued })
     }

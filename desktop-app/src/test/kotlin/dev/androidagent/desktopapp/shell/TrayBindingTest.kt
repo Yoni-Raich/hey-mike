@@ -24,7 +24,6 @@ import dev.androidagent.desktop.app.AppState
 import dev.androidagent.desktop.attention.TrayItem
 import dev.androidagent.desktop.attention.TrayModel
 import dev.androidagent.desktop.env.UiPrefs
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.desktopapp.ProductStrings
 import dev.androidagent.desktopapp.tray.FakeTrayPort
@@ -57,7 +56,7 @@ class TrayBindingTest {
     private val idle: NodeState = SampleNodes.empty().state.value
 
     private fun binding(extra: List<TrayEntry> = emptyList()) =
-        TrayBinding(port, light, { prefs -> MikeStrings.of(prefs.language ?: Language.ENGLISH) }, actions, extra, clock = { now })
+        TrayBinding(port, light, actions, extra, clock = { now })
 
     private fun pauseUntil(until: Long?) {
         pauseUi.prefs = pauseUi.prefs.copy(notifications = pauseUi.prefs.notifications.copy(pausedUntil = until))
@@ -76,7 +75,7 @@ class TrayBindingTest {
         val ui = AppState(UiPrefs())
         val extra = TrayEntry("Extra")
         binding(listOf(extra)).update(busy, ui)
-        val model = TrayModel(busy, MikeStrings.of(Language.ENGLISH))
+        val model = TrayModel(busy, MikeStrings.English)
         val chats = model.items.filterIsInstance<TrayItem.Chat>().map { it.label }
         assertTrue("the busy sample has chats that need the user", chats.isNotEmpty())
         assertTrue("the busy sample has chats that work", model.working > 0)
@@ -116,7 +115,7 @@ class TrayBindingTest {
     @Test fun `the badge is amber with the count, blue when only working, none when idle`() {
         val ui = AppState(UiPrefs())
         val tray = binding()
-        val model = TrayModel(busy, MikeStrings.of(Language.ENGLISH))
+        val model = TrayModel(busy, MikeStrings.English)
         tray.update(busy, ui)
         assertEquals(TrayBadge.NeedsYou(model.needYou), tray.badge)
         assertSameImage(TrayIcons.render(16, false, TrayBadge.NeedsYou(model.needYou)), port.lastImage!!)
@@ -134,23 +133,9 @@ class TrayBindingTest {
     @Test fun `the tooltip is the tray model's`() {
         val ui = AppState(UiPrefs())
         binding().update(busy, ui)
-        assertEquals(TrayModel(busy, MikeStrings.of(Language.ENGLISH)).tooltip, port.lastTooltip)
+        assertEquals(TrayModel(busy, MikeStrings.English).tooltip, port.lastTooltip)
         binding().update(idle, ui)
-        assertEquals(TrayModel(idle, MikeStrings.of(Language.ENGLISH)).tooltip, port.lastTooltip)
-    }
-
-    @Test fun `the menu is in Hebrew when the app is`() {
-        val ui = AppState(UiPrefs(language = Language.HEBREW))
-        val tray = binding()
-        tray.update(busy, ui)
-        val he = ProductStrings.He
-        assertEquals(he.trayOpen, texts().first())
-        assertTrue(texts().containsAll(listOf(he.trayNeedsYou, he.trayStopAll, he.trayPause, he.traySettings, he.trayQuit)))
-        assertEquals(TrayModel(busy, MikeStrings.of(Language.HEBREW)).tooltip, port.lastTooltip)
-        // A change of language redraws the menu without a new state.
-        ui.prefs = ui.prefs.copy(language = Language.ENGLISH)
-        tray.refresh()
-        assertEquals(en.trayOpen, texts().first())
+        assertEquals(TrayModel(idle, MikeStrings.English).tooltip, port.lastTooltip)
     }
 
     @Test fun `a light taskbar redraws the icon dark`() {

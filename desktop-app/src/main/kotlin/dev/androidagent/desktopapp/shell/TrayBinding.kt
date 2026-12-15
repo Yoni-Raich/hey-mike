@@ -25,7 +25,6 @@ import dev.androidagent.desktop.app.AppState
 import dev.androidagent.desktop.attention.TrayAction
 import dev.androidagent.desktop.attention.TrayItem
 import dev.androidagent.desktop.attention.TrayModel
-import dev.androidagent.desktop.env.UiPrefs
 import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.desktopapp.ProductStrings
 import dev.androidagent.desktopapp.tray.TrayBadge
@@ -57,8 +56,8 @@ interface TrayActions {
  * (each opens its chat); `Working · n` (disabled) when chats work; a separator; `Stop all…` when something works (a
  * helper too); Pause or Resume notifications; Settings; Quit; then [extraEntries]. The tooltip is the model's. The
  * badge: amber with the count when chats need the user, else blue when chats work, else none; the icon is drawn again
- * when the badge, the taskbar's theme ([lightTaskbar]) or the icon size changes ([refresh] after a taskbar or
- * language change). A left click toggles the window.
+ * when the badge, the taskbar's theme ([lightTaskbar]) or the icon size changes ([refresh] after a taskbar
+ * change). A left click toggles the window.
  *
  * Threads: [update] and [refresh] run on the UI thread, which holds [last] and [image]. Menu actions come on AWT's
  * event thread (the UI thread) and a left click on the clicks thread: each is moved to the UI thread before it acts.
@@ -67,8 +66,7 @@ interface TrayActions {
  *
  * @param port the system tray.
  * @param lightTaskbar the taskbar is light, so the icon is drawn dark (`WindowsSystemLook.lightTaskbar`).
- * @param strings the UI's strings for the preferences in force (`env.strings(prefs)`); the menu's own words are
- *   [ProductStrings] of the same language.
+ * The tooltip and chat entries use the UI's English strings; the menu's own words are [ProductStrings.En].
  * @param actions what an entry does.
  * @param extraEntries `ProductOverrides.extraTrayEntries`, after the menu's own.
  * @param clock `AppEnvironment.clock`: the model shows Pause or Resume from it and the preferences' pause
@@ -77,7 +75,6 @@ interface TrayActions {
 class TrayBinding(
     private val port: TrayPort,
     private val lightTaskbar: StateFlow<Boolean>,
-    private val strings: (UiPrefs) -> MikeStrings,
     private val actions: TrayActions,
     private val extraEntries: List<TrayEntry> = emptyList(),
     private val clock: () -> Long = { 0L },
@@ -105,7 +102,7 @@ class TrayBinding(
         draw(state, ui)
     }
 
-    /** Draws the last state again: the taskbar's theme, the language or the pause changed. UI thread. */
+    /** Draws the last state again: the taskbar's theme or the pause changed. UI thread. */
     fun refresh() {
         if (closed.get()) return
         val (state, ui) = last ?: return
@@ -120,7 +117,7 @@ class TrayBinding(
     }
 
     private fun draw(state: NodeState, ui: AppState) {
-        val mike = strings(ui.prefs)
+        val mike = MikeStrings.English
         val model = TrayModel(state, mike, clock(), ui.prefs.notifications)
         val nextBadge = when {
             model.needYou > 0 -> TrayBadge.NeedsYou(model.needYou)
@@ -131,7 +128,7 @@ class TrayBinding(
         val drawn = image?.takeIf { it.key == key } ?: Drawn(key, TrayIcons.render(key.first, key.second, key.third))
         image = drawn
         badge = nextBadge
-        port.show(drawn.image, model.tooltip, entries(model, ProductStrings.of(mike.language)))
+        port.show(drawn.image, model.tooltip, entries(model, ProductStrings.En))
     }
 
     private fun entries(model: TrayModel, words: ProductStrings): List<TrayEntry> = buildList {

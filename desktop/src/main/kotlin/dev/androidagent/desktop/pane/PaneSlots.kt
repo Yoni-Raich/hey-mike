@@ -41,7 +41,6 @@ import dev.androidagent.desktop.app.NodeClient
 import dev.androidagent.desktop.app.PaneModel
 import dev.androidagent.desktop.app.Surface
 import dev.androidagent.desktop.env.AppEnvironment
-import dev.androidagent.desktop.env.language
 import dev.androidagent.desktop.side.BlankChatPane
 import dev.androidagent.desktop.text.Formats
 import dev.androidagent.desktop.theme.MikeDimens
@@ -118,7 +117,7 @@ private fun ReadyStates(summary: ChatSummary, chat: ChatState, client: NodeClien
     val since = chat.compactingSince
     if (since != null) {
         val now = rememberNow(env, ticking = true)
-        val formats = remember(env, ui.prefs) { Formats(env.language(ui.prefs), env.zone) }
+        val formats = remember(env, ui.prefs) { Formats(env.zone) }
         CompactingBanner(summary.id, formats.elapsed(now - since))
     }
 }

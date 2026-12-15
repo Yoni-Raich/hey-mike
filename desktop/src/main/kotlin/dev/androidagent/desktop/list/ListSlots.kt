@@ -111,7 +111,7 @@ fun ChatList(node: NodeState, client: NodeClient, ui: AppState, env: AppEnvironm
         }
         val view = ui.listView
         val now by rememberNow(env, ticking = node.chats.any { it.inProgress })
-        val formats = remember(strings.language, env.zone) { Formats(strings.language, env.zone) }
+        val formats = remember(env.zone) { Formats(env.zone) }
         val drawn = sections(node.chats, now, env.zone, view.filter, ui.prefs.groupByProject, ui.prefs.showHelpers, ui.list.expandedHelpers)
         val lastPlaces = remember { arrayOf<Map<String, RowPlace>>(emptyMap()) }
         val held = view.hovered ?: ui.list.focusedChatId
@@ -239,15 +239,15 @@ private fun ListHeader(node: NodeState, ui: AppState, actions: ListActions) {
     val tone = when {
         node.chats.any { it.needsYou } -> colors.needs
         node.chats.any { it.inProgress } -> colors.working
-        else -> colors.text3
+        else -> colors.accent
     }
     Row(
-        Modifier.fillMaxWidth().height(MikeDimens.listHeader).padding(start = MikeDimens.space16, end = MikeDimens.space8),
+        Modifier.fillMaxWidth().height(MikeDimens.listHeader).padding(start = MikeDimens.space12, end = MikeDimens.space8),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8 + MikeDimens.space2),
     ) {
-        ListOrb(MikeDimens.iconButton, tone)
-        Text(strings.core.appName, style = MikeType.title, color = colors.text, maxLines = 1)
+        ListOrb(MikeDimens.space40, tone)
+        Text(strings.core.appName, style = MikeType.titleLg, color = colors.text, maxLines = 1)
         Spacer(Modifier.weight(1f))
         IconButton(
             MikeIcons.newChat,
@@ -292,7 +292,7 @@ private fun SearchButton(ui: AppState) {
     ) {
         Icon(MikeIcons.search, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconRow))
         Text(
-            Bidi.auto(label, LocalStrings.current.language),
+            Bidi.auto(label),
             modifier = Modifier.weight(1f),
             style = MikeType.label.copy(fontWeight = FontWeight.Normal),
             color = colors.text3,
@@ -303,7 +303,7 @@ private fun SearchButton(ui: AppState) {
     }
 }
 
-/** No chat at all (mockup 04-D): the orb at rest, `No chats yet`, a line, New chat and Open folder. */
+/** No chat at all (mockup 04-D): `No chats yet`, a line, New chat and Open folder. */
 @Composable
 private fun EmptyList(ui: AppState, actions: ListActions, modifier: Modifier) {
     val colors = LocalMikeColors.current
@@ -314,7 +314,6 @@ private fun EmptyList(ui: AppState, actions: ListActions, modifier: Modifier) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(MikeDimens.space8),
         ) {
-            ListOrb(MikeDimens.space56 + MikeDimens.space8, colors.text3)
             Text(strings.list.noChatsYet, style = MikeType.title, color = colors.text, textAlign = TextAlign.Center)
             Text(
                 strings.list.emptyBody,
@@ -322,6 +321,8 @@ private fun EmptyList(ui: AppState, actions: ListActions, modifier: Modifier) {
                 color = colors.text2,
                 textAlign = TextAlign.Center,
             )
+            // The docked list sits beside the same two actions on the welcome screen.
+            if (!ui.drawerOpen && ui.panes.isEmpty()) return@Column
             Row(Modifier.padding(top = MikeDimens.space8), horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8)) {
                 PrimaryButton(
                     strings.core.newChat,

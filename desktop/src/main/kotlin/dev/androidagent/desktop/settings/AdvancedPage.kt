@@ -64,7 +64,7 @@ internal fun AdvancedPage(ctx: SettingsContext) {
         Text(s.logsTitle, style = MikeType.listTitle, color = colors.text)
         val logs = control.logsFolder
         // A path reads left to right in either language (DESIGN §5.10).
-        Label(logs?.let { Bidi.ltr(it, strings.language) } ?: "—", MikeType.code, colors.text2, Modifier.testTag(SettingsTags.logsPath), maxLines = 3)
+        Label(logs?.let { Bidi.ltr(it) } ?: "—", MikeType.code, colors.text2, Modifier.testTag(SettingsTags.logsPath), maxLines = 3)
         if (logs != null) {
             SecondaryButton(s.openFolder, { control.openLogsFolder() }, Modifier.testTag(SettingsTags.openLogs), icon = MikeIcons.folder, small = true)
         }

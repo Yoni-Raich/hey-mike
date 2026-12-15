@@ -59,7 +59,6 @@ object ListCases : CaseList {
                 "Mockup 01 / 04-A: the list docked at 288 beside the open chat; header (orb amber, Mike, new chat, ⋯), the search button with Ctrl K, the chips All · Projects ▾ · Pinned.",
                 "Sections Needs you (amber, 12) · Working (blue, 4) · Pinned (the reading list, pinned here) · Today; each chat once.",
                 "The open chat's row (Plan the vegetable beds) has the selected fill.",
-                "In Hebrew: the list on the right, section words not upper-cased, Hebrew titles read right to left and align right.",
             ),
             arrange = {
                 node.setChat(SampleIds.IDLE) { it.copy(summary = it.summary!!.copy(pinned = true, pinOrder = 1)) }
@@ -111,7 +110,7 @@ object ListCases : CaseList {
                 "Working: Starting…, Running <Hebrew step>, Stopping… in amber, Continues at 14:40; elapsed times 0:00, 1:00, 3:00.",
                 "Compare three phone plans: A helper asks: … · 2 helpers.",
                 "Today: Done · 45 min in teal with a bold title, Stopped grey, previews in text-3, the old-site row with the quiet Folder missing mark.",
-                "Commands and times are isolated left to right, also in Hebrew.",
+                "Commands and times are isolated left to right.",
             ),
             frame = tall,
             content = { list() },
@@ -186,7 +185,7 @@ object ListCases : CaseList {
         ),
         appCase(
             "list/empty", listOf("L31"),
-            listOf("Mockup 04-D: no chips; centred grey orb 64, No chats yet, the line under it, New chat (primary) and Open folder."),
+            listOf("Mockup 04-D: no chips; No chats yet with a note. The drawer also offers New chat and Open folder."),
             node = SampleNodes::empty,
             frame = half,
             content = { list() },

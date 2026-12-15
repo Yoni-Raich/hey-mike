@@ -302,7 +302,7 @@ internal fun SlashMenu(chat: ChatState, pane: PaneModel, client: NodeClient, ui:
                                 enabled = block == null,
                                 reason = block,
                                 leading = { Icon(MikeIcons.terminal, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconRow)) },
-                                trailing = hint?.let { { Label(Bidi.ltr(it, LocalStrings.current.language), MikeType.caption, colors.text3) } },
+                                trailing = hint?.let { { Label(Bidi.ltr(it), MikeType.caption, colors.text3) } },
                             )
                         }
                     }

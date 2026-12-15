@@ -48,8 +48,6 @@ object WinApi {
         return on.value != 0
     }
 
-    /** The user's display language id (`GetUserDefaultUILanguage`); 0x0409 off Windows. */
-    fun userDefaultUiLanguage(): Int = if (windows) kernel32.GetUserDefaultUILanguage().toInt() and 0xFFFF else ENGLISH_US
 
     /** Gives process [pid] the right to bring its window to the front. False when refused, and off Windows. */
     fun allowSetForegroundWindow(pid: Long): Boolean {
@@ -90,7 +88,6 @@ object WinApi {
     }
 
     private const val SPI_GETCLIENTAREAANIMATION = 0x1042
-    private const val ENGLISH_US = 0x0409
     private const val MAX_PATH = 260
 }
 
@@ -100,7 +97,6 @@ private interface User32Api : StdCallLibrary {
 }
 
 private interface Kernel32Api : StdCallLibrary {
-    fun GetUserDefaultUILanguage(): Short
     fun GetSystemDirectoryW(buffer: CharArray, size: Int): Int
 }
 

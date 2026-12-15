@@ -20,6 +20,10 @@
 
 package dev.androidagent.desktop.composer
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import dev.androidagent.desktop.theme.LocalReducedMotion
+import dev.androidagent.desktop.theme.MikeMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -56,7 +60,6 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -64,7 +67,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import dev.androidagent.desktop.app.AppState
 import dev.androidagent.desktop.app.Command
 import dev.androidagent.desktop.app.KeyScope
@@ -318,61 +320,59 @@ fun Composer(node: NodeState, chat: ChatState, pane: PaneModel, paneIndex: Int, 
                 .fillMaxWidth(),
         ) {
             val shape = RoundedCornerShape(MikeDimens.composerRadius)
-            Box {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(colors.field, shape)
-                        .border(MikeDimens.border, if (focused) colors.lineFocus else colors.lineStrong, shape)
-                        .padding(
-                            start = MikeDimens.composerPaddingStart, top = MikeDimens.composerPaddingTop,
-                            end = MikeDimens.composerPaddingEnd, bottom = MikeDimens.composerPaddingBottom,
-                        ),
-                ) {
-                    val formats = remember(strings.language, env.zone) { Formats(strings.language, env.zone) }
-                    StagedFiles(chat.staged, formats, paneIndex, onRemove = { client.perform(UnstageFile(env.newId(), pane.chatId, it)) })
-                    val message = refusal?.message
-                    ComposerField(
-                        value = pane.composer,
-                        onValueChange = ::edit,
-                        placeholder = if (view.switch) strings.composer.placeholderRunning else strings.composer.placeholder,
-                        paneIndex = paneIndex,
-                        focus = focus,
-                        source = source,
-                        error = message,
-                        onKey = ::onKey,
-                        modifier = Modifier
-                            .onFocusChanged {
-                                // Ctrl is forgotten when the field loses the focus it had (not on the first call, so a picture keeps it).
-                                if (!it.isFocused && pane.focusIn == PaneFocus.COMPOSER) pane.ctrlHeld = false
-                                pane.noteFocus(PaneFocus.COMPOSER, it.isFocused)
-                            }
-                            // Ctrl held or let go: the note says what Ctrl+Enter does instead while it is held.
-                            .onPreviewKeyEvent {
-                                pane.ctrlHeld = it.isCtrlPressed && it.type == KeyEventType.KeyDown
-                                false
-                            },
-                    )
-                    if (message != null) {
-                        Text(
-                            Bidi.ltr(message, strings.language), style = MikeType.caption, color = colors.failed,
-                            modifier = Modifier
-                                .testTag(ComposerTags.refusal(paneIndex))
-                                .semantics { liveRegion = LiveRegionMode.Polite }
-                                .padding(top = MikeDimens.space4),
-                        )
-                    }
-                    ComposerBar(
-                        chat = chat, view = view, paneIndex = paneIndex, ui = ui,
-                        ctrlHeld = pane.ctrlHeld,
-                        hasText = pane.composer.text.isNotBlank(),
-                        onAdd = { ui.open(Surface.ComposerMenu(paneIndex)) },
-                        onChoose = { pane.delivery = it },
-                        onStop = { client.perform(StopChat(env.newId(), pane.chatId)) },
-                        onSend = {
-                            send(view.primary)
-                            runCatching { focus.requestFocus() }
+            val outline by animateColorAsState(
+                if (focused) colors.lineFocus else colors.lineStrong,
+                tween(MikeMotion.duration(200, LocalReducedMotion.current)),
+                label = "composer-border",
+            )
+            ComposerBar(
+                chat = chat, view = view, paneIndex = paneIndex, ui = ui,
+                ctrlHeld = pane.ctrlHeld,
+                hasText = pane.composer.text.isNotBlank(),
+                onAdd = { ui.open(Surface.ComposerMenu(paneIndex)) },
+                onChoose = { pane.delivery = it },
+                onStop = { client.perform(StopChat(env.newId(), pane.chatId)) },
+                onSend = {
+                    send(view.primary)
+                    runCatching { focus.requestFocus() }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.field, shape)
+                    .border(MikeDimens.border, outline, shape)
+                    .padding(MikeDimens.space8),
+            ) {
+                val formats = remember(env.zone) { Formats(env.zone) }
+                StagedFiles(chat.staged, formats, paneIndex, onRemove = { client.perform(UnstageFile(env.newId(), pane.chatId, it)) })
+                val message = refusal?.message
+                ComposerField(
+                    value = pane.composer,
+                    onValueChange = ::edit,
+                    placeholder = if (view.switch) strings.composer.placeholderRunning else strings.composer.placeholder,
+                    paneIndex = paneIndex,
+                    focus = focus,
+                    source = source,
+                    error = message,
+                    onKey = ::onKey,
+                    modifier = Modifier
+                        .onFocusChanged {
+                            // Ctrl is forgotten when the field loses the focus it had (not on the first call, so a picture keeps it).
+                            if (!it.isFocused && pane.focusIn == PaneFocus.COMPOSER) pane.ctrlHeld = false
+                            pane.noteFocus(PaneFocus.COMPOSER, it.isFocused)
+                        }
+                        // Ctrl held or let go: the note says what Ctrl+Enter does instead while it is held.
+                        .onPreviewKeyEvent {
+                            pane.ctrlHeld = it.isCtrlPressed && it.type == KeyEventType.KeyDown
+                            false
                         },
+                )
+                if (message != null) {
+                    Text(
+                        Bidi.ltr(message), style = MikeType.caption, color = colors.failed,
+                        modifier = Modifier
+                            .testTag(ComposerTags.refusal(paneIndex))
+                            .semantics { liveRegion = LiveRegionMode.Polite }
+                            .padding(top = MikeDimens.space4),
                     )
                 }
             }
@@ -381,7 +381,7 @@ fun Composer(node: NodeState, chat: ChatState, pane: PaneModel, paneIndex: Int, 
     }
 }
 
-/** The row under the field (mockup `.cbar`): `+`, the switch and its note, why sending is off, the hint, Stop, the primary button. */
+/** Keep the field between the attach and send buttons, even as the draft grows. */
 @Composable
 private fun ComposerBar(
     chat: ChatState,
@@ -394,6 +394,8 @@ private fun ComposerBar(
     onChoose: (Delivery) -> Unit,
     onStop: () -> Unit,
     onSend: () -> Unit,
+    modifier: Modifier,
+    editor: @Composable () -> Unit,
 ) {
     val strings = LocalStrings.current
     val colors = LocalMikeColors.current
@@ -403,66 +405,74 @@ private fun ComposerBar(
     val note = deliveryNote(view, strings.core, strings.composer)
     val blocked = composer.blocked
     val blockedText = blocked?.let { blockedText(it, strings.composer) }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(top = MikeDimens.space8)
-            .overhangStart(MikeDimens.space4 + MikeDimens.space2),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8),
-    ) {
-        IconButton(
-            MikeIcons.add, strings.composer.addFilesOrText, onClick = onAdd,
-            modifier = Modifier.overlayAnchor(ComposerTags.attach(paneIndex)),
-        )
-        if (view.switch) DeliverySwitch(view, chat.queued.size, note, paneIndex, onChoose)
-        val other = view.other
-        if (other != null && hasText && ctrlHeld && blocked == null) {
-            // While Ctrl is held the note says what Ctrl+Enter does instead (DESIGN §5.2); in a
-            // narrow composer it is shortened with `…`, never hidden.
-            Row(
-                Modifier.weight(1f).testTag(ComposerTags.hint(paneIndex)),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(MikeDimens.space4),
-            ) {
-                KeyCap(if (ctrlSends) OTHER_WITH_CTRL_SENDING else keys.chord(Command.SEND_OTHER).label)
-                Text(
-                    if (other == Delivery.QUEUE) strings.composer.queueInstead else strings.composer.steerInstead,
-                    style = MikeType.caption, color = colors.text3, maxLines = 1, overflow = TextOverflow.Ellipsis,
+    Column(modifier) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8),
+        ) {
+            IconButton(
+                MikeIcons.add, strings.composer.addFilesOrText, onClick = onAdd,
+                modifier = Modifier.overlayAnchor(ComposerTags.attach(paneIndex)),
+            )
+            Column(Modifier.weight(1f).padding(vertical = MikeDimens.gapIconText)) { editor() }
+            val stopping = view.forced == DeliveryForce.STOPPING
+            if (composer.canStop || stopping) {
+                StopButton(
+                    label = strings.core.stop, key = keys.chord(Command.STOP_CHAT).label,
+                    enabled = composer.canStop, reason = strings.core.stopping.takeIf { !composer.canStop },
+                    paneIndex = paneIndex, onClick = onStop,
                 )
             }
-        } else if (note != null) {
-            Text(
-                note, style = MikeType.caption, color = colors.text3, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).testTag(ComposerTags.note(paneIndex)),
-            )
-        } else {
-            Spacer(Modifier.weight(1f))
-        }
-        if (blockedText != null) {
-            Text(
-                blockedText, style = MikeType.caption, color = if (blocked.urgent) colors.needs else colors.text3,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false).testTag(ComposerTags.blocked(paneIndex)),
+            SendButton(
+                label = sendLabel(view.primary, composer.answersRequest, strings.core, strings.composer),
+                icon = sendIcon(view.primary, composer.answersRequest),
+                key = sendKey(keys, ctrlSends),
+                enabled = composer.canSubmit && hasText,
+                reason = blockedText,
+                paneIndex = paneIndex,
+                onClick = onSend,
             )
         }
-        val stopping = view.forced == DeliveryForce.STOPPING
-        if (composer.canStop || stopping) {
-            StopButton(
-                label = strings.core.stop, key = keys.chord(Command.STOP_CHAT).label,
-                enabled = composer.canStop, reason = strings.core.stopping.takeIf { !composer.canStop },
-                paneIndex = paneIndex, onClick = onStop,
-            )
+        if (view.switch || note != null || blockedText != null) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = MikeDimens.space8, end = MikeDimens.space8, top = MikeDimens.space4),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8),
+            ) {
+                if (view.switch) DeliverySwitch(view, chat.queued.size, note, paneIndex, onChoose)
+                val other = view.other
+                if (other != null && hasText && ctrlHeld && blocked == null) {
+                    // While Ctrl is held the note says what Ctrl+Enter does instead (DESIGN §5.2); in a
+                    // narrow composer it is shortened with `…`, never hidden.
+                    Row(
+                        Modifier.weight(1f).testTag(ComposerTags.hint(paneIndex)),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(MikeDimens.space4),
+                    ) {
+                        KeyCap(if (ctrlSends) OTHER_WITH_CTRL_SENDING else keys.chord(Command.SEND_OTHER).label)
+                        Text(
+                            if (other == Delivery.QUEUE) strings.composer.queueInstead else strings.composer.steerInstead,
+                            style = MikeType.caption, color = colors.text3, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                } else if (note != null) {
+                    Text(
+                        note, style = MikeType.caption, color = colors.text3, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).testTag(ComposerTags.note(paneIndex)),
+                    )
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+                if (blockedText != null) {
+                    Text(
+                        blockedText, style = MikeType.caption, color = if (blocked.urgent) colors.needs else colors.text3,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false).testTag(ComposerTags.blocked(paneIndex)),
+                    )
+                }
+            }
         }
-        SendButton(
-            label = sendLabel(view.primary, composer.answersRequest, strings.core, strings.composer),
-            icon = sendIcon(view.primary, composer.answersRequest),
-            key = sendKey(keys, ctrlSends),
-            enabled = composer.canSubmit && hasText,
-            reason = blockedText,
-            paneIndex = paneIndex,
-            onClick = onSend,
-        )
     }
 }
 
@@ -509,12 +519,3 @@ private const val DROP_VEIL = 0.85f
 
 /** The hint's key with "send with Ctrl+Enter" on: the other choice moves to Ctrl+Shift+Enter. */
 private const val OTHER_WITH_CTRL_SENDING = "Ctrl Shift Enter"
-
-/** This node reaches [by] past its start edge (mockup `.cbar`, `margin-inline-start: -6px`), in either direction. */
-private fun Modifier.overhangStart(by: Dp): Modifier = layout { measurable, constraints ->
-    val extra = by.roundToPx()
-    val wider = if (constraints.hasBoundedWidth) constraints.copy(maxWidth = constraints.maxWidth + extra, minWidth = constraints.minWidth + extra) else constraints
-    val placeable = measurable.measure(wider)
-    val width = (placeable.width - extra).coerceAtLeast(0)
-    layout(width, placeable.height) { placeable.placeRelative(-extra, 0) }
-}

@@ -58,7 +58,6 @@ import dev.androidagent.desktop.pane.PaneTags
 import dev.androidagent.desktop.testing.AppTest
 import dev.androidagent.desktop.testing.appTest
 import dev.androidagent.desktop.testing.uiTest
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.MikeMotion
@@ -175,7 +174,7 @@ class StopRulesTest {
         }
         // The tray model offers Stop all… (the design's tray item): it opens the confirmation, and only its button sends StopAll.
         appTest(busy) {
-            val words = MikeStrings.of(Language.ENGLISH)
+            val words = MikeStrings.English
             val item = TrayModel(node.state.value, words, SampleNodes.NOW, ui.prefs.notifications).items
                 .filterIsInstance<TrayItem.Action>().single { it.action == TrayAction.STOP_ALL }
             TrayActions(ui, { SampleNodes.NOW }, showWindow = {}, quit = {}).run(item, node.state.value)
@@ -210,27 +209,25 @@ class StopRulesTest {
     // ---- 26: the words ----
 
     @Test
-    fun `no text reachable in any gallery case holds a forbidden word, in English or Hebrew`() {
+    fun `no text reachable in any gallery case holds a forbidden word`() {
         val found = mutableListOf<String>()
         var cases = 0
         var sawOwn = false
         for (case in Gallery.all) {
-            for (language in Language.entries) {
-                val shot = case.shot(if (language.rtl) ThemeMode.LIGHT else ThemeMode.DARK, language, wide = true)
-                uiTest(shot.widthPx, shot.heightPx) {
-                    setContent {
-                        MikeTheme(shot.mode, shot.language, reducedMotion = true) {
-                            Box(Modifier.fillMaxSize().background(LocalMikeColors.current.canvas)) { case.content(shot) }
-                        }
-                    }
-                    val roots = compose.onAllNodes(SemanticsMatcher("root") { it.parent == null }, useUnmergedTree = true).fetchSemanticsNodes()
-                    for (text in roots.flatMap { it.allTexts() }) {
-                        if ("Steps that already ran are not undone." in text) sawOwn = true
-                        for (word in forbidden(text)) found += "${case.id} ${if (language.rtl) "he" else "en"}: $word in \"${text.take(80)}\""
+            val shot = case.shot(ThemeMode.DARK, wide = true)
+            uiTest(shot.widthPx, shot.heightPx) {
+                setContent {
+                    MikeTheme(shot.mode, reducedMotion = true) {
+                        Box(Modifier.fillMaxSize().background(LocalMikeColors.current.canvas)) { case.content(shot) }
                     }
                 }
-                cases++
+                val roots = compose.onAllNodes(SemanticsMatcher("root") { it.parent == null }, useUnmergedTree = true).fetchSemanticsNodes()
+                for (text in roots.flatMap { it.allTexts() }) {
+                    if ("Steps that already ran are not undone." in text) sawOwn = true
+                    for (word in forbidden(text)) found += "${case.id}: $word in \"${text.take(80)}\""
+                }
             }
+            cases++
         }
         assertTrue("walked $cases pictures", cases > 100)
         assertTrue("the walk reads real text: the design's own sentence is among it", sawOwn)

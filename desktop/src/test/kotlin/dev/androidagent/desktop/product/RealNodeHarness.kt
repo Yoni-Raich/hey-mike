@@ -53,7 +53,6 @@ import dev.androidagent.desktop.testing.TEST_NOW
 import dev.androidagent.desktop.testing.UiTest
 import dev.androidagent.desktop.testing.testEnvironment
 import dev.androidagent.desktop.testing.uiTest
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.node.AppUpdate
 import dev.androidagent.node.CONTRACT_VERSION
 import dev.androidagent.node.ChatState
@@ -116,9 +115,9 @@ import kotlinx.serialization.json.JsonObject
  *
  * Every test ends with [RealNodeTest.violations] of the node's state empty.
  */
-fun realNodeTest(signedIn: Boolean = true, language: Language = Language.ENGLISH, block: RealNodeTest.() -> Unit) =
+fun realNodeTest(signedIn: Boolean = true, block: RealNodeTest.() -> Unit) =
     uiTest(1440, 900, 1f) {
-        val harness = RealNodeHarness(this, signedIn, language)
+        val harness = RealNodeHarness(this, signedIn)
         try {
             harness.start()
             harness.block()
@@ -180,7 +179,7 @@ private class RecordingNode(val inner: LocalMikeNode, private val intents: Mutab
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
-private class RealNodeHarness(private val test: UiTest, signedIn: Boolean, language: Language) : RealNodeTest, UiTest by test {
+private class RealNodeHarness(private val test: UiTest, signedIn: Boolean) : RealNodeTest, UiTest by test {
     private val scheduler = (test.scope.coroutineContext[ContinuationInterceptor] as TestDispatcher).scheduler
     private val work = CoroutineScope(test.scope.coroutineContext + SupervisorJob(test.scope.coroutineContext.job))
     private val clock: () -> Long = { TEST_NOW + scheduler.currentTime }
@@ -193,7 +192,7 @@ private class RealNodeHarness(private val test: UiTest, signedIn: Boolean, langu
     private val secrets = TestSecretBox()
 
     override val platform = FakePlatform()
-    override val env: AppEnvironment = testEnvironment(clock = clock, platform = platform, look = FakeSystemLook(language = language), prefs = prefs)
+    override val env: AppEnvironment = testEnvironment(clock = clock, platform = platform, look = FakeSystemLook(), prefs = prefs)
     override val projects: File = File(root, "פרויקטים שלי").also { it.mkdirs() }
     override val codex = FakeAgentEngine(EngineKind.CODEX, work).also { it.signedIn = signedIn }
     override val claude = FakeAgentEngine(EngineKind.CLAUDE, work).also { it.signedIn = signedIn }

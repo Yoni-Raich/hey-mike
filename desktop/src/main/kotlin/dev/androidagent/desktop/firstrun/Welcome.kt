@@ -38,28 +38,14 @@ import dev.androidagent.desktop.app.AppState
 import dev.androidagent.desktop.components.PrimaryButton
 import dev.androidagent.desktop.components.Select
 import dev.androidagent.desktop.env.AppEnvironment
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeDimens
 import dev.androidagent.desktop.theme.MikeType
 
 /**
- * Each interface language in its own name, as a language menu shows it whatever the window's
- * language is. Not a text to translate, so not a member of the strings.
- */
-internal fun ownName(language: Language): String = when (language) {
-    Language.ENGLISH -> "English"
-    Language.HEBREW -> "עברית"
-}
-
-/** The choices of the language menu, in order: the system's, English, Hebrew. Null is the system's. */
-internal val languageChoices: List<Language?> = listOf(null, Language.ENGLISH, Language.HEBREW)
-
-/**
- * Step 1 (DESIGN §4.5, mockup 11): the orb, `Mike on your computer.`, what Mike is, `Get started`,
- * and `Language: System ▾`. A language picked changes the whole window at once and is kept in
- * the preferences (`UiPrefs.language`, null for the system's).
+ * Step 1 (DESIGN §4.5, mockup 11): the orb, `Mike on your computer.`, what Mike is and `Get started`.
+ * The interface is English; there is no language to pick.
  */
 @Composable
 internal fun Welcome(ui: AppState, env: AppEnvironment) {
@@ -86,23 +72,5 @@ internal fun Welcome(ui: AppState, env: AppEnvironment) {
             { model.step = FirstRunStep.CONSENT },
             Modifier.align(Alignment.CenterHorizontally).testTag(FirstRunTags.getStarted),
         )
-        Row(
-            Modifier.align(Alignment.CenterHorizontally).padding(top = MikeDimens.space16),
-            horizontalArrangement = Arrangement.spacedBy(MikeDimens.gapIconText),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(strings.language, style = MikeType.note, color = colors.text3)
-            val options = languageChoices.map { if (it == null) strings.systemLanguage(ownName(env.look.language)) else ownName(it) }
-            Select(
-                label = strings.language,
-                options = options,
-                selected = languageChoices.indexOf(ui.prefs.language).coerceAtLeast(0),
-                onSelect = { ui.prefs = ui.prefs.copy(language = languageChoices[it]) },
-                open = model.languageMenuOpen,
-                onOpenChange = { model.languageMenuOpen = it },
-                anchorTag = FirstRunTags.language,
-                menuTag = FirstRunTags.languageMenu,
-            )
-        }
     }
 }

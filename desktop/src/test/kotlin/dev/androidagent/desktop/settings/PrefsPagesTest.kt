@@ -40,7 +40,6 @@ import dev.androidagent.desktop.testing.bringIntoView
 import dev.androidagent.desktop.testing.MemoryPrefsStore
 import dev.androidagent.desktop.testing.appTest
 import dev.androidagent.desktop.testing.lastSent
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.node.IntentResult
 import dev.androidagent.node.PermissionLevel
 import dev.androidagent.node.SetDefaultPermission
@@ -77,8 +76,6 @@ class PrefsPagesTest {
         click(SettingsTags.notifyFinished)
         click(SettingsTags.notifyFailed)
         assertEquals(dev.androidagent.desktop.env.NotificationPrefs(needsYou = false, finished = false, failed = false), ui.prefs.notifications)
-        pick(SettingsTags.language, SettingsTags.languageMenu, 1)
-        assertEquals(Language.ENGLISH, ui.prefs.language)
 
         click(SettingsTags.navItem(SettingsTab.CHATS))
         click(ComponentTags.segment(1, SettingsTags.enterDoes))
@@ -96,7 +93,7 @@ class PrefsPagesTest {
     }
 
     @Test
-    fun `language and theme change the open page at once`() = appTest(busy) {
+    fun `the theme changes the open page at once`() = appTest(busy) {
         openSettings(SettingsTab.GENERAL)
         fun corner(): Int {
             val image = compose.onRoot().captureToImage().toAwtImage()
@@ -105,13 +102,6 @@ class PrefsPagesTest {
         assertEquals("dark canvas", 0x000000, corner())
         click(ComponentTags.segment(2, SettingsTags.theme))
         assertEquals("light canvas", 0xFFFFFF, corner())
-
-        pick(SettingsTags.language, SettingsTags.languageMenu, 2)
-        assertEquals(Language.HEBREW, ui.prefs.language)
-        assertTrue(compose.onAllNodesWithText(SettingsStringsHe.general).fetchSemanticsNodes().isNotEmpty())
-        val nav = compose.onNodeWithTag(SettingsTags.nav).fetchSemanticsNode().boundsInRoot
-        val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
-        assertTrue("the page list moved to the right: $nav", nav.left > root.width / 2)
     }
 
     @Test

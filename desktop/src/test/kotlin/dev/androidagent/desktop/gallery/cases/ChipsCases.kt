@@ -106,7 +106,6 @@ object ChipsCases : CaseList {
             listOf(
                 "Under the composer, 8 below its box and 4 in from its edge: `Codex` (the engine's default model) with a chevron, the shield and `Ask first` with a chevron, `Plan`, `/ Skills`; 28 high, radius 14, 8 apart.",
                 "Every chip line-strong outline, 12.5 Medium text-2; no context chip (this chat has no usage yet).",
-                "Hebrew: the row starts at the right; the chevrons stay down; `Codex` stays Latin.",
             ),
             SampleIds.IDLE,
         ),
@@ -118,7 +117,7 @@ object ChipsCases : CaseList {
         case(
             "row-running-switch", listOf("C15"),
             listOf(
-                "Mockup 07-B: a pick waits for the running turn: the model chip reads `→ Claude · Claude standard` (in Hebrew `← Claude · Claude standard`, the arrow toward the end edge).",
+                "Mockup 07-B: a pick waits for the running turn: the model chip reads `→ Claude · Claude standard`.",
                 "The composer above shows the running switch (Steer | Queue · 1).",
             ),
             SampleIds.WORKING,
@@ -170,7 +169,7 @@ object ChipsCases : CaseList {
                 "Mockup 07-A without the run: above the model chip, start edges aligned; radius 12, raised, the dark border line-raised.",
                 "Start column 200: ENGINE header, Codex (a usage ring, `personal · 18% left`, tint and a check at the end), Claude (`claude 1.0.0`), a divider, `Engines and accounts…` in text-3.",
                 "End column 300: MODEL header, `Default` (The engine's own choice, checked), `Codex standard`, `Codex fast`; then the Plan mode row with `Ctrl Shift P`.",
-                "No effort row: the default model has none to show. Hebrew: engines on the right, models on the left, names Latin.",
+                "No effort row: the default model has none to show.",
             ),
             SampleIds.IDLE, frame = MENU,
         ) { ui.surface = Surface.ModelMenu(0) },
@@ -280,7 +279,6 @@ object ChipsCases : CaseList {
             "chips/window-model-menu", listOf("M02"),
             listOf(
                 "The model menu in place in the window: above the chips of the working chat, over the composer, the pane's messages behind it.",
-                "In Hebrew it opens from the chip's right edge and the columns swap sides.",
             ),
             arrange = {
                 ui.openChat(SampleIds.WORKING)

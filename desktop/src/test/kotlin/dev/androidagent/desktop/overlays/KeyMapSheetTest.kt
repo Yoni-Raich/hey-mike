@@ -31,13 +31,10 @@ import dev.androidagent.desktop.app.SettingsSection
 import dev.androidagent.desktop.app.Surface
 import dev.androidagent.desktop.components.isFocused
 import dev.androidagent.desktop.testing.appTest
-import dev.androidagent.desktop.text.Language
-import dev.androidagent.desktop.text.LatinNames
 import dev.androidagent.node.testkit.SampleNodes
 import kotlinx.coroutines.CoroutineScope
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -74,17 +71,16 @@ class KeyMapSheetTest {
     }
 
     @Test
-    fun `the filter matches the command's name in the UI language`() = appTest(busy, language = Language.HEBREW) {
+    fun `the filter matches the command's name`() = appTest(busy) {
         ui.open(Surface.KeyMapSheet)
         advance(0)
-        node(OverlaysTags.keyMapFilter).performTextInput("הגדרות")
+        node(OverlaysTags.keyMapFilter).performTextInput("Settings")
         advance(0)
         assertTrue(has(OverlaysTags.keyMapRow(Command.SETTINGS.name)))
         assertFalse(has(OverlaysTags.keyMapRow(Command.PALETTE.name)))
-        assertEquals(keyRowsMatching("Settings", OverlaysStringsHe, ui.keyMap), emptyList<KeyRow>())
         assertTrue(keyRowsMatching("Settings", OverlaysStringsEn, ui.keyMap).any { Command.SETTINGS in it.commands })
         // Keys are found by what they show too.
-        assertTrue(keyRowsMatching("F1", OverlaysStringsHe, ui.keyMap).any { Command.KEY_MAP in it.commands })
+        assertTrue(keyRowsMatching("F1", OverlaysStringsEn, ui.keyMap).any { Command.KEY_MAP in it.commands })
         keyMapView(ui).filter = androidx.compose.ui.text.input.TextFieldValue("zzz")
         advance(0)
         assertTrue(has(OverlaysTags.keyMapEmpty))
@@ -109,14 +105,9 @@ class KeyMapSheetTest {
     }
 
     @Test
-    fun `every command has a name in both languages`() {
-        val latin = Regex(LatinNames.all.sortedByDescending { it.length }.joinToString("|") { Regex.escape(it) })
+    fun `every command has a name`() {
         for (command in Command.entries) {
-            val en = OverlaysStringsEn.commandName(command)
-            val he = OverlaysStringsHe.commandName(command)
-            assertTrue(command.name, en.isNotBlank() && he.isNotBlank())
-            assertNotEquals(command.name, en, he)
-            assertTrue("$command: '$he'", latin.replace(he, "").none { it in 'A'..'Z' || it in 'a'..'z' })
+            assertTrue(command.name, OverlaysStringsEn.commandName(command).isNotBlank())
         }
     }
 }

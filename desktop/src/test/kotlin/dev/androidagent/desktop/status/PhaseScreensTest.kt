@@ -28,7 +28,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.style.ResolvedTextDirection
 import dev.androidagent.desktop.testing.appTest
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.node.NodePhase
 import dev.androidagent.node.testkit.SampleNodes
 import org.junit.Assert.assertEquals
@@ -52,11 +51,11 @@ class PhaseScreensTest {
     }
 
     @Test
-    fun `FAILED shows the problem text left-to-right and Copy details copies it`() = appTest({ SampleNodes.failed() }, language = Language.HEBREW) {
+    fun `FAILED shows the problem text left-to-right and Copy details copies it`() = appTest({ SampleNodes.failed() }) {
         val problem = node.state.value.problem!!
-        assertTrue(compose.onAllNodes(hasText("לא ניתן היה להפעיל את Mike")).fetchSemanticsNodes().isNotEmpty())
+        assertTrue(compose.onAllNodes(hasText("Mike could not start")).fetchSemanticsNodes().isNotEmpty())
         assertEquals(problem, textOf(StatusTags.phaseProblem))
-        assertEquals("the node's English stays left to right in a Hebrew window", ResolvedTextDirection.Ltr, paragraphDirection(StatusTags.phaseProblem))
+        assertEquals("the node's English stays left to right", ResolvedTextDirection.Ltr, paragraphDirection(StatusTags.phaseProblem))
         compose.onNodeWithTag(StatusTags.phaseCopy).performClick()
         advance(0)
         assertEquals(listOf(problem), platform.copied)

@@ -129,8 +129,8 @@ internal fun engineDetail(state: EngineState?, availability: EngineAvailability,
         val account = (state?.signIn as? SignIn.SignedIn)?.label
         val left = state?.usage?.firstOrNull { it.usedPercent != null }?.usedPercent?.let { strings.percentLeft(formats.percent((100.0 - it).coerceIn(0.0, 100.0) / 100.0)) }
         when (state?.kind) {
-            Engine.CLAUDE -> state.runtime.version?.let { Bidi.ltr("claude $it", formats.language) } ?: account?.let { Bidi.auto(it, formats.language) }
-            else -> listOfNotNull(account?.let { Bidi.auto(it, formats.language) }, left).joinToString(" · ").ifEmpty { null }
+            Engine.CLAUDE -> state.runtime.version?.let { Bidi.ltr("claude $it") } ?: account?.let { Bidi.auto(it) }
+            else -> listOfNotNull(account?.let { Bidi.auto(it) }, left).joinToString(" · ").ifEmpty { null }
         }
     }
     EngineAvailability.SIGNED_OUT -> strings.signedOut
@@ -171,7 +171,7 @@ internal fun ModelMenu(
     val all = LocalStrings.current
     val strings = all.chips
     val colors = LocalMikeColors.current
-    val formats = remember(all.language, env.zone) { Formats(all.language, env.zone) }
+    val formats = remember(env.zone) { Formats(env.zone) }
     val model = remember(pane) { chipsModel(pane) }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     // The engine shown resets when the menu closes, so the next opening follows the chat again.

@@ -90,7 +90,7 @@ object StatusCases : CaseList {
             listOf(
                 "Mockup 04-A: under the list, the update pill (32 high, radius 10, accent text on done-bg, download icon): Update 2.5.0 available.",
                 "A line, then the account button: a 16 ring in accent filled to 18 % (the tightest window), Codex · personal 13/18 Medium, and 5 h · 18% left · week 58% in text-3.",
-                "The Settings gear at the end edge. Narrow: the drawer is open so the footer shows. Hebrew: mirrored, the ring at the start (right), the version 2.5.0 reads whole.",
+                "The Settings gear at the end edge. Narrow: the drawer is open so the footer shows.",
             ),
             arrange = { ui.drawerOpen = true },
         ),
@@ -120,7 +120,7 @@ object StatusCases : CaseList {
             listOf(
                 "One footer per update phase: Update 2.5.0 available (download icon); Downloading update · 40% with a small bar at the end, not a button;",
                 "Update 2.5.0 ready · Restart (restart icon); Update failed in failed red on failed-bg with the warning icon.",
-                "IDLE, CHECKING and UNKNOWN draw no pill (not shown). The version reads whole and left to right in Hebrew.",
+                "IDLE, CHECKING and UNKNOWN draw no pill (not shown). The version reads whole and left to right.",
             ),
             frame = footerFrame(4, 90),
             content = {
@@ -162,7 +162,6 @@ object StatusCases : CaseList {
             listOf(
                 "Ruling 12: no list, one centred state: the orb in working blue (64), Starting Mike… (title 16/24),",
                 "a card listing each offered engine: Codex · Preparing · 40% in blue with a bar; Claude · Ready in done teal.",
-                "Hebrew: הפעלת Mike…, mirrored, the percent whole.",
             ),
             node = SampleNodes::starting,
         ),
@@ -182,7 +181,7 @@ object StatusCases : CaseList {
         appCase(
             "status/no-chat", listOf("W10"),
             listOf(
-                "Mockup 14 No chat open: the orb at rest (64), Pick a chat or start a new one, then N chats need you. in needs amber (a link to the oldest),",
+                "Mockup 14 No chat open: the phone orb at rest (160), What can I help with?, then N chats need you. in needs amber (a link to the oldest),",
                 "then New chat (primary, Ctrl N) and Open folder (outlined, Ctrl O). Narrow: the list is a drawer, the screen fills the window.",
             ),
         ),
@@ -212,7 +211,7 @@ object StatusCases : CaseList {
         appCase(
             "status/notice-runtime-error", listOf("O02"),
             listOf(
-                "DESIGN §8 Runtime check failed: a card: warning icon in failed red, Codex cannot run on this computer, then the node's message left to right and left-aligned even in Hebrew,",
+                "DESIGN §8 Runtime check failed: a card: warning icon in failed red, Codex cannot run on this computer, then the node's message left to right and left-aligned,",
                 "then Download again (primary, download icon).",
             ),
             node = busyWith { it.copy(runtime = RuntimeView(stage = RuntimeStage.ERROR, message = CHECKSUM)) },

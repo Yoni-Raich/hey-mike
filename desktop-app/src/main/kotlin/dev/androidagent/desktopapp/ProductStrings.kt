@@ -22,13 +22,11 @@
 package dev.androidagent.desktopapp
 
 import dev.androidagent.desktop.text.Bidi
-import dev.androidagent.desktop.text.Language
 
 /**
  * Every text the product draws outside `:desktop`'s screens (ruling 20): the tray menu, the crash and start
- * dialogs, the second-start message. English and Hebrew; Hebrew follows plan 2D's glossary (action nouns, no
- * gendered address) and is a draft until the user reads it. Texts with a value in them are functions; a [reason]
- * is wrapped with [Bidi.ltr] so a path reads left to right in either language.
+ * dialogs, the second-start message. English only, like the rest of the interface. Texts with a value in them are
+ * functions; a [reason] is wrapped with [Bidi.ltr] so a path reads left to right, Hebrew folder names included.
  */
 interface ProductStrings {
     val trayOpen: String
@@ -47,13 +45,6 @@ interface ProductStrings {
     fun rootProblem(reason: String): String
     val noAnswer: String
 
-    companion object {
-        fun of(language: Language): ProductStrings = when (language) {
-            Language.ENGLISH -> En
-            Language.HEBREW -> He
-        }
-    }
-
     object En : ProductStrings {
         override val trayOpen = "Open Mike"
         override val trayNeedsYou = "Needs you"
@@ -69,26 +60,7 @@ interface ProductStrings {
         override val openLogFolder = "Open log folder"
         override val close = "Close"
         override val cannotStartTitle = "Mike could not start"
-        override fun rootProblem(reason: String) = "Mike could not use its folder. ${Bidi.ltr(reason, Language.ENGLISH)}"
+        override fun rootProblem(reason: String) = "Mike could not use its folder. ${Bidi.ltr(reason)}"
         override val noAnswer = "Mike is already running, but it did not answer. Try again in a moment."
-    }
-
-    object He : ProductStrings {
-        override val trayOpen = "פתיחת Mike"
-        override val trayNeedsYou = "צריך אותך"
-        override fun trayWorking(n: Int) = "עובד · $n"
-        override val trayStopAll = "עצירת הכול…"
-        override val trayPause = "השהיית ההתראות לשעה"
-        override val trayResume = "חידוש ההתראות"
-        override val traySettings = "הגדרות"
-        override val trayQuit = "יציאה מ-Mike"
-        override val crashTitle = "Mike נעצר"
-        override val crashBody = "Mike נעצר בגלל שגיאה. צ'אטים שעבדו נעצרו; צעדים שכבר רצו נשארים כפי שהם. " +
-            "הפרטים ביומן."
-        override val openLogFolder = "פתיחת תיקיית היומן"
-        override val close = "סגירה"
-        override val cannotStartTitle = "Mike לא הצליח להתחיל"
-        override fun rootProblem(reason: String) = "Mike לא הצליח להשתמש בתיקייה שלו. ${Bidi.ltr(reason, Language.HEBREW)}"
-        override val noAnswer = "Mike כבר פועל, אבל לא ענה. כדאי לנסות שוב בעוד רגע."
     }
 }

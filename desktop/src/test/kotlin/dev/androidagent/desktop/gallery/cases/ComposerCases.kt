@@ -92,8 +92,8 @@ object ComposerCases : CaseList {
         part(
             "idle-empty", listOf("C01"),
             listOf(
-                "The box: field fill, 1 dp line-strong border, radius 20, padding 12/10/8/16; the column is at most 696 and centred.",
-                "Placeholder `Message, or type / for skills and commands` in text-3, at the start edge (the right in Hebrew).",
+                "The box: field fill, 1 dp line-strong border, radius 26, padding 8; the column is at most 696 and centred.",
+                "Placeholder `Message, or type / for skills` in text-3, at the start edge.",
                 "The bar: `+` at the start, the round Send button (arrow up) at the end, off (disabled-fill) while the field is empty.",
                 "The chips row (task B8's box) sits 8 under the box.",
             ),
@@ -106,7 +106,7 @@ object ComposerCases : CaseList {
         ) { text(ENGLISH) },
         part(
             "idle-hebrew", listOf("C01"),
-            listOf("Hebrew text reads right to left and aligns right in both windows; the dot ends the sentence on the left."),
+            listOf("Hebrew text reads right to left and aligns right; the dot ends the sentence on the left."),
             SampleIds.IDLE,
         ) { text(HEBREW) },
         part(
@@ -144,7 +144,7 @@ object ComposerCases : CaseList {
         },
         part(
             "running-queue", listOf("C02"),
-            listOf("Queue chosen: Queue · 1 in primary, the note `Runs after this turn`; the primary button shows the list-plus icon (mirrored in Hebrew)."),
+            listOf("Queue chosen: Queue · 1 in primary, the note `Runs after this turn`; the primary button shows the list-plus icon."),
             SampleIds.WORKING,
         ) {
             text(ENGLISH)
@@ -239,7 +239,7 @@ object ComposerCases : CaseList {
             "staged", listOf("C16"),
             listOf(
                 "Three chips wrap on two lines when narrow: icon 16, name (a long one shortened in the middle with …), size in text-3, ✕.",
-                "The Hebrew file name reads right to left inside its chip; sizes read `48 KB`, `1.2 MB` (Hebrew units in Hebrew).",
+                "The Hebrew file name reads right to left inside its chip; sizes read `48 KB`, `1.2 MB`.",
             ),
             SampleIds.IDLE, height = 280.dp,
         ) {
@@ -266,7 +266,6 @@ object ComposerCases : CaseList {
             "refusal", listOf("C17"),
             listOf(
                 "A refused send: the text is back in the field, and the node's message `The chat is busy. Try again in a moment.` under it in failed 12/16.",
-                "The message is English and left to right also in the Hebrew window.",
             ),
             SampleIds.IDLE, height = 220.dp,
         ) {
@@ -292,7 +291,6 @@ object ComposerCases : CaseList {
             "composer/window-running", listOf("C02"),
             listOf(
                 "The composer in place: under the dock, the column lined up with the messages' 760 column (696 inside).",
-                "In Hebrew the bar is mirrored: `+` on the right, Steer and Stop on the left; the field's Hebrew title chat reads right to left.",
             ),
             arrange = { ui.openChat(SampleIds.WORKING) },
         ),

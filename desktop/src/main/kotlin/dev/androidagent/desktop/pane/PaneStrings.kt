@@ -18,15 +18,14 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-
 package dev.androidagent.desktop.pane
 
 import dev.androidagent.desktop.text.Bidi
 
 /**
  * The texts of the pane header and the pane states (task B4), read through `LocalStrings.current.pane`. A member is
- * added to the interface and to both objects at once; `StringsTest` checks them. A text with a
- * number in it is a function. Product names in Latin letters are listed in `text/LatinNames.kt`.
+ * added to the interface and to the English object at once; `StringsTest` checks them. A text with a
+ * number in it is a function.
  *
  * A function that takes a value from the node (a path, a title, a time) takes it already wrapped
  * by the caller in `Bidi.ltr` or `Bidi.auto`: these texts never wrap a value. The shared words
@@ -164,55 +163,4 @@ object PaneStringsEn : PaneStrings {
     override val previousMatch = "Previous match"
     override val nextMatch = "Next match"
     override val closeFind = "Close find"
-}
-
-object PaneStringsHe : PaneStrings {
-    override val unknownEngine = "מנוע לא ידוע"
-    override val effortLow = "נמוך"
-    override val effortMedium = "בינוני"
-    override val effortHigh = "גבוה"
-    override val effortExtraHigh = "גבוה במיוחד"
-    override fun folder(path: String) = "תיקייה $path"
-    override val titleHint = "כותרת הצ'אט. לחיצה כפולה או ${Bidi.ltr("F2", true)} לשינוי השם."
-    override val renameField = "כותרת הצ'אט"
-
-    override fun working(elapsed: String) = "עובד · $elapsed"
-    override val inProgress = "בתהליך"
-    override val showActivity = "הצגת הפעילות"
-
-    override val stopTooltip = "עצירת הצ'אט הזה. מה שכבר רץ נשאר כפי שהוא."
-    override val pressEscAgain = "לחיצה נוספת על ${Bidi.ltr("Esc", true)} עוצרת"
-
-    override val sideArea = "אזור הצד"
-    override val openBeside = "פתיחת צ'אט נוסף לצד הזה"
-    override val threePanesOpen = "שלוש חלוניות פתוחות"
-    override val moreActions = "פעולות נוספות"
-
-    override val unpin = "הסרת ההצמדה"
-    override val find = "חיפוש בצ'אט"
-    override val compact = "דחיסה"
-    override val deleteWhileWorking = "קודם צריך לעצור את הצ'אט"
-    override val folderIsGone = "התיקייה כבר לא קיימת"
-
-    override val loading = "טוען את הצ'אט"
-    override val gone = "הצ'אט הזה כבר לא קיים."
-    override fun compacting(elapsed: String) = "דוחס את השיחה · $elapsed"
-    override fun folderGone(path: String) = "התיקייה $path כבר לא קיימת."
-    override val cannotWorkHere = "אין ל-Mike אפשרות לעבוד בצ'אט הזה."
-    override val chooseNewFolder = "בחירת תיקייה חדשה"
-    override fun helperOf(title: String) = "עוזר של $title"
-    override val openParent = "פתיחה"
-    override fun helpers(n: Int) = when (n) { 1 -> "עוזר אחד"; 2 -> "שני עוזרים"; else -> "$n עוזרים" }
-    override val helperQueued = "בתור"
-    override val helperRunning = "רץ"
-    override val helperWaiting = "ממתין לך"
-    override val helperUnknown = "לא ידוע"
-    override fun stopHelper(title: String) = "עצירה של $title"
-
-    override val findField = "חיפוש בצ'אט"
-    override fun matchOf(current: Int, total: Int) = "$current מתוך $total"
-    override val noResults = "אין תוצאות"
-    override val previousMatch = "התוצאה הקודמת"
-    override val nextMatch = "התוצאה הבאה"
-    override val closeFind = "סגירת החיפוש"
 }

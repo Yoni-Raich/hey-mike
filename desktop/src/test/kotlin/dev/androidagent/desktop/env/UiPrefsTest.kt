@@ -20,7 +20,6 @@
 
 package dev.androidagent.desktop.env
 
-import dev.androidagent.desktop.text.Language
 import java.io.File
 import java.io.IOException
 import org.junit.Assert.assertEquals
@@ -45,11 +44,10 @@ class UiPrefsTest {
     }
 
     @Test
-    fun `a file with an unknown key and a missing key loads`() {
+    fun `a file with an unknown key, a missing key and the old language key loads`() {
         val file = file()
         file.writeText("""{"language":"HEBREW","listWidth":300,"fromANewerVersion":{"a":[1,2]},"theme":"PURPLE"}""")
         val prefs = FileUiPrefsStore(file).load()
-        assertEquals(Language.HEBREW, prefs.language)
         assertEquals(300, prefs.listWidth)
         assertEquals("an unknown value is the default", UiPrefs().theme, prefs.theme)
         assertEquals(UiPrefs().sideWidth, prefs.sideWidth)
@@ -77,7 +75,7 @@ class UiPrefsTest {
     fun `save then load is equal`() {
         val file = file()
         val prefs = UiPrefs(
-            language = Language.HEBREW, theme = ThemeChoice.LIGHT, zoom = 1.25f, messageTextSize = 17,
+            theme = ThemeChoice.LIGHT, zoom = 1.25f, messageTextSize = 17,
             enterSteers = false, sendWithCtrlEnter = true, showWork = ShowWork.SUMMARY, closeToTray = false,
             notifications = NotificationPrefs(needsYou = true, finished = false, failed = true),
             groupByProject = true, showHelpers = true, listWidth = 320, sideWidth = 400, sideOpen = false,

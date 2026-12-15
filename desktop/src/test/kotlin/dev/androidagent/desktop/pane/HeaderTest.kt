@@ -35,7 +35,6 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.ResolvedTextDirection
 import dev.androidagent.desktop.text.CoreStringsEn
 import dev.androidagent.desktop.text.Formats
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.node.ChatFolder
 import dev.androidagent.node.Engine
 import dev.androidagent.node.HelperView
@@ -67,7 +66,7 @@ class HeaderTest {
         return results.single()
     }
 
-    private fun folderChat(language: Language) = paneTest(language = language, widthPx = 640) {
+    private fun folderChat() = paneTest(widthPx = 640) {
         node.setChat(SampleIds.WORKING) { it.copy(summary = it.summary!!.copy(folder = ChatFolder(longPath, "recipe-box"))) }
         ui.openChat(SampleIds.WORKING)
         advance(0)
@@ -79,7 +78,7 @@ class HeaderTest {
         assertTrue("shortened in the middle: $shown", "…" in shown && shown.length < longPath.length)
         assertTrue("keeps the drive: $shown", shown.startsWith("C:\\Users"))
         assertTrue("keeps the folder's name: $shown", shown.endsWith("recipe-box"))
-        // Drawn left to right: the drive stands left of the folder's name, in either window.
+        // Drawn left to right: the drive stands left of the folder's name.
         val layout = pathLayout()
         val first = drawn.indexOf('C')
         val last = drawn.lastIndexOf('x')
@@ -88,10 +87,7 @@ class HeaderTest {
     }
 
     @Test
-    fun `a folder chat shows its path left-to-right and shortened in the middle, also in a Hebrew window`() {
-        folderChat(Language.ENGLISH)
-        folderChat(Language.HEBREW)
-    }
+    fun `a folder chat shows its path left-to-right and shortened in the middle`() = folderChat()
 
     @Test
     fun `a general chat says General chat`() = paneTest {
@@ -151,7 +147,7 @@ class HeaderTest {
         ui.openChat(SampleIds.WORKING)
         advance(0)
         compose.onNodeWithTag(PaneTags.pill(0)).assertTextEquals("In progress")
-        val pill = runPill(RunView(stage = RunStage.UNKNOWN, startedAt = 0), SampleNodes.NOW, CoreStringsEn, PaneStringsEn, Formats(Language.ENGLISH, ZoneId.of("UTC")))
+        val pill = runPill(RunView(stage = RunStage.UNKNOWN, startedAt = 0), SampleNodes.NOW, CoreStringsEn, PaneStringsEn, Formats(ZoneId.of("UTC")))
         assertNotNull(pill)
         assertEquals(PillTone.NEUTRAL, pill!!.tone)
     }
@@ -164,7 +160,7 @@ class HeaderTest {
         assertEquals("ultra", effortName("ultra", s))
         assertEquals("Unknown", helperStatusText("hibernating", CoreStringsEn, s))
         assertFalse(PaneActions.helperStoppable(HelperView("h", "c", "t", "task", status = "hibernating")))
-        assertNull("an idle stage is not live", runPill(RunView(stage = RunStage.IDLE), 0, CoreStringsEn, s, Formats(Language.ENGLISH, ZoneId.of("UTC"))))
+        assertNull("an idle stage is not live", runPill(RunView(stage = RunStage.IDLE), 0, CoreStringsEn, s, Formats(ZoneId.of("UTC"))))
         // And on the screen: an unknown engine, an unknown effort, an unknown helper status, an unknown stage.
         paneTest {
             node.setChat(SampleIds.HELPERS) {

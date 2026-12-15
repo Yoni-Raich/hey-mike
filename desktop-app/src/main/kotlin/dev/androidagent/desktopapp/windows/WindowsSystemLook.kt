@@ -20,7 +20,6 @@
 package dev.androidagent.desktopapp.windows
 
 import dev.androidagent.desktop.env.SystemLook
-import dev.androidagent.desktop.text.Language
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -31,8 +30,8 @@ import kotlinx.coroutines.launch
 
 /**
  * How Windows is set up to look (facts §7), read at construction and then every [pollMillis] on [scope]: the app
- * theme, the taskbar theme, the text scale and "Animation effects". The display language is read once. A read that
- * throws keeps the last value (at construction: light, scale 1, motion on, a dark taskbar, English).
+ * theme, the taskbar theme, the text scale and "Animation effects". A read that throws keeps the last value (at
+ * construction: light, scale 1, motion on, a dark taskbar).
  *
  * The polls run one after another on [scope], so only that coroutine writes the flows after construction. The reads
  * are short blocking registry calls; give a scope off the UI thread when that matters.
@@ -41,7 +40,6 @@ class WindowsSystemLook(
     private val registry: UserRegistry,
     scope: CoroutineScope,
     private val animationsOn: () -> Boolean = WinApi::clientAreaAnimation,
-    private val uiLanguageId: () -> Int = WinApi::userDefaultUiLanguage,
     private val pollMillis: Long = 2_000,
 ) : SystemLook {
     private val darkFlow = MutableStateFlow(false)
@@ -55,10 +53,6 @@ class WindowsSystemLook(
 
     /** The taskbar is light (SystemUsesLightTheme = 1): the tray icon is drawn dark. */
     val lightTaskbar: StateFlow<Boolean> = lightTaskbarFlow.asStateFlow()
-
-    override val language: Language = keep(Language.ENGLISH) {
-        if (uiLanguageId() and 0x3FF == HEBREW_PRIMARY) Language.HEBREW else Language.ENGLISH
-    }
 
     init {
         refresh()
@@ -98,6 +92,5 @@ class WindowsSystemLook(
     private companion object {
         const val THEMES = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"
         const val ACCESSIBILITY = "Software\\Microsoft\\Accessibility"
-        const val HEBREW_PRIMARY = 0x0D
     }
 }

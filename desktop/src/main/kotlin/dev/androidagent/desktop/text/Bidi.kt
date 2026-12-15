@@ -34,8 +34,8 @@ import dev.androidagent.uilogic.withoutDirectionMarks
  *
  * No isolate mark (U+2066..U+2069) is ever written: Compose 1.8.2 throws on a click or a selection
  * in text that holds one. A run is an embedding closed with the mark of its line (`:text-rules`,
- * `embedLtr`): `[rtl]` says whether the line it sits in reads right to left, which is the
- * interface language for a sentence of the strings and for a label (`language.rtl`). Shorten
+ * `embedLtr`): `[rtl]` says whether the line it sits in reads right to left, which is
+ * false in the interface (it is always left to right) and true only for a line of chat text that reads right to left. Shorten
  * first ([middle]), then wrap. What is copied goes through [clean].
  */
 object Bidi {
@@ -45,16 +45,10 @@ object Bidi {
     const val LEAD: Int = EMBED_LEAD
 
     /** Left to right whatever surrounds it, in a line that reads right to left when [rtl]: code, paths, commands, keys, text from the node. */
-    fun ltr(text: String, rtl: Boolean): String = embedLtr(text, rtl)
-
-    /** [ltr] in a line of the interface [language]. */
-    fun ltr(text: String, language: Language): String = embedLtr(text, language.rtl)
+    fun ltr(text: String, rtl: Boolean = false): String = embedLtr(text, rtl)
 
     /** The direction of its own first strong letter, in a line that reads right to left when [rtl]: a title, a name, a question from a chat. */
-    fun auto(text: String, rtl: Boolean): String = embedOwn(text, rtl)
-
-    /** [auto] in a line of the interface [language]. */
-    fun auto(text: String, language: Language): String = embedOwn(text, language.rtl)
+    fun auto(text: String, rtl: Boolean = false): String = embedOwn(text, rtl)
 
     /** [text] with any isolate it brings turned into the embedding of the same direction; the length stays. For text from a chat or the node drawn as it is. */
     fun safe(text: String): String = isolatesToEmbeddings(text)

@@ -22,18 +22,17 @@ package dev.androidagent.desktop.attention
 
 import dev.androidagent.desktop.attention.Chats.chat
 import dev.androidagent.desktop.attention.Chats.node
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.node.ChatStatus
 import dev.androidagent.node.testkit.SampleNodes
 import dev.androidagent.uilogic.RLM
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TrayModelTest {
-    private val en = MikeStrings.of(Language.ENGLISH)
-    private val he = MikeStrings.of(Language.HEBREW)
+    private val en = MikeStrings.English
 
     private val busy = node(
         chat("q", ChatStatus.NEEDS_ANSWER, title = "Module question", since = 2_000),
@@ -52,13 +51,10 @@ class TrayModelTest {
         assertEquals(2, model.needYou)
         assertEquals(3, model.working)
         assertEquals("Mike — 2 need you · 3 working", model.tooltip)
-        assertEquals("${RLM}Mike — שניים צריכים אותך · 3 עובדים", TrayModel(busy, he).tooltip)
 
         assertEquals("Mike", TrayModel(node(chat("i")), en).tooltip)
-        assertEquals("Mike", TrayModel(node(chat("i")), he).tooltip)
         assertEquals("Mike — 1 needs you", TrayModel(node(chat("a", ChatStatus.QUEUE_HELD)), en).tooltip)
         assertEquals("Mike — 1 working", TrayModel(node(chat("w", ChatStatus.WAITING_FOR_RESET)), en).tooltip)
-        assertEquals("${RLM}Mike — אחד עובד", TrayModel(node(chat("w", ChatStatus.WORKING)), he).tooltip)
     }
 
     @Test
@@ -104,20 +100,19 @@ class TrayModelTest {
     }
 
     @Test
-    fun `labels are one line, cut, and right to left in Hebrew`() {
+    fun `labels are one line, cut, and the interface's own words carry no direction mark`() {
         val long = node(chat("a", ChatStatus.NEEDS_APPROVAL, title = "A very long title\nwith a second line " + "x".repeat(200)))
         val label = TrayModel(long, en).items.filterIsInstance<TrayItem.Chat>().single().label
         assertTrue(label, label.none { Character.isISOControl(it) })
         assertTrue(label, label.length < 90)
-        val hebrew = TrayModel(busy, he)
-        for (item in hebrew.items) {
+        for (item in TrayModel(busy, en).items) {
             val text = when (item) {
                 is TrayItem.Action -> item.label
                 is TrayItem.Chat -> item.label
                 is TrayItem.Header -> item.label
                 TrayItem.Separator -> continue
             }
-            assertTrue(text, text.startsWith(RLM) || text.first() in '֐'..'׿')
+            if (item !is TrayItem.Chat) assertFalse(text, text.startsWith(RLM))
         }
     }
 
@@ -146,7 +141,6 @@ class TrayModelTest {
         assertEquals(null, notice.closedToTray())
         assertTrue(notice.shown)
         assertEquals(null, TrayNotice(en, shown = true).closedToTray())
-        assertEquals("${RLM}Mike ממשיך לפעול במגש", TrayNotice(he).closedToTray()!!.title)
     }
 }
 

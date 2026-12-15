@@ -115,7 +115,7 @@ internal fun MenuRow(
         if (leading != null) Box(Modifier.size(MikeDimens.iconRow), contentAlignment = Alignment.Center) { leading() }
         Column(Modifier.weight(1f)) {
             Text(
-                AnnotatedString(Bidi.auto(title.text, LocalStrings.current.language), title.spanStyles.map { it.copy(start = it.start + Bidi.LEAD, end = it.end + Bidi.LEAD) }),
+                AnnotatedString(Bidi.auto(title.text), title.spanStyles.map { it.copy(start = it.start + Bidi.LEAD, end = it.end + Bidi.LEAD) }),
                 style = MikeType.menuItem, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             if (detail != null) Label(detail, MikeType.caption, detailColor ?: colors.text3, maxLines = 2)
@@ -137,9 +137,8 @@ private fun CheckSlot(on: Boolean, ink: Color) {
 @Composable
 internal fun MenuSection(text: String, modifier: Modifier = Modifier) {
     val colors = LocalMikeColors.current
-    val language = dev.androidagent.desktop.theme.LocalStrings.current.language
     Label(
-        MikeType.overlineText(text, language), MikeType.overline, colors.text3,
+        MikeType.overlineText(text), MikeType.overline, colors.text3,
         modifier = modifier
             .fillMaxWidth()
             .padding(start = MikeDimens.menuItemPaddingHorizontal, end = MikeDimens.menuItemPaddingHorizontal, top = MikeDimens.space8, bottom = MikeDimens.space4),

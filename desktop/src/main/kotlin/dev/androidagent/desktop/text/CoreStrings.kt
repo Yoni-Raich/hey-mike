@@ -22,8 +22,7 @@ package dev.androidagent.desktop.text
 
 /**
  * The glossary and the words more than one group uses. A group takes a word from here instead
- * of writing it again, so one word reads the same everywhere. Hebrew buttons are action nouns
- * (ruling 15). No text says that a stop took back what already ran.
+ * of writing it again, so one word reads the same everywhere. No text says that a stop took back what already ran.
  */
 interface CoreStrings {
     // The glossary.
@@ -228,98 +227,4 @@ object CoreStringsEn : CoreStrings {
     override fun steps(n: Int) = if (n == 1) "1 step" else "$n steps"
     override fun messages(n: Int) = if (n == 1) "1 message" else "$n messages"
     override fun needYou(n: Int) = if (n == 1) "1 needs you" else "$n need you"
-}
-
-object CoreStringsHe : CoreStrings {
-    override val needsYou = "צריך אותך"
-    override val working = "עובד"
-    override val pinned = "מוצמדים"
-    override val today = "היום"
-    override val yesterday = "אתמול"
-    override val thisWeek = "השבוע"
-    override val earlier = "מוקדם יותר"
-    override val chat = "צ'אט"
-    override val newChat = "צ'אט חדש"
-    override val send = "שליחה"
-    override val steer = "הכוונה"
-    override val queue = "לתור"
-    override val upNext = "הבאים בתור"
-    override val stop = "עצירה"
-    override val stopAll = "עצירת הכול"
-    override val allow = "אישור"
-    override val deny = "דחייה"
-    override val allowForThisChat = "אישור לצ'אט הזה"
-    override val askFirst = "לשאול קודם"
-    override val fullAccess = "גישה מלאה"
-    override val activity = "פעילות"
-    override val files = "קבצים"
-    override val details = "פרטים"
-    override val settings = "הגדרות"
-    override val resume = "המשך"
-    override val clear = "ניקוי"
-    override val copy = "העתקה"
-    override val copied = "הועתק"
-    override val chatDeleted = "הצ'אט נמחק"
-    override val cancel = "ביטול"
-    override val done = "הושלם"
-    override val failed = "נכשל"
-    override val stopped = "נעצר"
-    override val starting = "מתחיל…"
-    override val stopping = "עוצר…"
-    override val joinsTheRunningTurn = "מצטרף לריצה הנוכחית"
-    override val runsAfterThisTurn = "ירוץ אחרי הריצה הזאת"
-
-    override val appName = "Mike"
-    override val generalChat = "צ'אט כללי"
-    override val open = "פתיחה"
-    override val openInNewPane = "פתיחה בחלונית חדשה"
-    override val rename = "שינוי שם"
-    override val pin = "הצמדה"
-    override val delete = "מחיקה"
-    override val openFolder = "פתיחת תיקייה"
-    override val openFolderInExplorer = "פתיחת התיקייה בסייר הקבצים"
-    override val copyChatId = "העתקת מזהה הצ'אט"
-    override val retry = "ניסיון חוזר"
-    override val copyDetails = "העתקת הפרטים"
-    override val checkAgain = "בדיקה חוזרת"
-    override val signIn = "התחברות"
-    override val continueAction = "המשך"
-    override val quit = "יציאה"
-    override val later = "אחר כך"
-    override val waitingForApproval = "ממתין לאישור"
-    override val asksYou = "שואל אותך"
-    override val waitingForYourAnswer = "ממתין לתשובה שלך"
-    override val stopNotConfirmed = "העצירה לא אושרה"
-    override val stoppedByYou = "נעצר לבקשתך."
-    override val stepsAlreadyRanStay = "מה שכבר רץ נשאר כפי שהוא."
-
-    override val glyphNeedsApproval = "ממתין לאישור"
-    override val glyphQuestionWaiting = "שאלה ממתינה"
-    override val glyphPanelWaiting = "חלונית ממתינה"
-    override val glyphLimitReached = "הגיע למגבלת השימוש"
-    override val glyphQueueHeld = "התור מושהה"
-    override val glyphWaitingForReset = "ממתין לאיפוס המגבלה"
-    override val glyphDoneUnread = "הושלם, עדיין לא נקרא"
-    override val glyphUnknown = "מצב לא ידוע"
-    override val glyphIdle = "במנוחה"
-
-    override val now = "עכשיו"
-    override val dayNames = listOf("יום ב׳", "יום ג׳", "יום ד׳", "יום ה׳", "יום ו׳", "שבת", "יום א׳")
-    override val monthNames = listOf("ינו׳", "פבר׳", "מרץ", "אפר׳", "מאי", "יוני", "יולי", "אוג׳", "ספט׳", "אוק׳", "נוב׳", "דצמ׳")
-    override fun minutesAgo(minutes: Long) = "$minutes דק׳"
-    override fun hoursAgo(hours: Long) = "$hours שע׳"
-    override fun shortDate(dayOfMonth: Int, monthIndex: Int) = "$dayOfMonth ב${monthNames[monthIndex]}"
-
-    override fun bytes(amount: String) = "$amount בתים"
-    override fun kilobytes(amount: String) = "$amount ק״ב"
-    override fun megabytes(amount: String) = "$amount מ״ב"
-    override fun gigabytes(amount: String) = "$amount ג״ב"
-    override fun thousands(amount: String) = "$amount אלף"
-    override fun millions(amount: String) = "$amount מיליון"
-
-    // One and two in words, by the noun's gender (שני for masculine, שתי for feminine).
-    override fun chats(n: Int) = when (n) { 1 -> "צ'אט אחד"; 2 -> "שני צ'אטים"; else -> "$n צ'אטים" }
-    override fun steps(n: Int) = when (n) { 1 -> "שלב אחד"; 2 -> "שני שלבים"; else -> "$n שלבים" }
-    override fun messages(n: Int) = when (n) { 1 -> "הודעה אחת"; 2 -> "שתי הודעות"; else -> "$n הודעות" }
-    override fun needYou(n: Int) = when (n) { 1 -> "אחד צריך אותך"; 2 -> "שניים צריכים אותך"; else -> "$n צריכים אותך" }
 }

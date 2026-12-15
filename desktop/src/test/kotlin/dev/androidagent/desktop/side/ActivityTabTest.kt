@@ -30,7 +30,6 @@ import androidx.compose.ui.unit.dp
 import dev.androidagent.desktop.app.SideTab
 import dev.androidagent.desktop.testing.AppTest
 import dev.androidagent.desktop.testing.appTest
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.node.MessageRole
 import dev.androidagent.node.MessageState
 import dev.androidagent.node.testkit.SampleIds
@@ -79,7 +78,7 @@ class ActivityTabTest {
     }
 
     @Test
-    fun `selecting a step shows its whole text, left-to-right also in a Hebrew window`() = appTest(busy, language = Language.HEBREW) {
+    fun `selecting a step shows its whole text, left-to-right also`() = appTest(busy) {
         node.setChat(SampleIds.IDLE) { it.copy(messages = messages) }
         showActivity()
         compose.onNodeWithTag(SideTags.stepDetail).assertDoesNotExist()

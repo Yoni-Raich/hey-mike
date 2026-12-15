@@ -67,11 +67,11 @@ class TrayModel(node: NodeState, strings: MikeStrings, now: Long = 0L, notificat
             strings.core.needYou(needYou).takeIf { needYou > 0 },
             strings.attention.working(working).takeIf { working > 0 },
         )
-        if (parts.isEmpty()) strings.core.appName else OsText.line("${strings.core.appName} — ${parts.joinToString(" · ")}", strings)
+        if (parts.isEmpty()) strings.core.appName else "${strings.core.appName} — ${parts.joinToString(" · ")}"
     }
 
     val items: List<TrayItem> = buildList {
-        fun line(text: String) = OsText.line(text, strings)
+        fun line(text: String) = text
         val words = strings.attention
         val core = strings.core
         add(TrayItem.Action(TrayAction.OPEN, line(words.openMike)))
@@ -137,7 +137,7 @@ class TrayNotice(private val strings: MikeStrings, shown: Boolean = false) {
         if (shown) return null
         shown = true
         // The system already names the app above the title; the sentence is the whole notice.
-        return Notification(null, OsText.line(strings.attention.stillRunningInTray, strings), "")
+        return Notification(null, strings.attention.stillRunningInTray, "")
     }
 }
 

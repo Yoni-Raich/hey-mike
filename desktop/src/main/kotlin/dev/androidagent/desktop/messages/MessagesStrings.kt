@@ -18,15 +18,14 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-
 package dev.androidagent.desktop.messages
 
 import dev.androidagent.desktop.text.Bidi
 
 /**
  * The texts of the messages of a chat (task B5), read through `LocalStrings.current.messages`. A member is
- * added to the interface and to both objects at once; `StringsTest` checks them. A text with a
- * number in it is a function. Product names in Latin letters are listed in `text/LatinNames.kt`.
+ * added to the interface and to the English object at once; `StringsTest` checks them. A text with a
+ * number in it is a function.
  * Words the glossary has (`Copy`, `Retry`, `Copy details`, `Details`, `N steps`, the stop
  * sentence) come from `CoreStrings`.
  */
@@ -95,24 +94,4 @@ object MessagesStringsEn : MessagesStrings {
     override val quoteInReply = "Quote in reply"
     override fun jumpToLatest(count: Int) = if (count <= 0) "Jump to latest" else "Jump to latest ($count)"
     override val showInFolder = "Show in folder"
-}
-
-object MessagesStringsHe : MessagesStrings {
-    override val messages = "הודעות"
-    override val steered = "הכוונה"
-    override val interrupted = "נקטע"
-    override val expired = "פג תוקף, לא נשלח."
-    override val expiredAfterTaps = "פג תוקף, לא נשלח. מה שכבר נבחר נשאר כפי שהוא."
-    override val roleComputer = "מחשב"
-    override val roleHelper = "עוזר"
-    override val thinking = "חושב…"
-    override fun running(what: String) = "מריץ ${Bidi.ltr(what, true)}"
-    override val stepsShown = "השלבים מוצגים"
-    override val stepsHidden = "השלבים מוסתרים"
-    override val turnFailed = "הסבב הזה נכשל"
-    override val outcomeUnknown = "הסתיים. התוצאה של השלב האחרון לא ידועה."
-    override val copyAsMarkdown = "העתקה כ-Markdown"
-    override val quoteInReply = "ציטוט בתשובה"
-    override fun jumpToLatest(count: Int) = if (count <= 0) "מעבר להודעות האחרונות" else "מעבר להודעות האחרונות ($count)"
-    override val showInFolder = "הצגה בתיקייה"
 }

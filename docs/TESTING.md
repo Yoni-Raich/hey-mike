@@ -74,13 +74,15 @@ Use an ASCII checkout path, JDK 17 and a dedicated QA root. Package with
 Temurin 21 and jpackage. Never use the live profile for tests.
 
 ```powershell
-.\gradlew.bat :desktop:runSample -Psample=live -Plang=he -Ptheme=dark --no-daemon
+.\gradlew.bat :desktop:runSample -Psample=live -Ptheme=dark --no-daemon
 .\gradlew.bat :desktop-app:runFakeEngines "-Pqa.root=$PWD\desktop-app\build\qa\sample" --no-daemon
 ```
 
 The first command shows a fake node. The second uses the real product with
 scripted engines. Try `qa:approval`, `qa:question`, `qa:slow`, `qa:limit`,
 `qa:fail` and `qa:stuck`. Check tray, restart, keyboard and cancellation.
+Check English controls with a non-English system locale. Try mixed Hebrew
+and English messages, keyboard focus and text selection at narrow widths.
 Run the packaged self-check and record its exit code before a separate
 live-engine test. See [release checks](RELEASES.md).
 

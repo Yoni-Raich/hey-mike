@@ -23,15 +23,12 @@ package dev.androidagent.desktopapp.qa
 import dev.androidagent.core.EngineKind
 import dev.androidagent.core.RuntimePhase
 import dev.androidagent.core.RuntimeStatus
-import dev.androidagent.desktop.env.FileUiPrefsStore
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktopapp.AppVersion
 import dev.androidagent.desktopapp.LaunchArgs
 import dev.androidagent.desktopapp.node.DesktopHosts
 import dev.androidagent.desktopapp.node.DesktopNodeFactory
 import dev.androidagent.desktopapp.node.FakeClaudeHost
 import dev.androidagent.desktopapp.node.FakeRuntimeHost
-import dev.androidagent.desktopapp.shell.AppFolders
 import dev.androidagent.desktopapp.shell.MikeLog
 import dev.androidagent.desktopapp.shell.ProductApp
 import dev.androidagent.desktopapp.shell.ProductOverrides
@@ -47,14 +44,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 
 /** What the command line of the QA launcher said. */
-internal class QaOptions(val root: File, val signedOut: Boolean, val update: Boolean, val language: Language?) {
+internal class QaOptions(val root: File, val signedOut: Boolean, val update: Boolean) {
     companion object {
-        /** `--root <absolute folder>` is required; `--signed-out`, `--update`, `--lang en|he`. IllegalArgumentException says what is wrong. */
+        /** `--root <absolute folder>` is required; `--signed-out`, `--update`. IllegalArgumentException says what is wrong. */
         fun parse(args: Array<String>): QaOptions {
             var root: File? = null
             var signedOut = false
             var update = false
-            var language: Language? = null
             var i = 0
             fun value(option: String): String {
                 val next = args.getOrNull(i + 1)
@@ -67,11 +63,6 @@ internal class QaOptions(val root: File, val signedOut: Boolean, val update: Boo
                     "--root" -> root = File(value("--root"))
                     "--signed-out" -> signedOut = true
                     "--update" -> update = true
-                    "--lang" -> language = when (value("--lang")) {
-                        "en" -> Language.ENGLISH
-                        "he" -> Language.HEBREW
-                        else -> throw IllegalArgumentException("--lang is en or he.")
-                    }
                 }
                 i++
             }
@@ -81,7 +72,7 @@ internal class QaOptions(val root: File, val signedOut: Boolean, val update: Boo
             require(listOf("\\.codex", "\\.claude", "\\heymike").none { it in text }) {
                 "--root must not be a folder of the real Mike, Codex or Claude."
             }
-            return QaOptions(folder, signedOut, update, language)
+            return QaOptions(folder, signedOut, update)
         }
     }
 }
@@ -99,15 +90,6 @@ fun main(args: Array<String>) {
         exitProcess(2)
     }
     val launch = LaunchArgs(root = options.root)
-    options.language?.let { language ->
-        try {
-            val store = FileUiPrefsStore(AppFolders.resolve(launch).uiPrefs)
-            store.save(store.load().copy(language = language))
-        } catch (e: IllegalStateException) {
-            System.err.println("QA: " + e.message)
-            exitProcess(2)
-        }
-    }
     ProductApp.run(launch, overrides(options))
 }
 

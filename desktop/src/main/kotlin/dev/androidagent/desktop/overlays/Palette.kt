@@ -208,7 +208,7 @@ internal fun PaletteSurface(node: NodeState, client: NodeClient, ui: AppState, e
     val rows = groups.flatMap { it.rows }
     val selected = if (rows.isEmpty()) -1 else palette.selected.coerceIn(0, rows.lastIndex)
     val searching = search != null && view.hitsFor != search
-    val formats = remember(all.language, env.zone) { Formats(all.language, env.zone) }
+    val formats = remember(env.zone) { Formats(env.zone) }
 
     LaunchedEffect(search) {
         if (search == null || view.hitsFor == search) return@LaunchedEffect
@@ -365,7 +365,7 @@ private fun GroupHeader(kind: PaletteGroupKind) {
         PaletteGroupKind.ACTIONS -> strings.groupActions
     }
     Text(
-        Bidi.auto(MikeType.overlineText(text, all.language), all.language),
+        Bidi.auto(MikeType.overlineText(text)),
         modifier = Modifier
             .fillMaxWidth()
             .testTag(OverlaysTags.paletteGroup(kind.key))
@@ -450,7 +450,7 @@ private fun PaletteRowView(
             is PaletteRow.ShowAll -> {
                 Lead { RowIcon(MikeIcons.expand, colors.accent) }
                 Text(
-                    Bidi.auto(strings.showAll(row.hidden), LocalStrings.current.language),
+                    Bidi.auto(strings.showAll(row.hidden)),
                     modifier = Modifier.weight(1f).clearAndSetSemantics { text = AnnotatedString(strings.showAll(row.hidden)) },
                     style = MikeType.menuItem,
                     color = colors.accent,
@@ -475,7 +475,7 @@ private fun RowIcon(icon: ImageVector, tint: Color? = null) {
 @Composable
 private fun RowScope.Texts(title: String, titleMatch: IntRange?, line: String?, lineMatch: IntRange?, ltrLine: Boolean) {
     val colors = LocalMikeColors.current
-    val rtl = LocalStrings.current.language.rtl
+    val rtl = false
     Column(Modifier.weight(1f)) {
         Text(
             marked(title, titleMatch, colors.text, rtl),
@@ -501,7 +501,7 @@ private fun RowScope.Texts(title: String, titleMatch: IntRange?, line: String?, 
 @Composable
 private fun Trailing(text: String) {
     Text(
-        Bidi.auto(text, LocalStrings.current.language),
+        Bidi.auto(text),
         modifier = Modifier.clearAndSetSemantics { this.text = AnnotatedString(text) },
         style = MikeType.caption,
         color = LocalMikeColors.current.text3,

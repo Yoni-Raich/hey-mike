@@ -81,7 +81,7 @@ class BidiTest {
         assertTrue("the path is not left of the first Hebrew word", file.right <= saved.left)
         assertTrue("the path is not right of the last Hebrew word", keptWord.right <= drive.left)
 
-        val png = renderToPng(600, 60) { Line(text, Language.HEBREW) }
+        val png = renderToPng(600, 60) { Line(text) }
         keepPicture("bidi-path-in-hebrew", png)
         val ink = picture(png).inkBounds(MikeColors.Light.canvas.toArgb())!!
         assertTrue("a Hebrew line starts at the right edge: $ink", ink.right > 580 && ink.left > 100)
@@ -140,37 +140,10 @@ class BidiTest {
     }
 
     @Test
-    fun `an English title in a Hebrew window starts at the right edge but reads left to right`() {
-        val title = Bidi.auto("Release v0.9.0", rtl = true)
-
-        uiTest(400, 60) {
-            var layout: TextLayoutResult? = null
-            setContent {
-                MikeTheme(ThemeMode.LIGHT, Language.HEBREW) {
-                    BasicText(
-                        title,
-                        style = style.copy(color = LocalMikeColors.current.text),
-                        modifier = Modifier.fillMaxWidth().background(LocalMikeColors.current.canvas),
-                        onTextLayout = { layout = it },
-                    )
-                }
-            }
-            val r = layout!!.box(title.indexOf("R"), 1)
-            val zero = layout!!.box(title.lastIndexOf("0"), 1)
-            assertTrue("reads left to right: R $r, last 0 $zero", r.right <= zero.left)
-
-            val png = png()
-            keepPicture("bidi-english-title-in-hebrew", png)
-            val ink = picture(png).inkBounds(MikeColors.Light.canvas.toArgb())!!
-            assertTrue("starts at the right edge: $ink", ink.right > 380 && ink.left > 150)
-        }
-    }
-
-    @Test
     fun `a Hebrew paragraph and an English paragraph in one column align to opposite edges`() {
-        for (window in Language.entries) uiTest(400, 120) {
+        uiTest(400, 120) {
             setContent {
-                MikeTheme(ThemeMode.LIGHT, window) {
+                MikeTheme(ThemeMode.LIGHT) {
                     val colors = LocalMikeColors.current
                     Column(Modifier.fillMaxSize().background(colors.canvas)) {
                         BasicText("שלום עולם", Modifier.fillMaxWidth().testTag("he"), style.copy(color = colors.text))
@@ -179,20 +152,20 @@ class BidiTest {
                 }
             }
             val png = png()
-            keepPicture("bidi-two-paragraphs-${window.name.lowercase()}", png)
+            keepPicture("bidi-two-paragraphs", png)
             val pic = picture(png)
             val he = compose.onNodeWithTag("he").getBoundsInRoot()
             val en = compose.onNodeWithTag("en").getBoundsInRoot()
             val heInk = inkInRows(pic, he.top.value.toInt(), he.bottom.value.toInt())
             val enInk = inkInRows(pic, en.top.value.toInt(), en.bottom.value.toInt())
-            assertTrue("$window: Hebrew $heInk is not at the right", heInk.first > 200 && heInk.second > 380)
-            assertTrue("$window: English $enInk is not at the left", enInk.first < 20 && enInk.second < 200)
+            assertTrue("Hebrew $heInk is not at the right", heInk.first > 200 && heInk.second > 380)
+            assertTrue("English $enInk is not at the left", enInk.first < 20 && enInk.second < 200)
         }
     }
 
     @Test
     fun `isolate marks draw nothing`() {
-        fun draw(text: String) = picture(renderToPng(300, 40) { Line(text, Language.ENGLISH) }).argb
+        fun draw(text: String) = picture(renderToPng(300, 40) { Line(text) }).argb
         assertTrue(draw("abc").contentEquals(draw("\u2066abc\u2069")))
         assertTrue(draw("abc").contentEquals(draw("\u2068abc\u2069")))
     }
@@ -200,8 +173,8 @@ class BidiTest {
     @Test
     fun `ltr and auto write an embedding closed with the line's mark, never an isolate`() {
         assertEquals("\u200F\u202AC:\\x\u202C\u200F", Bidi.ltr("C:\\x", rtl = true))
-        assertEquals("\u200E\u202AC:\\x\u202C\u200E", Bidi.ltr("C:\\x", Language.ENGLISH))
-        assertEquals("\u200F\u202ARelease\u202C\u200F", Bidi.auto("Release", Language.HEBREW))
+        assertEquals("\u200E\u202AC:\\x\u202C\u200E", Bidi.ltr("C:\\x"))
+        assertEquals("\u200F\u202ARelease\u202C\u200F", Bidi.auto("Release", rtl = true))
         assertEquals("\u200E\u202Bשלום?\u202C\u200E", Bidi.auto("שלום?", rtl = false))
         assertEquals("a \u202Ab\u202C", Bidi.safe("a \u2066b\u2069"))
         assertEquals("a b", Bidi.clean("\u200Fa\u00A0\u2066b\u2069\u202C"))
@@ -222,21 +195,6 @@ class BidiTest {
         assertTrue("/ $slash is not left of codex $codex", slash.right <= codex.left)
         assertTrue("the path is not left of the word before it", codex.right <= folder.left)
         assertTrue("the path is not right of the word after it", stays.right <= tilde.left)
-    }
-
-    @Test
-    fun `the first-run vault note draws ~ slash codex in that order in a Hebrew window`() = uiTest(900, 60) {
-        val text = dev.androidagent.desktop.firstrun.FirstRunStringsHe.vaultNote
-        var layout: TextLayoutResult? = null
-        setContent {
-            MikeTheme(ThemeMode.LIGHT, Language.HEBREW) {
-                androidx.compose.material3.Text(text, style = MikeType.caption, onTextLayout = { layout = it })
-            }
-        }
-        val l = layout!!
-        val at = text.indexOf("~/.codex")
-        val boxes = (at until at + 8).map { l.getBoundingBox(it).left }
-        assertTrue("~/.codex drawn in order: $boxes", boxes.zipWithNext().all { (a, b) -> a < b })
     }
 
     @Test
@@ -337,8 +295,8 @@ class BidiTest {
     }
 
     @androidx.compose.runtime.Composable
-    private fun Line(text: String, language: Language) {
-        MikeTheme(ThemeMode.LIGHT, language) {
+    private fun Line(text: String) {
+        MikeTheme(ThemeMode.LIGHT) {
             val colors = LocalMikeColors.current
             BasicText(text, Modifier.fillMaxSize().background(colors.canvas), style.copy(color = colors.text))
         }

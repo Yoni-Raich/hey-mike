@@ -26,10 +26,7 @@ import androidx.compose.ui.test.runDesktopComposeUiTest
 import dev.androidagent.desktop.app.AppState
 import dev.androidagent.desktop.env.AppEnvironment
 import dev.androidagent.desktop.env.UiPrefs
-import dev.androidagent.desktop.status.StatusStringsEn
-import dev.androidagent.desktop.status.StatusStringsHe
 import dev.androidagent.desktop.status.StatusTags
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.node.CONTRACT_VERSION
 import dev.androidagent.node.NodeInfo
 import dev.androidagent.node.NodeKind
@@ -45,8 +42,8 @@ class MainWindowContentTest {
     private val info = NodeInfo("", NodeKind.DESKTOP, "0.17.0", CONTRACT_VERSION)
     private val root = TestRoots.make()
 
-    private fun env(language: Language = Language.ENGLISH): AppEnvironment = WindowsEnvironment.create(
-        platform = ShellPlatform(), look = ShellLook(language = language), notifier = ShellNotifier(),
+    private fun env(): AppEnvironment = WindowsEnvironment.create(
+        platform = ShellPlatform(), look = ShellLook(), notifier = ShellNotifier(),
         prefs = ShellPrefs(), tempDir = File(root, "pastes"),
     )
 
@@ -72,31 +69,15 @@ class MainWindowContentTest {
     }
 
     @Test
-    fun `the window follows a language picked in the preferences at once`() = runDesktopComposeUiTest(1280, 800) {
-        val env = env()
-        val ui = AppState(UiPrefs())
-        setContent { MainWindowContent(StartingNode(info), ui, env) }
-        mainClock.advanceTimeBy(1_000)
-        onNodeWithText(StatusStringsEn.startingMike, substring = true).assertExists()
-        // The product passes no language of its own: the app reads it from the preferences.
-        ui.prefs = ui.prefs.copy(language = Language.HEBREW)
-        mainClock.advanceTimeBy(1_000)
-        onNodeWithText(StatusStringsHe.startingMike, substring = true).assertExists()
-    }
-
-    @Test
     fun `the title follows the needs-you count`() {
-        val env = env()
-        val prefs = UiPrefs()
         val node = SampleNodes.empty()
-        val quiet = mainWindowTitle(node.state.value, env, prefs)
+        val quiet = mainWindowTitle(node.state.value)
         assertEquals("Mike", quiet)
         val busy = SampleNodes.busy().state.value
         val needing = busy.chats.count { it.parentChatId == null && it.needsYou }
         assertTrue(needing > 0)
-        val title = mainWindowTitle(busy, env, prefs)
+        val title = mainWindowTitle(busy)
         assertNotEquals(quiet, title)
         assertTrue(title, title.contains(needing.toString()))
-        assertNotEquals(title, mainWindowTitle(busy, env, prefs.copy(language = Language.HEBREW)))
     }
 }

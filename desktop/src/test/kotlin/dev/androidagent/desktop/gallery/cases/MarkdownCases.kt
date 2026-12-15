@@ -233,11 +233,11 @@ object MarkdownCases : CaseList {
         appCase(
             "markdown/blocks-hebrew", listOf("P09", "P14"),
             listOf(
-                "Every Hebrew block reads right to left and aligns right, in the English window too; headings on the right.",
+                "Every Hebrew block reads right to left and aligns right; headings on the right.",
                 "List bullets, numbers (`.1`) and task boxes sit on the right of their items; the nested list is indented from the right.",
                 "The quote's bar is on the right; the table runs right to left (בדיקה is the right column), Time is still right-aligned as its Markdown says.",
                 "Inline code (`AgeField.kt`, `toIntOrNull()`) stays left to right inside the Hebrew line, punctuation on the Hebrew side.",
-                "The code block stays left to right and left-aligned, `kotlin` at its left and Copy (העתקה in Hebrew) at its right; the Hebrew comment reads correctly inside it.",
+                "The code block stays left to right and left-aligned, `kotlin` at its left and Copy at its right; the Hebrew comment reads correctly inside it.",
                 "The link `מדריך של Kotlin` shows `(kotlinlang.org)` after it, left to right inside the parentheses.",
             ),
             frame = part(1250, 1550),

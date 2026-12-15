@@ -198,11 +198,10 @@ private fun FailedMessage(message: ChatMessageView, highlights: Highlights) {
 private fun ExpiredLine(message: ChatMessageView) {
     val colors = LocalMikeColors.current
     val strings = LocalStrings.current.messages
-    val language = LocalStrings.current.language
     val after = if (message.state == MessageState.EXPIRED_AFTER_TAPS) strings.expiredAfterTaps else strings.expired
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8)) {
         Icon(MikeIcons.clock, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconRow))
-        Text("${Bidi.auto(message.text, language)} · $after", style = MikeType.caption, color = colors.text3)
+        Text("${Bidi.auto(message.text)} · $after", style = MikeType.caption, color = colors.text3)
     }
 }
 

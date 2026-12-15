@@ -46,8 +46,6 @@ object FirstRunTags {
 
     // 1 Welcome
     const val getStarted = "firstRun:getStarted"
-    const val language = "firstRun:language"
-    const val languageMenu = "firstRun:languageMenu"
 
     // 2 Consent: the three statements are ticks 0, 1, 2.
     fun tick(index: Int) = "firstRun:tick:$index"

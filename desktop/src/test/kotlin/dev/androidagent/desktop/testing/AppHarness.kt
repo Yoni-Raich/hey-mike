@@ -37,7 +37,6 @@ import dev.androidagent.desktop.env.AppEnvironment
 import dev.androidagent.desktop.env.UiPrefs
 import dev.androidagent.desktop.gallery.Frame
 import dev.androidagent.desktop.gallery.ScreenCase
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.ThemeMode
 import dev.androidagent.node.Intent
@@ -58,12 +57,12 @@ class Arranged(val node: ScriptedNode, val client: NodeClient, val ui: AppState,
  *   [SampleNodes.NOW], and so does the environment's, so every "x minutes ago" reads the same.
  * - [arrange] sets the state before the first frame: `ui.openChat(SampleIds.WORKING)`,
  *   `ui.side.open = true`, `ui.surface = Surface.ModelMenu(0)`, `node.setChat(…)`.
- * - With no [content], the picture is [MikeApp] in the picture's theme and language. With
+ * - With no [content], the picture is [MikeApp] in the picture's theme. With
  *   [content], it is that content alone, inside the overlay layer, on the canvas: one slot at its
  *   [frame]'s size, for a region or a card.
  *
  * The environment is [testEnvironment] with the system look of the picture (dark or light,
- * reduced motion as every picture has) and preferences whose language is the picture's.
+ * reduced motion as every picture has) and default preferences.
  */
 fun appCase(
     id: String,
@@ -76,20 +75,18 @@ fun appCase(
     content: (@Composable Arranged.() -> Unit)? = null,
 ): ScreenCase = ScreenCase(id, states, look, frame) {
     val mode = mode
-    val language = language
     val scope = rememberCoroutineScope()
     val arranged = remember {
         val made = node()
         val env = testEnvironment(
             clock = { SampleNodes.NOW },
-            look = FakeSystemLook(dark = mode == ThemeMode.DARK, reducedMotion = true, language = language),
-            prefs = MemoryPrefsStore(UiPrefs(language = language)),
+            look = FakeSystemLook(dark = mode == ThemeMode.DARK, reducedMotion = true),
+            prefs = MemoryPrefsStore(UiPrefs()),
             control = control(),
         )
         Arranged(made, NodeClient(made, scope, env), AppState(env.prefs.load()), env).apply(arrange)
     }
     if (content == null) {
-        // The language from the state (the preferences hold the picture's), as the real window has it.
         MikeApp(arranged.client, arranged.ui, arranged.env)
     } else {
         OverlayHost {
@@ -100,7 +97,7 @@ fun appCase(
 
 /**
  * A UI test on the whole app: [MikeApp] is on the screen when [block] starts, dark, in
- * [language] (the system's: a language picked in the app's preferences takes its place), on the node [node] makes on the test's node scope ([SampleNodes.live] unless
+ * English, on the node [node] makes on the test's node scope ([SampleNodes.live] unless
  * given; its time is the test's virtual time). The client runs on the UI's own scope, as in the
  * real window. The environment is [testEnvironment] with
  * [platform], [notifier], [control], the [clock] (at [SampleNodes.NOW] unless given) and the preferences [prefs]; the app's
@@ -109,7 +106,6 @@ fun appCase(
  */
 fun appTest(
     node: (CoroutineScope) -> ScriptedNode = { SampleNodes.live(it) },
-    language: Language = Language.ENGLISH,
     widthPx: Int = 1440,
     heightPx: Int = 900,
     density: Float = 1f,
@@ -124,7 +120,7 @@ fun appTest(
         clock = clock,
         platform = platform,
         notifier = notifier,
-        look = FakeSystemLook(language = language),
+        look = FakeSystemLook(),
         prefs = MemoryPrefsStore(prefs),
         control = control,
     )
@@ -144,7 +140,6 @@ fun appTest(
         // The client runs on the UI's scope, as in the real window: its callbacks may change the state.
         val uiScope = rememberCoroutineScope()
         val client = remember { NodeClient(made, uiScope, env).also { uiClient = it } }
-        // The language from the state: [language] is the system's, and a test may pick another (task W, A8).
         // Dark: the fake system look is dark, and the preferences follow it until a test picks a theme.
         MikeApp(client, state, env)
     }

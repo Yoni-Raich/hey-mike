@@ -69,7 +69,7 @@ internal fun MiddleText(
     val measurer = rememberTextMeasurer()
     val drawn = if (ltr) style.copy(textDirection = TextDirection.Ltr) else style
     // A left-to-right line holds the text alone; another takes the window's direction and the text its own.
-    val rtl = dev.androidagent.desktop.theme.LocalStrings.current.language.rtl
+    val rtl = false
     fun wrap(s: String) = if (ltr) Bidi.ltr(Bidi.path(s), rtl = false) else Bidi.auto(s, rtl)
     BoxWithConstraints(modifier) {
         val max = constraints.maxWidth
@@ -108,9 +108,8 @@ internal fun MiddleText(
 @Composable
 internal fun Overline(text: String, modifier: Modifier = Modifier) {
     val colors = LocalMikeColors.current
-    val language = dev.androidagent.desktop.theme.LocalStrings.current.language
     Text(
-        Bidi.auto(MikeType.overlineText(text, language), language),
+        Bidi.auto(MikeType.overlineText(text)),
         modifier = modifier.clearAndSetSemantics { this.text = AnnotatedString(text) },
         style = MikeType.overline,
         color = colors.text3,

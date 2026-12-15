@@ -29,7 +29,6 @@ import dev.androidagent.desktop.env.SystemLook
 import dev.androidagent.desktop.env.UiPrefs
 import dev.androidagent.desktop.env.UiPrefsStore
 import dev.androidagent.desktop.env.isOpenableLink
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.node.Engine
 import java.io.File
 import java.nio.file.Files
@@ -91,7 +90,6 @@ class FakeSystemLook(
     dark: Boolean = true,
     textScale: Float = 1f,
     reducedMotion: Boolean = false,
-    override var language: Language = Language.ENGLISH,
 ) : SystemLook {
     override val dark = MutableStateFlow(dark)
     override val textScale = MutableStateFlow(textScale)

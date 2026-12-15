@@ -84,8 +84,8 @@ import dev.androidagent.uilogic.containsRtl
  * `MikeType.bodyLg`, several lines) and the palette's (DESIGN §4.7: [minHeight] 48, no border).
  *
  * - Direction: the text sets its own with the phone's rule (`containsRtl`): text that holds a
- *   Hebrew or Arabic letter reads and aligns right to left, other text left to right, in either
- *   window; an empty field follows the window.
+ *   Hebrew or Arabic letter reads and aligns right to left, other text left to right; an
+ *   empty field follows the window.
  * - [label] is the accessible name (the placeholder when null).
  * - [singleLine], [minLines], [maxLines]: a one-line field scrolls sideways; a several-line one
  *   grows from [minLines] to [maxLines], then scrolls.

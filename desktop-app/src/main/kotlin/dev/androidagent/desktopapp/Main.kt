@@ -33,7 +33,7 @@ fun main(args: Array<String>) {
     val launch = try {
         LaunchArgs.parse(args)
     } catch (e: IllegalArgumentException) {
-        val strings = ErrorBox.systemStrings()
+        val strings = ProductStrings.En
         ErrorBox.show(strings.cannotStartTitle, strings.rootProblem(e.message.orEmpty()), strings)
         exitProcess(2)
     }

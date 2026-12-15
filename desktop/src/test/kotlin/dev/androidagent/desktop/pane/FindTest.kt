@@ -33,7 +33,6 @@ import androidx.compose.ui.test.performTextInput
 import dev.androidagent.desktop.components.isFocused
 import dev.androidagent.desktop.composer.ComposerTags
 import dev.androidagent.desktop.messages.MessagesTags
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.node.ChatMessageView
 import dev.androidagent.node.MessageRole
 import dev.androidagent.node.testkit.SampleIds
@@ -111,11 +110,6 @@ class FindTest {
             assertEquals("1 of 9", count())
             press(Key.F3)
             compose.onNodeWithTag(PaneTags.findCount(0)).assertTextEquals("2 of 9")
-        }
-        paneTest(language = Language.HEBREW) {
-            findIn(nine, "tab")
-            press(Key.F3)
-            compose.onNodeWithTag(PaneTags.findCount(0)).assertTextEquals("2 מתוך 9")
         }
     }
 

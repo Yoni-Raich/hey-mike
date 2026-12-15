@@ -26,7 +26,6 @@ import dev.androidagent.desktop.env.Platform
 import dev.androidagent.desktop.env.SystemLook
 import dev.androidagent.desktop.env.UiPrefs
 import dev.androidagent.desktop.env.UiPrefsStore
-import dev.androidagent.desktop.text.Language
 import java.util.Collections
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -42,7 +41,7 @@ class ShellPlatform : Platform {
     override fun copyText(text: String) = Unit
 }
 
-class ShellLook(dark: Boolean = true, override val language: Language = Language.ENGLISH) : SystemLook {
+class ShellLook(dark: Boolean = true) : SystemLook {
     override val dark = MutableStateFlow(dark)
     override val textScale = MutableStateFlow(1f)
     override val reducedMotion = MutableStateFlow(true)

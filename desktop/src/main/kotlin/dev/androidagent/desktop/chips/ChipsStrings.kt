@@ -18,15 +18,14 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-
 package dev.androidagent.desktop.chips
 
 import dev.androidagent.desktop.text.Bidi
 
 /**
  * The texts of the composer chips and their menus (task B8), read through `LocalStrings.current.chips`. A member is
- * added to the interface and to both objects at once; `StringsTest` checks them. A text with a
- * number in it is a function. Product names in Latin letters are listed in `text/LatinNames.kt`.
+ * added to the interface and to the English object at once; `StringsTest` checks them. A text with a
+ * number in it is a function.
  * `Ask first` and `Full access` are the glossary's (`CoreStrings`).
  */
 interface ChipsStrings {
@@ -189,75 +188,4 @@ object ChipsStringsEn : ChipsStrings {
     override val noSkillsOrCommands = "No skills or commands"
     override val skillOff = "This skill is turned off"
     override val engineCommandsOff = "This chat cannot run the engine's commands now"
-}
-
-object ChipsStringsHe : ChipsStrings {
-    override val codex = "Codex"
-    override val claude = "Claude"
-    override val antigravity = "Antigravity"
-    override val otherEngine = "מנוע אחר"
-
-    override val skillsChip = "/ כישורים"
-    override val skillsAndCommands = "כישורים ופקודות"
-    override val modelAndEffort = "מודל ומאמץ חשיבה"
-    // A right-to-left mark first, so the arrow leads at the right edge; the Latin name stays isolated after it.
-    override fun pendingPick(name: String) = "\u200F← ${Bidi.ltr(name, true)}"
-    override val permission = "הרשאה"
-    override val permissionUnknown = "הרשאה לא ידועה"
-    override val plan = "תכנון"
-    override val planModeOn = "מצב תכנון פעיל"
-    override val planModeOff = "מצב תכנון כבוי"
-    override val planNotHere = "מצב תכנון לא זמין בצ'אט הזה"
-    override fun context(percent: String) = "הקשר $percent"
-    override fun contextOf(used: String, window: String) = "$used מתוך $window"
-    override fun skillChip(label: String) = "כישור: $label"
-    override val removeSkill = "הסרת הכישור"
-
-    override val engine = "מנוע"
-    override val model = "מודל"
-    override val effort = "מאמץ חשיבה"
-    override val enginesAndAccounts = "מנועים וחשבונות…"
-    override val forNextMessage = "להודעה הבאה שלך"
-    override val runningKeepsModel = "הריצה הנוכחית ממשיכה עם המודל שלה."
-    override val switchesAfter = "המעבר יקרה אחרי הריצה הנוכחית וההודעות שבתור"
-    override val defaultModel = "ברירת מחדל"
-    override val defaultModelNote = "הבחירה של המנוע עצמו"
-    override val loadingModels = "טוען מודלים…"
-    override val noModels = "אין מודלים לבחירה"
-    override val planMode = "מצב תכנון"
-    override val signedOut = "לא מחובר"
-    override val notInstalled = "לא מותקן"
-    override fun preparing(percent: String) = "בהכנה $percent"
-    override val preparingNoPercent = "בהכנה…"
-    override val signingIn = "מתחבר…"
-    override val signInFailed = "ההתחברות נכשלה"
-    override val notWorking = "לא פועל"
-    override val notAvailable = "לא זמין"
-    override fun percentLeft(percent: String) = "נותרו $percent"
-    override fun notInstalledTitle(engine: String) = "\u200F$engine לא מותקן במחשב הזה"
-    override fun signedOutTitle(engine: String) = "\u200F$engine לא מחובר במחשב הזה"
-    override fun preparingTitle(engine: String) = "\u200F$engine בהכנה"
-    override fun unavailableTitle(engine: String) = "אי אפשר להשתמש עכשיו ב-$engine"
-    override val setUpInSettings = "אפשר להגדיר אותו במסך מנועים וחשבונות, ואז לבחור כאן את המודלים שלו."
-    override val openEnginesAndAccounts = "מנועים וחשבונות"
-    override val effortMinimal = "מינימלי"
-    override val effortLow = "נמוך"
-    override val effortMedium = "בינוני"
-    override val effortHigh = "גבוה"
-    override val effortExtraHigh = "גבוה מאוד"
-
-    override val permissions = "הרשאות"
-    override val askFirstNote = "\u200FMike שואל לפני פקודה או שינוי שהמנוע מסמן כדורשים אישור."
-    override val fullAccessNote = "\u200FMike עושה הכול בלי לשאול, בצ'אט הזה ובעוזרים שהוא מפעיל."
-    override val fullAccessTitle = "לתת לצ'אט הזה גישה מלאה?"
-    override val fullAccessText = "\u200FMike יריץ פקודות וישנה קבצים בלי לשאול קודם, בצ'אט הזה ובעוזרים שהוא מפעיל."
-    override val fullAccessBack = "אפשר לחזור ל'לשאול קודם' בכל רגע."
-    override val allowFullAccess = "מתן גישה מלאה"
-
-    override val skills = "כישורים"
-    override val commands = "פקודות"
-    override val searchSkillsAndCommands = "חיפוש כישורים ופקודות"
-    override val noSkillsOrCommands = "אין כישורים או פקודות"
-    override val skillOff = "הכישור הזה כבוי"
-    override val engineCommandsOff = "הצ'אט הזה לא יכול להריץ עכשיו את הפקודות של המנוע"
 }

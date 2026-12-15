@@ -18,15 +18,14 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-
 package dev.androidagent.desktop.side
 
 import dev.androidagent.desktop.text.Bidi
 
 /**
  * The texts of the side area and the new-chat picker (task B9), read through `LocalStrings.current.side`. A member is
- * added to the interface and to both objects at once; `StringsTest` checks them. A text with a
- * number in it is a function. Product names in Latin letters are listed in `text/LatinNames.kt`.
+ * added to the interface and to the English object at once; `StringsTest` checks them. A text with a
+ * number in it is a function.
  * The tab names (`Activity`, `Files`, `Details`), `Copy`, `Stop` and `General chat` are words of
  * `CoreStrings`.
  */
@@ -187,83 +186,4 @@ object SideStringsEn : SideStrings {
     override val changeFolder = "Change folder"
     override val useNoFolder = "No folder"
     override val chooseNewFolder = "Choose a new folder"
-}
-
-object SideStringsHe : SideStrings {
-    override val tabsLabel = "אזור צדדי"
-    override val closeSideArea = "סגירת האזור הצדדי"
-    override val nothingYet = "אין כאן עדיין כלום"
-
-    override val output = "פלט"
-
-    override val filterFiles = "סינון קבצים"
-    override val noFilesChanged = "לא השתנו קבצים"
-    override val noFileMatches = "אין קובץ מתאים"
-    override val readingFiles = "קריאת הקבצים…"
-    override val filesFailed = "Mike לא הצליח לקרוא את הקבצים."
-    override val tryAgain = "ניסיון חוזר"
-    override val someFilesNotListed = "חלק מהקבצים לא מוצגים."
-    override val showInFolder = "הצגה בתיקייה"
-    override val added = "נוסף"
-    override val modified = "שונה"
-    override val deleted = "נמחק"
-    override fun files(n: Int) = when (n) { 1 -> "קובץ אחד"; 2 -> "שני קבצים"; else -> "$n קבצים" }
-    override fun filesOf(shown: Int, total: Int) = "$shown מתוך $total קבצים"
-    override fun changed(n: Int) = "שינויים: $n"
-
-    override val runsOn = "רץ על"
-    override fun thisComputer(name: String) = "המחשב הזה · ${Bidi.auto(name, true)}"
-    override fun computer(name: String) = "מחשב · ${Bidi.auto(name, true)}"
-    override fun phone(name: String) = "טלפון · ${Bidi.auto(name, true)}"
-    override fun server(name: String) = "שרת · ${Bidi.auto(name, true)}"
-    override val folder = "תיקייה"
-    override val noFolderGeneral = "בלי תיקייה"
-    override val folderMissing = "התיקייה חסרה"
-    override val engine = "מנוע"
-    override val model = "מודל"
-    override val defaultModel = "ברירת המחדל של המנוע"
-    override val threadId = "מזהה השיחה במנוע"
-    override val notStartedYet = "עדיין לא התחיל"
-    override val chatId = "מזהה הצ'אט"
-    override val created = "נוצר"
-    override val lastActive = "פעילות אחרונה"
-    override val helpers = "עוזרים"
-    override val copyName = "העתקת השם"
-    override val copyThreadId = "העתקת מזהה השיחה"
-    override val engineUnknown = "מנוע לא מוכר"
-    override fun todayAt(time: String) = "היום $time"
-    override fun effort(value: String) = when (value) {
-        "minimal" -> "מינימלי"
-        "low" -> "נמוך"
-        "medium" -> "בינוני"
-        "high" -> "גבוה"
-        "xhigh" -> "גבוה מאוד"
-        else -> Bidi.ltr(value, true)
-    }
-
-    override val queued = "בתור"
-    override val running = "רץ"
-    override val waitingForYou = "ממתין לך"
-    override val statusUnknown = "מצב לא ידוע"
-
-    override val whereShouldMikeWork = "איפה Mike יעבוד?"
-    override val youCanChangeThis = "אפשר לשנות את זה עד שליחת ההודעה הראשונה."
-    override val generalChatNote = "בלי תיקייה. שאלות, תכנון, כתיבה."
-    override val chooseFolder = "בחירת תיקייה…"
-    override val startChat = "התחלת צ'אט"
-    override val places = "מקומות"
-    override fun ago(time: String) = "לפני $time"
-
-    override val notInstalled = "לא מותקן"
-    override val signedOut = "לא מחובר"
-    override val signingIn = "בהתחברות…"
-    override val signInFailed = "ההתחברות נכשלה"
-    override val setupFailed = "ההתקנה נכשלה"
-    override val notReady = "לא מוכן"
-    override fun preparing(percent: Int) = "בהכנה $percent%"
-
-    override val newChatNotStarted = "צ'אט חדש · עוד לא התחיל"
-    override val changeFolder = "שינוי תיקייה"
-    override val useNoFolder = "בלי תיקייה"
-    override val chooseNewFolder = "בחירת תיקייה חדשה"
 }

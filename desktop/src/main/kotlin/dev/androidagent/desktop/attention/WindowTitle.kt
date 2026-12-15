@@ -39,9 +39,9 @@ fun needYouCount(node: NodeState): Int = node.chats.count { it.topLevel && it.ne
 /** How many chats work: starting, working, stopping, or waiting for a limit to reset. */
 fun workingCount(node: NodeState): Int = node.chats.count { it.topLevel && it.inProgress }
 
-/** `Mike`, or `Mike — 2 need you`; in Hebrew the line reads right to left. Used by [windowTitle]. */
+/** `Mike`, or `Mike — 2 need you`. Used by [windowTitle]. */
 internal fun titleWithCount(needYou: Int, strings: MikeStrings): String {
     val app = strings.core.appName
     if (needYou <= 0) return app
-    return OsText.line("$app — ${strings.core.needYou(needYou)}", strings)
+    return "$app — ${strings.core.needYou(needYou)}"
 }

@@ -35,7 +35,6 @@ import dev.androidagent.desktop.app.ShellTags
 import dev.androidagent.desktop.gallery.Gallery
 import dev.androidagent.desktop.testing.appTest
 import dev.androidagent.desktop.testing.uiTest
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.MikeTheme
 import dev.androidagent.desktop.theme.ThemeMode
@@ -45,7 +44,7 @@ import org.junit.Test
 
 /**
  * The accessibility rules, on the pictures of the gallery (one walk: dark, English, wide, since
- * neither theme nor language changes what a name or a role is) and on the whole app:
+ * the theme does not change what a name or a role is) and on the whole app:
  *
  * - every clickable node has a name, the words a screen reader says: its text or its
  *   description (merged, as the reader gets it). [UNNAMED_ALLOWED] lists the exceptions, each
@@ -83,10 +82,10 @@ class AccessTest {
     private fun walkGallery(): Findings {
         val found = Findings()
         for (case in Gallery.all) {
-            val shot = case.shot(ThemeMode.DARK, Language.ENGLISH, wide = true)
+            val shot = case.shot(ThemeMode.DARK, wide = true)
             uiTest(shot.widthPx, shot.heightPx) {
                 setContent {
-                    MikeTheme(shot.mode, shot.language, reducedMotion = true) {
+                    MikeTheme(shot.mode, reducedMotion = true) {
                         Box(Modifier.fillMaxSize().background(LocalMikeColors.current.canvas)) { case.content(shot) }
                     }
                 }

@@ -54,6 +54,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import dev.androidagent.uilogic.containsRtl
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -393,7 +394,8 @@ private fun RowTitle(model: RowModel, modifier: Modifier) {
     val colors = LocalMikeColors.current
     val style = if (model.bold) MikeType.listTitle.copy(fontWeight = FontWeight.SemiBold) else MikeType.listTitle
     val measurer = rememberTextMeasurer()
-    val rtl = LocalStrings.current.language.rtl
+    // The window is left to right; a title with Hebrew or Arabic in it reads and aligns right to left (the phone's rule).
+    val rtl = remember(model.title) { containsRtl(model.title) }
     BoxWithConstraints(modifier) {
         val room = constraints.maxWidth
         val shown = remember(model.title, room, style, rtl) {
@@ -401,7 +403,7 @@ private fun RowTitle(model: RowModel, modifier: Modifier) {
         }
         Text(
             Bidi.auto(shown, rtl),
-            modifier = Modifier.testTag(ListTags.title(model.chatId)),
+            modifier = Modifier.fillMaxWidth().testTag(ListTags.title(model.chatId)),
             style = style,
             color = colors.text,
             maxLines = 1,
@@ -447,9 +449,9 @@ private fun LineText(model: RowModel, modifier: Modifier) {
         LineTone.DONE -> colors.done
         LineTone.QUIET -> colors.text3
     }
-    // The line reads in the layout's direction and aligns with its start, as a label: a mark of that direction leads it,
-    // and the values in it (a question, a command, a preview) come wrapped in their own direction by `Bidi`.
-    val rtl = LocalStrings.current.language.rtl
+    // The line reads left to right, as a label, unless it is only a preview that reads right to left (the phone's rule): a
+    // mark of that direction leads it, and the values in it (a question, a command) come wrapped in their own direction by `Bidi`.
+    val rtl = line.rtl
     val failed = colors.failed
     fun build(body: String) = buildAnnotatedString {
         append(if (rtl) RLM else LRM)
@@ -477,7 +479,7 @@ private fun LineText(model: RowModel, modifier: Modifier) {
         }
         Text(
             text,
-            modifier = Modifier.testTag(ListTags.line(model.chatId)),
+            modifier = Modifier.fillMaxWidth().testTag(ListTags.line(model.chatId)),
             style = MikeType.caption,
             color = ink,
             maxLines = 1,
@@ -504,7 +506,7 @@ private fun FolderMark(model: RowModel, modifier: Modifier = Modifier) {
     ) {
         Icon(if (missing) MikeIcons.warning else MikeIcons.folder, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconChip))
         Text(
-            if (missing) s.folderMissing else Bidi.auto(name, LocalStrings.current.language),
+            if (missing) s.folderMissing else Bidi.auto(name),
             style = MikeType.caption,
             color = colors.text3,
             maxLines = 1,

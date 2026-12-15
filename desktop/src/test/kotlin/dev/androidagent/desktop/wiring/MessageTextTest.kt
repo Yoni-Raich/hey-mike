@@ -49,7 +49,6 @@ import dev.androidagent.desktop.messages.MessagesTags
 import dev.androidagent.desktop.testing.UiTest
 import dev.androidagent.desktop.testing.testEnvironment
 import dev.androidagent.desktop.testing.uiTest
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.node.ChatMessageView
 import dev.androidagent.node.MessageRole
 import dev.androidagent.node.testkit.SampleIds
@@ -71,13 +70,13 @@ class MessageTextTest {
     private fun msg(n: Int, role: String, text: String) = ChatMessageView("$chat-m$n", role, text, SampleNodes.NOW - (10 - n) * 60_000L)
 
     /** The messages list of a chat holding [messages], alone, with [clipboard] and the message text size [size]. */
-    private fun UiTest.showMessages(messages: List<ChatMessageView>, language: Language = Language.ENGLISH, clipboard: RecordingClipboard = RecordingClipboard(), size: Int = 15) {
+    private fun UiTest.showMessages(messages: List<ChatMessageView>, clipboard: RecordingClipboard = RecordingClipboard(), size: Int = 15) {
         val node = SampleNodes.busy()
         node.setChat(chat) { it.copy(messages = messages) }
         val env = testEnvironment(clock = { SampleNodes.NOW })
-        val ui = AppState(UiPrefs(language = language, messageTextSize = size))
+        val ui = AppState(UiPrefs(messageTextSize = size))
         ui.openChat(chat)
-        setShell(language) {
+        setShell {
             val scope = rememberCoroutineScope()
             val client = remember { NodeClient(node, scope, env) }
             val state by remember { client.chat(chat) }.collectAsState()

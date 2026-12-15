@@ -28,7 +28,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.onNodeWithTag
 import dev.androidagent.desktop.testing.UiTest
 import dev.androidagent.desktop.testing.uiTest
-import dev.androidagent.desktop.text.Language
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -81,14 +80,14 @@ class StreamingTest {
     fun `text arriving in six pieces ends equal to the text set at once`() {
         var whole = emptyList<String>()
         uiTest(800, 1600) {
-            showReply(Language.HEBREW) { MarkdownText(sample) }
+            showReply { MarkdownText(sample) }
             whole = snapshot()
         }
         var pieces = emptyList<String>()
         uiTest(800, 1600) {
             var text by mutableStateOf("")
             var streaming by mutableStateOf(true)
-            showReply(Language.HEBREW) { MarkdownText(text, streaming = streaming) }
+            showReply { MarkdownText(text, streaming = streaming) }
             val size = (sample.length + 5) / 6
             for (end in size until sample.length + size step size) {
                 text = sample.substring(0, minOf(end, sample.length))
@@ -131,7 +130,7 @@ class StreamingTest {
         // And drawn: one frame per character.
         uiTest(800, 1600) {
             var text by mutableStateOf("")
-            showReply(Language.HEBREW) { MarkdownText(text, streaming = true, highlights = listOf(0 until 3)) }
+            showReply { MarkdownText(text, streaming = true, highlights = listOf(0 until 3)) }
             for (end in 1..sample.length) {
                 text = sample.substring(0, end)
                 advance(0)

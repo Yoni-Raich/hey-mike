@@ -165,7 +165,7 @@ internal fun ActivityTab(chat: ChatState?, client: NodeClient, ui: AppState, env
 private fun TurnHeader(ask: String, first: Boolean) {
     val colors = LocalMikeColors.current
     Text(
-        Bidi.auto(ask, LocalStrings.current.language),
+        Bidi.auto(ask),
         modifier = Modifier
             .fillMaxWidth()
             .padding(
@@ -216,8 +216,8 @@ private fun stepColor(state: String, selected: Boolean, colors: MikeColors): Col
 
 /**
  * The selected step's detail (mockup `.det`): on the canvas, a `line` border, radius 12, padding
- * 12; `Output` over the whole text in a sunken mono box (`.out`, 12/18), left to right even in a
- * Hebrew window, selectable; Copy under it.
+ * 12; `Output` over the whole text in a sunken mono box (`.out`, 12/18), left to right,
+ * selectable; Copy under it.
  */
 @Composable
 private fun StepDetail(step: ChatMessageView, onCopy: () -> Unit) {

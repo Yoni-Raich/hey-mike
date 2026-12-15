@@ -120,7 +120,7 @@ tasks.test {
 
 // ---- QA: the real product with scripted engines (task E13) ------------------------------------
 // gradlew :desktop-app:runFakeEngines -Pqa.root=<absolute folder under desktop-app\build\qa> [-Pqa.signedOut=true]
-// [-Pqa.update=true] [-Pqa.lang=he]. No real engine is started and no real folder is read. Opens a real window.
+// [-Pqa.update=true]. No real engine is started and no real folder is read. Opens a real window.
 tasks.register<JavaExec>("runFakeEngines") {
     group = "verification"
     description = "Starts Mike on a scratch root (-Pqa.root, required) with scripted engines, for QA."
@@ -134,7 +134,6 @@ tasks.register<JavaExec>("runFakeEngines") {
         val options = mutableListOf("--root", root)
         if (providers.gradleProperty("qa.signedOut").orNull == "true") options += "--signed-out"
         if (providers.gradleProperty("qa.update").orNull == "true") options += "--update"
-        providers.gradleProperty("qa.lang").orNull?.let { options += listOf("--lang", it) }
         args(options)
     }
 }

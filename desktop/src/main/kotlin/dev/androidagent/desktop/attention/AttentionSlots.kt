@@ -58,8 +58,7 @@ import kotlinx.coroutines.launch
 
 /**
  * The window title (DESIGN §3.1): `Mike` when nothing waits, `Mike — 2 need you` when something
- * does, counting the chats whose parent is null that need the user. In Hebrew the line starts
- * with a right-to-left mark, so it reads right to left wherever the system draws it.
+ * does, counting the chats whose parent is null that need the user.
  */
 fun windowTitle(node: NodeState, strings: MikeStrings): String = titleWithCount(needYouCount(node), strings)
 

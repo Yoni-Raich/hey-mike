@@ -18,7 +18,6 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-
 package dev.androidagent.desktop.overlays
 
 import dev.androidagent.desktop.app.Command
@@ -26,11 +25,10 @@ import dev.androidagent.desktop.text.Bidi
 
 /**
  * The texts of the palette, the key map and the dialogs (task B12), read through `LocalStrings.current.overlays`. A member is
- * added to the interface and to both objects at once; `StringsTest` checks them. A text with a
- * number in it is a function. Product names in Latin letters are listed in `text/LatinNames.kt`.
+ * added to the interface and to the English object at once; `StringsTest` checks them. A text with a
+ * number in it is a function.
  *
- * Hebrew: every sentence starts with a Hebrew word, so it reads right to left; a key chord, a
- * version or a chat title inside one is isolated with `Bidi`. Buttons are action nouns.
+ * A key chord, a version or a chat title inside a sentence is isolated with `Bidi`.
  */
 interface OverlaysStrings {
     // The palette (DESIGN §4.7, mockup 15-A).
@@ -232,142 +230,5 @@ object OverlaysStringsEn : OverlaysStrings {
         Command.LIST_MENU, Command.LIST_MENU_KEY -> "Context menu"
         Command.LIST_EXPAND -> "Show helpers"
         Command.LIST_COLLAPSE -> "Hide helpers"
-    }
-}
-
-object OverlaysStringsHe : OverlaysStrings {
-    override val paletteName = "לוח הפקודות"
-    override val paletteSearch = "חיפוש צ'אטים ופעולות"
-    override val groupChats = "צ'אטים"
-    override val groupFolders = "תיקיות"
-    override val groupActions = "פעולות"
-    override fun showAll(n: Int) = "הצגת הכול ($n)"
-    override val noMatch = "אין התאמות"
-    override val noMatchNote = "אפשר לנסות מילים אחרות, או להתחיל ב־> כדי לראות רק פעולות."
-    override val searchingMessages = "מחפש בהודעות…"
-    override val newChatHere = "צ'אט חדש בתיקייה הזאת"
-    override val hintMove = "מעבר"
-    override val hintOpen = "פתיחה"
-    override val hintNewPane = "חלונית חדשה"
-    override val hintActionsOnly = "פעולות בלבד"
-
-    override val keyMapTitle = "מקלדת"
-    override val keyMapSearch = "חיפוש מקשים"
-    override val keyMapClose = "סגירה"
-    override val keyMapGlobal = "כללי"
-    override val keyMapChat = "צ'אט"
-    override val keyMapCards = "כרטיסים"
-    override val keyMapList = "רשימה"
-    override val keyMapNoMatch = "אין מקש שמתאים"
-    override val keyMapChanged = "שונה"
-    override val keyMapNote = "האותיות הן מקשים פיזיים: גם בפריסה עברית ${Bidi.ltr("Ctrl K", true)} הוא אותו מקש."
-    override val keyMapOpenSettings = "שינוי מקשים בהגדרות"
-
-    override val rowNextPreviousChat = "הצ'אט הבא / הקודם"
-    override val rowOpenNth = "צ'אט לפי מקומו ברשימה"
-    override val rowSideTabs = "פעילות / קבצים / פרטים"
-    override val rowRegions = "האזור הבא / הקודם"
-    override val rowZoom = "הגדלה / הקטנה / איפוס"
-    override val rowScroll = "תחילת הצ'אט / ההודעה האחרונה"
-    override val rowOptions = "בחירת אפשרות"
-    override val rowListMove = "שורה למעלה / למטה"
-    override val rowListEnds = "השורה הראשונה / האחרונה"
-    override val rowListHelpers = "הצגה / הסתרה של העוזרים"
-
-    override fun stopAllTitle(n: Int) = when (n) {
-        1 -> "לעצור צ'אט אחד שעובד?"
-        2 -> "לעצור שני צ'אטים שעובדים?"
-        else -> "לעצור $n צ'אטים שעובדים?"
-    }
-    override fun deleteTitle(title: String) = "למחוק את \"${Bidi.auto(title, true)}\"?"
-    override val deleteText = "הצ'אט וההודעות שלו יימחקו מהמחשב הזה."
-    override val quitTitle = "לצאת מ־Mike?"
-    override fun quitText(n: Int) = when (n) {
-        0 -> "אף צ'אט לא עובד."
-        1 -> "צ'אט אחד עובד. היציאה עוצרת אותו."
-        2 -> "שני צ'אטים עובדים. היציאה עוצרת אותם."
-        else -> "$n צ'אטים עובדים. היציאה עוצרת אותם."
-    }
-    override val stopAllAndQuit = "עצירת הכול ויציאה"
-    override val restartTitle = "להפעיל מחדש כדי לעדכן?"
-    override fun restartVersion(version: String) = "הגרסה ${Bidi.ltr(version, true)} של Mike מוכנה להתקנה."
-    override fun restartText(n: Int) = when (n) {
-        0 -> "אף צ'אט לא עובד."
-        1 -> "צ'אט אחד עובד. ההפעלה מחדש עוצרת אותו."
-        2 -> "שני צ'אטים עובדים. ההפעלה מחדש עוצרת אותם."
-        else -> "$n צ'אטים עובדים. ההפעלה מחדש עוצרת אותם."
-    }
-    override val restart = "הפעלה מחדש"
-
-    override fun commandName(command: Command): String = when (command) {
-        Command.PALETTE -> "לוח הפקודות"
-        Command.NEW_CHAT -> "צ'אט חדש"
-        Command.NEW_CHAT_HERE -> "צ'אט חדש באותה תיקייה"
-        Command.NEW_CHAT_IN_FOLDER -> "צ'אט חדש בתיקייה"
-        Command.GO_TO_WAITING -> "האישור או השאלה שממתינים הכי הרבה זמן"
-        Command.NEXT_CHAT -> "הצ'אט הבא"
-        Command.PREVIOUS_CHAT -> "הצ'אט הקודם"
-        Command.RECENT_NEXT -> "צ'אטים אחרונים"
-        Command.RECENT_PREVIOUS -> "צ'אטים אחרונים, אחורה"
-        Command.OPEN_CHAT_1, Command.OPEN_CHAT_2, Command.OPEN_CHAT_3, Command.OPEN_CHAT_4, Command.OPEN_CHAT_5,
-        Command.OPEN_CHAT_6, Command.OPEN_CHAT_7, Command.OPEN_CHAT_8, Command.OPEN_CHAT_9,
-        -> "צ'אט ${Command.openChat.indexOf(command) + 1} ברשימה"
-        Command.TOGGLE_LIST -> "הצגה או הסתרה של רשימת הצ'אטים"
-        Command.TOGGLE_SIDE -> "הצגה או הסתרה של האזור הצדדי"
-        Command.SIDE_ACTIVITY -> "אזור צדדי: פעילות"
-        Command.SIDE_FILES -> "אזור צדדי: קבצים"
-        Command.SIDE_DETAILS -> "אזור צדדי: פרטים"
-        Command.OPEN_IN_NEW_PANE -> "פתיחת צ'אט בחלונית חדשה"
-        Command.CLOSE_PANE -> "סגירת החלונית"
-        Command.FOCUS_NEXT_REGION -> "האזור הבא"
-        Command.FOCUS_PREVIOUS_REGION -> "האזור הקודם"
-        Command.STOP_ALL -> "עצירת כל הצ'אטים שעובדים"
-        Command.SETTINGS -> "הגדרות"
-        Command.KEY_MAP, Command.KEY_MAP_ALT -> "מפת המקלדת"
-        Command.ZOOM_IN -> "הגדלה"
-        Command.ZOOM_OUT -> "הקטנה"
-        Command.ZOOM_RESET -> "איפוס הגודל"
-        Command.QUIT -> "יציאה מ־Mike"
-        Command.FOCUS_COMPOSER -> "מעבר לתיבת הכתיבה"
-        Command.STOP_CHAT -> "עצירת הצ'אט הזה"
-        Command.MODEL_MENU -> "מודל, מאמץ ומנוע"
-        Command.PLAN_MODE -> "הפעלה או כיבוי של מצב תכנון"
-        Command.ATTACH_FILES -> "צירוף קבצים"
-        Command.FIND -> "חיפוש בצ'אט"
-        Command.FIND_NEXT -> "ההתאמה הבאה"
-        Command.FIND_PREVIOUS -> "ההתאמה הקודמת"
-        Command.RENAME_CHAT -> "שינוי שם הצ'אט"
-        Command.COPY_LAST_REPLY -> "העתקת התשובה האחרונה"
-        Command.SEND -> "שליחה · הכוונה או תור"
-        Command.SEND_OTHER -> "האפשרות השנייה, פעם אחת"
-        Command.EDIT_LAST_QUEUED -> "עריכת ההודעה האחרונה בתור"
-        Command.RECALL_LAST -> "שליפת ההודעה האחרונה שלך"
-        Command.STOP_BY_ESCAPE -> "עצירה (תיבת כתיבה ריקה)"
-        Command.SLASH_MENU -> "מיומנויות ופקודות"
-        Command.SCROLL_TOP -> "תחילת הצ'אט"
-        Command.SCROLL_LATEST -> "ההודעה האחרונה"
-        Command.TOGGLE_GROUP -> "פתיחה או סגירה של קבוצה"
-        Command.ALLOW -> "אישור"
-        Command.DENY -> "דחייה"
-        Command.ALLOW_FOR_CHAT -> "אישור לצ'אט הזה"
-        Command.OPTION_1, Command.OPTION_2, Command.OPTION_3, Command.OPTION_4, Command.OPTION_5,
-        Command.OPTION_6, Command.OPTION_7, Command.OPTION_8, Command.OPTION_9,
-        -> "אפשרות ${Command.options.indexOf(command) + 1}"
-        Command.OTHER_ANSWER -> "תשובה אחרת"
-        Command.SKIP -> "דילוג"
-        Command.CARD_BACK -> "חזרה לכתיבה"
-        Command.LIST_UP -> "השורה הקודמת"
-        Command.LIST_DOWN -> "השורה הבאה"
-        Command.LIST_FIRST -> "השורה הראשונה"
-        Command.LIST_LAST -> "השורה האחרונה"
-        Command.LIST_OPEN -> "פתיחה"
-        Command.LIST_OPEN_NEW_PANE -> "פתיחה בחלונית חדשה"
-        Command.LIST_RENAME -> "שינוי שם"
-        Command.LIST_PIN -> "הצמדה או שחרור"
-        Command.LIST_MARK_UNREAD -> "סימון כלא נקרא"
-        Command.LIST_DELETE -> "מחיקה"
-        Command.LIST_MENU, Command.LIST_MENU_KEY -> "תפריט הקשר"
-        Command.LIST_EXPAND -> "הצגת העוזרים"
-        Command.LIST_COLLAPSE -> "הסתרת העוזרים"
     }
 }

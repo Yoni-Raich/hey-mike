@@ -32,15 +32,14 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.withKeyDown
 import dev.androidagent.desktop.testing.UiTest
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.MikeTheme
 import dev.androidagent.desktop.theme.ThemeMode
 
 /** [content] inside the theme and the overlay layer, on the canvas, filling the window. */
-fun UiTest.setShell(language: Language = Language.ENGLISH, mode: ThemeMode = ThemeMode.DARK, content: @Composable () -> Unit) {
+fun UiTest.setShell(mode: ThemeMode = ThemeMode.DARK, content: @Composable () -> Unit) {
     setContent {
-        MikeTheme(mode, language) {
+        MikeTheme(mode) {
             OverlayHost {
                 Box(Modifier.fillMaxSize().background(LocalMikeColors.current.canvas)) { content() }
             }

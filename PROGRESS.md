@@ -1,5 +1,20 @@
 # Progress
 
+## 15 December 2026 · English Windows interface and shared orb
+
+- From dev `d3191709`. Adopted the desktop preview's English interface, orb,
+  header and compact composer. Kept bidirectional chat content. Excluded
+  node changes, release numbering and the preview's older sync code.
+- Windows with JDK 17, `gradlew.bat :desktop:test :desktop-app:test --no-daemon --no-parallel`.
+  The first pass exposed two outdated gallery counts and an ambiguous text
+  match. After fixing those assertions, 754 desktop and 337 desktop-app
+  tests passed without skips.
+- `:desktop:renderScreens` with `-Pscreens=shell` and `-Pscreens=composer`
+  produced 28 and 108 PNGs. All hashes matched the saved preview.
+  `:desktop-app:createDistributable` with Temurin 21 and the packaged
+  `Mike.exe --self-check` passed (8 checks, exit 0). No install, interactive
+  Windows session, live engine test or hosted CI run for this change.
+
 ## 15 December 2026 · Sync corrections to completed messages
 
 - From dev `113e3354`. Before the fix, `:store-jvm:test --tests "*editsSurviveRestartAndStaleReplay"`

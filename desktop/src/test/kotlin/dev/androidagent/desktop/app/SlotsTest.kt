@@ -27,7 +27,6 @@ import dev.androidagent.desktop.components.ComponentTags
 import dev.androidagent.desktop.env.AppEnvironment
 import dev.androidagent.desktop.gallery.CaseList
 import dev.androidagent.desktop.gallery.Gallery
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.node.ChatState
 import dev.androidagent.node.ChatSummary
@@ -133,18 +132,14 @@ class SlotsTest {
             if (strings == null || !strings.isInterface) {
                 problems += "${group.pkg}: no interface ${group.name}Strings"
             } else {
-                for ((language, suffix) in listOf(Language.ENGLISH to "En", Language.HEBREW to "He")) {
-                    val impl = runCatching { Class.forName("$base.${group.pkg}.${group.name}Strings$suffix").getField("INSTANCE").get(null) }.getOrNull()
-                    if (impl == null || !strings.isInstance(impl)) {
-                        problems += "${group.pkg}: no object ${group.name}Strings$suffix"
-                        continue
-                    }
-                    val getter = MikeStrings::class.java.methods.firstOrNull { it.parameterCount == 0 && it.returnType == strings }
-                    if (getter == null) {
-                        problems += "MikeStrings has no member of type ${group.name}Strings"
-                    } else if (getter.invoke(MikeStrings.of(language)) !== impl) {
-                        problems += "MikeStrings.of($language).${getter.name} is not ${group.name}Strings$suffix"
-                    }
+                val impl = runCatching { Class.forName("$base.${group.pkg}.${group.name}StringsEn").getField("INSTANCE").get(null) }.getOrNull()
+                val getter = MikeStrings::class.java.methods.firstOrNull { it.parameterCount == 0 && it.returnType == strings }
+                if (impl == null || !strings.isInstance(impl)) {
+                    problems += "${group.pkg}: no object ${group.name}StringsEn"
+                } else if (getter == null) {
+                    problems += "MikeStrings has no member of type ${group.name}Strings"
+                } else if (getter.invoke(MikeStrings.English) !== impl) {
+                    problems += "MikeStrings.English.${getter.name} is not ${group.name}StringsEn"
                 }
             }
 
@@ -187,7 +182,7 @@ class SlotsTest {
         assertEquals("chatRow:chat-1", dev.androidagent.desktop.list.ListTags.chatRow("chat-1"))
         assertEquals("composer:0", dev.androidagent.desktop.composer.ComposerTags.composer(0))
         assertEquals("approval:allow", dev.androidagent.desktop.dock.DockTags.approvalAllow)
-        assertSame(dev.androidagent.desktop.list.ListStringsEn, MikeStrings.of(Language.ENGLISH).list)
+        assertSame(dev.androidagent.desktop.list.ListStringsEn, MikeStrings.English.list)
     }
 
     /** The parameters a caller passes: a composable's own come before the `Composer`. */

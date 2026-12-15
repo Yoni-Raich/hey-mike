@@ -36,7 +36,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.text.MikeStrings
 
 /** The colours of the current theme. Read outside [MikeTheme], it fails. */
@@ -46,7 +45,7 @@ val LocalMikeColors: ProvidableCompositionLocal<MikeColors> =
 /** True when motion is reduced: no pulse, no slide, spinners become still glyphs. */
 val LocalReducedMotion: ProvidableCompositionLocal<Boolean> = staticCompositionLocalOf { false }
 
-/** The texts of the current language. Read outside [MikeTheme], it fails. */
+/** The interface's texts (English). Read outside [MikeTheme], it fails. */
 val LocalStrings: ProvidableCompositionLocal<MikeStrings> =
     staticCompositionLocalOf { error("LocalStrings is read outside MikeTheme") }
 
@@ -61,7 +60,7 @@ val LocalMessageTextSize: ProvidableCompositionLocal<Int> = staticCompositionLoc
 val MikeScales = 0.8f..2.0f
 
 /**
- * The whole look of Mike: colours of [mode], the layout direction of [language], the density
+ * The whole look of Mike: colours of [mode], a left-to-right layout (the interface is English; only text from a chat reads right to left, by its own text), the density
  * times [scale] (kept to [MikeScales]), the font scale times [textScale] (the system's text size,
  * so only text grows), and a Material 3 theme filled from the tokens so a stock Material
  * component inside takes the design's colours and Heebo.
@@ -69,7 +68,6 @@ val MikeScales = 0.8f..2.0f
 @Composable
 fun MikeTheme(
     mode: ThemeMode,
-    language: Language,
     scale: Float = 1f,
     reducedMotion: Boolean = false,
     textScale: Float = 1f,
@@ -83,9 +81,9 @@ fun MikeTheme(
     MaterialTheme(colorScheme = scheme, typography = materialTypography) {
         CompositionLocalProvider(
             LocalMikeColors provides colors,
-            LocalStrings provides MikeStrings.of(language),
+            LocalStrings provides MikeStrings.English,
             LocalReducedMotion provides reducedMotion,
-            LocalLayoutDirection provides if (language.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
+            LocalLayoutDirection provides LayoutDirection.Ltr,
             LocalDensity provides density,
             LocalContentColor provides colors.text,
             LocalTextStyle provides MikeType.body,

@@ -45,7 +45,6 @@ import androidx.compose.ui.test.performMouseInput
 import dev.androidagent.desktop.gallery.Gallery
 import dev.androidagent.desktop.gallery.ScreenCase
 import dev.androidagent.desktop.testing.uiTest
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.MikeTheme
 import dev.androidagent.desktop.theme.ThemeMode
@@ -76,7 +75,7 @@ class TextWalkTest {
     @Test
     fun `a click along a field holding a pasted isolate throws nothing`() = uiTest(600, 120) {
         var value by mutableStateOf(TextFieldValue("\u05E9\u05DC\u05D5\u05DD \u2066./gradlew build\u2069 \u05E2\u05DB\u05E9\u05D9\u05D5"))
-        setShell(Language.HEBREW) {
+        setShell {
             MikeTextField(value, { value = it }, "", modifier = Modifier.testTag(FIELD).fillMaxWidth())
         }
         val box = compose.onNodeWithTag(FIELD).fetchSemanticsNode().boundsInRoot
@@ -117,21 +116,18 @@ class TextWalkTest {
             val isolates = mutableListOf<String>()
             val failures = mutableListOf<String>()
             for (case in Gallery.all) {
-                for (language in Language.entries) {
-                    val mode = if (language.rtl) ThemeMode.LIGHT else ThemeMode.DARK
-                    walkOne(case, mode, language, isolates, failures)
-                }
+                walkOne(case, ThemeMode.DARK, isolates, failures)
             }
             return Walk(isolates, failures)
         }
 
-        fun walkOne(case: ScreenCase, mode: ThemeMode, language: Language, isolates: MutableList<String>, failures: MutableList<String>) {
-            val shot = case.shot(mode, language, wide = true)
-            val where = "${case.id} ${if (language.rtl) "he" else "en"}"
+        fun walkOne(case: ScreenCase, mode: ThemeMode, isolates: MutableList<String>, failures: MutableList<String>) {
+            val shot = case.shot(mode, wide = true)
+            val where = case.id
             try {
                 uiTest(shot.widthPx, shot.heightPx) {
                     setContent {
-                        MikeTheme(shot.mode, shot.language, reducedMotion = true) {
+                        MikeTheme(shot.mode, reducedMotion = true) {
                             Box(Modifier.fillMaxSize().background(LocalMikeColors.current.canvas)) { case.content(shot) }
                         }
                     }

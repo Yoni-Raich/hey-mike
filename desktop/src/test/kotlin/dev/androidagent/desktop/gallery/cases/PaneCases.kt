@@ -83,11 +83,10 @@ object PaneCases : CaseList {
         appCase(
             "pane/header-folder", listOf("P01", "P03", "P07"),
             listOf(
-                "Mockup 01 `.ph`: header 56 high, a line under it; the title 16/24 SemiBold (here Hebrew: it reads right to left, aligned to the window's start).",
+                "Mockup 01 `.ph`: header 56 high, a line under it; the title 16/24 SemiBold (here Hebrew: it reads right to left, aligned to the right).",
                 "The place line 12/16 text-3: folder icon, the path left to right (C:\\Users\\me\\projects\\recipe-box), · Codex · Codex standard · High.",
                 "The pill on working-bg in working blue with the turning arc: Working · 1:00; then Stop (outlined, square icon, 28 high), the side-area button, the split (+) and ⋯.",
                 "Narrow (640): the list button at the start with its amber count; the pill shows only 1:00; no split button.",
-                "In Hebrew: mirrored, the path still reads left to right.",
             ),
             arrange = {
                 withModel(SampleIds.WORKING, "codex-standard", "high")
@@ -138,7 +137,6 @@ object PaneCases : CaseList {
             "pane/esc-hint", listOf("P07"),
             listOf(
                 "The first Esc of two (DESIGN §5.4): the pill's place holds Press Esc again to stop in needs amber on needs-bg; Stop still beside it.",
-                "In Hebrew the key name Esc stays in Latin letters, isolated.",
             ),
             arrange = {
                 ui.openChat(SampleIds.WORKING)
@@ -149,7 +147,6 @@ object PaneCases : CaseList {
             "pane/menu", listOf("P08"),
             listOf(
                 "The ⋯ menu under its button, raised, radius 12: Rename F2 · Unpin (the chat is pinned) · Open in new pane Ctrl \\ · Find in chat Ctrl F · | · Compact (disabled: the chat runs) · Open folder in Explorer · Copy chat ID · | · Delete in failed red, disabled while the chat works.",
-                "In Hebrew the menu opens toward the window's start, mirrored, the keys still left to right.",
             ),
             arrange = {
                 ui.openChat(SampleIds.WORKING)
@@ -259,7 +256,7 @@ object PaneCases : CaseList {
         appCase(
             "pane/parent-banner", listOf("P29"),
             listOf(
-                "A helper chat: under the header a banner on surface, radius 12, 36 high: a back arrow (mirrored in Hebrew), Helper of Compare three phone plans, and Open at the end.",
+                "A helper chat: under the header a banner on surface, radius 12, 36 high: a back arrow, Helper of Compare three phone plans, and Open at the end.",
             ),
             arrange = { ui.openChat(SampleIds.HELPER_A) },
         ),
@@ -267,7 +264,7 @@ object PaneCases : CaseList {
             "pane/find", listOf("P28"),
             listOf(
                 "Mockup 14 `.find`: the find bar at the pane's top end, 8 under the header, 16 from the edge, raised with a shadow, radius 10, 40 high: search icon, story, 2 of 3 in text-3, previous, next, close.",
-                "It lies over the messages and takes no room; in Hebrew it sits at the top left.",
+                "It lies over the messages and takes no room.",
             ),
             arrange = {
                 ui.openChat(SampleIds.IDLE)

@@ -22,7 +22,7 @@ package dev.androidagent.desktop.app
 
 import dev.androidagent.desktop.components.ToastModel
 import dev.androidagent.desktop.env.AppEnvironment
-import dev.androidagent.desktop.env.strings
+import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.node.DeleteChat
 import dev.androidagent.node.IntentResult
 import dev.androidagent.node.MarkSeen
@@ -47,7 +47,7 @@ class AppActions(val client: NodeClient, val state: AppState, val env: AppEnviro
     fun confirmDeleteChat(chatId: String) {
         closeDialogOf(chatId)
         client.perform(DeleteChat(env.newId(), chatId)) { result ->
-            if (result is IntentResult.Accepted) toast(env.strings(state.prefs).core.chatDeleted)
+            if (result is IntentResult.Accepted) toast(MikeStrings.English.core.chatDeleted)
         }
     }
 
@@ -65,7 +65,7 @@ class AppActions(val client: NodeClient, val state: AppState, val env: AppEnviro
     /** Put [text] on the clipboard and show `Copied`. */
     fun copy(text: String) {
         env.platform.copyText(text)
-        toast(env.strings(state.prefs).core.copied)
+        toast(MikeStrings.English.core.copied)
     }
 
     /** One `MarkSeen` per unread chat (ruling 11), in list order. */

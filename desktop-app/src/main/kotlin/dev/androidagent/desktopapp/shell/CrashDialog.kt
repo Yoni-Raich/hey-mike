@@ -21,7 +21,6 @@
 package dev.androidagent.desktopapp.shell
 
 import dev.androidagent.desktopapp.ProductStrings
-import java.awt.ComponentOrientation
 import java.awt.GraphicsEnvironment
 import java.io.File
 import java.util.logging.Level
@@ -38,7 +37,6 @@ object CrashDialog {
             val options = arrayOf<Any>(strings.openLogFolder, strings.close)
             val body = "<html><body style='width: 320px'>${escape(strings.crashBody)}</body></html>"
             val pane = JOptionPane(body, JOptionPane.ERROR_MESSAGE, JOptionPane.DEFAULT_OPTION, null, options, strings.close)
-            if (strings === ProductStrings.He) pane.applyComponentOrientation(ComponentOrientation.RIGHT_TO_LEFT)
             val dialog = pane.createDialog(null, strings.crashTitle)
             dialog.isAlwaysOnTop = true
             dialog.isVisible = true   // modal: returns when the user chose

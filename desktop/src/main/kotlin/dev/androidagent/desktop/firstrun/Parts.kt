@@ -22,12 +22,6 @@
 
 package dev.androidagent.desktop.firstrun
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.runtime.LaunchedEffect
-import dev.androidagent.desktop.theme.LocalReducedMotion
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -54,11 +48,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import dev.androidagent.desktop.components.AgentOrb
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -83,10 +76,6 @@ import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeDimens
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
-import kotlin.math.sqrt
 
 // Sizes of mockup 11 that the theme has no token for ("Wanted in shared code" of task B10).
 
@@ -146,7 +135,7 @@ internal fun StepTitle(title: String, hint: String?) {
 
 /**
  * The four dots under every step (mockup 11): the current one a 20×6 `accent` pill, the others
- * 6×6 in `line-strong`. In Hebrew they run right to left with the window. To a screen reader it
+ * 6×6 in `line-strong`. To a screen reader it
  * is one line, `Step 2 of 4`.
  */
 @Composable
@@ -172,8 +161,7 @@ internal fun StepLine(step: FirstRunStep, modifier: Modifier = Modifier) {
 }
 
 /**
- * The buttons under a step, at its end edge (mockup 11): `Back` with its arrow (which points
- * right in Hebrew), then [actions] (the step's own, the primary one last).
+ * The buttons under a step, at its end edge (mockup 11): `Back` with its arrow, then [actions] (the step's own, the primary one last).
  */
 @Composable
 internal fun StepFooter(onBack: (() -> Unit)?, actions: @Composable RowScope.() -> Unit) {
@@ -308,70 +296,17 @@ internal fun ProgressBar(progress: Float?, tag: String, modifier: Modifier = Mod
     }
 }
 
-/**
- * The orb of the welcome step (DESIGN §4.5, mockup 11): a sphere of `accent` dots in a soft glow,
- * [ORB_SIZE] across. It turns once, slowly, about its upright axis when the step shows, and then
- * holds still (DESIGN §10: the orb settles); with reduced motion it is still from the start, as
- * every picture draws it (task C4).
- */
+/** The welcome animation runs longer than the small indicators. */
+internal const val ORB_TURN_MILLIS = 6_000
+
 @Composable
 internal fun Orb(modifier: Modifier = Modifier) {
-    val accent = LocalMikeColors.current.accent
-    val dots = remember { orbDots() }
-    val reduced = LocalReducedMotion.current
-    val turn = remember { Animatable(0f) }
-    LaunchedEffect(reduced) {
-        if (!reduced) turn.animateTo(TWO_PI, tween(ORB_TURN_MILLIS, easing = FastOutSlowInEasing))
-    }
-    Canvas(modifier.size(ORB_SIZE).clearAndSetSemantics { }) {
-        val r = size.minDimension / 2
-        val centre = Offset(size.width / 2, size.height / 2)
-        drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = ORB_GLOW), accent.copy(alpha = 0f)), centre, r), r, centre)
-        val a = turn.value
-        val c = cos(a)
-        val sn = sin(a)
-        val turned = if (a == 0f) dots else dots.map { OrbDot(it.x * c + it.z * sn, it.y, -it.x * sn + it.z * c) }.sortedBy { it.z }
-        for (dot in turned) {
-            val depth = (dot.z + 1f) / 2f
-            drawCircle(
-                accent.copy(alpha = ORB_DOT_MIN_ALPHA + (1f - ORB_DOT_MIN_ALPHA) * depth),
-                radius = r * (ORB_DOT_MIN + (ORB_DOT_MAX - ORB_DOT_MIN) * depth),
-                center = Offset(centre.x + dot.x * r * ORB_RADIUS, centre.y + dot.y * r * ORB_RADIUS),
-            )
-        }
-    }
+    AgentOrb(
+        LocalMikeColors.current.accent,
+        modifier.size(ORB_SIZE).clearAndSetSemantics { },
+        settleMillis = ORB_TURN_MILLIS,
+    )
 }
-
-/** One slow turn of the orb, then it holds still. */
-internal const val ORB_TURN_MILLIS = 6_000
-private const val TWO_PI = (2 * PI).toFloat()
-
-private class OrbDot(val x: Float, val y: Float, val z: Float)
-
-/** Points spread evenly on a sphere (a golden-angle spiral), tilted, back to front. */
-private fun orbDots(): List<OrbDot> {
-    val golden = PI * (3 - sqrt(5.0))
-    val tilt = ORB_TILT
-    return (0 until ORB_DOTS).map { i ->
-        val y = 1 - 2 * (i + 0.5) / ORB_DOTS
-        val ring = sqrt(1 - y * y)
-        val angle = golden * i
-        val x = cos(angle) * ring
-        val z = sin(angle) * ring
-        // Tilt towards the viewer, so the top shows.
-        val ty = y * cos(tilt) - z * sin(tilt)
-        val tz = y * sin(tilt) + z * cos(tilt)
-        OrbDot(x.toFloat(), (-ty).toFloat(), tz.toFloat())
-    }.sortedBy { it.z }
-}
-
-private const val ORB_DOTS = 96
-private const val ORB_TILT = 0.35
-private const val ORB_RADIUS = 0.72f
-private const val ORB_GLOW = 0.28f
-private const val ORB_DOT_MIN = 0.018f
-private const val ORB_DOT_MAX = 0.05f
-private const val ORB_DOT_MIN_ALPHA = 0.14f
 
 /** A one-line text of the node or a path, left to right in either window. */
 @Composable

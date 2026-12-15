@@ -28,7 +28,6 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import dev.androidagent.desktop.testing.AppTest
 import dev.androidagent.desktop.testing.appTest
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.node.CancelQueued
 import dev.androidagent.node.EditQueued
 import dev.androidagent.node.Engine
@@ -130,12 +129,6 @@ class QueueTest {
             assertEquals("Stop held 2 messages. Resume runs them in order.", compose.textOf(DockTags.heldText))
             open(SampleIds.EDGE_QUEUE_RESTARTED)
             assertEquals("Mike restarted with 2 messages waiting. Resume runs them in order.", compose.textOf(DockTags.heldText))
-        }
-        appTest(edge, language = Language.HEBREW) {
-            open(SampleIds.QUEUE_HELD)
-            assertEquals("העצירה השאירה שתי הודעות בהמתנה. המשך מריץ אותן לפי הסדר.", compose.textOf(DockTags.heldText))
-            open(SampleIds.EDGE_QUEUE_RESTARTED)
-            assertEquals("אחרי הפעלה מחדש של Mike יש שתי הודעות בהמתנה. המשך מריץ אותן לפי הסדר.", compose.textOf(DockTags.heldText))
         }
     }
 

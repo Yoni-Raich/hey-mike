@@ -77,6 +77,17 @@ Developer skills live in `.agents/skills/`. Phone skills ship from
 storage at startup. Use engine discovery for the skill list. Keep credentials,
 runtime downloads and generated artifacts outside Git.
 
+## Windows interface
+
+Windows uses English labels, menus, dialogs and tray text regardless of the
+system language. Keep the shell left to right. The language of the interface
+does not control the direction of chat text, titles or file names. Keep
+bidirectional text support and test mixed-language input and selection.
+
+Use the shared `AgentOrb` for the sidebar, welcome screen and chat header.
+Keep reduced motion support. The composer places attachments, input and send
+on one row and keeps actions for the active turn below it.
+
 ## Phone and desktop chat sync
 
 Android stores sessions in `:workspace`. Windows uses `:store-jvm`.

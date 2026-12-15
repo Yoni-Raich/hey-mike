@@ -46,8 +46,6 @@ object SettingsTags {
     fun refusal(control: String): String = "settings:refusal:$control"
 
     // General.
-    const val language = "settings:language"
-    const val languageMenu = "settings:languageMenu"
     const val theme = "settings:theme"
     const val textSize = "settings:textSize"
     const val textSizeMenu = "settings:textSizeMenu"

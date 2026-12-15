@@ -93,7 +93,8 @@ fun PrimaryButton(
     small: Boolean = false,
     reason: String? = null,
     interactionSource: MutableInteractionSource? = null,
-) = ButtonBase(ButtonKind.PRIMARY, text, onClick, modifier, enabled, key, icon, small, reason, interactionSource)
+    pill: Boolean = false,
+) = ButtonBase(ButtonKind.PRIMARY, text, onClick, modifier, enabled, key, icon, small, reason, interactionSource, pill)
 
 /** An ordinary action (`.btn`): outlined in `line-strong`, `text` colour. A dialog's Cancel. */
 @Composable
@@ -107,7 +108,8 @@ fun SecondaryButton(
     small: Boolean = false,
     reason: String? = null,
     interactionSource: MutableInteractionSource? = null,
-) = ButtonBase(ButtonKind.SECONDARY, text, onClick, modifier, enabled, key, icon, small, reason, interactionSource)
+    pill: Boolean = false,
+) = ButtonBase(ButtonKind.SECONDARY, text, onClick, modifier, enabled, key, icon, small, reason, interactionSource, pill)
 
 /** A minor action with no border (`.btn.ghost`): `text-2` colour. `Later`, `Show all`. */
 @Composable
@@ -249,10 +251,11 @@ private fun ButtonBase(
     small: Boolean,
     reason: String?,
     interactionSource: MutableInteractionSource?,
+    pill: Boolean = false,
 ) {
     val colors = LocalMikeColors.current
     val source = interactionSource ?: remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(MikeDimens.buttonRadius)
+    val shape = if (pill) MikeDimens.radiusFull else RoundedCornerShape(MikeDimens.buttonRadius)
     val primary by primaryFill(source)
     val wash by washColor(source, base = Color.Transparent)
     val fill: Color
@@ -272,13 +275,13 @@ private fun ButtonBase(
     val fade = if (enabled || kind == ButtonKind.PRIMARY) 1f else MikeColors.disabledAlpha
     Row(
         modifier
-            .height(if (small) MikeDimens.buttonSmall else MikeDimens.button)
+            .height(when { pill -> MikeDimens.space40; small -> MikeDimens.buttonSmall; else -> MikeDimens.button })
             .alpha(fade)
             .control(shape, enabled, Modifier.clickable(source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick), reason = reason)
             .background(fill, shape)
             .background(if (kind == ButtonKind.PRIMARY) Color.Transparent else wash, shape)
             .border(MikeDimens.border, line, shape)
-            .padding(horizontal = if (small) MikeDimens.buttonSmallPadding else MikeDimens.buttonPadding),
+            .padding(horizontal = when { pill -> MikeDimens.space16; small -> MikeDimens.buttonSmallPadding; else -> MikeDimens.buttonPadding }),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(MikeDimens.gapIconText),
     ) {

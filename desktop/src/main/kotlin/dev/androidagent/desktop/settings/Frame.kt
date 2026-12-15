@@ -98,7 +98,6 @@ import dev.androidagent.desktop.components.control
 import dev.androidagent.desktop.components.washColor
 import dev.androidagent.desktop.env.AppEnvironment
 import dev.androidagent.desktop.env.UiPrefs
-import dev.androidagent.desktop.env.language
 import dev.androidagent.desktop.env.themeMode
 import dev.androidagent.desktop.text.Formats
 import dev.androidagent.desktop.text.MikeStrings
@@ -133,9 +132,6 @@ internal val NARROW_BELOW: Dp = 900.dp
 /** The zoom steps of the Text size setting, in percent (80 to 200 %, the range of `MikeScales`). */
 internal val TEXT_SIZES: List<Int> = (80..200 step 10).toList()
 
-/** The names of the languages, each in its own script, as a language menu shows them; data, not translations. */
-internal const val ENGLISH_NAME = "English"
-internal const val HEBREW_NAME = "עברית"
 
 /** One page of Settings: its tab, its icon in the list, its name, and its content. */
 internal class SettingsPageEntry(
@@ -204,18 +200,15 @@ internal class SettingsContext(
 internal val LocalSettingsNarrow = staticCompositionLocalOf { false }
 
 /**
- * The look the preferences choose, applied at once to Settings (the language and the theme
- * settings change the open page while it is open). The window's own theme follows the same
+ * The look the preferences choose, applied at once to Settings (the theme setting changes the
+ * open page while it is open). The window's own theme follows the same
  * preferences in the real app; this only makes the page not wait for it.
  */
 @Composable
 internal fun PrefsLook(env: AppEnvironment, prefs: UiPrefs, content: @Composable () -> Unit) {
-    val language = env.language(prefs)
     val colors = MikeColors.of(env.themeMode(prefs))
     CompositionLocalProvider(
         LocalMikeColors provides colors,
-        LocalStrings provides MikeStrings.of(language),
-        LocalLayoutDirection provides if (language.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
         LocalContentColor provides colors.text,
         content = content,
     )
@@ -529,9 +522,8 @@ internal fun SettingCard(modifier: Modifier = Modifier, content: @Composable Col
     )
 }
 
-/** The formats of the page's language and the environment's zone. */
-@Composable
-internal fun formats(ctx: SettingsContext): Formats = Formats(LocalStrings.current.language, ctx.env.zone)
+/** The formats of the environment's zone. */
+internal fun formats(ctx: SettingsContext): Formats = Formats(ctx.env.zone)
 
 /** A chord as a key cap shows it: `Ctrl Shift F`. */
 internal fun keysOf(chordText: String): String = chordText.split('+').joinToString(" ")

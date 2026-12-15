@@ -34,7 +34,6 @@ import dev.androidagent.desktop.testing.AppTest
 import dev.androidagent.desktop.testing.MemoryPrefsStore
 import dev.androidagent.desktop.testing.appTest
 import dev.androidagent.desktop.testing.lastSent
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.theme.MikeDimens
 import dev.androidagent.desktop.theme.MikeMotion
 import dev.androidagent.node.AcceptConsent
@@ -83,46 +82,13 @@ class StepsTest {
     }
 
     @Test
-    fun `the language choice changes the texts of the open step at once and is saved`() = appTest(firstRun) {
-        compose.onNodeWithText(FirstRunStringsEn.welcomeTitle).assertExists()
-        click(FirstRunTags.language)
-        compose.onNodeWithTag(ComponentTags.menuItem(2, FirstRunTags.languageMenu)).performClick()
-        advance(0)
-        compose.onNodeWithText(FirstRunStringsHe.welcomeTitle).assertExists()
-        compose.onNodeWithText(FirstRunStringsHe.getStarted).assertExists()
-        advance(MikeMotion.menuOut.toLong())
-        assertFalse(exists(FirstRunTags.languageMenu))
-        assertEquals(Language.HEBREW, ui.prefs.language)
-        advance(1_000)
-        assertEquals(Language.HEBREW, (env.prefs as MemoryPrefsStore).prefs.language)
-        // System again: the system's language, English in this test.
-        click(FirstRunTags.language)
-        shows(FirstRunTags.languageMenu)
-        compose.onNodeWithTag(ComponentTags.menuItem(0, FirstRunTags.languageMenu)).performClick()
-        advance(0)
-        compose.onNodeWithText(FirstRunStringsEn.welcomeTitle).assertExists()
-        assertNull(ui.prefs.language)
-        advance(1_000)
-        assertNull((env.prefs as MemoryPrefsStore).prefs.language)
-    }
-
-    @Test
-    fun `in Hebrew the step line runs right to left and Back's arrow points right`() {
-        var english = 0f
-        appTest(firstRun, density = 2f) {
-            click(FirstRunTags.getStarted)
-            assertTrue(bounds(FirstRunTags.stepDot(0)).left < bounds(FirstRunTags.stepDot(1)).left)
-            english = arrowInkCentre(rtl = false)
-        }
-        appTest(firstRun, language = Language.HEBREW, density = 2f) {
-            click(FirstRunTags.getStarted)
-            val dots = (0..3).map { bounds(FirstRunTags.stepDot(it)).left }
-            assertEquals("the first step is rightmost", dots.sortedDescending(), dots)
-            val hebrew = arrowInkCentre(rtl = true)
-            // The arrow's ink leans to its head: left of the icon's middle in English, right of it in Hebrew.
-            assertTrue("English arrow: $english", english < -0.5f)
-            assertTrue("Hebrew arrow: $hebrew", hebrew > 0.5f)
-        }
+    fun `the step line runs left to right and Back's arrow points left`() = appTest(firstRun, density = 2f) {
+        click(FirstRunTags.getStarted)
+        val dots = (0..3).map { bounds(FirstRunTags.stepDot(it)).left }
+        assertEquals("the first step is leftmost", dots.sorted(), dots)
+        // The arrow's ink leans to its head: left of the icon's middle.
+        val english = arrowInkCentre(rtl = false)
+        assertTrue("arrow: $english", english < -0.5f)
     }
 
     /**

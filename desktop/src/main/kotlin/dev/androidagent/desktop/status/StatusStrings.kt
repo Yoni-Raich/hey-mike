@@ -18,18 +18,16 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-
 package dev.androidagent.desktop.status
 
 /**
  * The texts of the list footer, usage, node phases, no chat open and engine notices (task B2), read through `LocalStrings.current.status`. A member is
- * added to the interface and to both objects at once; `StringsTest` checks them. A text with a
- * number in it is a function. Product names in Latin letters are listed in `text/LatinNames.kt`.
+ * added to the interface and to the English object at once; `StringsTest` checks them. A text with a
+ * number in it is a function.
  *
  * An argument named `engine` is a product name (`Codex`, `Claude`); `version`, `time` and `label`
- * come already isolated by the caller (`Bidi.ltr`), so a version or a time stays whole and left to
- * right inside a Hebrew sentence. Every Hebrew sentence starts with a Hebrew letter, so its
- * paragraph is right to left even when an engine's name comes early.
+ * come already isolated by the caller (`Bidi.ltr`), so a value from the node keeps its own
+ * direction inside the sentence.
  */
 interface StatusStrings {
     // The footer (DESIGN §4.1, mockup 04).
@@ -158,7 +156,7 @@ object StatusStringsEn : StatusStrings {
     override val stageError = "Could not be prepared"
     override val stageUnknown = "State not known"
 
-    override val pickAChat = "Pick a chat or start a new one"
+    override val pickAChat = "What can I help with?"
     override fun chatsNeedYou(n: Int) = if (n == 1) "1 chat needs you." else "$n chats need you."
 
     override fun signedOutOnComputer(engine: String) = "$engine is signed out on this computer."
@@ -174,71 +172,4 @@ object StatusStringsEn : StatusStrings {
     override fun unknownEngineState(engine: String) = "Mike cannot tell whether $engine can run this chat."
     override val notAvailable = "This engine is not available on this computer."
     override val unknownEngine = "This chat's engine is not known to this version of Mike."
-}
-
-object StatusStringsHe : StatusStrings {
-    override fun usageFirst(label: String, left: Int) = "$label · נותרו $left%"
-    override fun usageNext(label: String, left: Int) = "$label $left%"
-    override fun windowMinutes(n: Long) = "$n דק׳"
-    override fun windowHours(n: Long) = "$n ש׳"
-    override fun windowDays(n: Long) = when (n) { 1L -> "יום"; 2L -> "יומיים"; else -> "$n ימים" }
-    override fun windowWeeks(n: Long) = when (n) { 1L -> "שבוע"; 2L -> "שבועיים"; else -> "$n שבועות" }
-    override val usageNotRead = "השימוש עוד לא נקרא"
-    override val refreshUsage = "רענון נתוני השימוש"
-    override val signedOut = "מנותק"
-    override val accountAndUsage = "חשבון ושימוש"
-    override val engineNotKnown = "מנוע לא מוכר"
-
-    override val usageTitle = "שימוש"
-    override fun windowLeft(label: String, left: Int) = "$label · נותרו $left%"
-    override fun resetsAt(time: String) = "מתאפס ב-$time"
-    override fun readAt(time: String) = "נקרא ב-$time"
-    override val refresh = "רענון"
-    override val accounts = "חשבונות"
-    override val accountInUse = "בשימוש"
-    override val switchingAccount = "ההחלפה מתבצעת…"
-    override val signingInShort = "ההתחברות מתבצעת…"
-    override val signInFailedShort = "ההתחברות נכשלה"
-    override val signInUnknownShort = "מצב ההתחברות לא ידוע"
-
-    override fun updateAvailable(version: String) = "עדכון $version זמין"
-    override val updateAvailableNoVersion = "יש עדכון זמין"
-    override fun updateDownloading(percent: Int) = "הורדת העדכון · $percent%"
-    override val updateDownloadingNoProgress = "הורדת העדכון…"
-    override fun updateReady(version: String) = "עדכון $version מוכן · הפעלה מחדש"
-    override val updateReadyNoVersion = "העדכון מוכן · הפעלה מחדש"
-    override val updateFailed = "העדכון נכשל"
-
-    override val startingMike = "הפעלת Mike…"
-    override val couldNotStart = "לא ניתן היה להפעיל את Mike"
-    override val noProblemGiven = "לא נמסרה סיבה."
-    override val unknownPhase = "המצב של Mike לא מוכר לגרסה הזאת"
-    override val stageMissing = "לא מותקן"
-    override val stagePreparing = "בהכנה"
-    override fun stagePreparingPercent(percent: Int) = "בהכנה · $percent%"
-    override val stageReady = "מוכן"
-    override val stageRunning = "פועל"
-    override val stageError = "ההכנה נכשלה"
-    override val stageUnknown = "מצב לא ידוע"
-
-    override val pickAChat = "אפשר לבחור צ'אט או להתחיל צ'אט חדש"
-    override fun chatsNeedYou(n: Int) = when (n) {
-        1 -> "צ'אט אחד צריך אותך."
-        2 -> "שני צ'אטים צריכים אותך."
-        else -> "$n צ'אטים צריכים אותך."
-    }
-
-    override fun signedOutOnComputer(engine: String) = "אין חיבור ל-$engine במחשב הזה."
-    override val signInToSend = "צריך להתחבר כדי לשלוח. הצ'אטים והטיוטות נשמרים."
-    override fun useEngineForChat(engine: String) = "שימוש ב-$engine בצ'אט הזה"
-    override fun preparingEngine(engine: String) = "הכנת $engine"
-    override fun sendsWhenReady(engine: String) = "ההודעה תישלח כש-$engine יהיה מוכן"
-    override fun cannotRun(engine: String) = "המנוע $engine לא יכול לפעול במחשב הזה"
-    override val downloadAgain = "הורדה מחדש"
-    override fun notInstalled(engine: String) = "המנוע $engine לא מותקן במחשב הזה."
-    override fun signingIn(engine: String) = "ההתחברות ל-$engine מתבצעת…"
-    override fun signInFailed(engine: String) = "ההתחברות ל-$engine נכשלה."
-    override fun unknownEngineState(engine: String) = "אין ל-Mike דרך לדעת אם $engine יכול להריץ את הצ'אט הזה."
-    override val notAvailable = "המנוע הזה לא זמין במחשב הזה."
-    override val unknownEngine = "המנוע של הצ'אט הזה לא מוכר לגרסה הזאת של Mike."
 }

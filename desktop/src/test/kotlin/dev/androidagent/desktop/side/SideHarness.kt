@@ -40,7 +40,6 @@ import dev.androidagent.desktop.testing.RecordingNotifier
 import dev.androidagent.desktop.testing.UiTest
 import dev.androidagent.desktop.testing.testEnvironment
 import dev.androidagent.desktop.testing.uiTest
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.theme.ThemeMode
 import dev.androidagent.node.ChatMessageView
 import dev.androidagent.node.FileChange
@@ -57,14 +56,13 @@ import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 
 /**
- * [dev.androidagent.desktop.testing.appTest] with the preferences' language left as the system's:
+ * [dev.androidagent.desktop.testing.appTest] with default preferences:
  * the app with this group's always-on part, [SideEffects], which `MikeApp` draws (task W, A4):
  * Ctrl+Shift+N, Ctrl+O with the picker closed, the new chat that opens when it arrives, and a
  * blank chat's pane that closes.
  */
 fun sideAppTest(
     node: (CoroutineScope) -> ScriptedNode = { SampleNodes.live(it) },
-    language: Language = Language.ENGLISH,
     widthPx: Int = 1440,
     heightPx: Int = 900,
     block: AppTest.() -> Unit,
@@ -75,7 +73,7 @@ fun sideAppTest(
         clock = { SampleNodes.NOW },
         platform = platform,
         notifier = notifier,
-        look = FakeSystemLook(language = language),
+        look = FakeSystemLook(),
         prefs = MemoryPrefsStore(UiPrefs()),
     )
     val made = node(scope)

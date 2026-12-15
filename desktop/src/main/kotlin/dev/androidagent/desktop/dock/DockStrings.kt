@@ -18,15 +18,14 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-
 package dev.androidagent.desktop.dock
 
 import dev.androidagent.desktop.text.Bidi
 
 /**
  * The texts of the dock: approvals, questions, panels, limits, the queue (task B6), read through `LocalStrings.current.dock`. A member is
- * added to the interface and to both objects at once; `StringsTest` checks them. A text with a
- * number in it is a function. Product names in Latin letters are listed in `text/LatinNames.kt`.
+ * added to the interface and to the English object at once; `StringsTest` checks them. A text with a
+ * number in it is a function.
  *
  * Words the dock shares with other places (`Allow`, `Deny`, `Allow for this chat`, `Resume`,
  * `Clear`, `Cancel`, `Up next`, `Check again`, `Stop not confirmed`) come from `CoreStrings`.
@@ -189,74 +188,4 @@ object DockStringsEn : DockStrings {
     override val effortExtraHigh = "Extra High"
 
     private fun messages(n: Int) = if (n == 1) "1 message" else "$n messages"
-}
-
-object DockStringsHe : DockStrings {
-    override val approvalCommand = "הרצת פקודה ממתינה לאישור"
-    override val approvalFiles = "שינוי קבצים ממתין לאישור"
-    override val approvalNetwork = "גישה לרשת ממתינה לאישור"
-    override val approvalTool = "שימוש בכלי ממתין לאישור"
-    override val approvalOther = "בקשה ממתינה לאישור"
-    override val inFolder = "בתיקייה"
-    override val reason = "סיבה:"
-    override val typeAnswerHint = "אפשר גם להקליד תשובה למטה · ${Bidi.ltr("Esc", true)} חזרה להקלדה"
-    override val showAll = "הצגת הכול"
-    override val showLess = "הצגה מקוצרת"
-    override fun moreLines(n: Int) = when (n) { 1 -> "עוד שורה אחת"; 2 -> "עוד שתי שורות"; else -> "עוד $n שורות" }
-    override fun approvalNeeded(chat: String, what: String) = "נדרש אישור בצ'אט $chat: $what"
-    override fun questionAsked(chat: String, question: String) = "שאלה בצ'אט $chat: $question"
-    override val question = "שאלה"
-    override val otherAnswer = "תשובה אחרת…"
-    override val skip = "דילוג"
-    override fun questionHint(options: Int, typed: Boolean): String {
-        val keys = if (options <= 1) "תשובה במקש ${Bidi.ltr("1", true)}" else "תשובה במקשים ${Bidi.ltr("1–$options", true)}"
-        return if (typed) "$keys · או הקלדה למטה" else keys
-    }
-    override fun limitReached(engine: String, hours: Int) = when {
-        hours == 1 -> "מכסת השעה של $engine נגמרה."
-        hours > 0 -> "מכסת $hours השעות של $engine נגמרה."
-        else -> "המכסה של $engine נגמרה."
-    }
-    override fun weeklyLimitReached(engine: String) = "המכסה השבועית של $engine נגמרה."
-    override fun resetsAt(time: String) = "מתאפסת ב-$time."
-    override fun continueAt(time: String) = "המשך אוטומטי ב-$time"
-    override val continueWhenItResets = "המשך כשהמכסה מתאפסת"
-    override val yourMessageWaits = "ההודעה ממתינה"
-    override fun switchTo(account: String) = "מעבר לחשבון ${Bidi.ltr(account, true)}"
-    override fun useEngine(engine: String) = "שימוש ב-$engine בצ'אט הזה"
-    override fun freeAt(time: String) = "פנוי ב-$time"
-    override fun continuesAt(time: String) = "ההמשך ב-$time"
-    override val waitsForReset = "המתנה לאיפוס המכסה"
-    override val dontWait = "בלי המתנה"
-    override val switching = "מעבר להמשך…"
-    override val continuing = "ההמשך מתחיל…"
-    override val limitUnknown = "המגבלה במצב שהגרסה הזו לא מכירה."
-    override val closeLimit = "סגירה"
-    override val stopNotConfirmedBody = "נשלחה עצירה, אבל Mike לא הצליח לוודא שהיא נקלטה. ייתכן שהסוכן יסיים את השלב הנוכחי."
-    override val forceEnd = "סיום בכוח"
-    override fun heldByStop(n: Int) = "העצירה השאירה ${messages(n)} בהמתנה. המשך ${them(n)} לפי הסדר."
-    override fun heldByRestart(n: Int) = "אחרי הפעלה מחדש של Mike יש ${messages(n)} בהמתנה. המשך ${them(n)} לפי הסדר."
-    override fun held(n: Int) = "${messages(n)} בהמתנה. המשך ${them(n)} לפי הסדר."
-    override fun clearQuestion(n: Int) = when (n) {
-        1 -> "להסיר את ההודעה שבהמתנה?"
-        2 -> "להסיר את שתי ההודעות שבהמתנה?"
-        else -> "להסיר את $n ההודעות שבהמתנה?"
-    }
-    override val remove = "הסרה"
-    override val edit = "עריכה"
-    override val sendNow = "שליחה עכשיו"
-    override val save = "שמירה"
-    override val sendNowOff = "התור הרץ לא יכול לקבל אותה עכשיו, אז היא ממתינה לתורה"
-    override val queueHint = "עריכת האחרונה ${Bidi.ltr("Alt+↑", true)} · שליחה עכשיו ${Bidi.ltr("Ctrl+Enter", true)}"
-    override val queuedMessage = "הודעה בתור"
-    override val queuedSent = "ההודעה נשלחה"
-    override fun files(n: Int) = when (n) { 1 -> "קובץ אחד"; 2 -> "שני קבצים"; else -> "$n קבצים" }
-    override val effortLow = "נמוך"
-    override val effortMedium = "בינוני"
-    override val effortHigh = "גבוה"
-    override val effortExtraHigh = "גבוה מאוד"
-
-    private fun messages(n: Int) = when (n) { 1 -> "הודעה אחת"; 2 -> "שתי הודעות"; else -> "$n הודעות" }
-
-    private fun them(n: Int) = if (n == 1) "מריץ אותה" else "מריץ אותן"
 }

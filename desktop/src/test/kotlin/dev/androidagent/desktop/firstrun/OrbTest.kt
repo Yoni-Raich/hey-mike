@@ -23,7 +23,6 @@ package dev.androidagent.desktop.firstrun
 import dev.androidagent.desktop.testing.UiTest
 import dev.androidagent.desktop.testing.pixels
 import dev.androidagent.desktop.testing.uiTest
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.theme.MikeTheme
 import dev.androidagent.desktop.theme.ThemeMode
 import org.junit.Assert.assertFalse
@@ -53,6 +52,6 @@ class OrbTest {
     }
 
     private fun UiTest.show(reduced: Boolean) = setContent {
-        MikeTheme(ThemeMode.DARK, Language.ENGLISH, reducedMotion = reduced) { Orb() }
+        MikeTheme(ThemeMode.DARK, reducedMotion = reduced) { Orb() }
     }
 }

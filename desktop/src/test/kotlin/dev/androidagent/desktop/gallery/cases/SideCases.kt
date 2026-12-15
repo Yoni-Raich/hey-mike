@@ -121,7 +121,6 @@ object SideCases : CaseList {
                 "Steps newest turn first: the turn's ask in text-3 over its steps; each step one line, 30 high, left to right, shortened in the middle.",
                 "The failed test run is in failed red and selected (selected fill); the running step is in working blue.",
                 "Under the selected step: a card on the canvas with OUTPUT and the whole text in mono 12/18 on sunken, left to right, then Copy.",
-                "Hebrew: the window mirrors (side area on the left) but the step lines and the output stay left to right.",
             ),
             arrange = {
                 node.setChat(SampleIds.IDLE) { it.copy(messages = steps) }
@@ -177,7 +176,6 @@ object SideCases : CaseList {
             listOf(
                 "Details of the chat with two helpers: RUNS ON `This computer · Desk`, FOLDER, ENGINE with the model under it, THREAD ID mono, CHAT ID mono, CREATED, LAST ACTIVE; each id with a copy button.",
                 "A second card: HELPERS, each with a status dot (working blue, needs amber), title, status and progress, and Stop.",
-                "Hebrew: labels are not upper-cased; ids and the path stay left to right.",
             ),
             arrange = {
                 node.setChat(SampleIds.HELPERS) { it.copy(engineThreadId = "019a7c3e-5d21-7f40-9b8e-2c61f0d4a913", selection = it.selection.copy(model = "codex-standard", effort = "high")) }
@@ -226,7 +224,6 @@ object SideCases : CaseList {
                 "Rows 52 high, radius 10: General chat, recipe-box (chosen: accent border, tint, radio dot; it is the focused chat's folder), garden-planner, Choose a folder… with `Ctrl O`.",
                 "Each folder: its name, the path in text-3 left to right, and `1 min ago` at the end edge.",
                 "Under the rows: Engine [Codex ▾] and Model [Codex standard · High]; then Cancel and Start chat (Enter).",
-                "Hebrew: mirrored; paths still left to right; `Mike` and the model names in Latin letters.",
             ),
             arrange = {
                 node.setState { it.copy(settings = it.settings.copy(engineDefaults = mapOf(Engine.CODEX to EngineDefault("codex-standard", "high")))) }

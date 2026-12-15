@@ -401,7 +401,7 @@ private fun PickerCard(
                 Modifier.fillMaxWidth().padding(MikeDimens.space4).selectableGroup().semantics { contentDescription = strings.side.places },
                 verticalArrangement = Arrangement.spacedBy(MikeDimens.space8),
             ) {
-                val formats = remember(strings.language, env.zone) { Formats(strings.language, env.zone) }
+                val formats = remember(env.zone) { Formats(env.zone) }
                 places.forEachIndexed { index, place ->
                     PlaceRow(
                         place, index == selected, requesters[index], strings, formats, env.clock(), ui,

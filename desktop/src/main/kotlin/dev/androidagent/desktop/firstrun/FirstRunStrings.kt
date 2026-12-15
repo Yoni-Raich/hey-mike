@@ -18,7 +18,6 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-
 package dev.androidagent.desktop.firstrun
 
 import dev.androidagent.desktop.text.Bidi
@@ -26,14 +25,10 @@ import dev.androidagent.uilogic.RLM
 
 /**
  * The texts of first run (task B10), read through `LocalStrings.current.firstRun`. A member is
- * added to the interface and to both objects at once; `StringsTest` checks them. A text with a
- * number in it is a function. Product names in Latin letters are listed in `text/LatinNames.kt`.
+ * added to the interface and to the English object at once; `StringsTest` checks them. A text with a
+ * number in it is a function.
  * Words the core already has (`Sign in`, `Check again`, `Continue`, `Cancel`, `General chat`) are
  * read from `core`.
- *
- * Hebrew buttons are action nouns (ruling 15), and no sentence addresses the user as a man or a
- * woman: requests are impersonal ("יש לסמן", "נכנסים"). A Hebrew sentence that starts with a Latin
- * name starts with [RLM], so it reads right to left (the phone's rule, `withRtlLines`).
  */
 interface FirstRunStrings {
     // Every step
@@ -46,10 +41,7 @@ interface FirstRunStrings {
     val welcomeTitle: String
     val welcomeBody: String
     val getStarted: String
-    val language: String
 
-    /** The `System` choice of the language menu, with the language the system gives now in its own name. */
-    fun systemLanguage(name: String): String
 
     // 2 Consent
     val consentTitle: String
@@ -127,8 +119,6 @@ object FirstRunStringsEn : FirstRunStrings {
     override val welcomeTitle = "Mike on your computer."
     override val welcomeBody = "Chats that run Codex or Claude on this PC, in your project folders, with your own subscriptions."
     override val getStarted = "Get started"
-    override val language = "Language"
-    override fun systemLanguage(name: String) = "System (${Bidi.auto(name, false)})"
 
     override val consentTitle = "Before you start"
     override val consentHint = "Tick each one to continue."
@@ -191,77 +181,4 @@ object FirstRunStringsEn : FirstRunStrings {
     override val openTerminalToSignIn = "Open a terminal to sign in"
     override val finishInTerminal = "Finish the sign-in in the terminal. Mike checks every few seconds."
     override val terminalFailed = "Mike could not open a terminal."
-}
-
-object FirstRunStringsHe : FirstRunStrings {
-    override fun stepOf(step: Int, steps: Int) = "שלב $step מתוך $steps"
-    override val back = "חזרה"
-    override val skipForNow = "דילוג בינתיים"
-
-    override val welcomeTitle = "${RLM}Mike במחשב שלך."
-    override val welcomeBody = "צ'אטים שמריצים את Codex או את Claude במחשב הזה, בתיקיות הפרויקטים שלך, עם המינויים שלך."
-    override val getStarted = "התחלה"
-    override val language = "שפה"
-    override fun systemLanguage(name: String) = "לפי המערכת (${Bidi.auto(name, true)})"
-
-    override val consentTitle = "לפני שמתחילים"
-    override val consentHint = "יש לסמן כל אחד כדי להמשיך."
-    override val consentRisk = "${RLM}Mike מריץ פקודות ומשנה קבצים בתיקיות שנותנים לו. זה סיכון אמיתי."
-    override val consentMistakes = "${RLM}Mike יכול לטעות. עצירה מפסיקה את מה שבא אחריה. מה שכבר רץ נשאר כפי שהוא."
-    override val consentData =
-        "מה שנשלח עובר אל ${Bidi.ltr("OpenAI (Codex)", true)} או אל ${Bidi.ltr("Anthropic (Claude)", true)}, לפי התנאים שלהם. " +
-            "ל-${Bidi.ltr("Hey Mike", true)} אין שרתים משלו."
-    override val iAgree = "הסכמה"
-
-    override val enginesTitle = "חיבור מנוע"
-    override val enginesHint = "מנוע אחד מספיק כדי להתחיל. אפשר להוסיף את השני אחר כך בהגדרות."
-    override val codex = "Codex"
-    override val claude = "Claude"
-    override fun preparingRuntime(percent: String) = "הכנת סביבת ההרצה · ${Bidi.ltr(percent, true)}"
-    override val preparingRuntimeNoShare = "הכנת סביבת ההרצה"
-    override val runtimeMissing = "סביבת ההרצה עדיין לא הורדה."
-    override val download = "הורדה"
-    override val downloadAgain = "הורדה מחדש"
-    override val enterCode = "את הקוד הזה מזינים בדף הכניסה:"
-    override val copyCode = "העתקת הקוד"
-    override val openSignInPage = "פתיחת דף הכניסה"
-    override val waitingForSignIn = "בהמתנה לכניסה…"
-    override val pasteCode = "יש להדביק את הקוד שדף הכניסה נותן:"
-    override val codePlaceholder = "קוד"
-    override val vaultNote =
-        "${RLM}Mike שומר את החשבון הזה בכספת משלו. הכניסה שלך ל-${Bidi.ltr("Codex CLI", true)} בתיקייה ${Bidi.ltr("~/.codex", true)} לא משתנה."
-    override fun readySignedIn(engine: String) = "${Bidi.auto(engine, true)} מוכן · מחובר"
-    override val signedIn = "מחובר"
-    override val tryAgain = "ניסיון נוסף"
-    override val unknownSignIn = "${RLM}Mike לא מזהה את מצב הכניסה הזה."
-    override val unknownRuntime = "${RLM}Mike לא מזהה את המצב של המנוע הזה."
-    override val claudeMissing = "${RLM}Claude Code לא מותקן במחשב הזה."
-    override val claudeMissingNote = "אחרי ההתקנה נכנסים לחשבון בתוך Claude Code. ${RLM}Mike אף פעם לא קורא את קובצי הכניסה שלו."
-    override val openInstallPage = "פתיחת דף ההתקנה"
-    override val claudeSignIn = "נכנסים לחשבון בתוך Claude Code, ואז בודקים שוב."
-    override val continueReason = "צריך מנוע אחד מחובר כדי להמשיך."
-
-    override val tagReady = "מוכן"
-    override val tagSignedOut = "לא מחובר"
-    override val tagWaiting = "בהמתנה לכניסה"
-    override val tagPreparing = "בהכנה"
-    override val tagFailed = "הכניסה נכשלה"
-    override val tagRuntimeError = "שגיאה בסביבת ההרצה"
-    override val tagNotInstalled = "לא מותקן"
-    override val tagUnknown = "לא ידוע"
-
-    override val placeTitle = "איפה להתחיל?"
-    override val noEngineYet = "עדיין אין מנוע מחובר. אפשר להתחבר אחר כך בהגדרות."
-    override val places = "מקומות"
-    override val recentFolders = "תיקיות אחרונות"
-    override val chooseFolder = "בחירת תיקייה…"
-    override val chooseFolderNote = "${RLM}Mike עובד על הקבצים שבה."
-    override val generalChatNote = "שאלות, תכנון, כתיבה. בלי תיקייה."
-    override val keepInTray = "להשאיר את Mike במגש כשסוגרים את החלון"
-    override val startWithWindows = "להפעיל את Mike בכניסה ל-Windows"
-    override val start = "התחלה"
-
-    override val openTerminalToSignIn = "פתיחת מסוף להתחברות"
-    override val finishInTerminal = "יש להשלים את ההתחברות במסוף. Mike בודק כל כמה שניות."
-    override val terminalFailed = "${RLM}Mike לא הצליח לפתוח מסוף."
 }

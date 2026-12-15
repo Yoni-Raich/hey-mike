@@ -47,7 +47,6 @@ import androidx.compose.ui.window.WindowExceptionHandlerFactory
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.WindowState
-import androidx.compose.ui.window.rememberWindowState
 import dev.androidagent.desktop.app.AppState
 import dev.androidagent.desktop.app.Command
 import dev.androidagent.desktop.app.MikeApp
@@ -57,9 +56,8 @@ import dev.androidagent.desktop.app.ShellLayout
 import dev.androidagent.desktop.attention.visibleChats
 import dev.androidagent.desktop.attention.windowTitle
 import dev.androidagent.desktop.env.AppEnvironment
-import dev.androidagent.desktop.env.UiPrefs
-import dev.androidagent.desktop.env.strings
 import dev.androidagent.desktop.env.themeMode
+import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.desktop.theme.ThemeMode
 import dev.androidagent.desktopapp.windows.TitleBar
 import dev.androidagent.node.MikeNode
@@ -120,7 +118,7 @@ fun ApplicationScope.MainWindow(session: ProductSession) {
             onCloseRequest = { session.closeRequested(state) },
             state = windowState,
             visible = shell.shown,
-            title = mainWindowTitle(state, env, ui.prefs),
+            title = mainWindowTitle(state),
             icon = icon,
         ) {
             LaunchedEffect(Unit) {
@@ -154,8 +152,8 @@ fun MainWindowContent(node: MikeNode, ui: AppState, env: AppEnvironment) {
     }
 }
 
-/** The window's title for [state]: `Mike`, or `Mike — 2 need you`, in the interface language. */
-fun mainWindowTitle(state: NodeState, env: AppEnvironment, prefs: UiPrefs): String = windowTitle(state, env.strings(prefs))
+/** The window's title for [state]: `Mike`, or `Mike — 2 need you`. */
+fun mainWindowTitle(state: NodeState): String = windowTitle(state, MikeStrings.English)
 
 /**
  * The window seen from outside its composition. [shown], [bringToFront], [hide] and [toggle] run on the UI thread;

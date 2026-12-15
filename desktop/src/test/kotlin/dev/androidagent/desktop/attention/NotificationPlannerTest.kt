@@ -28,7 +28,6 @@ import dev.androidagent.desktop.attention.Chats.with
 import dev.androidagent.desktop.env.Notification
 import dev.androidagent.desktop.env.NotificationPrefs
 import dev.androidagent.desktop.testing.RecordingNotifier
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.node.ChatStatus
 import dev.androidagent.node.Engine
@@ -41,8 +40,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NotificationPlannerTest {
-    private val en = MikeStrings.of(Language.ENGLISH)
-    private val he = MikeStrings.of(Language.HEBREW)
+    private val en = MikeStrings.English
     private val planner = NotificationPlanner(en)
 
     private val before = node(
@@ -296,20 +294,13 @@ class NotificationPlannerTest {
     }
 
     @Test
-    fun `in Hebrew a body reads right to left, and a title with a Hebrew letter does too`() {
+    fun `a title with a Hebrew letter reads right to left, and the English body does not`() {
         val hebrew = before.with("a") { it.copy(title = "בדיקת מזג האוויר ל-Tel Aviv") }.with("b") { it.copy(title = "Tel Aviv ל-בדיקה") }
-        val after = hebrew.set("a", ChatStatus.NEEDS_APPROVAL, "curl weather.example").set("b", ChatStatus.FAILED, "boom")
-        val planner = NotificationPlanner(he)
-        val a = planner.at(hebrew, after, now = T0).single { it.chatId == null }
-        assertEquals("${RLM}צ'אט אחד צריך אותך · צ'אט אחד נכשל", a.title)
-        assertTrue(a.body, a.body.startsWith(RLM))
-
-        val one = NotificationPlanner(he).at(hebrew, hebrew.set("a", ChatStatus.NEEDS_APPROVAL, "curl weather.example")).single()
+        val one = NotificationPlanner(en).at(hebrew, hebrew.set("a", ChatStatus.NEEDS_APPROVAL, "curl weather.example")).single()
         assertEquals("${RLM}בדיקת מזג האוויר ל-Tel Aviv", one.title)
-        assertEquals("${RLM}ממתין לאישור: ${fsi("curl weather.example")}", one.body)
-        val latin = NotificationPlanner(he).at(hebrew, hebrew.set("c", ChatStatus.STOP_UNCONFIRMED)).single()
+        assertFalse(one.body, one.body.startsWith(RLM))
+        val latin = NotificationPlanner(en).at(hebrew, hebrew.set("c", ChatStatus.STOP_UNCONFIRMED)).single()
         assertEquals("Gradle sync", latin.title)
-        assertEquals("${RLM}העצירה לא אושרה", latin.body)
         val mixed = NotificationPlanner(en).at(hebrew, hebrew.set("b", ChatStatus.STOP_UNCONFIRMED)).single()
         assertEquals("${RLM}Tel Aviv ל-בדיקה", mixed.title)
     }

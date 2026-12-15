@@ -22,17 +22,14 @@
 package dev.androidagent.desktopapp
 
 import dev.androidagent.desktop.text.Bidi
-import dev.androidagent.desktop.text.Language
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.lang.reflect.Method
 
 class ProductStringsTest {
-    private val en = ProductStrings.of(Language.ENGLISH)
-    private val he = ProductStrings.of(Language.HEBREW)
+    private val en = ProductStrings.En
 
     /** Every member of the interface, found by reflection so a new member is checked too. */
     private val members: List<Method> = ProductStrings::class.java.methods
@@ -51,28 +48,15 @@ class ProductStringsTest {
         members.flatMap { member -> texts(strings, member).map { member.name to it } }
 
     @Test
-    fun `no member is blank in either language`() {
+    fun `no member is blank`() {
         assertEquals("the members of the table", 15, members.size)
-        for (strings in listOf(en, he)) {
-            for ((name, text) in all(strings)) assertFalse("$name is blank", text.isBlank())
-        }
-    }
-
-    @Test
-    fun `Hebrew differs from English except Mike`() {
-        val english = all(en)
-        val hebrew = all(he)
-        for ((e, h) in english.zip(hebrew)) {
-            assertNotEquals("${e.first} is not translated", e.second, h.second)
-            // The name stays in Latin letters in both.
-            if ("Mike" in e.second) assertTrue("${h.first} keeps Mike", "Mike" in h.second)
-        }
+        for ((name, text) in all(en)) assertFalse("$name is blank", text.isBlank())
     }
 
     @Test
     fun `no text holds a forbidden word`() {
-        val forbidden = listOf("cancelled", "canceled", "reverted", "undone", "בוטל", "שוחזר", "הוחזר")
-        for ((name, text) in all(en) + all(he)) {
+        val forbidden = listOf("cancelled", "canceled", "reverted", "undone")
+        for ((name, text) in all(en)) {
             for (word in forbidden) assertFalse("$name holds $word", text.contains(word, ignoreCase = true))
         }
     }
@@ -80,9 +64,7 @@ class ProductStringsTest {
     @Test
     fun `a reason is isolated left to right`() {
         val reason = """C:\Users\someone\AppData\Local\HeyMike"""
-        assertTrue(he.rootProblem(reason).endsWith(Bidi.ltr(reason, Language.HEBREW)))
-        assertEquals("Mike could not use its folder. " + Bidi.ltr(reason, Language.ENGLISH), en.rootProblem(reason))
+        assertEquals("Mike could not use its folder. " + Bidi.ltr(reason), en.rootProblem(reason))
         assertEquals("Working · 3", en.trayWorking(3))
-        assertEquals("עובד · 3", he.trayWorking(3))
     }
 }

@@ -139,7 +139,7 @@ internal fun QuestionCardView(card: QuestionCard, dock: DockScope) {
 /**
  * One option (mockup `.opt`): 36 high at least, padding 6/10, radius 10, a `line` border, the
  * `tint` wash on hover; [mark] in a 20 box (`.num`), then [text]. The row is laid out in the
- * direction of its own text, so a Hebrew option has its number on the right in either window.
+ * direction of its own text, so a Hebrew option has its number on the right.
  */
 @Composable
 private fun OptionRow(
