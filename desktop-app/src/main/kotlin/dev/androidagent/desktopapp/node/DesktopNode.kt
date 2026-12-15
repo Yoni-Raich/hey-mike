@@ -94,6 +94,7 @@ class DesktopNode private constructor(val node: LocalMikeNode, val desktop: Desk
             factory: DesktopNodeFactory = DesktopNodeFactory(
                 codex = { h, m, n -> DesktopEngines.codex(h, PARTS, m, n) },
                 claude = { h, m, n -> DesktopEngines.claude(h, PARTS, m, n) },
+                antigravity = { h, m, n -> DesktopEngines.antigravity(h, m, n) },
             ),
             clock: () -> Long = System::currentTimeMillis,
         ): DesktopNode {

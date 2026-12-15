@@ -8,13 +8,13 @@ import java.net.URI
 import java.util.Base64
 import kotlinx.serialization.json.*
 
-internal interface AcpPhoneBridge : Closeable {
+interface AcpPhoneBridge : Closeable {
     val serverConfig: JsonObject
     /** Compact parameter enum values moved out of MCP tool schemas when over budget. */
     val promptHint: String get() = ""
 }
 
-internal typealias PhoneCall = suspend (String, JsonObject) -> ToolResult
+typealias PhoneCall = suspend (String, JsonObject) -> ToolResult
 
 /** ACP agents must support stdio MCP. The small host process forwards JSON-RPC to
  * Mike's authenticated MCP server through this turn's private SSH connection. */

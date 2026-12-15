@@ -11,8 +11,8 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
-/** One ACP process per open conversation, reused while idle across consecutive turns. The computer owns the files and the native session. */
-internal class AntigravityEngine(
+/** One ACP process per open conversation, reused while idle across consecutive turns. The host owns the files and the native session. */
+class AntigravityEngine(
     private val phoneBridge: (suspend (List<ToolDefinition>, PhoneCall) -> AcpPhoneBridge)? = null,
     private val instructions: () -> String = { DEFAULT_INSTRUCTIONS },
     private val idleTimeoutMs: Long = DEFAULT_IDLE_TIMEOUT_MS,
@@ -20,10 +20,28 @@ internal class AntigravityEngine(
     private val routeKind: () -> EngineRouteKind = { EngineRouteKind.SSH },
     private val traceLog: EngineTraceLog = EngineTraceLog(),
     private val clock: () -> Long = System::currentTimeMillis,
+    private val hostId: String = "remote",
     private val hostLabel: String? = null,
-    private val launch: suspend (String) -> Process,
+    private val probeInstall: (suspend () -> RuntimeStatus)? = null,
+    private val probeAccount: (suspend () -> EngineAccountState)? = null,
+    private val listModels: (suspend () -> List<AgentModel>)? = null,
+    private val readUsage: (suspend () -> AntigravityUsageReading)? = null,
+    private val launchWithSandbox: (suspend (cwd: String, sandbox: Boolean) -> Process)? = null,
+    private val launch: suspend (String) -> Process = { cwd ->
+        checkNotNull(launchWithSandbox) { "Antigravity launcher is not configured." }(cwd, true)
+    },
 ) : AgentEngine {
     val trace: EngineTraceLog get() = traceLog
+    private val tracker = EngineLifecycleTracker(
+        hostId = hostId,
+        engine = EngineKind.ANTIGRAVITY,
+        initialReachability = if (routeKind() == EngineRouteKind.LOCAL) HostReachability.LOCAL else HostReachability.ONLINE,
+        supportsSignIn = false,
+        supportsResume = true,
+        supportsUsage = readUsage != null,
+        clock = clock,
+    )
+    val lifecycle: kotlinx.coroutines.flow.StateFlow<EngineHealthSnapshot> get() = tracker.state
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val stream = MutableSharedFlow<EngineEvent>(extraBufferCapacity = 64)
     override val events = stream.asSharedFlow()
@@ -141,6 +159,7 @@ internal class AntigravityEngine(
                 disposedForIdle = true
                 val idleStarted = idleSinceMs.takeIf { it > 0L } ?: clock()
                 recordTrace(correlationId, EngineTracePhase.IDLE_CLEANUP, idleStarted, EngineFailureKind.IDLE_EXIT)
+                tracker.recordIdleExit()
                 dispose(forIdle = true)
             }
         }
@@ -349,7 +368,13 @@ internal class AntigravityEngine(
         }
     }
 
-    suspend fun openAt(cwd: String, previous: String?, tools: List<ToolDefinition> = emptyList(), model: String? = null): String = withContext(Dispatchers.IO) {
+    suspend fun openAt(
+        cwd: String,
+        previous: String?,
+        tools: List<ToolDefinition> = emptyList(),
+        model: String? = null,
+        sandbox: Boolean = true,
+    ): String = withContext(Dispatchers.IO) {
         require(previous == null || previous.startsWith(PREFIX)) { "Invalid Antigravity session." }
         val slug = AntigravityModels.slug(model)
         val correlationId = EngineTraceLog.newCorrelationId()
@@ -361,6 +386,7 @@ internal class AntigravityEngine(
                     existing.correlationId = correlationId
                     existing.idleSinceMs = clock()
                     existing.armIdleTimer(scope.launch { delay(idleTimeoutMs); existing.disposeIfIdle() })
+                    tracker.recordReady()
                     recordTrace(correlationId, phase, startedAtMs, EngineFailureKind.NONE)
                     return@withContext previous
                 }
@@ -369,11 +395,13 @@ internal class AntigravityEngine(
             }
         }
         val peer = try {
-            Peer(launch(cwd), cwd, slug, tools).also { it.correlationId = correlationId }
+            val proc = launchWithSandbox?.invoke(cwd, sandbox) ?: launch(cwd)
+            Peer(proc, cwd, slug, tools).also { it.correlationId = correlationId }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
             val classified = AntigravityErrors.classifyThrowable(e, hostLabel ?: "the computer", "Could not start Antigravity", correlationId)
+            tracker.recordFailure(classified.category, classified.message ?: "Could not start Antigravity.")
             recordTrace(correlationId, phase, startedAtMs, classified.category)
             throw classified
         }
@@ -391,9 +419,8 @@ internal class AntigravityEngine(
                         correlationId,
                     )
                 }
-                val mcp = if (tools.isEmpty()) null else {
-                    val create = checkNotNull(phoneBridge) { "The phone tool bridge is unavailable." }
-                    create(tools, peer::callPhone).also(peer::attach)
+                val mcp = if (tools.isEmpty() || phoneBridge == null) null else {
+                    phoneBridge.invoke(tools, peer::callPhone).also(peer::attach)
                 }
                 val reply = peer.request(if (previous == null) "session/new" else "session/load", buildJsonObject {
                     put("cwd", cwd)
@@ -412,6 +439,10 @@ internal class AntigravityEngine(
                 "Antigravity did not open this session within a minute. Check agy on the computer.",
                 correlationId,
             )
+            tracker.recordReady()
+            if (tracker.state.value.account is EngineAccountState.Unknown) {
+                tracker.recordAccount(EngineAccountState.SignedIn(hostLabel ?: "Antigravity", "antigravity-$hostId"))
+            }
             recordTrace(correlationId, phase, startedAtMs, EngineFailureKind.NONE)
             opened
         } catch (e: CancellationException) {
@@ -420,6 +451,7 @@ internal class AntigravityEngine(
         } catch (e: Throwable) {
             peer.dispose()
             val category = (e as? EngineErrorException)?.category ?: EngineFailureKind.PROCESS_ERROR
+            tracker.recordFailure(category, e.message ?: "Antigravity session failed.")
             recordTrace(correlationId, phase, startedAtMs, category)
             throw e
         }
@@ -564,14 +596,146 @@ internal class AntigravityEngine(
         Unit
     }
 
-    override suspend fun connect() {}
-    // The native session/new or session/load checks the host's actual credentials.
-    override suspend fun account() = AccountStatus(true, "Computer Antigravity")
-    override suspend fun login(): AccountStatus = error("Sign in with agy on the computer.")
-    override suspend fun logout(): Unit = error("Manage Antigravity sign-in on the computer.")
-    override suspend fun models() = listOf("antigravity")
+    override suspend fun connect() {
+        val probe = probeInstall ?: return
+        val correlationId = EngineTraceLog.newCorrelationId()
+        val startedAtMs = clock()
+        try {
+            val status = probe()
+            when (status.phase) {
+                RuntimePhase.READY, RuntimePhase.RUNNING -> {
+                    tracker.recordReady(status.message)
+                    recordTrace(correlationId, EngineTracePhase.CONNECT, startedAtMs, EngineFailureKind.NONE)
+                }
+                RuntimePhase.MISSING -> {
+                    tracker.recordFailure(EngineFailureKind.MISSING_CLI, status.message)
+                    recordTrace(correlationId, EngineTracePhase.CONNECT, startedAtMs, EngineFailureKind.MISSING_CLI)
+                    throw AntigravityNotInstalledException(status.message)
+                }
+                RuntimePhase.ERROR -> {
+                    tracker.recordFailure(EngineFailureKind.INCOMPATIBLE_VERSION, status.message)
+                    recordTrace(correlationId, EngineTracePhase.CONNECT, startedAtMs, EngineFailureKind.INCOMPATIBLE_VERSION)
+                    throw EngineErrorException(EngineFailureKind.INCOMPATIBLE_VERSION, status.message, correlationId)
+                }
+                else -> {
+                    recordTrace(correlationId, EngineTracePhase.CONNECT, startedAtMs, EngineFailureKind.NONE)
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: EngineErrorException) {
+            throw error
+        } catch (error: Throwable) {
+            val classified = AntigravityErrors.classifyThrowable(error, hostLabel ?: "the computer", "Could not connect to Antigravity", correlationId)
+            tracker.recordFailure(classified.category, classified.message ?: "Could not connect to Antigravity.")
+            recordTrace(correlationId, EngineTracePhase.CONNECT, startedAtMs, classified.category)
+            throw classified
+        }
+    }
+
+    override suspend fun account(): AccountStatus {
+        val probe = probeAccount
+            ?: return when (val known = tracker.state.value.account) {
+                is EngineAccountState.SignedIn -> AccountStatus(true, known.label)
+                is EngineAccountState.SignInRequired -> AccountStatus(false, known.actionHint)
+                EngineAccountState.SignedOut -> AccountStatus(false, "Sign in with agy acp --login.")
+                else -> AccountStatus(true, hostLabel?.let { "Antigravity ($it)" } ?: "Computer Antigravity")
+            }
+        val correlationId = EngineTraceLog.newCorrelationId()
+        val startedAtMs = clock()
+        return try {
+            val state = EngineLifecycleTracker.retrySafeRead(maxAttempts = 2) { probe() }
+            tracker.recordAccount(state)
+            when (state) {
+                is EngineAccountState.SignedIn -> {
+                    recordTrace(correlationId, EngineTracePhase.ACCOUNT, startedAtMs, EngineFailureKind.NONE)
+                    AccountStatus(true, state.label)
+                }
+                is EngineAccountState.SignInRequired -> {
+                    recordTrace(correlationId, EngineTracePhase.ACCOUNT, startedAtMs, EngineFailureKind.SIGN_IN_REQUIRED)
+                    AccountStatus(false, state.actionHint)
+                }
+                EngineAccountState.SignedOut -> {
+                    recordTrace(correlationId, EngineTracePhase.ACCOUNT, startedAtMs, EngineFailureKind.SIGN_IN_REQUIRED)
+                    AccountStatus(false, "Sign in with agy acp --login.")
+                }
+                is EngineAccountState.Error -> {
+                    recordTrace(correlationId, EngineTracePhase.ACCOUNT, startedAtMs, state.category)
+                    AccountStatus(false, state.message)
+                }
+                EngineAccountState.Unknown, EngineAccountState.InProgress -> {
+                    recordTrace(correlationId, EngineTracePhase.ACCOUNT, startedAtMs, EngineFailureKind.NONE)
+                    AccountStatus(false, "Account status unknown")
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Throwable) {
+            val classified = AntigravityErrors.classifyThrowable(error, hostLabel ?: "the computer", "Could not check Antigravity account", correlationId)
+            tracker.recordFailure(classified.category, classified.message ?: "Could not check Antigravity account.")
+            recordTrace(correlationId, EngineTracePhase.ACCOUNT, startedAtMs, classified.category)
+            if (classified.category == EngineFailureKind.SIGN_IN_REQUIRED) {
+                AccountStatus(false, classified.message ?: "Sign in with agy acp --login.")
+            } else {
+                AccountStatus(false, "Account status unknown")
+            }
+        }
+    }
+
+    override suspend fun login(): AccountStatus = error("Sign in on the host with agy acp --login.")
+    override suspend fun logout(): Unit = error("Manage Antigravity sign-in on the host.")
+
+    override suspend fun models(): List<String> =
+        modelCatalog().map { it.id }.ifEmpty { listOf("antigravity") }
+
+    override suspend fun modelCatalog(): List<AgentModel> {
+        val fetcher = listModels ?: return listOf(AgentModel("antigravity", "Computer default", engine = EngineKind.ANTIGRAVITY))
+        val correlationId = EngineTraceLog.newCorrelationId()
+        val startedAtMs = clock()
+        return try {
+            val models = EngineLifecycleTracker.retrySafeRead(maxAttempts = 2) { fetcher() }
+            tracker.recordCatalogSuccess(models)
+            recordTrace(correlationId, EngineTracePhase.MODELS, startedAtMs, EngineFailureKind.NONE)
+            models
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Throwable) {
+            val classified = AntigravityErrors.classifyThrowable(error, hostLabel ?: "the computer", "Could not list Antigravity models", correlationId)
+            tracker.recordCatalogFailure(classified.category, classified.message ?: "Could not list Antigravity models.")
+            recordTrace(correlationId, EngineTracePhase.MODELS, startedAtMs, classified.category)
+            val stale = tracker.state.value.catalog.models
+            if (stale.isNotEmpty() && classified.category != EngineFailureKind.SIGN_IN_REQUIRED && classified.category != EngineFailureKind.MISSING_CLI) {
+                stale
+            } else {
+                throw classified
+            }
+        }
+    }
+
+    override suspend fun refreshUsage() {
+        val fetcher = readUsage ?: return
+        val correlationId = EngineTraceLog.newCorrelationId()
+        val startedAtMs = clock()
+        try {
+            val reading = EngineLifecycleTracker.retrySafeRead(maxAttempts = 2) { fetcher() }
+            tracker.recordUsageSuccess(reading.limits, reading.resetCredits)
+            recordTrace(correlationId, EngineTracePhase.USAGE, startedAtMs, EngineFailureKind.NONE)
+            stream.emit(EngineEvent.UsageChanged(null, limits = reading.limits, resetCredits = reading.resetCredits))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Throwable) {
+            val classified = AntigravityErrors.classifyThrowable(error, hostLabel ?: "the computer", "Could not read Antigravity usage", correlationId)
+            tracker.recordUsageFailure(classified.category, classified.message ?: "Could not read Antigravity usage.")
+            recordTrace(correlationId, EngineTracePhase.USAGE, startedAtMs, classified.category)
+            throw classified
+        }
+    }
+
     override suspend fun openSession(workspace: File, threadId: String?, model: String?, tools: List<ToolDefinition>) =
         openAt(workspace.path, threadId, tools, model)
+
+    override suspend fun openSession(chat: ChatContext, workspace: File, threadId: String?, model: String?, tools: List<ToolDefinition>): String =
+        openAt(workspace.path, threadId, tools, model, sandbox = !chat.fullAccess)
     override suspend fun steer(threadId: String, turnId: String, prompt: String): Unit = error("Queue a message for the next Antigravity turn.")
     override suspend fun compact(threadId: String): CompactResult = error("Compaction is not available for Antigravity.")
     override suspend fun answerTool(requestId: String, result: ToolResult) {

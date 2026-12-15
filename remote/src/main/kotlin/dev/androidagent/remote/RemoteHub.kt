@@ -2,14 +2,18 @@ package dev.androidagent.remote
 
 import dev.androidagent.core.AccountStatus
 import dev.androidagent.core.ClaudeProcessHost
+import dev.androidagent.core.EngineAccountState
 import dev.androidagent.core.EngineErrorException
 import dev.androidagent.core.EngineEvent
 import dev.androidagent.core.EngineFailureKind
+import dev.androidagent.core.EngineHealthSnapshot
 import dev.androidagent.core.EngineKind
+import dev.androidagent.core.EngineLifecycleTracker
 import dev.androidagent.core.EngineRouteKind
 import dev.androidagent.core.EngineTraceEvent
 import dev.androidagent.core.EngineTraceLog
 import dev.androidagent.core.EngineTracePhase
+import dev.androidagent.core.HostReachability
 import dev.androidagent.core.RuntimeHost
 import dev.androidagent.core.RuntimePhase
 import dev.androidagent.core.RuntimeStatus
@@ -106,6 +110,23 @@ class RemoteHub(
     internal var antigravityCliOverride: (suspend (String, List<String>, Long) -> ExecResult)? = null
     /** Privacy-safe diagnostic ring buffer for remote engine phases (no chat text, stderr, keys or paths). */
     val engineTrace = EngineTraceLog()
+    private val engineTrackers = ConcurrentHashMap<Pair<String, EngineKind>, EngineLifecycleTracker>()
+
+    private fun trackerFor(computerId: String, kind: EngineKind): EngineLifecycleTracker =
+        engineTrackers.computeIfAbsent(computerId to kind) {
+            EngineLifecycleTracker(
+                hostId = computerId,
+                engine = kind,
+                initialReachability = if (mutableSetup.value[computerId] is RemoteSetup.Ready) HostReachability.ONLINE else HostReachability.OFFLINE,
+                supportsSignIn = kind != EngineKind.ANTIGRAVITY,
+                supportsResume = true,
+                supportsUsage = true,
+            )
+        }
+
+    /** Shared per-(host, engine) health snapshot with independent reachability, availability, account, catalog, and usage. */
+    fun engineLifecycle(computerId: String, kind: EngineKind): StateFlow<EngineHealthSnapshot> =
+        trackerFor(computerId, kind).state
 
     private fun recordAntigravityTrace(correlationId: String, phase: EngineTracePhase, startedAtMs: Long, category: EngineFailureKind) {
         val now = System.currentTimeMillis()
@@ -135,7 +156,10 @@ class RemoteHub(
             },
             routeKind = { EngineRouteKind.SSH },
             traceLog = engineTrace,
+            hostId = id,
             hostLabel = store.computer(id)?.label,
+            listModels = { antigravityModels(id) },
+            readUsage = { antigravityUsage(id) },
             launch = { cwd -> launchAntigravity(id, cwd) },
         )).also { engine ->
             val collector = scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
@@ -145,23 +169,35 @@ class RemoteHub(
         }
     }
 
-    /** The models come from this computer's actual CLI and sign-in. */
+    /** The models come from this computer's actual CLI and sign-in. Safe read retries with bounded backoff on transient failures. */
     suspend fun antigravityModels(id: String): List<dev.androidagent.core.AgentModel> = withContext(Dispatchers.IO) {
         val correlationId = EngineTraceLog.newCorrelationId()
         val startedAtMs = System.currentTimeMillis()
         val label = store.computer(id)?.label ?: "the computer"
+        val tracker = trackerFor(id, EngineKind.ANTIGRAVITY)
         try {
-            val listing = runAntigravityCli(id, listOf("models"))
-            checkAntigravityCli(id, listing, fallback = "Could not list Antigravity models", correlationId = correlationId)
-            val models = AntigravityModels.parse(listing.stdout).ifEmpty {
-                throw EngineErrorException(EngineFailureKind.CATALOG_ERROR, "Antigravity returned no models on $label.", correlationId)
+            val models = EngineLifecycleTracker.retrySafeRead(
+                maxAttempts = 2,
+                baseDelayMs = 150L,
+                maxDelayMs = 1_000L,
+            ) {
+                val listing = runAntigravityCli(id, listOf("models"))
+                checkAntigravityCli(id, listing, fallback = "Could not list Antigravity models", correlationId = correlationId)
+                AntigravityModels.parse(listing.stdout).ifEmpty {
+                    throw EngineErrorException(EngineFailureKind.CATALOG_ERROR, "Antigravity returned no models on $label.", correlationId)
+                }
             }
+            tracker.setReachability(HostReachability.ONLINE)
+            tracker.recordReady()
+            tracker.recordAccount(EngineAccountState.SignedIn("Antigravity ($label)", "antigravity-$id"))
+            tracker.recordCatalogSuccess(models, accountKey = "antigravity-$id")
             recordAntigravityTrace(correlationId, EngineTracePhase.MODELS, startedAtMs, EngineFailureKind.NONE)
             models
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Throwable) {
             val classified = AntigravityErrors.classifyThrowable(failure, label, "Could not list Antigravity models", correlationId)
+            tracker.recordCatalogFailure(classified.category, classified.message ?: "Could not list Antigravity models.")
             recordAntigravityTrace(correlationId, EngineTracePhase.MODELS, startedAtMs, classified.category)
             throw if (failure is AntigravityNotInstalledException) failure else classified
         }
@@ -172,18 +208,29 @@ class RemoteHub(
         val correlationId = EngineTraceLog.newCorrelationId()
         val startedAtMs = System.currentTimeMillis()
         val label = store.computer(id)?.label ?: "the computer"
+        val tracker = trackerFor(id, EngineKind.ANTIGRAVITY)
         try {
-            val result = runAntigravityCli(id, listOf("-p", "/usage", "--output-format", "json", "--print-timeout", "15s"))
-            checkAntigravityCli(id, result, fallback = "Could not read Antigravity usage", correlationId = correlationId)
-            val limits = AntigravityUsage.parse(result.stdout).ifEmpty {
-                throw EngineErrorException(EngineFailureKind.CATALOG_ERROR, "Antigravity returned no usage data on $label.", correlationId)
+            val reading = EngineLifecycleTracker.retrySafeRead(
+                maxAttempts = 2,
+                baseDelayMs = 150L,
+                maxDelayMs = 1_000L,
+            ) {
+                val result = runAntigravityCli(id, listOf("-p", "/usage", "--output-format", "json", "--print-timeout", "15s"))
+                checkAntigravityCli(id, result, fallback = "Could not read Antigravity usage", correlationId = correlationId)
+                val limits = AntigravityUsage.parse(result.stdout).ifEmpty {
+                    throw EngineErrorException(EngineFailureKind.CATALOG_ERROR, "Antigravity returned no usage data on $label.", correlationId)
+                }
+                AntigravityUsageReading(limits, AntigravityUsage.parseBankedResets(result.stdout) ?: dev.androidagent.core.ResetCredits(0))
             }
+            tracker.setReachability(HostReachability.ONLINE)
+            tracker.recordUsageSuccess(reading.limits, reading.resetCredits, accountKey = "antigravity-$id")
             recordAntigravityTrace(correlationId, EngineTracePhase.USAGE, startedAtMs, EngineFailureKind.NONE)
-            AntigravityUsageReading(limits, AntigravityUsage.parseBankedResets(result.stdout) ?: dev.androidagent.core.ResetCredits(0))
+            reading
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Throwable) {
             val classified = AntigravityErrors.classifyThrowable(failure, label, "Could not read Antigravity usage", correlationId)
+            tracker.recordUsageFailure(classified.category, classified.message ?: "Could not read Antigravity usage.")
             recordAntigravityTrace(correlationId, EngineTracePhase.USAGE, startedAtMs, classified.category)
             throw if (failure is AntigravityNotInstalledException) failure else classified
         }

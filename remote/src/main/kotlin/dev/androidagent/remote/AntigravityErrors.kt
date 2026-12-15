@@ -15,7 +15,7 @@ import kotlinx.serialization.json.intOrNull
  * and suggest running `agy acp --login` on the host. Timeouts, SSH/proxy errors, idle exits,
  * usage limits, and incompatible versions stay distinct.
  */
-internal object AntigravityErrors {
+object AntigravityErrors {
     private val SSH_OR_TRANSPORT_AUTH = listOf(
         "ssh authentication",
         "proxy authentication",
