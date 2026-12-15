@@ -2,8 +2,14 @@ package dev.androidagent.remote
 
 import dev.androidagent.core.AccountStatus
 import dev.androidagent.core.ClaudeProcessHost
+import dev.androidagent.core.EngineErrorException
 import dev.androidagent.core.EngineEvent
+import dev.androidagent.core.EngineFailureKind
 import dev.androidagent.core.EngineKind
+import dev.androidagent.core.EngineRouteKind
+import dev.androidagent.core.EngineTraceEvent
+import dev.androidagent.core.EngineTraceLog
+import dev.androidagent.core.EngineTracePhase
 import dev.androidagent.core.RuntimeHost
 import dev.androidagent.core.RuntimePhase
 import dev.androidagent.core.RuntimeStatus
@@ -46,7 +52,7 @@ import kotlinx.serialization.json.intOrNull
 data class RemoteEvent(val computerId: String, val event: EngineEvent, val engine: EngineKind = EngineKind.CODEX)
 
 /** Raised when `agy` is not installed on the target computer. */
-class AntigravityNotInstalledException(message: String) : IllegalStateException(message)
+class AntigravityNotInstalledException(message: String) : EngineErrorException(EngineFailureKind.MISSING_CLI, message)
 
 /** Where setting a computer up has got to, for the sheet to show. */
 sealed interface RemoteSetup {
@@ -97,6 +103,24 @@ class RemoteHub(
     private val claudeEngines = ConcurrentHashMap<String, Triple<ClaudeCodeEngine, ComputerClaudeHost, Job>>()
     private val antigravityEngines = ConcurrentHashMap<String, Pair<AntigravityEngine, Job>>()
     internal var createAntigravity: ((String) -> AntigravityEngine)? = null
+    internal var antigravityCliOverride: (suspend (String, List<String>, Long) -> ExecResult)? = null
+    /** Privacy-safe diagnostic ring buffer for remote engine phases (no chat text, stderr, keys or paths). */
+    val engineTrace = EngineTraceLog()
+
+    private fun recordAntigravityTrace(correlationId: String, phase: EngineTracePhase, startedAtMs: Long, category: EngineFailureKind) {
+        val now = System.currentTimeMillis()
+        engineTrace.record(
+            EngineTraceEvent(
+                correlationId = correlationId,
+                engine = EngineKind.ANTIGRAVITY,
+                phase = phase,
+                durationMs = (now - startedAtMs).coerceAtLeast(0L),
+                category = category,
+                route = EngineRouteKind.SSH,
+                timestampMs = now,
+            ),
+        )
+    }
 
     internal suspend fun antigravity(id: String): AntigravityEngine = lock.withLock {
         antigravityEngines[id]?.first ?: (createAntigravity?.invoke(id) ?: AntigravityEngine(
@@ -109,6 +133,9 @@ class RemoteHub(
                 store.computer(id)?.let { RemoteInstructions.forComputer(it, EngineKind.ANTIGRAVITY, memory) }
                     ?: listOfNotNull(AntigravityEngine.DEFAULT_INSTRUCTIONS, memory?.trim()?.takeIf { it.isNotEmpty() }).joinToString("\n\n")
             },
+            routeKind = { EngineRouteKind.SSH },
+            traceLog = engineTrace,
+            hostLabel = store.computer(id)?.label,
             launch = { cwd -> launchAntigravity(id, cwd) },
         )).also { engine ->
             val collector = scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
@@ -120,20 +147,50 @@ class RemoteHub(
 
     /** The models come from this computer's actual CLI and sign-in. */
     suspend fun antigravityModels(id: String): List<dev.androidagent.core.AgentModel> = withContext(Dispatchers.IO) {
-        val listing = runAntigravityCli(id, listOf("models"))
-        checkAntigravityCli(id, listing, fallback = "Could not list Antigravity models")
-        AntigravityModels.parse(listing.stdout).ifEmpty { error("Antigravity returned no models.") }
+        val correlationId = EngineTraceLog.newCorrelationId()
+        val startedAtMs = System.currentTimeMillis()
+        val label = store.computer(id)?.label ?: "the computer"
+        try {
+            val listing = runAntigravityCli(id, listOf("models"))
+            checkAntigravityCli(id, listing, fallback = "Could not list Antigravity models", correlationId = correlationId)
+            val models = AntigravityModels.parse(listing.stdout).ifEmpty {
+                throw EngineErrorException(EngineFailureKind.CATALOG_ERROR, "Antigravity returned no models on $label.", correlationId)
+            }
+            recordAntigravityTrace(correlationId, EngineTracePhase.MODELS, startedAtMs, EngineFailureKind.NONE)
+            models
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Throwable) {
+            val classified = AntigravityErrors.classifyThrowable(failure, label, "Could not list Antigravity models", correlationId)
+            recordAntigravityTrace(correlationId, EngineTracePhase.MODELS, startedAtMs, classified.category)
+            throw if (failure is AntigravityNotInstalledException) failure else classified
+        }
     }
 
     /** Current Antigravity quota windows and banked resets from this computer's CLI (`agy -p /usage`, zero token spend). */
     suspend fun antigravityUsage(id: String): AntigravityUsageReading = withContext(Dispatchers.IO) {
-        val result = runAntigravityCli(id, listOf("-p", "/usage", "--output-format", "json", "--print-timeout", "15s"))
-        checkAntigravityCli(id, result, fallback = "Could not read Antigravity usage")
-        val limits = AntigravityUsage.parse(result.stdout).ifEmpty { error("Antigravity returned no usage data.") }
-        AntigravityUsageReading(limits, AntigravityUsage.parseBankedResets(result.stdout) ?: dev.androidagent.core.ResetCredits(0))
+        val correlationId = EngineTraceLog.newCorrelationId()
+        val startedAtMs = System.currentTimeMillis()
+        val label = store.computer(id)?.label ?: "the computer"
+        try {
+            val result = runAntigravityCli(id, listOf("-p", "/usage", "--output-format", "json", "--print-timeout", "15s"))
+            checkAntigravityCli(id, result, fallback = "Could not read Antigravity usage", correlationId = correlationId)
+            val limits = AntigravityUsage.parse(result.stdout).ifEmpty {
+                throw EngineErrorException(EngineFailureKind.CATALOG_ERROR, "Antigravity returned no usage data on $label.", correlationId)
+            }
+            recordAntigravityTrace(correlationId, EngineTracePhase.USAGE, startedAtMs, EngineFailureKind.NONE)
+            AntigravityUsageReading(limits, AntigravityUsage.parseBankedResets(result.stdout) ?: dev.androidagent.core.ResetCredits(0))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Throwable) {
+            val classified = AntigravityErrors.classifyThrowable(failure, label, "Could not read Antigravity usage", correlationId)
+            recordAntigravityTrace(correlationId, EngineTracePhase.USAGE, startedAtMs, classified.category)
+            throw if (failure is AntigravityNotInstalledException) failure else classified
+        }
     }
 
     private suspend fun runAntigravityCli(id: String, args: List<String>, timeoutMs: Long = 20_000): ExecResult {
+        antigravityCliOverride?.let { return it(id, args, timeoutMs) }
         val host = connection(id)
         val command = if (host.os == HostOs.WINDOWS) {
             val psArgs = args.joinToString(" ") { "'" + it.replace("'", "''") + "'" }
@@ -151,16 +208,10 @@ class RemoteHub(
         return runInterruptible { host.link.isolated().use { it.run(command, timeoutMs = timeoutMs) } }
     }
 
-    private fun checkAntigravityCli(id: String, result: ExecResult, fallback: String) {
+    private fun checkAntigravityCli(id: String, result: ExecResult, fallback: String, correlationId: String? = null) {
         if (result.exitCode == 0) return
-        val output = result.stderr + "\n" + result.stdout
         val label = store.computer(id)?.label ?: "the computer"
-        when {
-            result.exitCode == 127 -> throw AntigravityNotInstalledException("Install agy on $label and sign in.")
-            output.contains("sign in", ignoreCase = true) || output.contains("authenticat", ignoreCase = true) ->
-                error("Sign in on $label with agy acp --login.")
-            else -> error("$fallback on $label.")
-        }
+        throw AntigravityErrors.classifyCliResult(result, label, fallback, correlationId)
     }
 
     private suspend fun windowsAntigravity(host: Connection, id: String): String {

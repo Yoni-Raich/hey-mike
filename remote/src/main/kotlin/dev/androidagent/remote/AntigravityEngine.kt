@@ -16,8 +16,14 @@ internal class AntigravityEngine(
     private val phoneBridge: (suspend (List<ToolDefinition>, PhoneCall) -> AcpPhoneBridge)? = null,
     private val instructions: () -> String = { DEFAULT_INSTRUCTIONS },
     private val idleTimeoutMs: Long = DEFAULT_IDLE_TIMEOUT_MS,
+    private val openTimeoutMs: Long = DEFAULT_OPEN_TIMEOUT_MS,
+    private val routeKind: () -> EngineRouteKind = { EngineRouteKind.SSH },
+    private val traceLog: EngineTraceLog = EngineTraceLog(),
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val hostLabel: String? = null,
     private val launch: suspend (String) -> Process,
 ) : AgentEngine {
+    val trace: EngineTraceLog get() = traceLog
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val stream = MutableSharedFlow<EngineEvent>(extraBufferCapacity = 64)
     override val events = stream.asSharedFlow()
@@ -25,6 +31,21 @@ internal class AntigravityEngine(
     private val approvals = ConcurrentHashMap<String, Permission>()
     private val peers = ConcurrentHashMap.newKeySet<Peer>()
     private val toolReplies = ConcurrentHashMap<String, CompletableDeferred<ToolResult>>()
+
+    private fun recordTrace(correlationId: String, phase: EngineTracePhase, startedAtMs: Long, category: EngineFailureKind) {
+        val now = clock()
+        traceLog.record(
+            EngineTraceEvent(
+                correlationId = correlationId,
+                engine = EngineKind.ANTIGRAVITY,
+                phase = phase,
+                durationMs = (now - startedAtMs).coerceAtLeast(0L),
+                category = category,
+                route = routeKind(),
+                timestampMs = now,
+            ),
+        )
+    }
 
     private inner class Permission(val peer: Peer, val id: JsonElement, val once: String?, val chat: String, val turn: String)
 
@@ -45,6 +66,9 @@ internal class AntigravityEngine(
         @Volatile var thread: String? = null
         @Volatile var turn: String? = null
         @Volatile var cancelled = false
+        @Volatile var correlationId: String = EngineTraceLog.newCorrelationId()
+        @Volatile var idleSinceMs: Long = 0L
+        @Volatile var disposedForIdle: Boolean = false
         private var closed = false
         private var bridge: AcpPhoneBridge? = null
         private var idleTimer: Job? = null
@@ -113,7 +137,12 @@ internal class AntigravityEngine(
 
         fun disposeIfIdle() {
             val shouldDispose = synchronized(this) { !closed && turn == null }
-            if (shouldDispose) dispose()
+            if (shouldDispose) {
+                disposedForIdle = true
+                val idleStarted = idleSinceMs.takeIf { it > 0L } ?: clock()
+                recordTrace(correlationId, EngineTracePhase.IDLE_CLEANUP, idleStarted, EngineFailureKind.IDLE_EXIT)
+                dispose(forIdle = true)
+            }
         }
 
         suspend fun callPhone(name: String, arguments: JsonObject): ToolResult {
@@ -189,9 +218,7 @@ internal class AntigravityEngine(
                                     val error = msg["error"] as? JsonObject
                                     if (error == null) reply.complete(msg["result"] as? JsonObject ?: JsonObject(emptyMap()))
                                     else {
-                                        val reason = SecretRedactor.redact(error.str("message").orEmpty()).take(400)
-                                        reply.completeExceptionally(IllegalStateException(if (reason.contains("authenticat", true))
-                                            "Sign in with agy on this computer, then send again." else "Antigravity: $reason"))
+                                        reply.completeExceptionally(AntigravityErrors.classifyRpcError(error, hostLabel, correlationId))
                                     }
                                 }
                                 method == "session/update" -> update(params)
@@ -279,12 +306,13 @@ internal class AntigravityEngine(
             stderrLines.joinToString(" | ").take(MAX_STDERR_SUMMARY_CHARS)
         }
 
-        fun dispose() {
+        fun dispose(forIdle: Boolean = false) {
             val timer: Job?
             val ownedBridge: AcpPhoneBridge?
             synchronized(this) {
                 if (closed) return
                 closed = true
+                if (forIdle) disposedForIdle = true
                 timer = idleTimer.also { idleTimer = null }
                 ownedBridge = bridge.also { bridge = null }
             }
@@ -304,10 +332,19 @@ internal class AntigravityEngine(
             droppedApprovals.forEach { (key, permission) ->
                 stream.tryEmit(EngineEvent.ApprovalResolved(key, permission.chat, permission.turn))
             }
-            val detail = stderrTail().takeIf { !cancelled && it.isNotEmpty() }
-            val message = if (detail != null) "Antigravity disconnected: $detail"
-            else "Antigravity disconnected. Check the computer before retrying."
-            waiting.values.forEach { it.completeExceptionally(IllegalStateException(message)) }
+            val detail = stderrTail().takeIf { !cancelled && !disposedForIdle && it.isNotEmpty() }
+            val exception = if (disposedForIdle) {
+                EngineErrorException(
+                    EngineFailureKind.IDLE_EXIT,
+                    "Antigravity worker closed while idle. Reopening session on next turn.",
+                    correlationId,
+                )
+            } else {
+                val message = if (detail != null) "Antigravity disconnected: $detail"
+                else "Antigravity disconnected. Check the computer before retrying."
+                EngineErrorException(EngineFailureKind.TRANSPORT_LOST, message, correlationId)
+            }
+            waiting.values.forEach { it.completeExceptionally(exception) }
             promptDone.complete(Unit)
         }
     }
@@ -315,25 +352,45 @@ internal class AntigravityEngine(
     suspend fun openAt(cwd: String, previous: String?, tools: List<ToolDefinition> = emptyList(), model: String? = null): String = withContext(Dispatchers.IO) {
         require(previous == null || previous.startsWith(PREFIX)) { "Invalid Antigravity session." }
         val slug = AntigravityModels.slug(model)
+        val correlationId = EngineTraceLog.newCorrelationId()
+        val phase = if (previous == null) EngineTracePhase.SESSION_OPEN else EngineTracePhase.SESSION_LOAD
+        val startedAtMs = clock()
         if (previous != null) {
             chats[previous]?.let { existing ->
                 if (existing.tryReuse(cwd, slug, tools)) {
+                    existing.correlationId = correlationId
+                    existing.idleSinceMs = clock()
                     existing.armIdleTimer(scope.launch { delay(idleTimeoutMs); existing.disposeIfIdle() })
+                    recordTrace(correlationId, phase, startedAtMs, EngineFailureKind.NONE)
                     return@withContext previous
                 }
                 check(existing.turn == null) { "Antigravity already has this conversation open." }
                 existing.dispose()
             }
         }
-        val peer = Peer(launch(cwd), cwd, slug, tools)
+        val peer = try {
+            Peer(launch(cwd), cwd, slug, tools).also { it.correlationId = correlationId }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            val classified = AntigravityErrors.classifyThrowable(e, hostLabel ?: "the computer", "Could not start Antigravity", correlationId)
+            recordTrace(correlationId, phase, startedAtMs, classified.category)
+            throw classified
+        }
         peers.add(peer)
         try {
             peer.read()
-            withTimeoutOrNull(60_000) {
+            val opened = withTimeoutOrNull(openTimeoutMs) {
                 val init = peer.request("initialize", buildJsonObject {
                     put("protocolVersion", 1); put("clientCapabilities", JsonObject(emptyMap()))
                 })
-                check(init["protocolVersion"]?.jsonPrimitive?.intOrNull == 1) { "Unsupported Antigravity ACP version." }
+                if (init["protocolVersion"]?.jsonPrimitive?.intOrNull != 1) {
+                    throw EngineErrorException(
+                        EngineFailureKind.INCOMPATIBLE_VERSION,
+                        "Unsupported Antigravity ACP version.",
+                        correlationId,
+                    )
+                }
                 val mcp = if (tools.isEmpty()) null else {
                     val create = checkNotNull(phoneBridge) { "The phone tool bridge is unavailable." }
                     create(tools, peer::callPhone).also(peer::attach)
@@ -347,10 +404,25 @@ internal class AntigravityEngine(
                 slug?.let { selectModel(peer, thread.removePrefix(PREFIX), reply, it) }
                 peer.thread = thread
                 check(chats.putIfAbsent(thread, peer) == null) { "Antigravity already has this conversation open." }
+                peer.idleSinceMs = clock()
                 peer.armIdleTimer(scope.launch { delay(idleTimeoutMs); peer.disposeIfIdle() })
                 thread
-            } ?: error("Antigravity did not open this session within a minute. Check agy on the computer.")
-        } catch (e: Throwable) { peer.dispose(); throw e }
+            } ?: throw EngineErrorException(
+                EngineFailureKind.TIMEOUT,
+                "Antigravity did not open this session within a minute. Check agy on the computer.",
+                correlationId,
+            )
+            recordTrace(correlationId, phase, startedAtMs, EngineFailureKind.NONE)
+            opened
+        } catch (e: CancellationException) {
+            peer.dispose()
+            throw e
+        } catch (e: Throwable) {
+            peer.dispose()
+            val category = (e as? EngineErrorException)?.category ?: EngineFailureKind.PROCESS_ERROR
+            recordTrace(correlationId, phase, startedAtMs, category)
+            throw e
+        }
     }
 
     private suspend fun selectModel(peer: Peer, sessionId: String, session: JsonObject, model: String) {
@@ -388,6 +460,9 @@ internal class AntigravityEngine(
     private suspend fun start(threadId: String, prompt: String, images: List<File>, capabilities: DeviceCapabilities?): String {
         val peer = checkNotNull(chats[threadId]) { "Reopen this Antigravity session." }
         val turn = UUID.randomUUID().toString()
+        val correlationId = EngineTraceLog.newCorrelationId()
+        peer.correlationId = correlationId
+        val startedAtMs = clock()
         peer.claimTurn(turn)
         scope.launch {
             try {
@@ -438,17 +513,24 @@ internal class AntigravityEngine(
                 }
                 val keepWarm = peer.finishTurn(turn)
                 if (status == "completed" && keepWarm) {
+                    peer.idleSinceMs = clock()
                     peer.armIdleTimer(scope.launch { delay(idleTimeoutMs); peer.disposeIfIdle() })
+                    recordTrace(correlationId, EngineTracePhase.TURN, startedAtMs, EngineFailureKind.NONE)
                 } else {
                     peer.dispose()
+                    val category = if (status == "interrupted") EngineFailureKind.NONE else EngineFailureKind.PROCESS_ERROR
+                    recordTrace(correlationId, EngineTracePhase.TURN, startedAtMs, category)
                 }
                 stream.emit(EngineEvent.TurnFinished(status, if (status == "failed") "Antigravity stopped: $reason" else null, threadId, turn))
             } catch (e: Exception) {
                 peer.finishTurn(turn)
                 peer.dispose()
                 if (peer.cancelled) {
+                    recordTrace(correlationId, EngineTracePhase.CANCEL, startedAtMs, EngineFailureKind.NONE)
                     stream.emit(EngineEvent.TurnFinished("interrupted", null, threadId, turn))
                 } else {
+                    val category = (e as? EngineErrorException)?.category ?: EngineFailureKind.TRANSPORT_LOST
+                    recordTrace(correlationId, EngineTracePhase.TURN, startedAtMs, category)
                     stream.emit(EngineEvent.Failure(e.message ?: "Antigravity turn failed.", threadId, turn, uncertain = true))
                 }
             }
@@ -504,6 +586,7 @@ internal class AntigravityEngine(
                 "Use the computer's tools and follow its project instructions. Answer in the user's language. " +
                 "Ask before deleting user data, sending externally, or spending money."
         private const val DEFAULT_IDLE_TIMEOUT_MS = 90_000L
+        private const val DEFAULT_OPEN_TIMEOUT_MS = 60_000L
         private const val MAX_IMAGE_BYTES = 20L * 1024 * 1024
         private const val MAX_STDERR_LINES = 16
         private const val MAX_STDERR_SUMMARY_CHARS = 500

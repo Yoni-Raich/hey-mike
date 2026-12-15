@@ -73,6 +73,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         val models: List<AgentModel> = emptyList(),
         val notInstalled: Boolean = false,
         val refreshedAtNanos: Long? = null,
+        val stale: Boolean = false,
     )
     private val computerCatalogs = mutableMapOf<Pair<String, EngineKind>, ComputerEngineCatalog>()
     private var antigravityRefresh: Job? = null
@@ -1395,16 +1396,30 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         antigravityRefresh = viewModelScope.launch {
             val status = try {
                 val listed = graph.remote.antigravityModels(computer)
-                computerCatalogs[key] = ComputerEngineCatalog(models = listed, notInstalled = false, refreshedAtNanos = System.nanoTime())
+                computerCatalogs[key] = ComputerEngineCatalog(models = listed, notInstalled = false, refreshedAtNanos = System.nanoTime(), stale = false)
                 null
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (missing: dev.androidagent.remote.AntigravityNotInstalledException) {
-                computerCatalogs[key] = ComputerEngineCatalog(models = emptyList(), notInstalled = true, refreshedAtNanos = System.nanoTime())
+                computerCatalogs[key] = ComputerEngineCatalog(models = emptyList(), notInstalled = true, refreshedAtNanos = System.nanoTime(), stale = false)
                 missing.message
             } catch (failure: Exception) {
-                computerCatalogs.remove(key)
-                failure.message ?: "Could not list Antigravity models."
+                val category = (failure as? dev.androidagent.core.EngineErrorException)?.category
+                val prior = computerCatalogs[key]
+                if (category == dev.androidagent.core.EngineFailureKind.SIGN_IN_REQUIRED) {
+                    computerCatalogs.remove(key)
+                } else if (prior != null && prior.models.isNotEmpty()) {
+                    // Keep the last successful model list marked stale for the same host on transient read failures.
+                    computerCatalogs[key] = prior.copy(refreshedAtNanos = null, stale = true)
+                } else {
+                    computerCatalogs.remove(key)
+                }
+                val base = failure.message ?: "Could not list Antigravity models."
+                if (prior != null && prior.models.isNotEmpty() && category != dev.androidagent.core.EngineFailureKind.SIGN_IN_REQUIRED) {
+                    "$base Showing last known models."
+                } else {
+                    base
+                }
             }
             mutable.update { it.copy(antigravityCatalogStatus = status) }
             project()
