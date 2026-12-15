@@ -25,13 +25,14 @@ pairing and a signed phone upgrade on the exact release candidate.
 | 4 | Reduce the size of the Android run and screen code in small changes. | Each extraction has a test for the old behavior and a clear caller. No engine JSON reaches the UI. |
 | 5 | Prepare a release only after the owner chooses the channel. | The [release checks](RELEASES.md) pass on the exact packages. Record gaps before tagging. |
 
-## First two refactors to consider
+## Run and screen refactors
 
-- In `AgentViewModel`, take one workflow such as update checks. Keep permission
-  prompts in Android. Test an available update, a failed check and a dismissed banner.
-- In `AgentCoordinator`, start with event-to-turn matching. Test late events,
-  steering, cancellation and two simultaneous chats before moving ownership.
-  Leave the screen lease and Stop order unchanged.
+- PR #187 split Android chat settings, saved accounts, updates and computer
+  workflows out of `AgentViewModel`. Keep permission prompts in Android.
+- `TurnEvents` matches engine events to a thread and turn. Keep lifecycle
+  locking, steering, Stop and the screen lease in their current owners.
+- Next, review startup buffering. Cover events before the start reply,
+  a lost reply and Stop during startup before changing the buffer.
 
 ## How to keep this plan useful
 

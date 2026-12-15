@@ -1,5 +1,13 @@
 # Progress
 
+## 15 December 2026 · Turn event matching
+
+- From dev `ad3700dd`. Moved event IDs and matching rules into `TurnEvents`.
+  The coordinator still owns the lock, startup buffer and Stop sequence.
+- Windows JDK 17 passed `gradlew.bat :checkModuleMap :core:test :core:animalsnifferMain --no-daemon`.
+  XML reports show 1,214 core tests with no skips, including four new matching
+  tests and the coordinator and parallel run suites. No live engine or device run.
+
 ## 15 December 2026 · Android chat controls
 
 - Moved saved Codex accounts, computer connections and local chat settings
