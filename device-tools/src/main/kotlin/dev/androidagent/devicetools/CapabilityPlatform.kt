@@ -93,6 +93,8 @@ interface CapabilityPlatform {
     suspend fun queryMedia(kind: String, nameQuery: String?, limit: Int): List<MediaRow>
     suspend fun mediaInfo(uri: String): MediaRow?
 
+    suspend fun canReadMediaUri(uri: String): Boolean
+
     /** Open a content:// URI for viewing. False when nothing handles it. */
     suspend fun openContentUri(uri: String): Boolean
 

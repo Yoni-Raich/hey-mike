@@ -205,7 +205,12 @@ class WorkflowRunner(
             if (step.requiresConfirmation) {
                 val askedAt = nowMs()
                 val outcome = try {
-                    confirm(confirmationFor(definition, step))
+                    confirm(confirmationFor(definition, preview(step, captured)))
+                } catch (error: WorkflowOutputException) {
+                    return failure(
+                        definition, options, records, step, index, error.errorType, error.message,
+                        outputs = captured,
+                    )
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
@@ -1178,6 +1183,18 @@ class WorkflowRunner(
             return buildJsonObject { parts.forEach { (name, value) -> put(name, value) } }
         }
     }
+
+    // Only the card sees this copy. Keep the template for retries and failure reports.
+    private fun preview(step: WorkflowStep, captured: Map<String, JsonElement>): WorkflowStep =
+        when (step.action) {
+            WorkflowAction.CALL, WorkflowAction.OPEN_INTENT -> step.copy(
+                arguments = WorkflowOutputRefs.resolve(step.arguments, captured) as JsonObject,
+            )
+            WorkflowAction.TYPE_TEXT -> step.copy(
+                text = step.text?.let { WorkflowOutputRefs.resolveText(it, captured) },
+            )
+            else -> step
+        }
 
     private fun confirmationFor(definition: WorkflowDefinition, step: WorkflowStep) = WorkflowConfirmation(
         workflowId = definition.id,

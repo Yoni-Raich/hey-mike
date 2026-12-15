@@ -333,6 +333,15 @@ class AndroidCapabilityPlatform(
         }
     }
 
+    // A grant for a different media type does not prove access to this item.
+    override suspend fun canReadMediaUri(uri: String): Boolean = withContext(Dispatchers.IO) {
+        try {
+            context.contentResolver.openFileDescriptor(Uri.parse(uri), "r")?.use { true } ?: false
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
     override suspend fun openContentUri(uri: String): Boolean {
         val parsed = runCatching { Uri.parse(uri) }.getOrNull() ?: return false
         val mime = runCatching { context.contentResolver.getType(parsed) }.getOrNull() ?: "*/*"

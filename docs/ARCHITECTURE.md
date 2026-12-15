@@ -37,6 +37,12 @@ direct capability when available. Accessibility handles semantic UI actions.
 ADB is optional for supported advanced operations. Arbitrary shell actions
 require visible control. Keep local Stop available through the overlay.
 
+Workflow confirmations resolve captured values for calls, typed text and
+intents before asking. Keep the original template for retries. Automatic
+approval traces record step identity and action only. Check read access to
+the exact media URI before opening or sharing it. Live location providers
+share one deadline. Cached fixes remain marked as cached.
+
 Use a fresh observation for node IDs. A plan resolves selectors at each step.
 If a step may have committed, inspect state before resuming. A failed observation
 does not mean a tap or send failed. Keep password entry and system permission
