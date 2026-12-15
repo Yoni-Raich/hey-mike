@@ -35,6 +35,11 @@ It checks run lifetime under its lock and uses `TurnEvents` for identity
 checks. Text, tools and approvals need both IDs. Global status and failure
 events can omit IDs. A connection update or uncertain failure can also
 apply to a single thread when the engine has no turn ID.
+While waiting for the start reply, each coordinator uses its own
+`TurnStartBuffer` under the same lock. Replay only the confirmed turn in
+arrival order. An uncertain failure bypasses the buffer because the reply
+may never arrive. The coordinator keeps the early turn ID for Stop and
+guards against late replies from an earlier run.
 The screen renders app events. Engine adapters translate provider messages.
 
 - Steering changes the current task. Queued input starts after it ends.

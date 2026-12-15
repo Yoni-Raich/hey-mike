@@ -31,8 +31,9 @@ pairing and a signed phone upgrade on the exact release candidate.
   workflows out of `AgentViewModel`. Keep permission prompts in Android.
 - `TurnEvents` matches engine events to a thread and turn. Keep lifecycle
   locking, steering, Stop and the screen lease in their current owners.
-- Next, review startup buffering. Cover events before the start reply,
-  a lost reply and Stop during startup before changing the buffer.
+- `TurnStartBuffer` holds early events until the engine confirms the turn.
+  Keep tests for a lost reply, Stop during startup and reuse of the same
+  coordinator when changing how runs start.
 
 ## How to keep this plan useful
 

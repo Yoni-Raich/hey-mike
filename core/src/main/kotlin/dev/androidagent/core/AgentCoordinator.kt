@@ -36,7 +36,6 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.io.File
-import java.util.ArrayDeque
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -179,9 +178,8 @@ class AgentCoordinator(
     private val traceFailureReported = AtomicBoolean(false)
     private val assistantText = StringBuilder()
     private var assistantOutcome = "complete"
-    private var awaitingTurn = false
+    private val startup = TurnStartBuffer()
     private var voiceMode = false
-    private val startupEvents = ArrayDeque<EngineEvent>()
     private val remoteItems = mutableSetOf<String>()
     private var textRevision = 0L
     private var textFlushJob: Job? = null
@@ -292,8 +290,7 @@ class AgentCoordinator(
             approvalNanos.set(0)
             assistantText.clear()
             assistantOutcome = "complete"
-            awaitingTurn = false
-            startupEvents.clear()
+            startup.reset()
             remoteItems.clear()
             textRevision = 0L
             overlaySpeech = null
@@ -325,8 +322,7 @@ class AgentCoordinator(
             assistantId = null
             assistantText.clear()
             assistantOutcome = "complete"
-            awaitingTurn = false
-            startupEvents.clear()
+            startup.reset()
             overlaySpeech = null
             completion = null
             runJob = null
@@ -365,8 +361,7 @@ class AgentCoordinator(
             approvalNanos.set(0)
             assistantText.clear()
             assistantOutcome = "complete"
-            awaitingTurn = false
-            startupEvents.clear()
+            startup.reset()
             remoteItems.clear()
             textRevision = 0L
             overlaySpeech = null
@@ -655,7 +650,7 @@ class AgentCoordinator(
                         assistantOutcome = "error"
                         mutableState.value = state.value.copy(
                             phase = RunPhase.ERROR, status = error.message ?: "Run failed", controlling = false,
-                            outcomeUnknown = awaitingTurn || turn != null, startedAt = null,
+                            outcomeUnknown = startup.pending || turn != null, startedAt = null,
                             limit = UsageLimitText.recognize(error.message)?.copy(engine = runEngine),
                         )
                     }
@@ -1080,7 +1075,7 @@ class AgentCoordinator(
                 snapshot = snapshot,
                 threadId = thread,
                 turnId = turn,
-                dispatchPending = awaitingTurn,
+                dispatchPending = startup.pending,
                 assistantId = assistantId,
                 text = assistantText.toString(),
                 controls = controls,
@@ -1089,8 +1084,7 @@ class AgentCoordinator(
                 runJob = runJob,
                 device = deviceHeld.also { deviceHeld = false },
             )
-            awaitingTurn = false
-            startupEvents.clear()
+            startup.reset()
             if (keepUnconfirmedStop) pendingStop = PendingStop(snapshot.sessionId, snapshot.runId, thread, turn)
             mutableState.value = snapshot.copy(phase = RunPhase.STOPPING, status = "Stopping", controlling = false, approval = null, question = null)
             result
@@ -1642,9 +1636,8 @@ class AgentCoordinator(
     private fun beginTurn(token: Long) {
         synchronized(lifecycleLock) {
             ensureCurrentLocked(token)
-            awaitingTurn = true
+            startup.begin()
             turn = null
-            startupEvents.clear()
         }
     }
 
@@ -1655,16 +1648,12 @@ class AgentCoordinator(
                 // Only the old turn's interruption may run; its reply must not
                 // clear the new turn's buffered calls or startup marker.
                 if (epoch.get() == token) {
-                    startupEvents.clear()
-                    awaitingTurn = false
+                    startup.reset()
                 }
                 null
             } else {
                 turn = startedTurn
-                awaitingTurn = false
-                val events = startupEvents.filter { TurnEvents.turnIdOf(it) == startedTurn }
-                startupEvents.clear()
-                events
+                startup.drain(startedTurn)
             }
         } ?: return false
         replay.forEach { handleEvent(it) }
@@ -1672,22 +1661,10 @@ class AgentCoordinator(
     }
 
     private fun bufferStartupEvent(event: EngineEvent): Boolean = synchronized(lifecycleLock) {
-        if (!awaitingTurn) return@synchronized false
-        // A lost connection also loses the start reply; waiting for that reply
-        // before handling its failure would strand the whole run.
-        if (event is EngineEvent.Failure && event.uncertain) return@synchronized false
-        val expectedThread = thread
-        val eventThread = TurnEvents.threadIdOf(event)
-        val eventTurn = TurnEvents.turnIdOf(event)
-        if (expectedThread.isNullOrBlank() || eventThread != expectedThread || eventTurn.isNullOrBlank()) {
-            false
-        } else {
-            // Keep the started ID only for Stop. All startup events still wait
-            // for the turn/start reply before any text or tool can be handled.
-            if (event is EngineEvent.TurnStarted) turn = eventTurn
-            startupEvents.addLast(event)
-            true
-        }
+        if (!startup.offer(thread, event)) return@synchronized false
+        // Stop needs this ID even before the start reply confirms the turn.
+        if (event is EngineEvent.TurnStarted) turn = event.turnId
+        true
     }
 
     private fun matches(event: EngineEvent): Boolean = synchronized(lifecycleLock) {
@@ -2604,9 +2581,8 @@ class AgentCoordinator(
                 inFlightCalls.values.forEach { it.close(CALL_TURN_ENDED) }
                 val flush = textFlushJob.also { it?.cancel() }
                 textFlushJob = null
-                awaitingTurn = false
+                startup.reset()
                 voiceMode = false
-                startupEvents.clear()
                 AssistantFinal(assistantId, assistantText.toString(), assistantOutcome, flush, deviceHeld.also { deviceHeld = false })
             }
         } ?: return
@@ -2660,8 +2636,7 @@ class AgentCoordinator(
                 assistantId = null
                 assistantText.clear()
                 assistantOutcome = "complete"
-                awaitingTurn = false
-                startupEvents.clear()
+                startup.reset()
                 completion = null
             }
         }
