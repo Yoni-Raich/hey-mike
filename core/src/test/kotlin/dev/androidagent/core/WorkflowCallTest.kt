@@ -319,6 +319,45 @@ class WorkflowCallTest {
         assertEquals("xhi", list[2].jsonPrimitive.content)
     }
 
+    @Test fun confirmationPreviewsTextAndIntentWithoutChangingTheTemplate() {
+        replies["recall_capability"] = """{"name":"Wifi"}"""
+        val workflow = definition(
+            """{"id":"first","action":"call","tool":"recall_capability","output":"found"}""",
+            """{"id":"type","action":"type_text","text":"find {{outputs.found.name}}","requiresConfirmation":true}""",
+            """{"id":"go","action":"open_intent","arguments":{"uri":"notes://{{outputs.found.name}}"},
+                 "requiresConfirmation":true}""",
+        )
+        val result = runBlocking { runner().run(workflow, WorkflowRunner.Options()) }
+        assertTrue(result.text, result.success)
+        assertTrue(confirmations[0].summary.contains("find Wifi"))
+        assertTrue(confirmations[1].summary.contains("notes://Wifi"))
+        assertEquals("find {{outputs.found.name}}", workflow.steps[1].text)
+    }
+
+    @Test fun confirmationUsesTheResolvedValueAndRejectsMissingOutputs() {
+        replies["recall_capability"] = """{"name":"Wifi"}"""
+        val read = """{"id":"first","action":"call","tool":"recall_capability","output":"found"}"""
+        for (key in listOf("name", "missing")) {
+            confirmations.clear()
+            calls.clear()
+            val workflow = definition(
+                read,
+                """{"id":"save","action":"call","tool":"remember_capability","requiresConfirmation":true,
+                     "arguments":{"label":"use {{outputs.found.$key}}"}}""",
+            )
+            val result = runBlocking { runner().run(workflow, WorkflowRunner.Options()) }
+            if (key == "name") {
+                assertTrue(result.text, result.success)
+                assertTrue(confirmations.single().summary.contains("use Wifi"))
+                assertEquals("use Wifi", calls.last().second["label"]!!.jsonPrimitive.content)
+            } else {
+                assertFalse(result.success)
+                assertTrue(confirmations.isEmpty())
+                assertFalse(calls.any { it.first == "remember_capability" })
+            }
+        }
+    }
+
     @Test fun aCapturedOutputFeedsTheNextCallWithItsType() {
         replies["recall_capability"] = """{"items":[{"id":7,"name":"Wifi"}]}"""
         val workflow = definition(

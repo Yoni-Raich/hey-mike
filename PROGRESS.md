@@ -1,5 +1,15 @@
 # Progress
 
+## 15 December 2026 · Workflow previews, media access and location
+
+- Based on dev bfc59f2b. Added resolved confirmation previews, an item read
+  check before media handoff and fallback across live location providers.
+- Windows: `gradlew.bat :core:test :device-tools:testDebugUnitTest --continue`
+  passed after fixing the new media test fixture. Core 1,210 and device tools
+  128, zero failures or skips. `git diff --check` passed.
+- No APK or phone test. Check the visible card, Android URI grants and real
+  provider timeouts on a device before release.
+
 ## 15 December 2026 · Manual dev releases
 
 - From dev 9b1494fb. Only manual dispatch publishes the rolling preview.

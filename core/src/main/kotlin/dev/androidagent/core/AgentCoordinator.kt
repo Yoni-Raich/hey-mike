@@ -1506,7 +1506,8 @@ class AgentCoordinator(
      * the run in front of the user, never for every later run of that workflow.
      */
     suspend fun authorizeWorkflowStep(request: WorkflowConfirmation): WorkflowConfirmationOutcome {
-        if (autoApproved("workflow_step", request.summary)) return WorkflowConfirmationOutcome.ALLOWED
+        // The card can contain private values from earlier steps. Keep them out of the trace.
+        if (autoApproved("workflow_step", "${request.workflowId}/${request.stepId} ${request.action}")) return WorkflowConfirmationOutcome.ALLOWED
         val pending = try {
             openLocalApproval(
                 prefix = "workflow",
