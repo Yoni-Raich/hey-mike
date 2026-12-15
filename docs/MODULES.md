@@ -38,8 +38,8 @@ credentials and database access behind that interface.
 
 ## Keeping the repository clean
 
-- Start features from current `dev`. Keep experiments on a separate branch.
-  Record the question and the result in the PR. Merge only the accepted scope.
+- Follow the [experiment workflow](../CONTRIBUTING.md#run-an-experiment).
+  Merge only the accepted scope.
   Close the worktree after preserving the work. See the
   [worktree guide](../.agents/skills/worktree-lifecycle/SKILL.md).
 - Keep scripts in `tools/`, build output in managed build folders and scratch

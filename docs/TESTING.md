@@ -3,6 +3,25 @@
 Tests in this repository cover different boundaries. Keep those boundaries
 explicit when reporting a result.
 
+## Choose checks
+
+Use every applicable row. Start with the smallest check, then test the
+boundaries the change crosses. See the [workflow](../CONTRIBUTING.md#development-workflow).
+
+| Change | Before review | Additional evidence |
+| --- | --- | --- |
+| Docs | Check links, examples and diff | Compare instructions to the current scripts |
+| Module or dependency | Run `:checkModuleMap` and affected tests | Review ownership and callers manually |
+| Shared logic or storage | Unit tests plus both implementations | Retry, old data and migration on a disposable copy |
+| Android UI or tool | Affected unit tests, dev build and lint | UI before/after, denied permission and Stop on real hardware where relevant |
+| Windows | Affected desktop tests and fake engines under an isolated QA root | For packaging, run the packaged self-check. For UI, check a Windows session |
+| Phone and desktop sync | Sync suite below | Disconnect, reconnect and compare both ends on direct and SSH routes |
+| Versioned release | Full gate and exact package checks | [Release checklist](RELEASES.md#versioned-release) |
+
+For each check record the revision, environment, command or steps, expected
+and observed result. Mark failed, skipped and untested cases separately.
+If a required check is blocked, name the blocker and keep that gate open.
+
 ## Useful commands
 
 Run the relevant commands from the root. Windows examples use PowerShell.

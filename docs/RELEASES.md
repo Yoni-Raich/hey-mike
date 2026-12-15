@@ -31,6 +31,31 @@ Keep the existing test key in the repository secrets `DEV_KEYSTORE_BASE64`,
 `DEV_KEYSTORE_PASSWORD`, `DEV_KEY_ALIAS` and `DEV_KEY_PASSWORD`. Never commit
 key material or print it in logs.
 
+## Versioned release
+
+1. **Scope.** Review changes since the last published tag, including fixes,
+   compatibility, migrations and known gaps. Pick a passing `dev` SHA.
+   Exclude undecided experiments. Choose patch for fixes, minor for new
+   compatible features and major for a breaking release. Call out breaking
+   changes explicitly during 0.x development.
+2. **Prepare.** Branch `release/X.Y.Z` from that SHA. Set both version fields
+   using the rules above. Draft notes and an upgrade recovery plan. Limit
+   this branch to release work. Review the diff against `main` in a PR.
+3. **Validate.** Run the [validation recipe](#validation-recipe) on the
+   candidate. With approval merge to `main`. Verify its CI and build the
+   final files from the exact main commit in a clean checkout. Repeat the
+   gate for a changed revision. Check the signed APK on a phone and verify
+   the Windows files being shipped. Record SHA, hashes and test results.
+   Stop on failure. A rebuilt file needs fresh package checks.
+4. **Publish.** With publication approval, tag that exact commit `vX.Y.Z`.
+   Attach the verified files and notes. Check the tag, downloaded hashes,
+   package line and updater channel. A green tag build alone cannot prove
+   which files users received.
+5. **Close.** Bring version changes and release fixes back to `dev` through
+   review. Check CI and [clean up](../CONTRIBUTING.md#close-or-hand-off).
+   For a broken published version, warn users and prepare a new patch with
+   a higher code. Preserve existing versioned files and tags.
+
 ## Historical example
 
 The v0.13.0 developer preview used these values.

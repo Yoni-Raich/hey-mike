@@ -1,5 +1,13 @@
 # Progress
 
+## 15 December 2026 · Development workflow
+
+- From `834c8faa`. Defined experiment decisions, test selection, integration,
+  versioned release and cleanup in the existing guides and PR template.
+- Checked 49 local Markdown links and anchors in six edited files with Python,
+  compared triggers with both workflow files and ran `git diff --check`.
+  Documentation only. No build, device test, CI run or publication.
+
 ## 15 December 2026 · Module boundaries
 
 - From dev `2a9b2992`. On Windows with JDK 17,

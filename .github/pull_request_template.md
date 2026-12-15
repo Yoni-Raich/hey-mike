@@ -2,6 +2,8 @@
 
 Describe the result. If a module boundary changed, explain why and link the
 updated [module map](../docs/MODULES.md).
+For a trial, give the question, success test, owner and review date or demo.
+Keep it in draft. For adopted work, link the decision and name the accepted scope.
 
 ## Checks
 
@@ -12,7 +14,8 @@ or emulator run was done.
 
 ## Remaining gaps
 
-State any untested behavior or compatibility limits.
+State any untested behavior or compatibility limits. Describe recovery for
+data or release changes. List any temporary resources that must stay open.
 
 ## License
 
