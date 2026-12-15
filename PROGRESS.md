@@ -1,5 +1,18 @@
 # Progress
 
+## 15 December 2026 · Coordinator components
+
+- Based on #189 at `1c26ecf0`. Split streamed messages, approval ownership
+  and tool jobs into per-chat components. Added nine component tests and
+  two coordinator tests for Stop during approval and revised tool replies.
+- Windows JDK 17 passed `gradlew.bat :checkModuleMap :core:test :core:animalsnifferMain :engine-codex:test :engine-claude:test :device-tools:test :ui-logic:test :remote:test :app:testDevDebugUnitTest :app:lintDevDebug --continue --no-daemon`.
+  XML reports show 2,144 passes, including both device-tools variants.
+  Six remote cases skipped (Antigravity, Claude Desktop, Linux and SSH).
+  The first integration run missed the expected timing summary in the
+  test assertion. The final run checks its content and message order.
+- No live engine, phone or desktop session tested. Verify Stop during
+  approval on a device before release.
+
 ## 15 December 2026 · Early turn events
 
 - Based on #188 at `8b9291f3`. Moved pending state and early events into
