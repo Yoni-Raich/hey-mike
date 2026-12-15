@@ -59,7 +59,6 @@ import dev.androidagent.desktop.status.StatusTags
 import dev.androidagent.desktop.testing.AppTest
 import dev.androidagent.desktop.testing.appTest
 import dev.androidagent.desktop.testing.lastSent
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.desktop.theme.MikeMotion
 import androidx.compose.ui.test.onFirst
@@ -198,22 +197,6 @@ class WiringTest {
         open(SampleIds.IDLE)
         key(Key.N, ctrl = true, shift = true)
         assertEquals(listOf("No new chats now."), ui.toasts.map { it.text })
-    }
-
-    // ---- A8: the language comes from the state ----
-
-    @Test
-    fun `A8 picking Hebrew in first run's language menu mirrors the whole window`() = appTest({ SampleNodes.firstRun() }) {
-        compose.onNodeWithTag(FirstRunTags.language).performClick()
-        advance(0)
-        compose.onNodeWithTag(ComponentTags.menuItem(2, FirstRunTags.languageMenu)).performClick()
-        advance(MikeMotion.menuOut.toLong())
-        // The terms accepted: the shell is drawn by the app's own theme, now right to left.
-        node.setState { it.copy(consent = it.consent.copy(accepted = true, acceptedAt = SampleNodes.NOW, textVersion = 1)) }
-        // First run stays on the screen until it is left (B7); leave it as `Skip for now` does.
-        ui.screen = Screen.Main
-        advance(0)
-        assertEquals("the list is on the right", 1440f, bounds(ShellTags.list).right.value, 1f)
     }
 
     // ---- A10: a surface that closes as a chat opens ----
@@ -457,7 +440,7 @@ class WiringTest {
 
     @Test
     fun `B8 the tray pauses notifications for an hour, and the close-to-tray notice is kept as shown`() = appTest(busy) {
-        val words = MikeStrings.of(Language.ENGLISH)
+        val words = MikeStrings.English
         fun items() = TrayModel(node.state.value, words, SampleNodes.NOW, ui.prefs.notifications).items.filterIsInstance<TrayItem.Action>()
         val pause = items().single { it.action == TrayAction.PAUSE_NOTIFICATIONS }
         assertEquals("Pause notifications for 1 hour", pause.label)
@@ -470,27 +453,5 @@ class WiringTest {
         assertNotNull(closedToTray(ui, words))
         assertNull("once", closedToTray(ui, words))
         assertTrue("kept with the preferences", ui.toPrefs().trayNoticeShown)
-    }
-
-    @Test
-    fun `A8 B10 picking Hebrew in Settings mirrors the window and its menus at once`() = appTest(busy) {
-        ui.screen = Screen.Settings()
-        advance(0)
-        compose.onNodeWithTag(dev.androidagent.desktop.settings.SettingsTags.language).performClick()
-        advance(0)
-        compose.onNodeWithTag(ComponentTags.menuItem(2, dev.androidagent.desktop.settings.SettingsTags.languageMenu)).performClick()
-        advance(MikeMotion.menuOut.toLong())
-        assertEquals(Language.HEBREW, ui.prefs.language)
-        // A menu opened now is drawn by the app's own theme: right to left, so it opens leftward from its control.
-        compose.onNodeWithTag(dev.androidagent.desktop.settings.SettingsTags.language).performClick()
-        advance(0)
-        val control = bounds(dev.androidagent.desktop.settings.SettingsTags.language)
-        val menu = bounds(dev.androidagent.desktop.settings.SettingsTags.languageMenu)
-        assertEquals("the menu's end edge is the control's, on the right", control.right.value, menu.right.value, 2f)
-        key(Key.Escape)
-        advance(MikeMotion.menuOut.toLong())
-        ui.screen = Screen.Main
-        advance(0)
-        assertEquals("the list is on the right", 1440f, bounds(ShellTags.list).right.value, 1f)
     }
 }

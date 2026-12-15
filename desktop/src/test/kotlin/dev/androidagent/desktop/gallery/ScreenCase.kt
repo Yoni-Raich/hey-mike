@@ -28,7 +28,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import dev.androidagent.desktop.testing.renderToPng
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.MikeTheme
 import dev.androidagent.desktop.theme.ThemeMode
@@ -48,15 +47,15 @@ sealed interface Frame {
 /** What a case's content may ask while it is drawn. */
 interface CaseScope {
     val mode: ThemeMode
-    val language: Language
 
     /** True for the wide picture and for an extra size wider than the narrow one. */
     val wide: Boolean
 }
 
 /**
- * One state of the design as a picture: rendered dark and light, English and Hebrew, wide and
- * narrow (eight pictures), plus each of [extraSizes] in the four themes and languages.
+ * One state of the design as a picture: rendered dark and light, wide and narrow (four
+ * pictures), plus each of [extraSizes] in both themes. The interface is English; a case shows
+ * right-to-left content through its node's text (Hebrew chats, replies, cards).
  */
 class ScreenCase(
     /** `<group>/<kebab-name>`, e.g. `list/row-approval`; the group is the owner in [Inventory]. */
@@ -89,18 +88,14 @@ class ScreenCase(
         is Frame.SizedWindow -> frame.narrow
     }
 
-    /** The wide or narrow picture in one theme and language. */
-    fun shot(mode: ThemeMode, language: Language, wide: Boolean): Shot =
-        Shot(mode, language, if (wide) wideSize else narrowSize, wide, if (wide) "wide" else "narrow")
+    /** The wide or narrow picture in one theme. */
+    fun shot(mode: ThemeMode, wide: Boolean): Shot =
+        Shot(mode, if (wide) wideSize else narrowSize, wide, if (wide) "wide" else "narrow")
 
-    /** Every picture of the case, in a fixed order: dark before light, English before Hebrew, wide, narrow, then the extra sizes. */
+    /** Every picture of the case, in a fixed order: dark before light, wide, narrow, then the extra sizes. */
     fun shots(): List<Shot> = ThemeMode.entries.flatMap { mode ->
-        Language.entries.flatMap { language ->
-            listOf(shot(mode, language, wide = true), shot(mode, language, wide = false)) +
-                extraSizes.map { size ->
-                    Shot(mode, language, size, size.width > narrowSize.width, sizeName(size))
-                }
-        }
+        listOf(shot(mode, wide = true), shot(mode, wide = false)) +
+            extraSizes.map { size -> Shot(mode, size, size.width > narrowSize.width, sizeName(size)) }
     }
 
     override fun toString(): String = "ScreenCase($id)"
@@ -114,7 +109,6 @@ class ScreenCase(
 /** One picture of a case. Pictures are drawn at density 1, so one dp is one pixel. */
 data class Shot(
     override val mode: ThemeMode,
-    override val language: Language,
     val size: DpSize,
     override val wide: Boolean,
     private val sizeName: String,
@@ -122,8 +116,8 @@ data class Shot(
     val widthPx: Int get() = px(size.width.value)
     val heightPx: Int get() = px(size.height.value)
 
-    /** `dark-he-wide.png`, `light-en-1600x900.png`. */
-    val file: String get() = "${mode.name.lowercase()}-${if (language.rtl) "he" else "en"}-$sizeName.png"
+    /** `dark-wide.png`, `light-1600x900.png`. */
+    val file: String get() = "${mode.name.lowercase()}-$sizeName.png"
 }
 
 private fun px(dp: Float): Int = Math.round(dp)
@@ -139,7 +133,7 @@ private fun sizeName(size: DpSize): String = "${px(size.width.value)}x${px(size.
  */
 fun renderShot(case: ScreenCase, shot: Shot): ByteArray =
     renderToPng(shot.widthPx, shot.heightPx) {
-        MikeTheme(shot.mode, shot.language, reducedMotion = true) {
+        MikeTheme(shot.mode, reducedMotion = true) {
             Box(Modifier.fillMaxSize().background(LocalMikeColors.current.canvas)) {
                 case.content(shot)
             }

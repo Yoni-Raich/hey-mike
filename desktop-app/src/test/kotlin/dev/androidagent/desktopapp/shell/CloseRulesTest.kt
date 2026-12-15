@@ -24,7 +24,6 @@ package dev.androidagent.desktopapp.shell
 import dev.androidagent.desktop.app.AppState
 import dev.androidagent.desktop.env.FileUiPrefsStore
 import dev.androidagent.desktop.env.UiPrefs
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.desktopapp.tray.FakeTrayPort
 import java.io.File
@@ -62,7 +61,7 @@ class CloseRulesTest {
         val port = FakeTrayPort()
         val events = mutableListOf<String>()
         val ui = AppState(on)
-        fun button(state: AppState) = CloseButton(state, { MikeStrings.of(Language.ENGLISH) }, port, hide = { events += "hide" })
+        fun button(state: AppState) = CloseButton(state, { MikeStrings.English }, port, hide = { events += "hide" })
 
         button(ui).onClose { events += "quit" }
         assertEquals(listOf("hide"), events)
@@ -85,7 +84,7 @@ class CloseRulesTest {
         val port = FakeTrayPort(supported = false)
         val events = mutableListOf<String>()
         val ui = AppState(on)
-        CloseButton(ui, { MikeStrings.of(Language.ENGLISH) }, port, hide = { events += "hide" }).onClose { events += "quit" }
+        CloseButton(ui, { MikeStrings.English }, port, hide = { events += "hide" }).onClose { events += "quit" }
         assertEquals(listOf("quit"), events)
         assertTrue(port.messages.isEmpty())
         assertFalse(ui.prefs.trayNoticeShown)
@@ -95,7 +94,7 @@ class CloseRulesTest {
         val port = FakeTrayPort(supported = true)
         val events = mutableListOf<String>()
         val ui = AppState(on)
-        CloseButton(ui, { MikeStrings.of(Language.ENGLISH) }, port, hide = { events += "hide" }, trayShown = { false })
+        CloseButton(ui, { MikeStrings.English }, port, hide = { events += "hide" }, trayShown = { false })
             .onClose { events += "quit" }
         assertEquals(listOf("quit"), events)
         assertTrue(port.messages.isEmpty())

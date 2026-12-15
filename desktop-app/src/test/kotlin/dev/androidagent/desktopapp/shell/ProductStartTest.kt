@@ -89,7 +89,6 @@ class ProductStartTest {
     ) = ProductDeps(
         version = version,
         folders = { args -> events += "folders"; folders(args) },
-        systemStrings = { ProductStrings.En },
         errorBox = { title, body, _ -> boxes += title to body },
         prepareProcess = {},
         installLog = { events += "log" },

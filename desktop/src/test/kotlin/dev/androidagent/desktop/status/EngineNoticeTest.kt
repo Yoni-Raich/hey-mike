@@ -30,7 +30,6 @@ import androidx.compose.ui.text.style.ResolvedTextDirection
 import dev.androidagent.desktop.testing.AppTest
 import dev.androidagent.desktop.testing.appTest
 import dev.androidagent.desktop.testing.lastSent
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.node.ComposerBlock
 import dev.androidagent.node.Engine
 import dev.androidagent.node.PickModel
@@ -108,13 +107,13 @@ class EngineNoticeTest {
     }
 
     @Test
-    fun `a runtime error shows the node's message left-to-right, and Download again sends PrepareEngine`() = appTest(language = Language.HEBREW) {
+    fun `a runtime error shows the node's message left-to-right, and Download again sends PrepareEngine`() = appTest {
         val message = "The Codex package did not pass its checksum. Download it again."
         engine(Engine.CODEX) { it.copy(runtime = RuntimeView(stage = RuntimeStage.ERROR, message = message)) }
         open()
         assertEquals(message, textOf(StatusTags.noticeMessage(chat)))
         assertEquals(ResolvedTextDirection.Ltr, paragraphDirection(StatusTags.noticeMessage(chat)))
-        assertEquals(listOf("הורדה מחדש"), buttonsIn(notice))
+        assertEquals(listOf("Download again"), buttonsIn(notice))
         compose.onNodeWithTag(StatusTags.noticeDownload(chat)).performClick()
         advance(0)
         assertEquals(Engine.CODEX, lastSent<PrepareEngine>().engine)

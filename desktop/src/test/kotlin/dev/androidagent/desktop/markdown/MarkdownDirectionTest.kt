@@ -29,7 +29,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import dev.androidagent.desktop.testing.uiTest
-import dev.androidagent.desktop.text.Language
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -63,12 +62,12 @@ class MarkdownDirectionTest {
                 assertEquals(layout.width, layout.getLineRight(0), 1f)
             }
         }
-        // An English list keeps its bullets on the left, in a Hebrew window too.
+        // An English list keeps its bullets on the left.
         uiTest {
-            showReply(Language.HEBREW) { MarkdownText("- first item\n- second item") }
+            showReply { MarkdownText("- first item\n- second item") }
             val marker = compose.boundsOf(MarkdownTags.marker("0.0"))
             val text = compose.boundsOf(MarkdownTags.block("0.0.0"))
-            assertTrue("an English list in a Hebrew window: bullet left", marker.right <= text.left + 0.5f)
+            assertTrue("an English list: bullet left", marker.right <= text.left + 0.5f)
         }
     }
 
@@ -120,14 +119,14 @@ class MarkdownDirectionTest {
 
     @Test
     fun `a code block inside a Hebrew reply is left-aligned and left-to-right`() = uiTest {
-        showReply(Language.HEBREW) { MarkdownText("הנה התיקון:\n\n```kotlin\nval age = text.trim().toIntOrNull()\n```") }
+        showReply { MarkdownText("הנה התיקון:\n\n```kotlin\nval age = text.trim().toIntOrNull()\n```") }
         val block = compose.boundsOf(MarkdownTags.codeBlock)
         val code = compose.boundsOf(MarkdownTags.codeText)
         assertEquals("the code starts 14 from the block's left edge", block.left + 14f, code.left, 1f)
         val layout = compose.layoutOf(MarkdownTags.codeText)
         assertEquals(0f, layout.getLineLeft(0), 1f)
         assertTrue(layout.getBoundingBox(0).left < layout.getBoundingBox(4).left)
-        // The language sits at the left of the header, Copy at the right, in a Hebrew window.
+        // The language sits at the left of the header, Copy at the right.
         assertTrue(compose.boundsOf(MarkdownTags.codeLanguage).left < compose.boundsOf(MarkdownTags.codeCopy).left)
     }
 
@@ -154,8 +153,8 @@ class MarkdownDirectionTest {
     }
 
     @Test
-    fun `in an English window a Hebrew reply is still right-aligned`() = uiTest {
-        showReply(Language.ENGLISH) { MarkdownText("שלום, זו תשובה קצרה.\n\n- פריט\n\n## כותרת") }
+    fun `a Hebrew reply is right-aligned in the English window`() = uiTest {
+        showReply { MarkdownText("שלום, זו תשובה קצרה.\n\n- פריט\n\n## כותרת") }
         for (path in listOf("0", "1.0.0", "2")) {
             val layout = compose.layoutOf(MarkdownTags.block(path))
             assertEquals("block $path ends at the right edge", layout.width, layout.getLineRight(0), 1f)

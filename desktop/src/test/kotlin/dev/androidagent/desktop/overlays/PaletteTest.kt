@@ -33,7 +33,6 @@ import dev.androidagent.desktop.composer.ComposerTags
 import dev.androidagent.desktop.testing.AppTest
 import dev.androidagent.desktop.testing.appTest
 import dev.androidagent.desktop.testing.lastSent
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.node.ChatHit
 import dev.androidagent.node.ChatStatus
 import dev.androidagent.node.CreateChat
@@ -214,7 +213,7 @@ class PaletteTest {
     }
 
     @Test
-    fun `Hebrew text finds Hebrew titles`() = appTest(busy, language = Language.HEBREW) {
+    fun `Hebrew text finds Hebrew titles`() = appTest(busy) {
         openPalette()
         typeInPalette("טיול")
         assertTrue(has(OverlaysTags.paletteChat(SampleIds.QUESTION)))

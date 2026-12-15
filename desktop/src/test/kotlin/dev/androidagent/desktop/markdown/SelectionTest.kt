@@ -29,7 +29,6 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.withKeyDown
 import dev.androidagent.desktop.testing.UiTest
 import dev.androidagent.desktop.testing.uiTest
-import dev.androidagent.desktop.text.Language
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -65,7 +64,7 @@ class SelectionTest {
 
     @Test
     fun `a click and a drag anywhere over a Hebrew line with an English word, a number and a path do not throw`() = uiTest(800, 400) {
-        showReply(Language.HEBREW) { MarkdownText(mixed) }
+        showReply { MarkdownText(mixed) }
         clickEverywhere(MarkdownTags.block("0"))
     }
 
@@ -81,7 +80,7 @@ class SelectionTest {
     fun `copied text has no invisible marks in it`() {
         val clipboard = RecordingClipboard()
         uiTest(800, 400) {
-            showReply(Language.HEBREW, clipboard) { MarkdownText("$mixed\n\n- פריט 1\n- Team Standup") }
+            showReply(clipboard = clipboard) { MarkdownText("$mixed\n\n- פריט 1\n- Team Standup") }
             val tag = MarkdownTags.block("0")
             val drawn = compose.layoutOf(tag).layoutInput.text.text
             assertTrue("the drawn line holds the renderer's marks", drawn.any { it == Marks.LRE || it == '\u200F' || it == '\u00A0' })

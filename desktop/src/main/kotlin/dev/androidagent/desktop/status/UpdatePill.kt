@@ -97,7 +97,7 @@ internal fun workingChats(node: NodeState): Int = node.chats.count { it.inProgre
 internal fun UpdatePill(node: NodeState, client: NodeClient, ui: AppState, env: AppEnvironment) {
     val colors = LocalMikeColors.current
     val s = LocalStrings.current.status
-    val look = pillLook(node.update, s, LocalStrings.current.language.rtl) ?: return
+    val look = pillLook(node.update, s, false) ?: return
     val shape = RoundedCornerShape(PILL_RADIUS)
     val source = remember { MutableInteractionSource() }
     val wash by washColor(source, base = Color.Transparent)

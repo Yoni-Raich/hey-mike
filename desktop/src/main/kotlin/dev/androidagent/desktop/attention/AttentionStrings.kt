@@ -24,8 +24,8 @@ import dev.androidagent.uilogic.RLM
 
 /**
  * The texts of the window title, notifications, the tray and the live regions (task B13), read through `LocalStrings.current.attention`. A member is
- * added to the interface and to both objects at once; `StringsTest` checks them. A text with a
- * number in it is a function. Product names in Latin letters are listed in `text/LatinNames.kt`.
+ * added to the interface and to the English object at once; `StringsTest` checks them. A text with a
+ * number in it is a function.
  *
  * A parameter that holds the node's text (a title, a command, a question) comes already cleaned
  * and isolated (`OsText.isolated`); these functions only place it. The words shared with other
@@ -115,34 +115,4 @@ object AttentionStringsEn : AttentionStrings {
     override fun asksIn(title: String) = "Mike asks in $title"
     override fun statusOf(title: String, status: String) = "$title: $status"
     override fun opened(title: String) = "Opened $title"
-}
-
-object AttentionStringsHe : AttentionStrings {
-    override fun approvalBody(detail: String) = "ממתין לאישור: $detail"
-    override fun questionBody(question: String) = "שואל: $question"
-    override val panelBody = "חלונית ממתינה לתשובה"
-    override fun limitBody(engine: String) = "הגיע למגבלת השימוש של $engine"
-    override fun resets(time: String) = "מתאפס ב-$time"
-
-    // One and two in words, by the noun's gender (as `CoreStrings` counts).
-    override fun messagesHeld(n: Int) = when (n) { 1 -> "הודעה אחת מוחזקת"; 2 -> "שתי הודעות מוחזקות"; else -> "$n הודעות מוחזקות" }
-    override fun doneBody(preview: String) = "הושלם: $preview"
-    override fun failedBody(reason: String) = "נכשל: $reason"
-
-    override fun chatsNeedYou(n: Int) = when (n) { 1 -> "צ'אט אחד צריך אותך"; 2 -> "שני צ'אטים צריכים אותך"; else -> "$n צ'אטים צריכים אותך" }
-    override fun chatsDone(n: Int) = when (n) { 1 -> "צ'אט אחד הושלם"; 2 -> "שני צ'אטים הושלמו"; else -> "$n צ'אטים הושלמו" }
-    override fun chatsFailed(n: Int) = when (n) { 1 -> "צ'אט אחד נכשל"; 2 -> "שני צ'אטים נכשלו"; else -> "$n צ'אטים נכשלו" }
-
-    override fun working(n: Int) = when (n) { 1 -> "אחד עובד"; 2 -> "שניים עובדים"; else -> "$n עובדים" }
-    override fun workingHeader(n: Int) = "עובדים · $n"
-    override val openMike = "פתיחת Mike"
-    override val quitMike = "יציאה מ-Mike"
-    override val stillRunningInTray = "${RLM}Mike ממשיך לפעול במגש"
-    override val pauseNotifications = "השהיית ההתראות לשעה"
-    override val resumeNotifications = "חידוש ההתראות"
-
-    override fun approvalNeededIn(title: String) = "נדרש אישור בצ'אט $title"
-    override fun asksIn(title: String) = "${RLM}Mike שואל בצ'אט $title"
-    override fun statusOf(title: String, status: String) = "$title: $status"
-    override fun opened(title: String) = "נפתח הצ'אט $title"
 }

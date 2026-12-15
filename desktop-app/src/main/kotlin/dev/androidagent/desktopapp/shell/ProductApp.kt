@@ -32,7 +32,7 @@ import dev.androidagent.desktop.env.AppControl
 import dev.androidagent.desktop.env.AppEnvironment
 import dev.androidagent.desktop.env.FileUiPrefsStore
 import dev.androidagent.desktop.env.Platform
-import dev.androidagent.desktop.env.strings
+import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.desktopapp.AppVersion
 import dev.androidagent.desktopapp.LaunchArgs
 import dev.androidagent.desktopapp.ProductStrings
@@ -84,7 +84,7 @@ import kotlinx.coroutines.withContext
 /**
  * The app: `main` after the self-check. [run] goes through the start in this order (ruling 19 for the failures):
  *
- * 1. The folders ([AppFolders.resolve]); a root Mike cannot use is a message box in Windows' language and exit 2.
+ * 1. The folders ([AppFolders.resolve]); a root Mike cannot use is a message box and exit 2.
  * 2. The native libraries' folders under the root (JNA, SQLite, Skiko), the system look for Swing.
  * 3. The log, and one line about this start.
  * 4. The [Lifecycle], its handlers and the log's last flush.
@@ -109,7 +109,7 @@ object ProductApp {
         val folders = try {
             deps.folders(args)
         } catch (e: IllegalStateException) {
-            val strings = deps.systemStrings()
+            val strings = ProductStrings.En
             deps.errorBox(strings.cannotStartTitle, strings.rootProblem(e.message.orEmpty()), strings)
             return 2
         }
@@ -119,7 +119,7 @@ object ProductApp {
         try {
             deps.installLog(folders.paths.logs)
         } catch (e: IOException) {
-            val strings = deps.systemStrings()
+            val strings = ProductStrings.En
             deps.errorBox(strings.cannotStartTitle, strings.rootProblem(LOG_FAILED), strings)
             return 2
         }
@@ -130,7 +130,7 @@ object ProductApp {
         )
         // 4. The lifecycle.
         val lifecycle = deps.lifecycle { _ ->
-            CrashDialog.show(deps.systemStrings(), folders.paths.logs) { folder -> AwtPlatform().showInFolder(folder.path) }
+            CrashDialog.show(ProductStrings.En, folders.paths.logs) { folder -> AwtPlatform().showInFolder(folder.path) }
         }
         lifecycle.install()
         lifecycle.onStop("log") { MikeLog.flush() }
@@ -141,13 +141,13 @@ object ProductApp {
             instance.claim { shell.showFromOutside { lifecycle.stopping } }
         } catch (e: IOException) {
             log.log(Level.SEVERE, "The instance lock could not be taken", e)
-            val strings = deps.systemStrings()
+            val strings = ProductStrings.En
             deps.errorBox(strings.cannotStartTitle, strings.rootProblem(LOCK_FAILED), strings)
             return 2
         }
         if (!first) {
             if (!args.background && !instance.askToShow()) {
-                val strings = deps.systemStrings()
+                val strings = ProductStrings.En
                 deps.errorBox(strings.cannotStartTitle, strings.noAnswer, strings)
             }
             return 0
@@ -238,7 +238,6 @@ class ShellInputs(
 internal class ProductDeps(
     val version: AppVersion,
     val folders: (LaunchArgs) -> AppFolders,
-    val systemStrings: () -> ProductStrings,
     val errorBox: (title: String, body: String, strings: ProductStrings) -> Unit,
     val prepareProcess: (AppFolders) -> Unit,
     val installLog: (logs: File) -> Unit,
@@ -257,7 +256,6 @@ internal class ProductDeps(
             return ProductDeps(
                 version = version,
                 folders = { AppFolders.resolve(it) },
-                systemStrings = ErrorBox::systemStrings,
                 errorBox = ErrorBox::show,
                 prepareProcess = ::prepareProcess,
                 installLog = { MikeLog.install(it) },
@@ -373,7 +371,7 @@ class ProductSession internal constructor(
 
     private val quitFlow = QuitFlow(env.control, ui, shell::bringToFront)
     private val closeButton = CloseButton(
-        ui, { env.strings(ui.prefs) }, parts.tray, hide = shell::hide,
+        ui, { MikeStrings.English }, parts.tray, hide = shell::hide,
         trayShown = { parts.tray.supported && parts.tray.iconShown },
     )
     private var tray: TrayBinding? = null
@@ -435,9 +433,8 @@ class ProductSession internal constructor(
             newId = env.newId,
         )
         tasks = startup
-        // The tray's icon follows the taskbar's theme, and its menu the language, between states too.
+        // The tray's icon follows the taskbar's theme between states too.
         scope.launch { parts.lightTaskbar.collect { tray?.refresh() } }
-        scope.launch { snapshotFlow { env.strings(ui.prefs).language }.distinctUntilChanged().collect { tray?.refresh() } }
         // Start with Windows: at start and at each change of the preference, only from an installed launcher.
         if (AppFolders.launcher() != null) {
             val sync = StartWithWindowsSync(StartWithWindows(WindowsUserRegistry(), AppFolders::launcher), log)
@@ -466,13 +463,13 @@ class ProductSession internal constructor(
         }
         updateGate.onState(state)
         val binding = tray ?: TrayBinding(
-            parts.tray, parts.lightTaskbar, env::strings, ShellTrayActions(this), deps.extraTrayEntries, clock = env.clock,
+            parts.tray, parts.lightTaskbar, ShellTrayActions(this), deps.extraTrayEntries, clock = env.clock,
         ).also {
             tray = it
             lifecycle.onStop("tray") { it.close() }
         }
         val driver = attention ?: AttentionDriver(
-            NotificationPlanner(env.strings(ui.prefs), env.zone),
+            NotificationPlanner(MikeStrings.English, env.zone),
             env.notifier,
             visibleChats = shell::visibleChats,
             inFront = shell::inFront,

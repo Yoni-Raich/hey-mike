@@ -330,7 +330,7 @@ private fun GroupTitle(group: KeyGroup) {
         KeyGroup.LIST -> strings.keyMapList
     }
     Text(
-        Bidi.auto(MikeType.overlineText(text, all.language), all.language),
+        Bidi.auto(MikeType.overlineText(text)),
         modifier = Modifier
             .fillMaxWidth()
             .testTag(OverlaysTags.keyMapGroup(group.key))
@@ -360,7 +360,7 @@ private fun KeyRowView(row: KeyRow, name: String, keys: String, rebound: Boolean
         horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8),
     ) {
         Text(
-            Bidi.auto(name, LocalStrings.current.language),
+            Bidi.auto(name),
             modifier = Modifier.weight(1f).clearAndSetSemantics { text = AnnotatedString(name) },
             style = MikeType.menuItem,
             color = colors.text,

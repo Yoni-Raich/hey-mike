@@ -111,7 +111,8 @@ object MikeDimens {
     val composerMinField = 56.dp
     /** The field grows to at most this share of the pane height. */
     const val composerMaxFraction = 0.4f
-    val composerRadius = 20.dp
+    val composerRadius = 26.dp
+    val heroOrb = 160.dp
     val composerPaddingTop = 12.dp
     val composerPaddingEnd = 10.dp
     val composerPaddingBottom = 8.dp

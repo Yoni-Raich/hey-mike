@@ -36,9 +36,9 @@ import dev.androidagent.uilogic.withRtlLines
  *   Mike's that holds it, so the sentence keeps its own direction. Only here: this text is drawn
  *   by the system, never by Compose, whose text throws on a click in an isolate (task W; inside
  *   the window, `Bidi` writes embeddings).
- * - [line] gives a whole line the phone's rule (`withRtlLines`): a line with a Hebrew or Arabic
- *   letter starts with a right-to-left mark. Every line of the Hebrew interface goes through it;
- *   in English only a line that is the node's text alone does ([own]).
+ * - [own] gives a line that is only the node's text the phone's rule (`withRtlLines`): a line
+ *   with a Hebrew or Arabic letter starts with a right-to-left mark. Mike's own lines are English
+ *   and left to right.
  *
  * What reaches the system holds no control character (`Character.isISOControl`); the only
  * invisible characters are Mike's own right-to-left mark and isolates, which are format
@@ -85,10 +85,7 @@ internal object OsText {
     /** [text] cleaned and cut to [max], inside an isolate of its own direction; null when nothing is left. */
     fun isolated(text: String?, max: Int): String? = clean(text, max).takeIf { it.isNotEmpty() }?.let { "$FSI$it$PDI" }
 
-    /** A whole line of the interface of [strings]: in Hebrew it reads right to left. */
-    fun line(text: String, strings: MikeStrings): String = if (strings.language.rtl) withRtlLines(text) else text
-
-    /** A line that is only the node's text: right to left when it holds a Hebrew or Arabic letter, in either interface. */
+    /** A line that is only the node's text: right to left when it holds a Hebrew or Arabic letter. */
     fun own(text: String): String = withRtlLines(text)
 }
 

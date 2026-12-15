@@ -78,7 +78,6 @@ object OverlaysCases : CaseList {
                 "Groups `NEEDS YOU` (needs colour), `CHATS`, `ACTIONS` in that order, five rows each and a `Show all (n)` row in accent.",
                 "The first row tinted, with `Enter · Ctrl Enter new pane` at its end; other chat rows end in their folder or time; actions end in their key.",
                 "Footer: `↑↓ move`, `Enter open`, `Ctrl Enter new pane`, `> actions only`, 12 text-3.",
-                "Hebrew: mirrored; Hebrew titles right to left, Latin keys left to right.",
             ),
             arrange = { palette("") },
         ),
@@ -93,7 +92,7 @@ object OverlaysCases : CaseList {
         ),
         appCase(
             "overlays/palette-hebrew-query", listOf("Q01"),
-            listOf("Query `טיול`: the Hebrew title found, right to left in both windows, the match in bold; one row only."),
+            listOf("Query `טיול`: the Hebrew title found, right to left, the match in bold; one row only."),
             arrange = { palette("טיול") },
         ),
         appCase(
@@ -118,7 +117,6 @@ object OverlaysCases : CaseList {
                 "Four columns when wide (Global, Chat, Cards, List; 36 apart), two at 640; rows 28 high, the name and its key at the end.",
                 "Grouped rows: `Ctrl PgDn / PgUp`, `Ctrl 1…9`, `1…9`, `Esc Esc`.",
                 "Footer: the note about physical keys and `Change keys in Settings`.",
-                "Hebrew: mirrored columns; keys stay left to right, `Ctrl K` inside the Hebrew note too.",
             ),
             arrange = {
                 ui.openChat(SampleIds.WORKING)
@@ -139,7 +137,7 @@ object OverlaysCases : CaseList {
             "overlays/stop-all", listOf("X01"),
             listOf(
                 "440 wide, centred, `Stop N working chats?` title-lg, `Steps that already ran are not undone.`",
-                "`Cancel` filled and focused, then `Stop all` in failed outline at the end edge (mirrored in Hebrew).",
+                "`Cancel` filled and focused, then `Stop all` in failed outline at the end edge.",
             ),
             arrange = { dialog(StopAllDialog) },
         ),
@@ -158,7 +156,7 @@ object OverlaysCases : CaseList {
         ),
         appCase(
             "overlays/restart", listOf("X04"),
-            listOf("`Restart to update?`, `Mike 2.5.0 is ready to install.` (the version left to right in Hebrew), the working count; `Later` focused, `Restart`."),
+            listOf("`Restart to update?`, `Mike 2.5.0 is ready to install.`, the working count; `Later` focused, `Restart`."),
             arrange = {
                 node.setState { it.copy(update = it.update.copy(phase = UpdatePhase.READY, version = "2.5.0")) }
                 dialog(RestartToUpdateDialog)

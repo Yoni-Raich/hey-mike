@@ -38,14 +38,13 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import dev.androidagent.desktop.testing.UiTest
 import dev.androidagent.desktop.testing.uiTest
-import dev.androidagent.desktop.text.Language
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OverlayTest {
-    private fun UiTest.anchorAndSurface(x: Int, y: Int, language: Language = Language.ENGLISH) =
-        setShell(language) {
+    private fun UiTest.anchorAndSurface(x: Int, y: Int) =
+        setShell {
             Box(Modifier.fillMaxSize()) {
                 Box(Modifier.offset(x.dp, y.dp).size(80.dp, 32.dp).overlayAnchor("anchor"))
                 Anchored("anchor", onDismiss = {}) { Box(Modifier.size(200.dp, 120.dp).testTag("surface")) }
@@ -73,17 +72,6 @@ class OverlayTest {
             anchorAndSurface(716, 100)
             val surface = compose.onNodeWithTag("surface").getBoundsInRoot()
             assertTrue("inside: $surface", surface.right.value <= 800f && surface.left.value >= 0f)
-        }
-    }
-
-    @Test
-    fun `in a right-to-left window it aligns to the anchor's right edge`() {
-        uiTest(800, 600) {
-            anchorAndSurface(100, 100, Language.HEBREW)
-            val anchor = compose.onNodeWithTag("anchor").getBoundsInRoot()
-            val surface = compose.onNodeWithTag("surface").getBoundsInRoot()
-            assertEquals("end edges", anchor.right.value, surface.right.value, 0.5f)
-            assertTrue(surface.top >= anchor.bottom)
         }
     }
 

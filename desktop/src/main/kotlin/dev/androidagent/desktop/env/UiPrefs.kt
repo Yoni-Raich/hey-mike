@@ -20,7 +20,6 @@
 
 package dev.androidagent.desktop.env
 
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.theme.MikeScales
 import dev.androidagent.desktop.theme.MikeType
 import java.io.File
@@ -56,13 +55,11 @@ data class NotificationPrefs(
 /**
  * What the app remembers that is only the UI's: settings that are not the node's, and the
  * layout of the window. Every field has a default, so a file from an older version loads; an
- * unknown key or an unknown enum value is ignored, so a file from a newer one loads too.
+ * unknown key (such as the `language` an earlier version kept) or an unknown enum value is ignored, so a file from a newer one loads too.
  * Values out of range are brought into range on load ([normalized]).
  */
 @Serializable
 data class UiPrefs(
-    /** The interface language; null follows the system. */
-    val language: Language? = null,
     val theme: ThemeChoice = ThemeChoice.SYSTEM,
     /** The zoom of the whole window (Ctrl+= / Ctrl+-), within `MikeScales`. */
     val zoom: Float = 1f,

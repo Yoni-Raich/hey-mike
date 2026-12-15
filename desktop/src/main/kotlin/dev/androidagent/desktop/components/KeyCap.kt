@@ -38,7 +38,7 @@ import dev.androidagent.desktop.theme.MikeType
 
 /**
  * A key or a chord as the keyboard shows it (mockup `kbd`): [keys] such as `Ctrl K` or
- * `Ctrl Shift P`, in Latin letters, always left to right, also in a Hebrew window (DESIGN §5.10).
+ * `Ctrl Shift P`, in Latin letters, always left to right (DESIGN §5.10).
  * The keys are data, not a translated string. 11/16 Medium, `text-3`, a 1 dp `line-strong`
  * border, radius 4.
  *
@@ -57,13 +57,13 @@ fun KeyCap(keys: String, modifier: Modifier = Modifier, inButton: Boolean = fals
                 .alpha(MikeColors.keyCapInButtonAlpha)
                 .border(MikeDimens.border, ink, shape)
                 .padding(horizontal = MikeDimens.keyCapSmallPadding),
-        ) { Text(Bidi.ltr(keys, LocalStrings.current.language), style = MikeType.keyCapSm, color = ink, maxLines = 1) }
+        ) { Text(Bidi.ltr(keys), style = MikeType.keyCapSm, color = ink, maxLines = 1) }
     } else {
         val ink = color ?: colors.text3
         Box(
             modifier
                 .border(MikeDimens.border, colors.lineStrong, shape)
                 .padding(horizontal = MikeDimens.keyCapPadding),
-        ) { Text(Bidi.ltr(keys, LocalStrings.current.language), style = MikeType.keyCap, color = ink, maxLines = 1) }
+        ) { Text(Bidi.ltr(keys), style = MikeType.keyCap, color = ink, maxLines = 1) }
     }
 }

@@ -20,10 +20,7 @@
 
 package dev.androidagent.desktopapp.shell
 
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktopapp.ProductStrings
-import dev.androidagent.desktopapp.windows.WinApi
-import java.awt.ComponentOrientation
 import java.awt.GraphicsEnvironment
 import java.util.logging.Level
 import javax.swing.JOptionPane
@@ -41,7 +38,6 @@ object ErrorBox {
         try {
             val html = "<html><body style='width: 320px'>${escape(body)}</body></html>"
             val pane = JOptionPane(html, JOptionPane.ERROR_MESSAGE, JOptionPane.DEFAULT_OPTION, null, arrayOf<Any>(strings.close), strings.close)
-            if (strings === ProductStrings.He) pane.applyComponentOrientation(ComponentOrientation.RIGHT_TO_LEFT)
             val dialog = pane.createDialog(null, title)
             dialog.isAlwaysOnTop = true
             dialog.isVisible = true
@@ -51,18 +47,7 @@ object ErrorBox {
         }
     }
 
-    /** The strings of Windows' display language, for what is shown before Mike's own language is read. */
-    fun systemStrings(): ProductStrings = ProductStrings.of(systemLanguage())
-
-    private fun systemLanguage(): Language = try {
-        if (WinApi.userDefaultUiLanguage() and 0x3FF == HEBREW_PRIMARY) Language.HEBREW else Language.ENGLISH
-    } catch (t: Throwable) {
-        if (t is VirtualMachineError) throw t
-        Language.ENGLISH
-    }
-
     private fun escape(text: String): String = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
-    private const val HEBREW_PRIMARY = 0x0D
     private val log = MikeLog.logger("mike.start")
 }

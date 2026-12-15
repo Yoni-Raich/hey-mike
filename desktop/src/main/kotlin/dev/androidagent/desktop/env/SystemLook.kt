@@ -20,12 +20,10 @@
 
 package dev.androidagent.desktop.env
 
-import dev.androidagent.desktop.text.Language
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * How the system is set up to look (ruling 14): what "System" means for the theme and the
- * language settings, the system's text scale, and whether it asks for less motion. Reading
+ * How the system is set up to look (ruling 14): what "System" means for the theme setting, the system's text scale, and whether it asks for less motion. Reading
  * Windows is plan 2E; a test uses `FakeSystemLook`.
  */
 interface SystemLook {
@@ -37,7 +35,4 @@ interface SystemLook {
 
     /** The system asks for less motion. */
     val reducedMotion: StateFlow<Boolean>
-
-    /** The system's display language, as one of the interface languages; English for any other. */
-    val language: Language
 }

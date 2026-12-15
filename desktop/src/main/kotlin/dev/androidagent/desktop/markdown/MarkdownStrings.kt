@@ -18,13 +18,12 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-
 package dev.androidagent.desktop.markdown
 
 /**
  * The texts of Markdown replies and code blocks (task B3), read through `LocalStrings.current.markdown`. A member is
- * added to the interface and to both objects at once; `StringsTest` checks them. A text with a
- * number in it is a function. Product names in Latin letters are listed in `text/LatinNames.kt`.
+ * added to the interface and to the English object at once; `StringsTest` checks them. A text with a
+ * number in it is a function.
  * Copy and Copied are `CoreStrings`.
  */
 interface MarkdownStrings {
@@ -42,10 +41,4 @@ object MarkdownStringsEn : MarkdownStrings {
     override fun image(alt: String) = if (alt.isBlank()) "Image" else "Image: $alt"
     override val taskDone = "Done"
     override val taskOpen = "Not done"
-}
-
-object MarkdownStringsHe : MarkdownStrings {
-    override fun image(alt: String) = if (alt.isBlank()) "תמונה" else "תמונה: $alt"
-    override val taskDone = "בוצע"
-    override val taskOpen = "לא בוצע"
 }

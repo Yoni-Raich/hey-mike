@@ -24,7 +24,6 @@ import dev.androidagent.desktop.env.UiPrefs
 import dev.androidagent.desktop.env.isOpenableLink
 import dev.androidagent.desktop.testing.FakePlatform
 import dev.androidagent.desktop.testing.testEnvironment
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.node.DeleteChat
 import dev.androidagent.node.IntentResult
 import dev.androidagent.node.MarkSeen
@@ -81,11 +80,11 @@ class AppActionsTest {
     }
 
     @Test
-    fun `copy puts the text on the clipboard and says Copied in the interface language`() = runTest {
-        val actions = actions(node(), UiPrefs(language = Language.HEBREW))
+    fun `copy puts the text on the clipboard and says Copied`() = runTest {
+        val actions = actions(node())
         actions.copy("שלום world")
         assertEquals(listOf("שלום world"), platform.copied)
-        assertEquals(listOf("הועתק"), actions.state.toasts.map { it.text })
+        assertEquals(listOf("Copied"), actions.state.toasts.map { it.text })
     }
 
     @Test

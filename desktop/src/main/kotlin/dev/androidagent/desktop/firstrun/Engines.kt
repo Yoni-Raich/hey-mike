@@ -261,7 +261,7 @@ private fun Preparing(engine: EngineState, strings: MikeStrings, env: AppEnviron
     val colors = LocalMikeColors.current
     val kind = engine.kind
     val progress = engine.runtime.progress
-    val formats = remember(strings.language, env.zone) { Formats(strings.language, env.zone) }
+    val formats = remember(env.zone) { Formats(env.zone) }
     ProgressBar(progress, FirstRunTags.progress(kind), Modifier.padding(top = MikeDimens.space12, bottom = MikeDimens.space4))
     val line = progress?.let { strings.firstRun.preparingRuntime(formats.percent(it.coerceIn(0f, 1f).toDouble())) }
         ?: strings.firstRun.preparingRuntimeNoShare

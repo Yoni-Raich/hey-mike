@@ -150,23 +150,21 @@ class MessageListTest {
     }
 
     @Test
-    fun `C4 the hover bar lies beside the reply's first line, not over its words, in both languages`() {
-        for (language in dev.androidagent.desktop.text.Language.entries) {
-            appTest(busy, language = language) {
-                open(SampleIds.IDLE)
-                val id = "${SampleIds.IDLE}-m2"
-                hover(id)
-                val bar = compose.onNodeWithTag(MessagesTags.actions(id)).fetchSemanticsNode().boundsInRoot
-                val node = compose.onAllNodes(
-                    hasText("Three short novels", substring = true) and hasAnyAncestor(hasTestTag(MessagesTags.row(id))),
-                    useUnmergedTree = true,
-                ).fetchSemanticsNodes().first()
-                val layout = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
-                node.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layout)
-                val inkRight = node.boundsInRoot.left + layout.first().getLineRight(0)
-                // The English reply starts at the left in either window, so its bar sits at the right, past its words.
-                assertTrue("$language: the bar ($bar) lies over the first line, which ends at $inkRight", bar.left >= inkRight)
-            }
+    fun `C4 the hover bar lies beside the reply's first line, not over its words`() {
+        appTest(busy) {
+            open(SampleIds.IDLE)
+            val id = "${SampleIds.IDLE}-m2"
+            hover(id)
+            val bar = compose.onNodeWithTag(MessagesTags.actions(id)).fetchSemanticsNode().boundsInRoot
+            val node = compose.onAllNodes(
+                hasText("Three short novels", substring = true) and hasAnyAncestor(hasTestTag(MessagesTags.row(id))),
+                useUnmergedTree = true,
+            ).fetchSemanticsNodes().first()
+            val layout = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            node.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layout)
+            val inkRight = node.boundsInRoot.left + layout.first().getLineRight(0)
+            // The English reply starts at the left, so its bar sits at the right, past its words.
+            assertTrue("the bar ($bar) lies over the first line, which ends at $inkRight", bar.left >= inkRight)
         }
     }
 

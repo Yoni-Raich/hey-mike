@@ -236,18 +236,6 @@ class ModelMenuTest {
     }
 
     @Test
-    fun `in Hebrew Right goes to the engines, which are on the right`() = appTest(busy, language = dev.androidagent.desktop.text.Language.HEBREW) {
-        openChat(SampleIds.IDLE)
-        ui.open(Surface.ModelMenu(0))
-        advance(0)
-        compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
-        advance(0)
-        compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
-        advance(0)
-        assertTrue(tagged(ChipsTags.engineRow("codex")).isFocused())
-    }
-
-    @Test
     fun `the menu closes when its chat is gone`() = appTest(busy) {
         openChat(SampleIds.IDLE)
         ui.open(Surface.ModelMenu(0))

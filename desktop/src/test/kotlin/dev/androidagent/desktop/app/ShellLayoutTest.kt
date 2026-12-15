@@ -50,7 +50,6 @@ import dev.androidagent.desktop.status.StatusTags
 import dev.androidagent.desktop.testing.AppTest
 import dev.androidagent.desktop.testing.MemoryPrefsStore
 import dev.androidagent.desktop.testing.appTest
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.node.testkit.SampleIds
 import dev.androidagent.node.testkit.SampleNodes
 import org.junit.Assert.assertEquals
@@ -112,20 +111,6 @@ class ShellLayoutTest {
         assertTrue(exists(ListTags.chatList))
         assertTrue(exists(StatusTags.listFooter))
         assertFalse(exists(ShellTags.sideOverlay))
-    }
-
-    @Test
-    fun `in Hebrew the list is on the right and the side area on the left`() = appTest(busy, language = Language.HEBREW) {
-        onePaneAndSide()
-        val list = bounds(ShellTags.list)
-        val side = bounds(ShellTags.side)
-        val pane = bounds(ShellTags.pane(0))
-        assertEquals(1440f, list.right.value)
-        assertEquals(288f, list.w())
-        assertEquals(0f, side.left.value)
-        assertEquals(360f, side.w())
-        assertEquals(360f, pane.left.value)
-        assertEquals(1440f - 288f, pane.right.value)
     }
 
     @Test
@@ -250,15 +235,6 @@ class ShellLayoutTest {
         repeat(30) { key(Key.DirectionLeft) }
         assertEquals(240f, bounds(ShellTags.list).w())
         assertEquals(240, ui.list.width)
-    }
-
-    @Test
-    fun `in Hebrew dragging left makes the list wider`() = appTest(busy, language = Language.HEBREW) {
-        onePaneAndSide()
-        drag(ShellTags.listSplitter, -50f)
-        advance(0)
-        assertEquals(338f, bounds(ShellTags.list).w())
-        assertEquals(1440f, bounds(ShellTags.list).right.value)
     }
 
     @Test

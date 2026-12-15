@@ -64,7 +64,7 @@ fun ComposerChips(node: NodeState, chat: ChatState, pane: PaneModel, paneIndex: 
     val strings = all.chips
     val model = remember(pane) { chipsModel(pane) }
     val current by rememberUpdatedState(chat)
-    val formats = remember(all.language, env.zone) { Formats(all.language, env.zone) }
+    val formats = remember(env.zone) { Formats(env.zone) }
 
     // `/` typed at the start of the field opens the slash menu; the chips' own writes are not typing.
     LaunchedEffect(pane, paneIndex) {

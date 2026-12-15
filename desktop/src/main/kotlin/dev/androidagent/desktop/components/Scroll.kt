@@ -46,8 +46,7 @@ import dev.androidagent.desktop.theme.MikeDimens
 import dev.androidagent.desktop.theme.MikeMotion
 
 /**
- * A scrolling column with the thin scrollbar on the end edge (right in English, left in
- * Hebrew), drawn over the content, 2 in from the edge: `line-strong`, `line-focus` under the
+ * A scrolling column with the thin scrollbar on the end edge (the right), drawn over the content, 2 in from the edge: `line-strong`, `line-focus` under the
  * pointer, 6 wide. The design gives no scrollbar; this is the nearest quiet one. [state] is the
  * caller's (`remember` is fine for a scroll position, ruling 4). The bar shows only when the
  * content is taller.

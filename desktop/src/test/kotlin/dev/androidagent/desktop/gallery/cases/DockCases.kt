@@ -63,9 +63,9 @@ object DockCases : CaseList {
             "dock/approval-command", listOf("K01", "K07"), SampleIds.APPROVAL, height = 300,
             look = listOf(
                 "`surface` card, radius 16, a 1 dp `needs` border; the terminal icon in `needs` and `Mike wants to run a command` 14/20 SemiBold.",
-                "The summary in `text-2`; `rm -r build/old` in mono 13/20 on `sunken` with a `line` border, radius 10, left-aligned also in Hebrew.",
-                "`In` and the folder path, mono, left to right; in Hebrew the label sits on the right, the path reads `C:\\Users\\…` from its left.",
-                "Buttons `Deny N`, `Allow for this chat S` (outlined) and `Allow Y` (filled `primary`), 8 apart; Hebrew: דחייה, אישור לצ'אט הזה, אישור.",
+                "The summary in `text-2`; `rm -r build/old` in mono 13/20 on `sunken` with a `line` border, radius 10, left-aligned.",
+                "`In` and the folder path, mono, left to right; the path reads `C:\\Users\\…` from its left.",
+                "Buttons `Deny N`, `Allow for this chat S` (outlined) and `Allow Y` (filled `primary`), 8 apart.",
             ),
         ),
         part(
@@ -86,7 +86,6 @@ object DockCases : CaseList {
             "dock/approval-tool", listOf("K04"), SampleIds.APPROVAL_TOOL, height = 300,
             look = listOf(
                 "The tool icon and `Mike wants to use a tool`; the node's title `Use a tool` in `text` above its summary, both English, left to right.",
-                "In Hebrew the heading is right-aligned, the English lines left-aligned.",
             ),
         ),
         part(
@@ -108,7 +107,7 @@ object DockCases : CaseList {
             "dock/approval-long-folded", listOf("K08"), SampleIds.EDGE_LONG_APPROVAL, node = SampleNodes::edgeCases, height = 760,
             look = listOf(
                 "The command shows its first 12 lines, wrapped where a line is long, never cut with `…`.",
-                "Under it `Show all` (quiet, small) and `18 more lines` in `text-3`; Hebrew: הצגת הכול, עוד 18 שורות.",
+                "Under it `Show all` (quiet, small) and `18 more lines` in `text-3`.",
             ),
         ),
         part(
@@ -138,10 +137,10 @@ object DockCases : CaseList {
         part(
             "dock/question", listOf("K11", "K12"), SampleIds.QUESTION, height = 400,
             look = listOf(
-                "The Hebrew question in 16/24 SemiBold, right-aligned in both windows.",
+                "The Hebrew question in 16/24 SemiBold, right-aligned.",
                 "Three options in rows of 36 with a `line` border, radius 10; each number in a 20 box on the right, the Hebrew text beside it.",
-                "`O` `Other answer…` in `text-2` below them, laid out from the left in English (its own text) and from the right in Hebrew.",
-                "`Skip K` (quiet) and `1–3 to answer · or type below` in `text-3`; Hebrew: דילוג, תשובה במקשים 1–3 · או הקלדה למטה, with `1–3` in that order.",
+                "`O` `Other answer…` in `text-2` below them, laid out from the left in English (its own text).",
+                "`Skip K` (quiet) and `1–3 to answer · or type below` in `text-3`.",
             ),
         ),
         part(
@@ -156,12 +155,11 @@ object DockCases : CaseList {
             look = listOf(
                 "The clock icon in `needs`, `Codex 5-hour limit reached. Resets at 13:35.` and a 28 close button at the end.",
                 "`Continue at 13:35 automatically` with `Your message waits`, on `tint` with an `accent` border; then `Switch to work` and `Use Claude for this chat` on a `line` border.",
-                "Hebrew: מכסת 5 השעות של Codex נגמרה. מתאפסת ב-13:35.; the time reads 13:35, not 35:13.",
             ),
         ),
         part(
             "dock/limit-waiting", listOf("K16"), SampleIds.WAITING_FOR_RESET, height = 220,
-            look = listOf("`Continues at 12:40` with the clock icon and the close button; `Don't wait` (outlined) under it; Hebrew: ההמשך ב-12:40, בלי המתנה."),
+            look = listOf("`Continues at 12:40` with the clock icon and the close button; `Don't wait` (outlined) under it."),
         ),
         part(
             "dock/limit-switching", listOf("K17"), SampleIds.EDGE_LIMIT_SWITCHING, node = SampleNodes::edgeCases, height = 180,
@@ -180,14 +178,13 @@ object DockCases : CaseList {
         ),
         part(
             "dock/held-restarted", listOf("K19"), SampleIds.EDGE_QUEUE_RESTARTED, node = SampleNodes::edgeCases, height = 420,
-            look = listOf("`Mike restarted with 2 messages waiting. Resume runs them in order.`; Hebrew starts with a Hebrew word: אחרי הפעלה מחדש של Mike…"),
+            look = listOf("`Mike restarted with 2 messages waiting. Resume runs them in order.`"),
         ),
         part(
             "dock/held-clear-asks", listOf("K18"), SampleIds.QUEUE_HELD, height = 420,
             asking = true,
             look = listOf(
                 "After `Clear`: the banner asks `Remove the 2 waiting messages?`; `Cancel` (quiet) and `Remove` (`failed` outline).",
-                "Hebrew: להסיר את שתי ההודעות שבהמתנה?, ביטול, הסרה.",
             ),
         ),
         part(
@@ -223,7 +220,6 @@ object DockCases : CaseList {
             "dock/window-approval", listOf("K01", "K07"),
             listOf(
                 "The approval card sits in the dock above the composer, as wide as the message column, the conversation still in view above it.",
-                "In Hebrew the window is mirrored; the command block stays left to right.",
             ),
             arrange = { ui.openChat(SampleIds.APPROVAL) },
         ),

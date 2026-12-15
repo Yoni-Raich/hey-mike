@@ -33,7 +33,6 @@ import dev.androidagent.desktop.status.StatusTags
 import dev.androidagent.desktop.testing.AppTest
 import dev.androidagent.desktop.testing.appTest
 import dev.androidagent.desktop.testing.bringIntoView
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.node.ChatMessageView
 import dev.androidagent.node.ChatStatus
@@ -58,7 +57,7 @@ import org.junit.Test
 /**
  * Review Focus 2: a value this build does not know draws as something neutral and offers nothing.
  *
- * - Every chat of `SampleNodes.edgeCases()` opens in a pane in both languages without an exception.
+ * - Every chat of `SampleNodes.edgeCases()` opens in a pane without an exception.
  * - A table of the contract enums the whole app reads, one row each: the enum, where it is set,
  *   the tag of its neutral drawing. After a row's value is set, the neutral drawing is on the
  *   screen and nothing in the pane offers more than the chat's composer state allows (Stop only
@@ -74,7 +73,7 @@ class UnknownValuesTest {
         advance(500)
     }
 
-    private fun walkEdgeChats(language: Language) = appTest(edgeNode, language = language) {
+    private fun walkEdgeChats() = appTest(edgeNode) {
         val ids = node.state.value.chats.map { it.id }
         assertTrue("the edge node has chats", ids.size > 10)
         for (id in ids) {
@@ -85,10 +84,7 @@ class UnknownValuesTest {
     }
 
     @Test
-    fun `every chat of the edge cases opens in a pane without an exception, in English`() = walkEdgeChats(Language.ENGLISH)
-
-    @Test
-    fun `every chat of the edge cases opens in a pane without an exception, in Hebrew`() = walkEdgeChats(Language.HEBREW)
+    fun `every chat of the edge cases opens in a pane without an exception`() = walkEdgeChats()
 
     private class Row(
         val enum: String,
@@ -137,7 +133,7 @@ class UnknownValuesTest {
 
     @Test
     fun `a state holding UNKNOWN draws a neutral thing and offers no action beyond what the composer allows`() {
-        val en = MikeStrings.of(Language.ENGLISH)
+        val en = MikeStrings.English
         for (row in rows) {
             appTest(busyNode) {
                 row.set(this)

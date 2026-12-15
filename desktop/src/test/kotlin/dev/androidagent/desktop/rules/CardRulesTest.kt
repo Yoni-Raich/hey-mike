@@ -42,7 +42,6 @@ import dev.androidagent.desktop.dock.DockCardKeys
 import dev.androidagent.desktop.dock.DockTags
 import dev.androidagent.desktop.testing.AppTest
 import dev.androidagent.desktop.testing.appTest
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.node.AnswerApproval
 import dev.androidagent.node.AnswerQuestion
 import dev.androidagent.node.ApprovalChoice
@@ -171,20 +170,18 @@ class CardRulesTest {
 
     @Test
     fun `a long approval folds at 12 lines`() {
-        for (language in Language.entries) {
-            appTest(edge, language = language) {
-                open(SampleIds.EDGE_LONG_APPROVAL)
-                val whole = runBlocking { node.chat(SampleIds.EDGE_LONG_APPROVAL).first() }.run.approval!!.command!!
-                assertEquals(30, whole.lines().size)
-                val shown = compose.onNodeWithTag(DockTags.approvalCommand, useUnmergedTree = true).fetchSemanticsNode().allTexts().joinToString("")
-                assertEquals("$language: folded to 12 lines", whole.lines().take(12), shown.lines())
-                assertTrue("$language: Show all is offered", exists(DockTags.showAll))
-                compose.onNodeWithTag(DockTags.showAll).performClick()
-                advance(0)
-                val all = compose.onNodeWithTag(DockTags.approvalCommand, useUnmergedTree = true).fetchSemanticsNode().allTexts().joinToString("")
-                assertEquals("$language: the whole command, nothing cut", whole, all)
-                assertEquals("folding is no answer", emptyList<AnswerApproval>(), approvals())
-            }
+        appTest(edge) {
+            open(SampleIds.EDGE_LONG_APPROVAL)
+            val whole = runBlocking { node.chat(SampleIds.EDGE_LONG_APPROVAL).first() }.run.approval!!.command!!
+            assertEquals(30, whole.lines().size)
+            val shown = compose.onNodeWithTag(DockTags.approvalCommand, useUnmergedTree = true).fetchSemanticsNode().allTexts().joinToString("")
+            assertEquals("folded to 12 lines", whole.lines().take(12), shown.lines())
+            assertTrue("Show all is offered", exists(DockTags.showAll))
+            compose.onNodeWithTag(DockTags.showAll).performClick()
+            advance(0)
+            val all = compose.onNodeWithTag(DockTags.approvalCommand, useUnmergedTree = true).fetchSemanticsNode().allTexts().joinToString("")
+            assertEquals("the whole command, nothing cut", whole, all)
+            assertEquals("folding is no answer", emptyList<AnswerApproval>(), approvals())
         }
     }
 
@@ -218,21 +215,19 @@ class CardRulesTest {
 
     @Test
     fun `the assertive announcement names the chat`() {
-        for (language in Language.entries) {
-            appTest(busy, language = language) {
-                open(SampleIds.APPROVAL)
-                open(SampleIds.QUESTION, newPane = true)
-                for ((tag, chat, index) in listOf(Triple(DockTags.approvalCard, SampleIds.APPROVAL, 0), Triple(DockTags.questionCard, SampleIds.QUESTION, 0))) {
-                    val config = compose.onAllNodesWithTag(tag, useUnmergedTree = true)[index].fetchSemanticsNode().config
-                    assertEquals("$language $chat", LiveRegionMode.Assertive, config[SemanticsProperties.LiveRegion])
-                    val said = config[SemanticsProperties.ContentDescription].joinToString(" ").plain()
-                    assertTrue("$language: \"$said\" names \"${titleOf(chat)}\"", titleOf(chat).plain() in said)
-                }
-                // The approval's announcement names its own chat, not the focused pane's.
-                val approvalSaid = compose.onNodeWithTag(DockTags.approvalCard, useUnmergedTree = true).fetchSemanticsNode()
-                    .config[SemanticsProperties.ContentDescription].joinToString(" ").plain()
-                assertFalse(approvalSaid, titleOf(SampleIds.QUESTION).plain() in approvalSaid)
+        appTest(busy) {
+            open(SampleIds.APPROVAL)
+            open(SampleIds.QUESTION, newPane = true)
+            for ((tag, chat, index) in listOf(Triple(DockTags.approvalCard, SampleIds.APPROVAL, 0), Triple(DockTags.questionCard, SampleIds.QUESTION, 0))) {
+                val config = compose.onAllNodesWithTag(tag, useUnmergedTree = true)[index].fetchSemanticsNode().config
+                assertEquals("$chat", LiveRegionMode.Assertive, config[SemanticsProperties.LiveRegion])
+                val said = config[SemanticsProperties.ContentDescription].joinToString(" ").plain()
+                assertTrue("\"$said\" names \"${titleOf(chat)}\"", titleOf(chat).plain() in said)
             }
+            // The approval's announcement names its own chat, not the focused pane's.
+            val approvalSaid = compose.onNodeWithTag(DockTags.approvalCard, useUnmergedTree = true).fetchSemanticsNode()
+                .config[SemanticsProperties.ContentDescription].joinToString(" ").plain()
+            assertFalse(approvalSaid, titleOf(SampleIds.QUESTION).plain() in approvalSaid)
         }
     }
 

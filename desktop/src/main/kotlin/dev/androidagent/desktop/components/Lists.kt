@@ -55,11 +55,11 @@ import dev.androidagent.desktop.theme.MikeType
 
 /**
  * The one-line label of a component: [text] wrapped with `Bidi.auto`, so it reads in its own
- * direction whatever the window's is and whatever its neutral characters are (a Hebrew label in
- * an English window, `Plan?` in a Hebrew one). The semantics carry [text] as given, without the
+ * direction whatever its neutral characters are (a chat title in Hebrew in the left-to-right
+ * window). The semantics carry [text] as given, without the
  * direction marks, so `onNodeWithText("Save")` finds the control and a screen reader reads it.
  *
- * A label of one direction only, the other way from the window (an English title in a Hebrew
+ * A label of one direction only, the other way from the window (a Hebrew chat title in the
  * window), is laid out as a paragraph of its own direction, aligned with the window's start: so
  * when it does not fit, its `…` falls at its own end and its head shows, not its tail (task C4).
  */
@@ -71,7 +71,7 @@ internal fun Label(
     modifier: Modifier = Modifier,
     maxLines: Int = 1,
 ) {
-    val rtl = LocalStrings.current.language.rtl
+    val rtl = false
     val own = Bidi.single(text)
     // The text's own semantics are replaced; its layout is still offered, so a test can tell a cut label from a whole one.
     val laidOut = remember { arrayOfNulls<TextLayoutResult>(1) }
@@ -110,22 +110,21 @@ internal fun Label(
 }
 
 /**
- * A section header (mockup `.sec`, `.mh`): 28 high, overline 11/16 SemiBold, upper case in
- * English and not in Hebrew, `text-3` or [color] (`needs` for Needs you, `working` for
+ * A section header (mockup `.sec`, `.mh`): 28 high, overline 11/16 SemiBold, upper case,
+ * `text-3` or [color] (`needs` for Needs you, `working` for
  * Working); a [count] after it. A heading to a screen reader. [text] is plain: the component
  * isolates it in its own direction.
  */
 @Composable
 fun SectionHeader(text: String, modifier: Modifier = Modifier, color: Color? = null, count: Int? = null) {
     val colors = LocalMikeColors.current
-    val language = LocalStrings.current.language
     Row(
         modifier.height(MikeDimens.sectionHeader).semantics(mergeDescendants = true) { heading() },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(MikeDimens.gapIconText),
     ) {
         val ink = color ?: colors.text3
-        Label(MikeType.overlineText(text, language), MikeType.overline, ink)
+        Label(MikeType.overlineText(text), MikeType.overline, ink)
         if (count != null) Text(count.toString(), style = MikeType.overline, color = ink)
     }
 }

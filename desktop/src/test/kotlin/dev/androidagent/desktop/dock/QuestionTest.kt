@@ -29,7 +29,6 @@ import dev.androidagent.desktop.composer.ComposerTags
 import dev.androidagent.desktop.testing.AppTest
 import dev.androidagent.desktop.testing.UiTest
 import dev.androidagent.desktop.testing.appTest
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.node.AnswerApproval
 import dev.androidagent.node.AnswerQuestion
 import dev.androidagent.node.QuestionCard
@@ -97,23 +96,21 @@ class QuestionTest {
 
     @Test
     fun `a Hebrew question is right-aligned with its numbers on the right`() {
-        for (language in Language.entries) {
-            appTest(busy, language = language) {
-                open(SampleIds.QUESTION)
-                val card = compose.boundsOf(DockTags.questionCard)
-                val question = compose.boundsOf(DockTags.questionText)
-                assertTrue("$language: question $question in card $card", card.right - question.right < question.left - card.left)
-                for (n in 1..3) {
-                    val number = compose.boundsOf(DockTags.optionNumber(n))
-                    val text = compose.boundsOf(DockTags.optionText(n))
-                    assertTrue("$language: number $number, text $text", number.left > text.right - 1f)
-                }
+        appTest(busy) {
+            open(SampleIds.QUESTION)
+            val card = compose.boundsOf(DockTags.questionCard)
+            val question = compose.boundsOf(DockTags.questionText)
+            assertTrue("question $question in card $card", card.right - question.right < question.left - card.left)
+            for (n in 1..3) {
+                val number = compose.boundsOf(DockTags.optionNumber(n))
+                val text = compose.boundsOf(DockTags.optionText(n))
+                assertTrue("number $number, text $text", number.left > text.right - 1f)
             }
         }
     }
 
     @Test
-    fun `a click and a drag over a Hebrew question with an English word and a path do not throw`() = appTest(busy, language = Language.HEBREW) {
+    fun `a click and a drag over a Hebrew question with an English word and a path do not throw`() = appTest(busy) {
         node.setChat(SampleIds.QUESTION) {
             it.copy(run = it.run.copy(question = QuestionCard("question-mixed", "לעדכן את README ב-C:\\Users\\me\\notes.md עם Gradle 8.9?", listOf("כן, ב-docs/README.md", "לא"))))
         }
@@ -123,7 +120,7 @@ class QuestionTest {
     }
 
     @Test
-    fun `isolate marks in a question are made safe before they are drawn`() = appTest(busy, language = Language.HEBREW) {
+    fun `isolate marks in a question are made safe before they are drawn`() = appTest(busy) {
         node.setChat(SampleIds.QUESTION) {
             it.copy(run = it.run.copy(question = QuestionCard("question-iso", "לעדכן את \u2066README.md\u2069 עכשיו?", listOf("\u2067כן\u2069"))))
         }

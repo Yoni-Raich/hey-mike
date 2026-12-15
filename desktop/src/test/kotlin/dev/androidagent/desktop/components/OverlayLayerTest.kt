@@ -49,7 +49,6 @@ import androidx.compose.ui.unit.dp
 import dev.androidagent.desktop.testing.UiTest
 import dev.androidagent.desktop.testing.picture
 import dev.androidagent.desktop.testing.uiTest
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.MikeColors
 import dev.androidagent.desktop.theme.MikeMotion
@@ -109,7 +108,7 @@ class OverlayLayerTest {
     }
 
     private fun UiTest.surface(reduced: Boolean, open: () -> Boolean, close: () -> Unit, onClick: () -> Unit) = setContent {
-        MikeTheme(ThemeMode.DARK, Language.ENGLISH, reducedMotion = reduced) {
+        MikeTheme(ThemeMode.DARK, reducedMotion = reduced) {
             OverlayHost {
                 Box(Modifier.fillMaxSize().background(LocalMikeColors.current.canvas)) {
                     Box(Modifier.offset(20.dp, 20.dp).size(40.dp, 20.dp).overlayAnchor("a"))

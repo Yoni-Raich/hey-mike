@@ -32,7 +32,6 @@ import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.unit.dp
 import dev.androidagent.desktop.testing.UiTest
 import dev.androidagent.desktop.testing.uiTest
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.MikeType
 import org.junit.Assert.assertEquals
@@ -41,8 +40,8 @@ import org.junit.Test
 
 class LabelTest {
     @Test
-    fun `C4 an English title cut in a Hebrew window keeps its head and puts the ellipsis at its own end`() = uiTest(400, 200) {
-        setShell(Language.HEBREW) {
+    fun `C4 a cut English title keeps its head and puts the ellipsis at its own end`() = uiTest(400, 200) {
+        setShell {
             Column {
                 Label("Plan the vegetable beds for the whole spring", MikeType.title, LocalMikeColors.current.text, Modifier.width(120.dp).testTag("en"))
                 Label("GPT-5.5 · גבוה", MikeType.label, LocalMikeColors.current.text, Modifier.fillMaxWidth().testTag("mixed"))
@@ -54,8 +53,8 @@ class LabelTest {
         assertEquals(ResolvedTextDirection.Ltr, cut.getParagraphDirection(0))
         // The head of the title is in the left half of its box: the ellipsis is after it, at the right.
         assertTrue("the head shows at the left: ${cut.getBoundingBox(0)}", cut.getBoundingBox(0).left < cut.size.width / 2f)
-        // A label of both directions still reads in the window's direction (model, then effort).
-        assertEquals(ResolvedTextDirection.Rtl, layout("mixed").getParagraphDirection(0))
+        // A label of both directions that starts in English reads left to right (model, then effort).
+        assertEquals(ResolvedTextDirection.Ltr, layout("mixed").getParagraphDirection(0))
     }
 
     private fun UiTest.layout(tag: String): TextLayoutResult {

@@ -18,13 +18,12 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-
 package dev.androidagent.desktop.list
 
 /**
  * The texts of the chat list (task B1), read through `LocalStrings.current.list`. A member is
- * added to the interface and to both objects at once; `StringsTest` checks them. A text with a
- * number in it is a function. Product names in Latin letters are listed in `text/LatinNames.kt`.
+ * added to the interface and to the English object at once; `StringsTest` checks them. A text with a
+ * number in it is a function.
  *
  * A function that takes a value from the node (a command, a question, a time, an engine's name)
  * takes it already wrapped by the caller in `Bidi.ltr` or `Bidi.auto`: these texts never wrap.
@@ -130,64 +129,5 @@ object ListStringsEn : ListStrings {
     override val threePanesOpen = "Three panes are open. Close one first."
 
     override val noChatsYet = "No chats yet"
-    override val emptyBody = "Start a chat, or open a folder to work on a project."
-}
-
-object ListStringsHe : ListStrings {
-    override val searchChatsAndActions = "חיפוש צ'אטים ופעולות"
-    override val listMenu = "אפשרויות הרשימה"
-
-    override val all = "הכול"
-    override val projects = "פרויקטים"
-    override fun moreNeedYou(n: Int) = when (n) {
-        1 -> "עוד אחד צריך אותך במסננים אחרים"
-        2 -> "עוד שניים צריכים אותך במסננים אחרים"
-        else -> "עוד $n צריכים אותך במסננים אחרים"
-    }
-    override val generalChats = "צ'אטים כלליים"
-
-    override val groupByProject = "קיבוץ לפי פרויקט"
-    override val showHelpers = "הצגת עוזרים"
-    override val markAllRead = "סימון הכול כנקרא"
-
-    override fun wantsToRun(command: String) = "מבקש להריץ $command"
-    override fun helperWantsToRun(command: String) = "עוזר מבקש להריץ $command"
-    override fun asks(question: String) = "שואל: $question"
-    override fun helperAsks(question: String) = "עוזר שואל: $question"
-    override fun limitReached(engine: String) = "הושגה המגבלה של $engine"
-    override fun limitResets(engine: String, time: String) = "הושגה המגבלה של $engine · מתאפסת ב־$time"
-    override val usageLimitReached = "הושגה מגבלת השימוש"
-    override fun usageLimitResets(time: String) = "הושגה מגבלת השימוש · מתאפסת ב־$time"
-    override fun held(n: Int) = when (n) {
-        1 -> "הודעה אחת ממתינה"
-        2 -> "שתי הודעות ממתינות"
-        else -> "$n הודעות ממתינות"
-    }
-    override fun failedBecause(detail: String) = "נכשל: $detail"
-    override fun running(detail: String) = "מריץ $detail"
-    override val thinking = "חושב"
-    override fun continuesAt(time: String) = "ימשיך ב־$time"
-    override fun doneAgo(time: String) = "הושלם · $time"
-    override fun helpers(n: Int) = when (n) {
-        1 -> "עוזר אחד"
-        2 -> "שני עוזרים"
-        else -> "$n עוזרים"
-    }
-    override val notStarted = "צ'אט חדש · עוד לא התחיל"
-    override val folderMissing = "התיקייה חסרה"
-
-    override val unread = "לא נקרא"
-    override val openInOtherPane = "פתוח בחלונית אחרת"
-    override val titlePending = "הכותרת בהכנה"
-    override val moreActions = "פעולות נוספות"
-    override val unpin = "הסרת הצמדה"
-    override val renameField = "שם הצ'אט"
-
-    override val markUnread = "סימון כלא נקרא"
-    override val markRead = "סימון כנקרא"
-    override val deleteWhileWorking = "הצ'אט עובד עכשיו. קודם צריך לעצור אותו."
-    override val threePanesOpen = "שלוש חלוניות פתוחות. קודם צריך לסגור אחת."
-
-    override val noChatsYet = "אין עדיין צ'אטים"
-    override val emptyBody = "אפשר להתחיל צ'אט, או לפתוח תיקייה ולעבוד על פרויקט."
+    override val emptyBody = "Your conversations will appear here."
 }

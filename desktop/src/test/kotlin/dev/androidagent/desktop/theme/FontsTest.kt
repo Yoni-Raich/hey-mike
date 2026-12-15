@@ -37,7 +37,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import dev.androidagent.desktop.testing.pixels
 import dev.androidagent.desktop.testing.renderToPng
-import dev.androidagent.desktop.text.Language
 import org.jetbrains.skia.Data
 import org.jetbrains.skia.FontMgr
 import org.junit.Assert.assertEquals
@@ -119,8 +118,8 @@ class FontsTest {
             assertEquals(expected, TextDirection.Content, style.textDirection)
         }
         assertEquals(0.04f, MikeType.overline.letterSpacing.value, 0.0001f)
-        assertEquals("NEEDS YOU", MikeType.overlineText("Needs you", Language.ENGLISH))
-        assertEquals("צריך אותך", MikeType.overlineText("צריך אותך", Language.HEBREW))
+        assertEquals("NEEDS YOU", MikeType.overlineText("Needs you"))
+        assertEquals("צריך אותך", MikeType.overlineText("צריך אותך"))
     }
 
     private fun picture(text: String, style: TextStyle): IntArray = pixels(

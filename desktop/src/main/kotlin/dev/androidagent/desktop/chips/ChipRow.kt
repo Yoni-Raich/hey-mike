@@ -143,7 +143,7 @@ fun effectiveEffort(model: ModelView?, chosen: String?): String? {
 /**
  * The model chip's words (DESIGN §4.2, §5.7): `Codex fast · Medium`; the engine's name when the
  * model is the engine's default; with a pick waiting, `→ Claude · Claude standard` (an arrow
- * toward the end edge, `←` in Hebrew).
+ * toward the end edge).
  */
 fun modelChipText(selection: ModelSelection, strings: ChipsStrings): String {
     val pending = selection.pending

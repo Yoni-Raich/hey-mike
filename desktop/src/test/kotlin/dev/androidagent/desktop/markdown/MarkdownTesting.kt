@@ -39,7 +39,6 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import dev.androidagent.desktop.components.setShell
 import dev.androidagent.desktop.testing.UiTest
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.theme.ThemeMode
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.Transferable
@@ -47,14 +46,13 @@ import java.awt.datatransfer.Transferable
 /** The width the tests give a reply, in pixels (density 1). */
 const val REPLY_WIDTH = 600
 
-/** [content] in the theme of [language], in a [REPLY_WIDTH] wide column, with [clipboard] as the clipboard. */
+/** [content] in the theme, in a [REPLY_WIDTH] wide column, with [clipboard] as the clipboard. */
 fun UiTest.showReply(
-    language: Language = Language.ENGLISH,
     clipboard: Clipboard = RecordingClipboard(),
     mode: ThemeMode = ThemeMode.DARK,
     content: @Composable () -> Unit,
 ) {
-    setShell(language, mode) {
+    setShell(mode) {
         CompositionLocalProvider(LocalClipboard provides clipboard) {
             Box(Modifier.width(REPLY_WIDTH.dp)) { content() }
         }

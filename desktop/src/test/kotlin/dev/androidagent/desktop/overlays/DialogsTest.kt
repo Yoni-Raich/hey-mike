@@ -35,7 +35,6 @@ import dev.androidagent.desktop.composer.ComposerTags
 import dev.androidagent.desktop.testing.AppTest
 import dev.androidagent.desktop.testing.appTest
 import dev.androidagent.desktop.testing.lastSent
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.node.DeleteChat
 import dev.androidagent.node.InstallUpdate
 import dev.androidagent.node.Intent
@@ -205,26 +204,23 @@ class DialogsTest {
     }
 
     @Test
-    fun `no dialog text holds a forbidden word in either language`() {
-        for (language in Language.entries) {
-            appTest(ready, language = language) {
-                val dialogs = listOf(
-                    StopAllDialog to OverlaysTags.stopAllDialog,
-                    DeleteChatDialog(SampleIds.DONE) to OverlaysTags.deleteDialog,
-                    QuitDialog to OverlaysTags.quitDialog,
-                    RestartToUpdateDialog to OverlaysTags.restartDialog,
-                )
-                for ((kind, tag) in dialogs) {
-                    openDialog(kind)
-                    val text = node(tag).texts()
-                    assertTrue("$language $tag drawn", text.length > 10)
-                    Regex("(?i)\\b(cancell?ed|reverted)\\b").find(text)?.let { throw AssertionError("$language $tag: '${it.value}' in '$text'") }
-                    Regex("בוטל|שוחזר|הוחזר").find(text)?.let { throw AssertionError("$language $tag: '${it.value}' in '$text'") }
-                    val rest = text.replace("Steps that already ran are not undone.", "")
-                    Regex("(?i)undone").find(rest)?.let { throw AssertionError("$language $tag: '${it.value}' in '$text'") }
-                    ui.closeSurface()
-                    gone()
-                }
+    fun `no dialog text holds a forbidden word`() {
+        appTest(ready) {
+            val dialogs = listOf(
+                StopAllDialog to OverlaysTags.stopAllDialog,
+                DeleteChatDialog(SampleIds.DONE) to OverlaysTags.deleteDialog,
+                QuitDialog to OverlaysTags.quitDialog,
+                RestartToUpdateDialog to OverlaysTags.restartDialog,
+            )
+            for ((kind, tag) in dialogs) {
+                openDialog(kind)
+                val text = node(tag).texts()
+                assertTrue("$tag drawn", text.length > 10)
+                Regex("(?i)\\b(cancell?ed|reverted)\\b").find(text)?.let { throw AssertionError("$tag: '${it.value}' in '$text'") }
+                val rest = text.replace("Steps that already ran are not undone.", "")
+                Regex("(?i)undone").find(rest)?.let { throw AssertionError("$tag: '${it.value}' in '$text'") }
+                ui.closeSurface()
+                gone()
             }
         }
     }

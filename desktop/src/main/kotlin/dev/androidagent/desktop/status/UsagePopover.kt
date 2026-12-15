@@ -59,7 +59,6 @@ import dev.androidagent.desktop.components.SectionHeader
 import dev.androidagent.desktop.components.focusRing
 import dev.androidagent.desktop.components.raisedSurface
 import dev.androidagent.desktop.env.AppEnvironment
-import dev.androidagent.desktop.env.language
 import dev.androidagent.desktop.text.Bidi
 import dev.androidagent.desktop.text.Formats
 import dev.androidagent.desktop.theme.LocalMikeColors
@@ -88,7 +87,7 @@ import dev.androidagent.node.SwitchCodexAccount
 @Composable
 internal fun UsagePopover(node: NodeState, client: NodeClient, ui: AppState, env: AppEnvironment) {
     val s = LocalStrings.current.status
-    val formats = remember(env, ui.prefs) { Formats(env.language(ui.prefs), env.zone) }
+    val formats = remember(env, ui.prefs) { Formats(env.zone) }
     val engines = OFFERED_ENGINES.mapNotNull { kind -> node.engines.firstOrNull { it.kind == kind } }
     Anchored(StatusTags.footerAccount, onDismiss = ui::closeSurface) {
         ScrollArea(
@@ -155,7 +154,7 @@ private fun EngineBlock(engine: EngineState, accounts: CodexAccounts, formats: F
                         StatusText(s.windowLeft(label, window.left), MikeType.note, colors.text, Modifier.weight(1f))
                         if (window.resetsAt != null) {
                             Spacer(Modifier.width(MikeDimens.space8))
-                            StatusText(s.resetsAt(Bidi.ltr(formats.resetTime(window.resetsAt, now), formats.language)), MikeType.caption, colors.text3)
+                            StatusText(s.resetsAt(Bidi.ltr(formats.resetTime(window.resetsAt, now))), MikeType.caption, colors.text3)
                         }
                     }
                     ProgressLine(window.left, if (window.left <= LOW) colors.needs else colors.accent, Modifier.fillMaxWidth().height(MikeDimens.space4))
@@ -163,7 +162,7 @@ private fun EngineBlock(engine: EngineState, accounts: CodexAccounts, formats: F
             }
             val readAt = engine.usageReadAt
             if (readAt != null && windows.isNotEmpty()) {
-                StatusText(s.readAt(Bidi.ltr(formats.clock(readAt), formats.language)), MikeType.caption, colors.text3)
+                StatusText(s.readAt(Bidi.ltr(formats.clock(readAt))), MikeType.caption, colors.text3)
             }
         }
         if (engine.kind == Engine.CODEX && accounts.accounts.isNotEmpty()) {

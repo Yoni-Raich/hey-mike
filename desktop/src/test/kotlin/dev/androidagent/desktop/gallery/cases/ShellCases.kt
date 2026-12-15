@@ -45,7 +45,6 @@ object ShellCases : CaseList {
                 "Wide: the list 288 at the start edge, one pane, the side area 360 at the end edge; hairline splitters between.",
                 "The list is ChatList above ListFooter; the pane is PaneHeader, PaneState, EngineNotice, MessageList, Dock, Composer with its chips.",
                 "MessageList's column is at most 760 and centred in the pane.",
-                "In Hebrew the whole window is mirrored: the list on the right, the side area on the left.",
                 "Narrow (640): the list is a drawer, closed; the header shows the list button with the needs-you count; the side area lies over the pane.",
             ),
             arrange = {
@@ -58,7 +57,6 @@ object ShellCases : CaseList {
             listOf(
                 "1100x800: the list docked, one pane taking the rest (812), the side area as a 360 sheet over the pane's end edge, with a shadow.",
                 "The pane keeps its full width under the sheet.",
-                "In Hebrew the sheet comes from the left edge.",
             ),
             frame = medium,
             arrange = {
@@ -71,7 +69,6 @@ object ShellCases : CaseList {
             listOf(
                 "800 and 640 wide: one pane fills the window; no list; the drawer is closed.",
                 "The pane header starts with the list button and the count of chats that need you.",
-                "In Hebrew the button is at the right end of the header.",
             ),
             frame = narrow,
             arrange = { ui.openChat(SampleIds.WORKING) },
@@ -81,7 +78,6 @@ object ShellCases : CaseList {
             listOf(
                 "The drawer, 320 wide, lies over the pane from the start edge, on a scrim that dims the rest.",
                 "Inside it, ChatList above ListFooter, as when docked.",
-                "In Hebrew the drawer comes from the right edge.",
             ),
             frame = narrow,
             arrange = {

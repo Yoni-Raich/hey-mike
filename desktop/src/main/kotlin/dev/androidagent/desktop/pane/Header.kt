@@ -25,7 +25,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.graphics.lerp
+import dev.androidagent.desktop.chips.Ring
+import dev.androidagent.desktop.components.AgentOrb
+import dev.androidagent.desktop.status.usageLine
+import dev.androidagent.desktop.status.usageWindows
+import dev.androidagent.node.RunView
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -88,7 +96,6 @@ import dev.androidagent.desktop.components.focusRing
 import dev.androidagent.desktop.components.overlayAnchor
 import dev.androidagent.desktop.components.tooltip
 import dev.androidagent.desktop.env.AppEnvironment
-import dev.androidagent.desktop.env.language
 import dev.androidagent.desktop.text.Bidi
 import dev.androidagent.desktop.text.Formats
 import dev.androidagent.desktop.theme.LocalMikeColors
@@ -131,7 +138,7 @@ internal fun HeaderView(
     HeaderCommands(summary, live, pane, paneIndex, ui, actions)
 
     val run = live?.run
-    val formats = remember(env, ui.prefs) { Formats(env.language(ui.prefs), env.zone) }
+    val formats = remember(env, ui.prefs) { Formats(env.zone) }
     val now = rememberNow(env, ticking = run?.active == true)
     val pill = run?.let { runPill(it, now, strings.core, s, formats) }
     val armed = pane.escArmedAt
@@ -164,6 +171,11 @@ internal fun HeaderView(
         ) {
             DrawerButton(paneIndex = paneIndex, client = client, ui = ui)
             FoldedPaneChips(paneIndex = paneIndex, client = client, ui = ui)
+            if (!tight && !pane.screen.renaming) {
+                val pick = live?.selection
+                val engine = pick?.pending?.takeUnless { it.waitsForIdle }?.engine ?: pick?.engine ?: summary.engine
+                PaneOrb(client, engine, run, pill?.tone)
+            }
             Column(Modifier.weight(1f)) {
                 if (pane.screen.renaming) {
                     RenameField(pane, paneIndex, actions)
@@ -309,7 +321,7 @@ private fun PlaceLine(summary: ChatSummary, selection: ModelSelection?, paneInde
     val strings = LocalStrings.current
     val s = strings.pane
     val style = MikeType.caption
-    val parts = placeParts(summary, selection, strings.core.generalChat, s, strings.language.rtl)
+    val parts = placeParts(summary, selection, strings.core.generalChat, s, false)
     Row(
         Modifier.testTag(PaneTags.place(paneIndex)).fillMaxWidth().height(PLACE_HEIGHT),
         verticalAlignment = Alignment.CenterVertically,
@@ -331,7 +343,7 @@ private fun PlaceLine(summary: ChatSummary, selection: ModelSelection?, paneInde
                     .tooltip(folder.path)
                     .focusRing(RoundedCornerShape(MikeDimens.radius6))
                     .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button, onClickLabel = strings.core.files) { actions.showFiles() },
-                description = s.folder(Bidi.ltr(folder.path, strings.language)),
+                description = s.folder(Bidi.ltr(folder.path)),
                 textTag = PaneTags.path(paneIndex),
             )
         } else {
@@ -390,7 +402,7 @@ internal fun effortName(effort: String, s: PaneStrings): String = when (effort) 
 internal fun MiddleText(text: String, style: TextStyle, modifier: Modifier = Modifier, description: String? = null, textTag: String? = null) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    val rtl = LocalStrings.current.language.rtl
+    val rtl = false
     BoxWithConstraints(modifier) {
         val max = constraints.maxWidth
         val shown = remember(text, style, max, density, rtl) {
@@ -435,6 +447,40 @@ private const val DOT = "·"
 /** DESIGN §4.2: the place line is 12/16. Mockup `.place`: gap 5 (the 4 of the theme here). */
 private val PLACE_HEIGHT: Dp = 16.dp
 private val PLACE_GAP: Dp = MikeDimens.space4
+
+/** Same meter as the phone: the arc shows usage of the shortest reported window. */
+@Composable
+private fun PaneOrb(client: NodeClient, engine: Engine, run: RunView?, tone: PillTone?) {
+    val colors = LocalMikeColors.current
+    val strings = LocalStrings.current.status
+    val state = client.state.collectAsState().value
+    val limits = state.engines.firstOrNull { it.kind == engine }?.usage.orEmpty()
+    val windows = remember(limits) { usageWindows(limits) }
+    val used = windows.firstOrNull()?.let { (100 - it.left) / 100f } ?: 0f
+    val meter = if (used <= 0.5f) lerp(colors.accent, colors.needs, used * 2)
+        else lerp(colors.needs, colors.failed, used * 2 - 1)
+    val busy = tone == PillTone.WORKING
+    val tint = when {
+        tone == PillTone.NEEDS -> colors.needs
+        run?.stage == RunStage.ERROR -> colors.failed
+        run?.stage == RunStage.CONTROLLING -> colors.working
+        tone == PillTone.NEUTRAL -> colors.text3
+        else -> colors.accent
+    }
+    val level = when {
+        !busy -> 0.08f
+        run?.stage == RunStage.CONTROLLING -> 0.42f
+        run?.stage == RunStage.TOOL -> 0.34f
+        else -> 0.26f
+    }
+    Box(
+        Modifier.size(MikeDimens.space40).tooltip(usageLine(windows, strings) ?: strings.usageNotRead),
+        contentAlignment = Alignment.Center,
+    ) {
+        Ring(used, meter, colors.line, Modifier.size(MikeDimens.space40))
+        AgentOrb(tint, Modifier.size(MikeDimens.space32), activity = level, running = busy)
+    }
+}
 
 /** Below these widths the header makes room (see [HeaderView]). */
 private val COMPACT_BELOW: Dp = 720.dp

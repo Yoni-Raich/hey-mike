@@ -21,7 +21,7 @@ pairing and a signed phone upgrade on the exact release candidate.
 | --- | --- | --- |
 | 1 | Establish module ownership before changing sync or splitting large classes. | All modules have a role. CI checks the map and rejects dependency cycles. |
 | 2 | Fix and test history sync across Android and Windows. | A corrected message reaches the other store exactly once. An older replay cannot undo it. Test direct and SSH resume, legacy IDs and removal of pairing. |
-| 3 | Review the separate Windows UI changes. | Compare the orb and composer with the existing UI. Verify English, Hebrew, mixed text, keyboard use and focus. Decide on language support separately. |
+| 3 | Adopt the desktop orb and compact composer with an English-only Windows interface. | Verify English controls, mixed-direction chat text, keyboard use and focus. |
 | 4 | Reduce the size of the Android run and screen code in small changes. | Each extraction has a test for the old behavior and a clear caller. No engine JSON reaches the UI. |
 | 5 | Prepare a release only after the owner chooses the channel. | The [release checks](RELEASES.md) pass on the exact packages. Record gaps before tagging. |
 

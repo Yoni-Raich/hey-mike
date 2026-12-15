@@ -68,7 +68,7 @@ object MessagesCases : CaseList {
         appCase(
             "messages/exchange", listOf("P09", "P10"),
             listOf(
-                "A user bubble at the end edge (right in English, left in Hebrew), `bubble` fill, radius 20, padding 12/16, at most 80 % of the column.",
+                "A user bubble at the end edge, `bubble` fill, radius 20, padding 12/16, at most 80 % of the column.",
                 "The reply has no bubble and the column's full width (the Markdown stub until B3 is merged).",
                 "The second user message carries the `Steered` tag under it: bolt and word in `working` on `working-bg`.",
                 "24 between turns, 12 within a turn; the column at most 760, centred, hugging the bottom.",
@@ -90,7 +90,7 @@ object MessagesCases : CaseList {
         appCase(
             "messages/hebrew", listOf("P09", "P10", "P12"),
             listOf(
-                "A Hebrew chat: each bubble reads right to left and aligns by its own text, in both window directions.",
+                "A Hebrew chat: each bubble reads right to left and aligns by its own text.",
                 "The steered message has its tag; the run is live on a tool: its group shows the step and the `Running …` line with the arc.",
                 "The inline path `src/main/kotlin/signup/AgeField.kt` stays left to right inside the Hebrew line (B3's renderer).",
             ),
@@ -197,7 +197,7 @@ object MessagesCases : CaseList {
             "messages/failed-turn", listOf("P16"),
             listOf(
                 "Under the last row: the error block, `failed-bg`, radius 12, a warning and `This turn failed` in `failed`.",
-                "Details is open: the node's failure text in full, left to right even in Hebrew.",
+                "Details is open: the node's failure text in full, left to right.",
                 "`Retry` (primary), `Copy details` and `Details`; Retry sends the last user message again.",
             ),
             arrange = {
@@ -244,7 +244,6 @@ object MessagesCases : CaseList {
             listOf(
                 "The pointer on the reply: a small raised bar at its top end with `Copy`, `Copy as Markdown` and `Quote in reply`.",
                 "It sits in the gap at the reply's top, at the end of the reply's own direction, beside its first line, never over its words (task C4).",
-                "In Hebrew the English reply still starts at the left, so its bar is at the top right.",
             ),
             frame = part,
             arrange = { ui.openChat(SampleIds.IDLE) },

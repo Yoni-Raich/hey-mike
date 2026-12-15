@@ -29,7 +29,6 @@ import androidx.compose.ui.text.font.FontWeight
 import dev.androidagent.desktop.testing.appTest
 import dev.androidagent.desktop.text.Bidi
 import dev.androidagent.desktop.text.Formats
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.node.ChatStatus
 import dev.androidagent.node.ChatSummary
@@ -47,8 +46,8 @@ import java.time.ZoneId
 class ChatRowTest {
     private val zone = ZoneId.of("Asia/Jerusalem")
     private val now = SampleNodes.NOW
-    private val strings = MikeStrings.of(Language.ENGLISH)
-    private val formats = Formats(Language.ENGLISH, zone)
+    private val strings = MikeStrings.English
+    private val formats = Formats(zone)
     private val chats = SampleNodes.edgeCases().state.value.chats.associateBy { it.id }
 
     private fun chat(id: String): ChatSummary = chats.getValue(id)
@@ -247,24 +246,24 @@ class ChatRowTest {
     }
 
     @Test
-    fun `C4 a long command in a Hebrew line is shortened in the middle before layout, not cut at its end`() = appTest(
-        { SampleNodes.busy() }, language = Language.HEBREW,
+    fun `C4 a long command in a line is shortened in the middle before layout, not cut at its end`() = appTest(
+        { SampleNodes.busy() },
     ) {
         val shown = lineShown(SampleIds.APPROVAL_OTHER)
-        assertTrue("the words before the command stay: $shown", shown.startsWith(MikeStrings.of(Language.HEBREW).list.wantsToRun("").trim()))
+        assertTrue("the words before the command stay: $shown", shown.startsWith(MikeStrings.English.list.wantsToRun("").trim()))
         assertTrue("the command keeps its head: $shown", "Turn on" in shown)
         assertTrue("the command keeps its end: $shown", shown.endsWith("07:00"))
         assertEquals("one ellipsis, in the command: $shown", 1, shown.count { it == '…' })
     }
 
     @Test
-    fun `C4 an English question in a Hebrew line is cut at its own end before layout, and the helper count stays`() = appTest(
-        { SampleNodes.busy() }, language = Language.HEBREW,
+    fun `C4 a long question in a line is cut at its own end before layout, and the helper count stays`() = appTest(
+        { SampleNodes.busy() },
     ) {
         val shown = lineShown(SampleIds.HELPERS)
         assertTrue("the question keeps its head: $shown", "Do you" in shown)
         assertTrue("the question is cut inside itself: $shown", "…" in shown && !shown.contains("abroad?"))
-        assertTrue("the helper count stays: $shown", shown.endsWith(MikeStrings.of(Language.HEBREW).list.helpers(2)))
+        assertTrue("the helper count stays: $shown", shown.endsWith(MikeStrings.English.list.helpers(2)))
     }
 
     /** The second line of [chatId]'s row as drawn, marks left out; fails when its layout spills past its box (the end ellipsis). */

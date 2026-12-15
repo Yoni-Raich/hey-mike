@@ -48,6 +48,8 @@ data class SecondLine(
     val resume: String? = null,
     val value: String? = null,
     val middle: Boolean = false,
+    /** The line is only a preview from the chat and that text reads right to left: the row aligns and mirrors it (the phone's rule). */
+    val rtl: Boolean = false,
 ) {
     /** What the line reads, the parts joined with ` · `, direction marks left out: for tests and a screen reader. */
     val plain: String get() = listOfNotNull(lead, text.ifEmpty { null }, resume).joinToString(SEPARATOR).let(Bidi::clean)
@@ -90,10 +92,12 @@ data class RowModel(
 fun rowModel(chat: ChatSummary, now: Long, strings: MikeStrings, formats: Formats): RowModel {
     val s = strings.list
     val core = strings.core
-    val rtl = strings.language.rtl
     val detail = chat.statusDetail?.takeIf { it.isNotBlank() }
     val rawPreview = chat.preview?.takeIf { it.isNotBlank() }
-    val preview = rawPreview?.let { Bidi.auto(it, rtl) }.orEmpty()
+    // The interface is left to right; a preview with Hebrew or Arabic in it reads, and sits, right to left (the phone's rule).
+    val previewRtl = rawPreview?.let(::containsRtl) == true
+    val preview = rawPreview?.let { Bidi.auto(it, previewRtl) }.orEmpty()
+    val leadPreview = rawPreview?.let { Bidi.auto(it) }.orEmpty()
     val line = if (chat.blank) {
         SecondLine(s.notStarted, LineTone.QUIET)
     } else {
@@ -101,8 +105,8 @@ fun rowModel(chat: ChatSummary, now: Long, strings: MikeStrings, formats: Format
             ChatStatus.NEEDS_APPROVAL -> SecondLine(
                 when {
                     detail == null -> core.waitingForApproval
-                    chat.fromHelper -> s.helperWantsToRun(code(detail, rtl))
-                    else -> s.wantsToRun(code(detail, rtl))
+                    chat.fromHelper -> s.helperWantsToRun(code(detail))
+                    else -> s.wantsToRun(code(detail))
                 },
                 LineTone.NEEDS,
                 value = detail,
@@ -111,8 +115,8 @@ fun rowModel(chat: ChatSummary, now: Long, strings: MikeStrings, formats: Format
             ChatStatus.NEEDS_ANSWER -> SecondLine(
                 when {
                     detail == null -> core.asksYou
-                    chat.fromHelper -> s.helperAsks(Bidi.auto(detail, rtl))
-                    else -> s.asks(Bidi.auto(detail, rtl))
+                    chat.fromHelper -> s.helperAsks(Bidi.auto(detail))
+                    else -> s.asks(Bidi.auto(detail))
                 },
                 LineTone.NEEDS,
                 value = detail,
@@ -120,7 +124,7 @@ fun rowModel(chat: ChatSummary, now: Long, strings: MikeStrings, formats: Format
             ChatStatus.NEEDS_PANEL -> SecondLine(core.waitingForYourAnswer, LineTone.NEEDS)
             ChatStatus.LIMIT_REACHED -> {
                 val engine = engineName(chat.engine)
-                val resets = chat.resumesAt?.let { Bidi.ltr(formats.resetTime(it, now), rtl) }
+                val resets = chat.resumesAt?.let { Bidi.ltr(formats.resetTime(it, now)) }
                 SecondLine(
                     when {
                         engine == null && resets == null -> s.usageLimitReached
@@ -134,24 +138,24 @@ fun rowModel(chat: ChatSummary, now: Long, strings: MikeStrings, formats: Format
             ChatStatus.STOP_UNCONFIRMED -> SecondLine(core.stopNotConfirmed, LineTone.NEEDS)
             ChatStatus.QUEUE_HELD -> SecondLine(s.held(chat.queuedCount), LineTone.NEEDS, resume = core.resume)
             ChatStatus.FAILED -> if (chat.unread) {
-                SecondLine(detail?.let { s.failedBecause(Bidi.ltr(it, rtl)) } ?: core.failed, LineTone.FAILED, value = detail)
+                SecondLine(detail?.let { s.failedBecause(Bidi.ltr(it)) } ?: core.failed, LineTone.FAILED, value = detail)
             } else {
-                SecondLine(preview, LineTone.QUIET, lead = core.failed, value = rawPreview)
+                SecondLine(leadPreview, LineTone.QUIET, lead = core.failed, value = rawPreview)
             }
             ChatStatus.STARTING -> SecondLine(core.starting, LineTone.WORKING)
-            ChatStatus.WORKING -> SecondLine(detail?.let { s.running(code(it, rtl)) } ?: s.thinking, LineTone.WORKING, value = detail, middle = true)
+            ChatStatus.WORKING -> SecondLine(detail?.let { s.running(code(it)) } ?: s.thinking, LineTone.WORKING, value = detail, middle = true)
             ChatStatus.STOPPING -> SecondLine(core.stopping, LineTone.NEEDS)
             ChatStatus.WAITING_FOR_RESET -> SecondLine(
-                chat.resumesAt?.let { s.continuesAt(Bidi.ltr(formats.resetTime(it, now), rtl)) } ?: core.glyphWaitingForReset,
+                chat.resumesAt?.let { s.continuesAt(Bidi.ltr(formats.resetTime(it, now))) } ?: core.glyphWaitingForReset,
                 LineTone.WORKING,
             )
             ChatStatus.DONE -> if (chat.unread) {
                 SecondLine(s.doneAgo(formats.ago(chat.statusSince ?: chat.lastActivityAt, now)), LineTone.DONE)
             } else {
-                SecondLine(preview, LineTone.QUIET, value = rawPreview)
+                SecondLine(preview, LineTone.QUIET, value = rawPreview, rtl = previewRtl)
             }
             ChatStatus.STOPPED -> SecondLine(core.stopped, LineTone.QUIET)
-            ChatStatus.IDLE, ChatStatus.UNKNOWN -> SecondLine(preview, LineTone.QUIET, value = rawPreview)
+            ChatStatus.IDLE, ChatStatus.UNKNOWN -> SecondLine(preview, LineTone.QUIET, value = rawPreview, rtl = previewRtl)
         }
     }
     val withHelpers = if (chat.helperCount > 0) {
@@ -247,6 +251,6 @@ internal fun engineName(engine: Engine): String? = when (engine) {
 }
 
 /** A command, a path or a tool from the node: left to right, unless it is a sentence in Hebrew. */
-private fun code(text: String, rtl: Boolean): String = if (containsRtl(text)) Bidi.auto(text, rtl) else Bidi.ltr(text, rtl)
+private fun code(text: String): String = if (containsRtl(text)) Bidi.auto(text) else Bidi.ltr(text)
 
 private const val HOUR = 60 * 60_000L

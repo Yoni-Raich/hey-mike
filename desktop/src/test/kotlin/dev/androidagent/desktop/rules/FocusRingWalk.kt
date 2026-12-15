@@ -33,14 +33,13 @@ import androidx.compose.ui.test.performSemanticsAction
 import dev.androidagent.desktop.components.FocusRingShown
 import dev.androidagent.desktop.gallery.Gallery
 import dev.androidagent.desktop.testing.uiTest
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.MikeTheme
 import dev.androidagent.desktop.theme.ThemeMode
 
 /**
  * The walk of rule 54: every gallery case is drawn once (dark, English, wide: the ring does not
- * depend on theme or language), and every focusable node of it is looked at.
+ * depend on the theme), and every focusable node of it is looked at.
  *
  * - A focusable node must carry the focus ring (`FocusRingShown` in its semantics).
  * - Each one that carries it gets the focus by the keyboard's modality; its ring must then be shown.
@@ -69,7 +68,7 @@ internal object FocusRingWalk {
      * - a splitter shows its own line and handle.
      */
     private val regionTags = listOf("shell:", "messages:", "settings:screen", "overlay:", "markdown:")
-    private val rowTags = listOf("menu:item", "palette:", "list:rowMenu", "list:listMenu", "list:projectsMenu", "pane:menu", "chips:modelMenu", "chips:permissionMenu", "firstRun:languageMenu", "newChat:engineMenu", "keyMap:")
+    private val rowTags = listOf("menu:item", "palette:", "list:rowMenu", "list:listMenu", "list:projectsMenu", "pane:menu", "chips:modelMenu", "chips:permissionMenu", "newChat:engineMenu", "keyMap:")
 
     /**
      * - A selection container takes the focus to get Ctrl+C and Ctrl+A: no tag, no role, no click, only the focus keys.
@@ -92,10 +91,10 @@ internal object FocusRingWalk {
         val missing = mutableListOf<String>()
         val hidden = mutableListOf<String>()
         for (case in Gallery.all) {
-            val shot = case.shot(ThemeMode.DARK, Language.ENGLISH, wide = true)
+            val shot = case.shot(ThemeMode.DARK, wide = true)
             uiTest(shot.widthPx, shot.heightPx) {
                 setContent {
-                    MikeTheme(shot.mode, shot.language, reducedMotion = true) {
+                    MikeTheme(shot.mode, reducedMotion = true) {
                         Box(Modifier.fillMaxSize().background(LocalMikeColors.current.canvas)) { case.content(shot) }
                     }
                 }

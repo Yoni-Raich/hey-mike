@@ -93,13 +93,14 @@ fun Chip(
     val fill = when {
         selected && style == ChipStyle.FILTER -> colors.selected
         selected -> colors.tint
-        else -> Color.Transparent
+        style == ChipStyle.FILTER -> Color.Transparent
+        else -> colors.surface
     }
     val line = when {
         selected && style == ChipStyle.FILTER -> Color.Transparent
         toneInk != null -> toneInk
         style == ChipStyle.FILTER -> colors.line
-        else -> colors.lineStrong
+        else -> colors.line
     }
     val ink = toneInk ?: if (selected) colors.text else colors.text2
     val wash by washColor(source, base = Color.Transparent)

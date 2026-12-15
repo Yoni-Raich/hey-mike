@@ -18,7 +18,6 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-
 package dev.androidagent.desktop.app
 
 /** The shell's own texts (task A7): what a screen reader names the regions, splitters and the list button. */
@@ -61,16 +60,4 @@ object ShellStringsEn : ShellStrings {
     override val sideAreaWidth = "Side area width"
     override val paneWidth = "Pane width"
     override fun showPane(title: String) = "Show $title"
-}
-
-object ShellStringsHe : ShellStrings {
-    override val chatList = "רשימת הצ'אטים"
-    override val sideArea = "האזור הצדדי"
-    override fun paneRegion(title: String) = "צ'אט $title"
-    override val showChatList = "הצגת רשימת הצ'אטים"
-    override val closeChatList = "סגירת רשימת הצ'אטים"
-    override val listWidth = "רוחב רשימת הצ'אטים"
-    override val sideAreaWidth = "רוחב האזור הצדדי"
-    override val paneWidth = "רוחב החלונית"
-    override fun showPane(title: String) = "הצגת $title"
 }

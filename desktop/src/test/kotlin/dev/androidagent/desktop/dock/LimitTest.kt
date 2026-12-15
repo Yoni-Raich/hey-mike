@@ -29,7 +29,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import dev.androidagent.desktop.testing.appTest
 import dev.androidagent.desktop.text.Formats
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.node.CancelLimitWait
 import dev.androidagent.node.ContinueAtReset
 import dev.androidagent.node.DismissLimit
@@ -76,7 +75,7 @@ class LimitTest {
     fun `WAITING shows the time from continueAt on the injected clock and zone, and Don't wait sends CancelLimitWait`() = appTest(busy) {
         open(SampleIds.WAITING_FOR_RESET)
         val at = SampleNodes.NOW + 40 * 60_000L
-        val time = Formats(Language.ENGLISH, env.zone).resetTime(at, env.clock())
+        val time = Formats(env.zone).resetTime(at, env.clock())
         assertEquals("Continues at $time", compose.textOf(DockTags.limitTitle))
         compose.onNodeWithTag(DockTags.dontWait).performClick()
         advance(0)

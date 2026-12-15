@@ -43,11 +43,8 @@ import dev.androidagent.desktop.theme.MikeMotion
 import dev.androidagent.desktop.theme.MikeTheme
 import dev.androidagent.desktop.theme.ThemeMode
 import dev.androidagent.desktop.text.CoreStringsEn
-import dev.androidagent.desktop.text.CoreStringsHe
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.node.ChatStatus
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -136,23 +133,19 @@ class TooltipTest {
     }
 
     @Test
-    fun `every chat status has a glyph name in both languages`() {
+    fun `every chat status has a glyph name`() {
         for (status in ChatStatus.entries) {
             val en = glyphName(status, CoreStringsEn)
-            val he = glyphName(status, CoreStringsHe)
-            assertTrue("$status has no English name", en.isNotBlank())
-            assertTrue("$status has no Hebrew name", he.isNotBlank())
-            assertNotEquals("$status: the Hebrew name is the English one", en, he)
+            assertTrue("$status has no name", en.isNotBlank())
         }
         assertEquals(CoreStringsEn.glyphUnknown, glyphName(ChatStatus.UNKNOWN, CoreStringsEn))
-        assertEquals(CoreStringsHe.glyphUnknown, glyphName(ChatStatus.UNKNOWN, CoreStringsHe))
     }
 
     @Test
     fun `a drawn glyph exposes its name`() {
         uiTest(100, 100) {
-            setContent { MikeTheme(ThemeMode.DARK, Language.HEBREW) { StatusGlyph(ChatStatus.QUEUE_HELD, Modifier.testTag("g")) } }
-            compose.onNodeWithTag("g").assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf(CoreStringsHe.glyphQueueHeld)))
+            setContent { MikeTheme(ThemeMode.DARK) { StatusGlyph(ChatStatus.QUEUE_HELD, Modifier.testTag("g")) } }
+            compose.onNodeWithTag("g").assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf(CoreStringsEn.glyphQueueHeld)))
         }
     }
 }

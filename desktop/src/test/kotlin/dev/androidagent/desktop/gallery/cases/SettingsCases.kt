@@ -70,28 +70,16 @@ object SettingsCases : CaseList {
         "Wide: the page list 220 on `chrome` at the start edge with a hairline, the back arrow and `Settings` over it; the chosen page on `tint` in `text`, the others `text-2`.",
         "The page: its title in title-lg, rows of 14/20 titles with 12.5 notes in `text-3`, a hairline under each row, the column at most 720 plus 40 each side.",
         "Narrow (640): the back arrow and `Settings` in a 52 header, the pages in a row under it (scrolls sideways), the controls under their titles.",
-        "Hebrew: mirrored, the page list on the right, the back arrow points right; keys and versions stay left to right.",
     )
 
     override val all: List<ScreenCase> = listOf(
         appCase(
             "settings/general", listOf("G01"),
             frameLook + listOf(
-                "General as mockup 12-B: Language (a chip `System ▾`), Theme (System · Dark · Light), Text size `100%`, Message text size 14 · 15 · 16 · 17 with 15 chosen,",
+                "General as mockup 12-B: Theme (System · Dark · Light), Text size `100%`, Message text size 14 · 15 · 16 · 17 with 15 chosen,",
                 "Close button (Keep in tray · Quit), Start with Windows off, then Notifications with the note `Only when Mike is not in front` and three switches on.",
             ),
             arrange = { page(SettingsSection.GENERAL) },
-        ),
-        appCase(
-            "settings/general-menu", listOf("G01"),
-            listOf(
-                "The language menu open under its chip: System, English, עברית, each in its own script, a check on System.",
-                "In Hebrew the menu aligns to the chip's right edge.",
-            ),
-            arrange = {
-                page(SettingsSection.GENERAL)
-                ui.settingsModel().openSelect = dev.androidagent.desktop.settings.SettingsTags.language
-            },
         ),
         appCase(
             "settings/general-zoom-200", listOf("G01"),
@@ -146,7 +134,7 @@ object SettingsCases : CaseList {
         appCase(
             "settings/engines-runtime-error", listOf("G03"),
             listOf(
-                "Codex's runtime in ERROR: the node's sentence in `failed`, left to right also in Hebrew, and a primary `Download again`.",
+                "Codex's runtime in ERROR: the node's sentence in `failed`, left to right, and a primary `Download again`.",
                 "Claude is ready as usual.",
             ),
             node = SampleNodes::runtimeError,
@@ -213,7 +201,6 @@ object SettingsCases : CaseList {
             "settings/keyboard-refused", listOf("G06"),
             listOf(
                 "A refused chord: under `Find in chat`, `Ctrl+L is used by Focus the composer.` in `failed`; the chip still shows `Ctrl F`.",
-                "In Hebrew the chord stays left to right inside the Hebrew sentence.",
             ),
             arrange = {
                 page(SettingsSection.KEYBOARD)
@@ -304,7 +291,7 @@ object SettingsCases : CaseList {
         appCase(
             "settings/advanced", listOf("G09"),
             frameLook + listOf(
-                "Plan 2E: Advanced, last in the page list under About. Three cards: Logs with the folder's path in mono, left to right also in Hebrew, and `Open folder`;",
+                "Plan 2E: Advanced, last in the page list under About. Three cards: Logs with the folder's path in mono, left to right, and `Open folder`;",
                 "Diagnostics file with its note (no chat text, no sign-in details) and `Make the file`; First-run steps with `Show again`.",
             ),
             control = { RecordingAppControl(logsFolder = "C:\\Users\\מיכל לוי\\AppData\\Local\\HeyMike\\logs") },

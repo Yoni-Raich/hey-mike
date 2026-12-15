@@ -79,7 +79,7 @@ internal class FooterAccount(
 )
 
 /** The footer's account and usage of the node's default engine (DESIGN §4.1, §8; facts L32). */
-/** [rtl]: the line reads right to left (Hebrew): a right-to-left mark leads it, so the engine stands first, at the right, and the account, a value from the node, keeps its own direction after it. */
+/** [rtl]: the line reads right to left: a right-to-left mark leads it, so the engine stands first, at the right, and the account, a value from the node, keeps its own direction after it. The interface passes false. */
 internal fun footerAccount(node: NodeState, s: StatusStrings, rtl: Boolean = false): FooterAccount {
     val kind = node.settings.defaultEngine
     val name = engineName(kind) ?: return FooterAccount(s.engineNotKnown, null, signedOut = false, left = null, canRefresh = false)
@@ -104,7 +104,7 @@ internal fun Footer(node: NodeState, client: NodeClient, ui: AppState, env: AppE
     val colors = LocalMikeColors.current
     val strings = LocalStrings.current
     val s = strings.status
-    val account = footerAccount(node, s, LocalStrings.current.language.rtl)
+    val account = footerAccount(node, s, false)
     Column(modifier.fillMaxWidth().testTag(StatusTags.listFooter)) {
         UpdatePill(node, client, ui, env)
         Divider()

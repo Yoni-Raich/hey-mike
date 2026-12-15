@@ -56,7 +56,6 @@ import dev.androidagent.desktop.testing.RecordingNotifier
 import dev.androidagent.desktop.testing.UiTest
 import dev.androidagent.desktop.testing.testEnvironment
 import dev.androidagent.desktop.testing.uiTest
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.theme.MikeTheme
 import dev.androidagent.desktop.theme.ThemeMode
 import dev.androidagent.node.ChatSummary
@@ -74,7 +73,7 @@ interface PaneTest : AppTest {
 const val COMPOSER_STAND_IN = "paneTest:composer"
 
 /**
- * A UI test of the pane, as `appTest` (dark, [language], the node made on the test's node scope,
+ * A UI test of the pane, as `appTest` (dark, the node made on the test's node scope,
  * [SampleNodes.busy] unless given) with a clock the test moves ([PaneTest.now], starting at
  * [SampleNodes.NOW]).
  *
@@ -85,7 +84,6 @@ const val COMPOSER_STAND_IN = "paneTest:composer"
  */
 fun paneTest(
     node: (CoroutineScope) -> ScriptedNode = { SampleNodes.busy() },
-    language: Language = Language.ENGLISH,
     widthPx: Int = 1440,
     heightPx: Int = 900,
     alone: String? = null,
@@ -98,8 +96,8 @@ fun paneTest(
         clock = { clock },
         platform = platform,
         notifier = notifier,
-        look = FakeSystemLook(language = language),
-        prefs = MemoryPrefsStore(UiPrefs(language = language)),
+        look = FakeSystemLook(),
+        prefs = MemoryPrefsStore(UiPrefs()),
     )
     val made = node(scope)
     val state = AppState(env.prefs.load())
@@ -125,7 +123,7 @@ fun paneTest(
         if (alone == null) {
             MikeApp(client, state, env)
         } else {
-            MikeTheme(ThemeMode.DARK, language) {
+            MikeTheme(ThemeMode.DARK) {
                 OverlayHost {
                     val nodeState by client.state.collectAsState()
                     var last by remember { mutableStateOf<ChatSummary?>(null) }

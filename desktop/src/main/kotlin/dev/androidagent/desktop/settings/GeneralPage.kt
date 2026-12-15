@@ -26,7 +26,6 @@ import androidx.compose.runtime.Composable
 import dev.androidagent.desktop.app.Command
 import dev.androidagent.desktop.env.NotificationPrefs
 import dev.androidagent.desktop.env.ThemeChoice
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeType
 import kotlin.math.roundToInt
@@ -41,13 +40,6 @@ internal fun GeneralPage(ctx: SettingsContext) {
     val strings = LocalStrings.current
     val s = strings.settings
     val prefs = ctx.ui.prefs
-
-    val languages = listOf(null, Language.ENGLISH, Language.HEBREW)
-    SelectLine(
-        ctx, s.language, s.languageNote, SettingsTags.language, SettingsTags.languageMenu,
-        options = listOf(s.followSystem, ENGLISH_NAME, HEBREW_NAME),
-        selected = languages.indexOf(prefs.language),
-    ) { i -> ctx.prefs { it.copy(language = languages[i]) } }
 
     ChoiceLine(s.theme, s.themeNote, SettingsTags.theme, listOf(s.followSystem, s.dark, s.light), prefs.theme.ordinal) { i ->
         ctx.prefs { it.copy(theme = ThemeChoice.entries[i]) }

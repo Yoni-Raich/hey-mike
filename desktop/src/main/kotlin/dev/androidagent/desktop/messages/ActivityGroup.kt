@@ -229,7 +229,7 @@ private fun Spinner() {
 internal fun LineText(text: String, color: Color, modifier: Modifier = Modifier, semantic: String = text) {
     val start = if (LocalLayoutDirection.current == LayoutDirection.Rtl) TextAlign.Right else TextAlign.Left
     Text(
-        Bidi.auto(text, LocalStrings.current.language),
+        Bidi.auto(text),
         modifier = modifier.clearAndSetSemantics { this.text = AnnotatedString(Bidi.safe(semantic)) },
         style = MikeType.label.copy(fontWeight = MikeType.body.fontWeight, textAlign = start),
         color = color,

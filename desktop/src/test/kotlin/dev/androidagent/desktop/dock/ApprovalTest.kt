@@ -34,7 +34,6 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.ResolvedTextDirection
 import dev.androidagent.desktop.composer.ComposerTags
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.testing.AppTest
 import dev.androidagent.desktop.testing.appTest
 import dev.androidagent.node.AnswerApproval
@@ -174,7 +173,7 @@ class ApprovalTest {
     }
 
     @Test
-    fun `the command is left-to-right in a Hebrew window`() = appTest(busy, language = Language.HEBREW) {
+    fun `the command is left-to-right`() = appTest(busy) {
         open(SampleIds.APPROVAL)
         val layouts = mutableListOf<TextLayoutResult>()
         compose.onNodeWithTag(DockTags.approvalCommand, useUnmergedTree = true)

@@ -24,7 +24,6 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import dev.androidagent.desktop.gallery.cases.ThemeCases
 import dev.androidagent.desktop.testing.picture
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.theme.ThemeMode
 import java.io.File
 import java.nio.file.Files
@@ -140,10 +139,10 @@ class GalleryTest {
     }
 
     @Test
-    fun `every case renders in dark English wide and in light Hebrew narrow`() {
+    fun `every case renders in dark wide and in light narrow`() {
         val failures = mutableListOf<String>()
         for (case in Gallery.all) {
-            for (shot in listOf(case.shot(ThemeMode.DARK, Language.ENGLISH, wide = true), case.shot(ThemeMode.LIGHT, Language.HEBREW, wide = false))) {
+            for (shot in listOf(case.shot(ThemeMode.DARK, wide = true), case.shot(ThemeMode.LIGHT, wide = false))) {
                 val image = try {
                     picture(renderShot(case, shot))
                 } catch (e: Throwable) {
@@ -163,7 +162,7 @@ class GalleryTest {
     @Test
     fun `two renders of one case are equal`() {
         for (case in ThemeCases.all) {
-            val shot = case.shot(ThemeMode.LIGHT, Language.HEBREW, wide = true)
+            val shot = case.shot(ThemeMode.LIGHT, wide = true)
             assertArrayEquals(case.id, renderShot(case, shot), renderShot(case, shot))
         }
     }
@@ -190,11 +189,15 @@ class GalleryTest {
         val out = Files.createTempDirectory("screens").toFile()
         try {
             val stray = File(out, "other/old-case").apply { mkdirs() }
-            File(stray, "dark-en-wide.png").writeBytes(byteArrayOf(1))
-            File(out, "theme/gone/dark-en-wide.png").apply { parentFile.mkdirs() }.writeBytes(byteArrayOf(1))
+            File(stray, "dark-wide.png").writeBytes(byteArrayOf(1))
+            File(out, "theme/gone/dark-wide.png").apply { parentFile.mkdirs() }.writeBytes(byteArrayOf(1))
             val result = renderAll(listOf(ThemeCases.all.first()), out, whole = false)
-            assertEquals(8, result.pictures)
-            assertTrue("the other group was removed", File(stray, "dark-en-wide.png").isFile)
+            assertEquals(4, result.pictures)
+            assertEquals(
+                setOf("dark-wide.png", "dark-narrow.png", "light-wide.png", "light-narrow.png"),
+                File(out, "theme/colours").listFiles()!!.map { it.name }.toSet(),
+            )
+            assertTrue("the other group was removed", File(stray, "dark-wide.png").isFile)
             assertTrue("the rendered group was not emptied first", !File(out, "theme/gone").exists())
             val top = File(out, "index.html").readText()
             assertTrue(top, "other" in top && "theme/index.html" in top)
@@ -214,11 +217,12 @@ class GalleryTest {
         val out = Files.createTempDirectory("screens").toFile()
         try {
             val result = renderAll(listOf(good, throwing, empty), out)
-            assertEquals(8, result.pictures)
-            assertEquals(result.failures.joinToString("\n"), 16, result.failures.size)
+            // Each case has two themes and two widths.
+            assertEquals(4, result.pictures)
+            assertEquals(result.failures.joinToString("\n"), 8, result.failures.size)
             assertTrue(result.failures.all { it.startsWith("test/throws ") || it.startsWith("test/empty ") })
-            assertEquals(8, result.failures.count { it.startsWith("test/throws ") && "boom" in it })
-            assertEquals(8, result.failures.count { it.startsWith("test/empty ") && "draws nothing" in it })
+            assertEquals(4, result.failures.count { it.startsWith("test/throws ") && "boom" in it })
+            assertEquals(4, result.failures.count { it.startsWith("test/empty ") && "draws nothing" in it })
             assertTrue(File(out, "manifest.json").isFile)
         } finally {
             out.deleteRecursively()

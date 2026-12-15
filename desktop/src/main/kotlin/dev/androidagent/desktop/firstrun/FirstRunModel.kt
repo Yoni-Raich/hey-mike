@@ -46,7 +46,7 @@ sealed interface FirstPlace {
 
 /**
  * What only the screen knows of first run (ruling 4): the step shown, the ticks of the consent,
- * the language menu, the pasted sign-in code, the place chosen, and what is on its way to the
+ * the pasted sign-in code, the place chosen, and what is on its way to the
  * node. A picture or a test sets it before the first frame; change it on the UI thread.
  *
  * It belongs to one [AppState] ([firstRunScreen]). The step is the screen's own,
@@ -64,8 +64,6 @@ class FirstRunScreen internal constructor(private val ui: AppState) {
     /** The three statements of the consent step, ticked or not. They survive Back. */
     val ticks: SnapshotStateList<Boolean> = mutableStateListOf(false, false, false)
 
-    /** The language menu of the welcome step is open. */
-    var languageMenuOpen: Boolean by mutableStateOf(false)
 
     /** An `AcceptConsent` was sent and its answer, or the consent in the state, is not here yet. */
     var consentSending: Boolean by mutableStateOf(false)
@@ -97,7 +95,6 @@ class FirstRunScreen internal constructor(private val ui: AppState) {
     /** Back to the start, for a first run shown again later. The step goes with the screen. */
     internal fun reset() {
         for (i in ticks.indices) ticks[i] = false
-        languageMenuOpen = false
         consentSending = false
         consentTaken = false
         consentRefusal = null

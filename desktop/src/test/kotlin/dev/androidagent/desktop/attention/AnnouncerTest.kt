@@ -30,7 +30,6 @@ import dev.androidagent.desktop.attention.Chats.chat
 import dev.androidagent.desktop.attention.Chats.node
 import dev.androidagent.desktop.attention.Chats.set
 import dev.androidagent.desktop.testing.appTest
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.node.ChatStatus
 import dev.androidagent.node.testkit.SampleIds
@@ -39,7 +38,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AnnouncerTest {
-    private val en = MikeStrings.of(Language.ENGLISH)
+    private val en = MikeStrings.English
 
     private val start = node(
         chat("a", ChatStatus.IDLE, title = "Release v0.9.0"),

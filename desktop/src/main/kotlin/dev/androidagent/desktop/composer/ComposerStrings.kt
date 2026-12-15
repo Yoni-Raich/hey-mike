@@ -18,13 +18,12 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-
 package dev.androidagent.desktop.composer
 
 /**
  * The texts of the composer (task B7), read through `LocalStrings.current.composer`. A member is
- * added to the interface and to both objects at once; `StringsTest` checks them. A text with a
- * number in it is a function. Product names in Latin letters are listed in `text/LatinNames.kt`.
+ * added to the interface and to the English object at once; `StringsTest` checks them. A text with a
+ * number in it is a function.
  *
  * Steer, Queue, Send, Stop and the two delivery notes are in `CoreStrings`.
  */
@@ -78,7 +77,7 @@ interface ComposerStrings {
 }
 
 object ComposerStringsEn : ComposerStrings {
-    override val placeholder = "Message, or type / for skills and commands"
+    override val placeholder = "Message, or type / for skills"
     override val placeholderRunning = "Add an instruction…"
     override val answer = "Answer"
     override val attachFiles = "Attach files"
@@ -101,30 +100,4 @@ object ComposerStringsEn : ComposerStrings {
     override val cannotSendNow = "Cannot send right now"
     override val dropToAttach = "Drop to attach to this chat"
     override val deliveryChoice = "Steer or queue"
-}
-
-object ComposerStringsHe : ComposerStrings {
-    override val placeholder = "הודעה, או הקלדת / לכישורים ולפקודות"
-    override val placeholderRunning = "הוספת הנחיה…"
-    override val answer = "תשובה"
-    override val attachFiles = "צירוף קבצים"
-    override val addFilesOrText = "צירוף או הדבקה"
-    override val attachFilesMenu = "צירוף קבצים…"
-    override val pasteFromClipboard = "הדבקה מהלוח"
-    override fun removeFile(name: String) = "הסרת $name"
-    override fun queueCount(queue: String, count: Int) = "$queue · $count"
-    override val steerInstead = "הכוונה במקום"
-    override val queueInstead = "לתור במקום"
-    override val filesGoInTheirOwnTurn = "קבצים נשלחים בתור משלהם"
-    override val queuedUntilTheRunStarts = "בתור עד שהריצה תתחיל"
-    override val engineCannotSteer = "המנוע הזה לא מקבל הודעות בזמן עבודה"
-    override val steerOffWhileStopping = "הכוונה כבויה בזמן עצירה"
-    override val loading = "בטעינה…"
-    override val signInToSend = "נדרשת התחברות לשליחה"
-    override val waitsForOtherDevice = "בהמתנה למכשיר השני"
-    override val folderGone = "התיקייה של הצ'אט הזה כבר לא קיימת"
-    override val compacting = "בדחיסה…"
-    override val cannotSendNow = "אי אפשר לשלוח כרגע"
-    override val dropToAttach = "שחרור כאן מצרף לצ'אט הזה"
-    override val deliveryChoice = "הכוונה או תור"
 }

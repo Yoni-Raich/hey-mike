@@ -126,7 +126,7 @@ internal fun PhaseScreen(node: NodeState, client: NodeClient, ui: AppState, env:
 private fun Starting(node: NodeState) {
     val colors = LocalMikeColors.current
     val s = LocalStrings.current.status
-    ListOrb(ORB, colors.working)
+    ListOrb(ORB, colors.accent)
     Title(s.startingMike, live = true)
     val engines = OFFERED_ENGINES.mapNotNull { kind -> node.engines.firstOrNull { it.kind == kind } }
     if (engines.isNotEmpty()) {
@@ -240,18 +240,21 @@ internal fun NoChat(node: NodeState, client: NodeClient, ui: AppState, env: AppE
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(MikeDimens.space8),
         ) {
-            ListOrb(ORB, colors.text3)
-            Title(s.pickAChat)
+            ListOrb(MikeDimens.heroOrb, colors.accent)
+            StatusText(
+                s.pickAChat, MikeType.display.copy(textAlign = TextAlign.Center), colors.text,
+                Modifier.semantics { heading() }, maxLines = 2,
+            )
             val oldest = oldestNeed(needy)
             if (oldest != null) NeedsLink(s.chatsNeedYou(needy.size)) { ui.openChat(oldest.id) }
-            Row(Modifier.padding(top = MikeDimens.space12), horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8)) {
+            Row(Modifier.padding(top = MikeDimens.space16), horizontalArrangement = Arrangement.spacedBy(MikeDimens.space12)) {
                 PrimaryButton(
                     strings.core.newChat,
                     onClick = { AppActions(client, ui, env).newChat() },
                     modifier = Modifier.testTag(StatusTags.noChatNewChat),
                     icon = MikeIcons.newChat,
                     key = keys(ui, Command.NEW_CHAT),
-                    small = true,
+                    pill = true,
                 )
                 SecondaryButton(
                     strings.core.openFolder,
@@ -259,7 +262,7 @@ internal fun NoChat(node: NodeState, client: NodeClient, ui: AppState, env: AppE
                     modifier = Modifier.testTag(StatusTags.noChatOpenFolder),
                     icon = MikeIcons.folder,
                     key = keys(ui, Command.NEW_CHAT_IN_FOLDER),
-                    small = true,
+                    pill = true,
                 )
             }
         }

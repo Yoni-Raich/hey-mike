@@ -22,18 +22,15 @@ package dev.androidagent.desktop.attention
 
 import dev.androidagent.desktop.attention.Chats.chat
 import dev.androidagent.desktop.attention.Chats.node
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.node.ChatStatus
 import dev.androidagent.node.testkit.SampleNodes
-import dev.androidagent.uilogic.RLM
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WindowTitleTest {
-    private val en = MikeStrings.of(Language.ENGLISH)
-    private val he = MikeStrings.of(Language.HEBREW)
+    private val en = MikeStrings.English
 
     private val none = node(chat("a", ChatStatus.WORKING), chat("b", ChatStatus.DONE, unread = false))
     private val one = node(chat("a", ChatStatus.NEEDS_APPROVAL, detail = "git push"), chat("b", ChatStatus.WORKING))
@@ -44,10 +41,6 @@ class WindowTitleTest {
         assertEquals("Mike", windowTitle(none, en))
         assertEquals("Mike — 1 needs you", windowTitle(one, en))
         assertEquals("Mike — 2 need you", windowTitle(two, en))
-
-        assertEquals("Mike", windowTitle(none, he))
-        assertEquals("${RLM}Mike — אחד צריך אותך", windowTitle(one, he))
-        assertEquals("${RLM}Mike — שניים צריכים אותך", windowTitle(two, he))
     }
 
     @Test
@@ -77,9 +70,7 @@ class WindowTitleTest {
 
     @Test
     fun `the title is one line with no control characters`() {
-        for (strings in listOf(en, he)) {
-            val title = windowTitle(two, strings)
-            assertTrue(title, title.none { Character.isISOControl(it) })
-        }
+        val title = windowTitle(two, en)
+        assertTrue(title, title.none { Character.isISOControl(it) })
     }
 }

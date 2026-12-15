@@ -19,7 +19,6 @@
  */
 package dev.androidagent.desktopapp.windows
 
-import dev.androidagent.desktop.text.Language
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -36,8 +35,7 @@ class WindowsSystemLookTest {
 
     private fun TestScope.look(
         animations: () -> Boolean = { true },
-        language: () -> Int = { 0x0409 },
-    ) = WindowsSystemLook(registry, backgroundScope, animations, language, POLL)
+    ) = WindowsSystemLook(registry, backgroundScope, animations, POLL)
 
     @Test
     fun `AppsUseLightTheme 0 is dark, 1 is light, missing is light`() = runTest {
@@ -75,14 +73,6 @@ class WindowsSystemLookTest {
     fun `animations off is reduced motion`() = runTest {
         assertTrue(look(animations = { false }).reducedMotion.value)
         assertFalse(look(animations = { true }).reducedMotion.value)
-    }
-
-    @Test
-    fun `0x040D is Hebrew, 0x0409 and 0x0419 are English`() = runTest {
-        assertEquals(Language.HEBREW, look(language = { 0x040D }).language)
-        assertEquals(Language.ENGLISH, look(language = { 0x0409 }).language)
-        assertEquals(Language.ENGLISH, look(language = { 0x0419 }).language)
-        assertEquals(Language.ENGLISH, look(language = { throw IllegalStateException("no") }).language)
     }
 
     @Test

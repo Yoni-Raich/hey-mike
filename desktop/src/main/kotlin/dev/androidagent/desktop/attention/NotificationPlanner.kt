@@ -167,7 +167,7 @@ class NotificationPlanner(private val strings: MikeStrings, private val zone: Zo
     private fun single(event: Event, now: Long): Notification {
         val chat = event.chat
         val title = OsText.own(chatTitle(chat.title, strings, TITLE_MAX))
-        return Notification(chat.id, title, OsText.line(body(chat, now), strings))
+        return Notification(chat.id, title, body(chat, now))
     }
 
     private fun body(chat: ChatSummary, now: Long): String {
@@ -180,7 +180,7 @@ class NotificationPlanner(private val strings: MikeStrings, private val zone: Zo
             ChatStatus.NEEDS_PANEL -> words.panelBody
             ChatStatus.LIMIT_REACHED -> {
                 val limit = engineName(chat.engine)?.let(words::limitBody) ?: core.glyphLimitReached
-                val resets = chat.resumesAt?.let { at -> zone?.let { Formats(strings.language, it).resetTime(at, now) } }
+                val resets = chat.resumesAt?.let { at -> zone?.let { Formats(it).resetTime(at, now) } }
                 if (resets != null) "$limit · ${words.resets(resets)}" else limit
             }
             ChatStatus.STOP_UNCONFIRMED -> core.stopNotConfirmed
@@ -212,7 +212,7 @@ class NotificationPlanner(private val strings: MikeStrings, private val zone: Zo
             }
             body.append(next)
         }
-        return Notification(null, OsText.line(title, strings), OsText.line(body.toString(), strings))
+        return Notification(null, title, body.toString())
     }
 
     private enum class Kind { NEED, DONE, FAILED }

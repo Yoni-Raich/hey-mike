@@ -29,7 +29,6 @@ import androidx.compose.ui.test.performTextInput
 import dev.androidagent.desktop.testing.AppTest
 import dev.androidagent.desktop.testing.appTest
 import dev.androidagent.desktop.testing.lastSent
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.node.CancelSignIn
 import dev.androidagent.node.CompleteSignIn
 import dev.androidagent.node.Engine
@@ -109,9 +108,9 @@ class EngineStepTest {
     }
 
     @Test
-    fun `the code is left-to-right and Copy code copies exactly it`() = appTest(firstRun, language = Language.HEBREW) {
+    fun `the code is left-to-right and Copy code copies exactly it`() = appTest(firstRun) {
         onEngines { it.codex(signIn = SignIn.InProgress(loginUrl = "https://example.invalid/sign-in", userCode = "K7QF-92XM")) }
-        // Left to right inside the Hebrew window: the code's own text direction, with no mark in it.
+        // Left to right: the code's own text direction, with no mark in it.
         text(FirstRunTags.code(codex), "K7QF-92XM")
         click(FirstRunTags.copyCode(codex))
         assertEquals(listOf("K7QF-92XM"), platform.copied)

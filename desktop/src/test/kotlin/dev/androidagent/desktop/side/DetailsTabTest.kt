@@ -22,6 +22,9 @@
 package dev.androidagent.desktop.side
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -29,7 +32,6 @@ import dev.androidagent.desktop.app.SideTab
 import dev.androidagent.desktop.testing.AppTest
 import dev.androidagent.desktop.testing.appTest
 import dev.androidagent.desktop.testing.lastSent
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.node.Engine
 import dev.androidagent.node.EngineState
@@ -92,8 +94,8 @@ class DetailsTabTest {
     }
 
     @Test
-    fun `every enum's UNKNOWN and an unknown string draws the neutral branch`() = appTest(busy, language = Language.HEBREW) {
-        val en = MikeStrings.of(Language.ENGLISH)
+    fun `every enum's UNKNOWN and an unknown string draws the neutral branch`() = appTest(busy) {
+        val en = MikeStrings.English
         assertNull(changeMark(FileChange.UNKNOWN))
         assertEquals(en.side.statusUnknown, helperStatusText("a status from a newer node", en))
         assertEquals(en.side.engineUnknown, engineName(Engine.UNKNOWN, en))
@@ -117,7 +119,9 @@ class DetailsTabTest {
             )
         }
         showDetails(SampleIds.HELPERS)
-        compose.onNodeWithText(MikeStrings.of(Language.HEBREW).side.engineUnknown).assertIsDisplayed()
+        compose.onNode(
+            hasText(en.side.engineUnknown) and hasAnyAncestor(hasTestTag(SideTags.details)),
+        ).assertIsDisplayed()
         compose.onNodeWithTag(SideTags.helperStop("helper-a")).assertDoesNotExist()
         ui.side.tab = SideTab.ACTIVITY
         advance(0)

@@ -59,14 +59,13 @@ object ThemeCases : CaseList {
             look = listOf(
                 "Every colour token is a swatch with its design name, ${MikeColors.Dark.tokens().size} in all.",
                 "Dark and light swatches differ; text and line tokens are visible on the canvas.",
-                "Names are in Latin letters, left to right, also in the Hebrew pictures.",
             ),
         ) { Colours() },
         ScreenCase(
             id = "theme/type",
             states = emptyList(),
             look = listOf(
-                "Every style of the type scale, with its name, an English line and a Hebrew line.",
+                "Every style of the type scale, with its name, an English line and a Hebrew content line.",
                 "The Hebrew line is right-aligned and reads right to left, the number in its place.",
                 "No letter is a missing-glyph box; code styles are in the mono font.",
             ),
@@ -76,7 +75,6 @@ object ThemeCases : CaseList {
             states = emptyList(),
             look = listOf(
                 "Every icon of MikeIcons with its name.",
-                "The mirrored icons are marked and point the other way in the Hebrew pictures.",
             ),
         ) { Icons() },
     )
@@ -97,7 +95,7 @@ private fun CaseScope.Colours() {
                                 .border(1.dp, colors.lineStrong, RoundedCornerShape(4.dp)),
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text(Bidi.ltr(name, LocalStrings.current.language), style = MikeType.body, color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(Bidi.ltr(name), style = MikeType.body, color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
@@ -127,9 +125,9 @@ private fun CaseScope.Type() {
         typeStyles.forEach { (name, style) ->
             val overline = style == MikeType.overline
             Column(Modifier.fillMaxWidth()) {
-                Text(Bidi.ltr(name, LocalStrings.current.language), style = MikeType.caption, color = colors.text3)
+                Text(Bidi.ltr(name), style = MikeType.caption, color = colors.text3)
                 Text(
-                    if (overline) MikeType.overlineText("Chats in progress, 2 steps", language) else "Chats in progress, 2 steps",
+                    if (overline) MikeType.overlineText("Chats in progress, 2 steps") else "Chats in progress, 2 steps",
                     style = style, color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -156,7 +154,7 @@ private fun CaseScope.Icons() {
                         Icon(icon, contentDescription = null, tint = if (mirrored) colors.accent else colors.text, modifier = Modifier.size(24.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            Bidi.ltr(if (mirrored) "$name (mirrored)" else name, LocalStrings.current.language),
+                            Bidi.ltr(if (mirrored) "$name (mirrored)" else name),
                             style = MikeType.caption,
                             color = if (mirrored) colors.accent else colors.text2,
                             maxLines = 1,

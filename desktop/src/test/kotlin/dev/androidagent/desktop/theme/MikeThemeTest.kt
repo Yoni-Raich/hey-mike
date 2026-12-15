@@ -43,8 +43,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.androidagent.desktop.testing.picture
 import dev.androidagent.desktop.testing.renderToPng
+import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.desktop.testing.uiTest
-import dev.androidagent.desktop.text.Language
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -52,11 +52,11 @@ import org.junit.Test
 
 class MikeThemeTest {
     @Test
-    fun `Hebrew sets a right-to-left layout`() {
-        for (language in Language.entries) uiTest(400, 100) {
+    fun `the layout is left to right`() {
+        uiTest(400, 100) {
             var direction: LayoutDirection? = null
             setContent {
-                MikeTheme(ThemeMode.DARK, language) {
+                MikeTheme(ThemeMode.DARK) {
                     direction = LocalLayoutDirection.current
                     Row(Modifier.fillMaxSize()) {
                         Box(Modifier.size(40.dp).testTag("first"))
@@ -67,15 +67,9 @@ class MikeThemeTest {
 
             val first = compose.onNodeWithTag("first").getBoundsInRoot()
             val second = compose.onNodeWithTag("second").getBoundsInRoot()
-            if (language.rtl) {
-                assertEquals(LayoutDirection.Rtl, direction)
-                assertEquals(400f, first.right.value, 0.5f)
-                assertTrue("first should be right of second", first.left > second.left)
-            } else {
-                assertEquals(LayoutDirection.Ltr, direction)
-                assertEquals(0f, first.left.value, 0.5f)
-                assertTrue("first should be left of second", first.left < second.left)
-            }
+            assertEquals(LayoutDirection.Ltr, direction)
+            assertEquals(0f, first.left.value, 0.5f)
+            assertTrue("first should be left of second", first.left < second.left)
         }
     }
 
@@ -83,7 +77,7 @@ class MikeThemeTest {
     fun `scale 2 doubles a 100 dp box in the picture`() {
         for ((scale, side) in listOf(1f to 100, 2f to 200, 0.8f to 80)) {
             val png = renderToPng(300, 300) {
-                MikeTheme(ThemeMode.LIGHT, Language.ENGLISH, scale = scale) {
+                MikeTheme(ThemeMode.LIGHT, scale = scale) {
                     Box(Modifier.fillMaxSize().background(Color.White)) {
                         Box(Modifier.size(100.dp).background(Color.Red))
                     }
@@ -101,7 +95,7 @@ class MikeThemeTest {
             var density = 0f
             uiTest(10, 10, density = 1.5f) {
                 setContent {
-                    MikeTheme(ThemeMode.DARK, Language.ENGLISH, scale = asked) { density = LocalDensity.current.density }
+                    MikeTheme(ThemeMode.DARK, scale = asked) { density = LocalDensity.current.density }
                 }
             }
             assertEquals(1.5f * used, density, 0.001f)
@@ -113,12 +107,12 @@ class MikeThemeTest {
         for (mode in ThemeMode.entries) {
             val colors = MikeColors.of(mode)
             val surface = picture(
-                renderToPng(40, 40) { MikeTheme(mode, Language.ENGLISH) { Surface(Modifier.fillMaxSize()) {} } },
+                renderToPng(40, 40) { MikeTheme(mode) { Surface(Modifier.fillMaxSize()) {} } },
             )
             assertEquals("$mode surface", colors.surface.toArgb(), surface[20, 20])
             val background = picture(
                 renderToPng(40, 40) {
-                    MikeTheme(mode, Language.ENGLISH) {
+                    MikeTheme(mode) {
                         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
                     }
                 },
@@ -129,12 +123,12 @@ class MikeThemeTest {
 
     @Test
     fun `the theme provides the tokens, the strings and reduced motion`() {
-        for (mode in ThemeMode.entries) for (language in Language.entries) for (reduced in listOf(false, true)) {
+        for (mode in ThemeMode.entries) for (reduced in listOf(false, true)) {
             uiTest(10, 10) {
                 setContent {
-                    MikeTheme(mode, language, reducedMotion = reduced) {
+                    MikeTheme(mode, reducedMotion = reduced) {
                         assertEquals(MikeColors.of(mode), LocalMikeColors.current)
-                        assertEquals(language, LocalStrings.current.language)
+                        assertEquals(MikeStrings.English, LocalStrings.current)
                         assertEquals(reduced, LocalReducedMotion.current)
                         assertEquals(MikeColors.of(mode).text, MaterialTheme.colorScheme.onBackground)
                     }
@@ -146,7 +140,7 @@ class MikeThemeTest {
     @Test
     fun `a stray Material text takes Heebo and the theme's text colour`() {
         val inTheme = picture(
-            renderToPng(200, 40) { MikeTheme(ThemeMode.DARK, Language.ENGLISH) { Surface(Modifier.fillMaxSize()) { Text("Mike") } } },
+            renderToPng(200, 40) { MikeTheme(ThemeMode.DARK) { Surface(Modifier.fillMaxSize()) { Text("Mike") } } },
         )
         assertTrue(inTheme.count(MikeColors.Dark.text.toArgb()) > 0)
     }
@@ -155,7 +149,7 @@ class MikeThemeTest {
     fun `a mirrored icon flips in a right-to-left layout and a fixed one does not`() {
         fun draw(icon: ImageVector, direction: LayoutDirection) = picture(
             renderToPng(24, 24) {
-                MikeTheme(ThemeMode.LIGHT, Language.ENGLISH) {
+                MikeTheme(ThemeMode.LIGHT) {
                     CompositionLocalProvider(LocalLayoutDirection provides direction) {
                         Box(Modifier.fillMaxSize().background(Color.White)) {
                             Icon(icon, contentDescription = null, tint = Color.Black, modifier = Modifier.size(24.dp))

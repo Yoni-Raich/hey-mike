@@ -44,12 +44,10 @@ import dev.androidagent.desktop.env.Notification
 import dev.androidagent.desktop.env.Notifier
 import dev.androidagent.desktop.env.ThemeChoice
 import dev.androidagent.desktop.env.UiPrefs
-import dev.androidagent.desktop.env.language
-import dev.androidagent.desktop.env.strings
 import dev.androidagent.desktop.env.themeMode
 import dev.androidagent.desktop.testing.FakeSystemLook
+import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.desktop.testing.MemoryPrefsStore
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.node.testkit.SampleFiles
 import dev.androidagent.node.testkit.SampleNodes
 import dev.androidagent.node.testkit.SampleSearch
@@ -62,17 +60,15 @@ import kotlinx.coroutines.CoroutineScope
 /**
  * The sample window (task A7, `gradlew :desktop:runSample`): [MikeApp] in a real window on a
  * sample node, for people to try the app and its stubs. Arguments: the sample (`live`, `busy`,
- * `empty`, `firstRun`, `starting`, `failed`, `edge`, `signedOut`), the language (`en`, `he`) and
- * the theme (`dark`, `light`). Preferences live in memory; notifications are printed; the clock
+ * `empty`, `firstRun`, `starting`, `failed`, `edge`, `signedOut`) and the theme (`dark`, `light`). Preferences live in memory; notifications are printed; the clock
  * is the samples' fixed time plus the time since start. Never run by a test.
  */
 fun main(args: Array<String>) {
     val sample = args.getOrElse(0) { "live" }
-    val language = if (args.getOrElse(1) { "en" } == "he") Language.HEBREW else Language.ENGLISH
-    val dark = args.getOrElse(2) { "dark" } != "light"
+    val dark = args.getOrElse(1) { "dark" } != "light"
     val started = System.currentTimeMillis()
     val temp = Files.createTempDirectory("mike-sample").toFile().apply { deleteOnExit() }
-    println("Mike sample: sample=$sample language=$language theme=${if (dark) "dark" else "light"}")
+    println("Mike sample: sample=$sample theme=${if (dark) "dark" else "light"}")
 
     application {
         val scope = rememberCoroutineScope()
@@ -81,9 +77,9 @@ fun main(args: Array<String>) {
                 clock = { SampleNodes.NOW + (System.currentTimeMillis() - started) },
                 zone = ZoneId.of("Asia/Jerusalem"),
                 platform = AwtPlatform(),
-                look = FakeSystemLook(dark = dark, language = language),
+                look = FakeSystemLook(dark = dark),
                 notifier = PrintingNotifier,
-                prefs = MemoryPrefsStore(UiPrefs(language = language, theme = if (dark) ThemeChoice.DARK else ThemeChoice.LIGHT)),
+                prefs = MemoryPrefsStore(UiPrefs(theme = if (dark) ThemeChoice.DARK else ThemeChoice.LIGHT)),
                 tempDir = temp,
             )
         }
@@ -97,7 +93,7 @@ fun main(args: Array<String>) {
             println("Mike sample: closed")
             exitApplication()
         }
-        Window(onCloseRequest = quit, state = windowState, title = windowTitle(state, env.strings(ui.prefs))) {
+        Window(onCloseRequest = quit, state = windowState, title = windowTitle(state, MikeStrings.English)) {
             LaunchedEffect(Unit) {
                 window.minimumSize = Dimension(480, 480)
                 println("Mike sample: window open, ${window.width}x${window.height}")

@@ -162,7 +162,7 @@ private fun writeTop(out: File) {
 
 private fun topPage(groups: List<GroupOnDisk>): String = page("Mike Desktop screens") {
     append("<h1>Mike Desktop screens</h1>\n")
-    append("<p>${groups.sumOf { it.cases.size }} cases, ${groups.sumOf { it.pictures }} pictures. Each group page shows every case in dark and light, English and Hebrew, wide and narrow.</p>\n<ul>\n")
+    append("<p>${groups.sumOf { it.cases.size }} cases, ${groups.sumOf { it.pictures }} pictures. Each group page shows every case in dark and light, wide and narrow.</p>\n<ul>\n")
     for (group in groups) {
         val name = esc(group.name)
         val title = if (group.hasPage) "<a href=\"$name/index.html\">$name</a>" else name
@@ -184,9 +184,8 @@ private fun groupPage(group: String, cases: List<ScreenCase>, written: Map<Scree
         val files = written.getValue(case).toSet()
         for (shot in case.shots()) {
             val path = "${case.group}/${case.name}/${shot.file}"
-            val hebrew = shot.language.rtl
-            val label = "${shot.mode.name.lowercase()}, ${if (hebrew) "HEBREW (right to left)" else "English"}, ${shot.file.substringAfterLast('-').removeSuffix(".png")}, ${shot.widthPx}x${shot.heightPx}"
-            append("<figure class=\"${if (hebrew) "he" else "en"}\">")
+            val label = "${shot.mode.name.lowercase()}, ${shot.file.substringAfterLast('-').removeSuffix(".png")}, ${shot.widthPx}x${shot.heightPx}"
+            append("<figure>")
             if (path in files) {
                 val src = "${esc(case.name)}/${esc(shot.file)}"
                 append("<a href=\"$src\"><img src=\"$src\" alt=\"${esc(case.id)} ${esc(label)}\"></a>")
@@ -206,7 +205,6 @@ private fun page(title: String, body: StringBuilder.() -> Unit): String = buildS
     append("section { border-top: 1px solid #ccc; padding: 12px 0 24px; }\n")
     append(".shots { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; align-items: start; }\n")
     append("figure { margin: 0; padding: 6px; background: #fff; border: 1px solid #ddd; }\n")
-    append("figure.he { border: 3px solid #c47b00; }\n")
     append("figure img { width: 100%; height: auto; display: block; }\n")
     append("figcaption { font-size: 13px; padding-top: 4px; }\n")
     append(".failed { color: #b00020; }\n")

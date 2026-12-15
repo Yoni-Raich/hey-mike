@@ -95,7 +95,7 @@ internal fun LimitCardView(stop: LimitStopView, dock: DockScope) {
     val chat = dock.chat
     val limit = chat.limit ?: return
     val node by dock.client.state.collectAsState()
-    val formats = remember(strings.language, dock.env.zone) { Formats(strings.language, dock.env.zone) }
+    val formats = remember(dock.env.zone) { Formats(dock.env.zone) }
     val now = dock.env.clock()
     val sender = rememberSender(dock.client, limit)
     fun send(intent: Intent) = sender.send(intent)

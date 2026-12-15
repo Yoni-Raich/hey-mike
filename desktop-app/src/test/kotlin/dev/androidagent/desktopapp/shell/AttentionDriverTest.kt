@@ -25,7 +25,6 @@ import dev.androidagent.desktop.attention.NotificationPlanner
 import dev.androidagent.desktop.env.Notification
 import dev.androidagent.desktop.env.NotificationPrefs
 import dev.androidagent.desktop.env.Notifier
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.node.ChatStatus
 import dev.androidagent.node.ChatSummary
@@ -63,7 +62,7 @@ class AttentionDriverTest {
         copy(chats = chats.map { if (it.id == id) it.edit() else it })
 
     private val driver = AttentionDriver(
-        NotificationPlanner(MikeStrings.of(Language.ENGLISH)),
+        NotificationPlanner(MikeStrings.English),
         notifier,
         visibleChats = { visible },
         inFront = { front },

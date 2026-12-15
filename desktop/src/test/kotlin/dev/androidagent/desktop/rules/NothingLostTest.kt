@@ -40,7 +40,6 @@ import dev.androidagent.desktop.gallery.ScreenCase
 import dev.androidagent.desktop.gallery.Shot
 import dev.androidagent.desktop.pane.PaneTags
 import dev.androidagent.desktop.testing.uiTest
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.MikeTheme
 import dev.androidagent.desktop.theme.ThemeMode
@@ -126,45 +125,43 @@ class NothingLostTest {
             val only = System.getenv("NOTHING_LOST_ONLY")
             val cases = Gallery.all.filter { it.frame !is Frame.Part && it.group !in NOT_WINDOWS && it.id !in ZOOMED && (only == null || it.id.startsWith(only)) }
             for (case in cases) {
-                for (language in Language.entries) {
-                    val mode = if (language.rtl) ThemeMode.LIGHT else ThemeMode.DARK
-                    val lang = if (language.rtl) "he" else "en"
-                    val wide = case.shot(mode, language, wide = true)
-                    val base = see(case, wide, wide.widthPx, wide.heightPx, 1f)
-                    if (base.failure != null) {
-                        lost += "${case.id} $lang: the wide picture failed to draw: ${base.failure}"
+                // Layout does not change with the theme: one pass, in dark.
+                val mode = ThemeMode.DARK
+                val wide = case.shot(mode, wide = true)
+                val base = see(case, wide, wide.widthPx, wide.heightPx, 1f)
+                if (base.failure != null) {
+                    lost += "${case.id}: the wide picture failed to draw: ${base.failure}"
+                    continue
+                }
+                val variants = listOf(
+                    "640" to case.shot(mode, wide = false).let { it to Triple(it.widthPx, it.heightPx, 1f) },
+                    "zoom200" to (wide to Triple(ZOOM_WIDTH, ZOOM_HEIGHT, 2f)),
+                )
+                for ((name, spec) in variants) {
+                    val (shot, size) = spec
+                    val where = "${case.id} $name"
+                    val seen = see(case, shot, size.first, size.second, size.third)
+                    if (seen.failure != null) {
+                        lost += "$where: failed to draw: ${seen.failure}"
                         continue
                     }
-                    val variants = listOf(
-                        "640" to case.shot(mode, language, wide = false).let { it to Triple(it.widthPx, it.heightPx, 1f) },
-                        "zoom200" to (wide to Triple(ZOOM_WIDTH, ZOOM_HEIGHT, 2f)),
-                    )
-                    for ((name, spec) in variants) {
-                        val (shot, size) = spec
-                        val where = "${case.id} $lang $name"
-                        val seen = see(case, shot, size.first, size.second, size.third)
-                        if (seen.failure != null) {
-                            lost += "$where: failed to draw: ${seen.failure}"
-                            continue
+                    clipped += seen.clipped.map { "$where: $it" }
+                    overlaps += seen.overlaps.map { "$where: $it" }
+                    for ((tag, control) in base.controls) {
+                        if (!control.displayed || seen.shows(tag)) continue
+                        val there = seen.controls[tag]
+                        val reached = when {
+                            there?.scroller != null -> true
+                            control.scroller != null && control.scroller in seen.scrollers -> true
+                            // DESIGN §4.2: the ⋯ menu holds Open in new pane, so a narrow header drops the split button into it.
+                            tag.startsWith("pane:splitButton:") -> seen.shows(PaneTags.menuButton(tag.substringAfterLast(':').toInt()))
+                            control.region == ShellTags.list -> seen.shows(PaneTags.listButton) || seen.shows(ShellTags.list)
+                            control.region == ShellTags.side -> seen.showsAny("pane:sideButton:")
+                            control.region?.startsWith("shell:pane:") == true ->
+                                seen.shows(PaneTags.chip(control.region.substringAfterLast(':').toInt()))
+                            else -> false
                         }
-                        clipped += seen.clipped.map { "$where: $it" }
-                        overlaps += seen.overlaps.map { "$where: $it" }
-                        for ((tag, control) in base.controls) {
-                            if (!control.displayed || seen.shows(tag)) continue
-                            val there = seen.controls[tag]
-                            val reached = when {
-                                there?.scroller != null -> true
-                                control.scroller != null && control.scroller in seen.scrollers -> true
-                                // DESIGN §4.2: the ⋯ menu holds Open in new pane, so a narrow header drops the split button into it.
-                                tag.startsWith("pane:splitButton:") -> seen.shows(PaneTags.menuButton(tag.substringAfterLast(':').toInt()))
-                                control.region == ShellTags.list -> seen.shows(PaneTags.listButton) || seen.shows(ShellTags.list)
-                                control.region == ShellTags.side -> seen.showsAny("pane:sideButton:")
-                                control.region?.startsWith("shell:pane:") == true ->
-                                    seen.shows(PaneTags.chip(control.region.substringAfterLast(':').toInt()))
-                                else -> false
-                            }
-                            if (!reached) lost += "$where: $tag (in ${control.region ?: "the window"}) is gone"
-                        }
+                        if (!reached) lost += "$where: $tag (in ${control.region ?: "the window"}) is gone"
                     }
                 }
             }
@@ -179,7 +176,7 @@ class NothingLostTest {
             try {
                 uiTest(widthPx, heightPx, density) {
                     setContent {
-                        MikeTheme(shot.mode, shot.language, reducedMotion = true) {
+                        MikeTheme(shot.mode, reducedMotion = true) {
                             Box(Modifier.fillMaxSize().background(LocalMikeColors.current.canvas)) { case.content(shot) }
                         }
                     }

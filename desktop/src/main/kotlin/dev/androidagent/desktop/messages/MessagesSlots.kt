@@ -100,6 +100,7 @@ import dev.androidagent.desktop.components.tooltip
 import dev.androidagent.desktop.env.AppEnvironment
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalReducedMotion
+import dev.androidagent.desktop.components.AgentOrb
 import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeDimens
 import dev.androidagent.desktop.theme.MikeIcons
@@ -235,6 +236,12 @@ fun MessageList(chat: ChatState, pane: PaneModel, paneIndex: Int, client: NodeCl
             .focusable(),
     ) {
         val side = if (maxWidth < MikeDimens.messageColumnNarrowBelow) MikeDimens.messageColumnPaddingNarrow else MikeDimens.messageColumnPadding
+        if (rows.isEmpty() && !chat.run.active && maxHeight >= MikeDimens.heroOrb) {
+            AgentOrb(
+                LocalMikeColors.current.accent,
+                Modifier.align(Alignment.Center).size(MikeDimens.heroOrb),
+            )
+        }
         // The readable column, behind the list: what the shell measures. The list itself is the pane's full width, so its scrollbar sits at the pane's edge.
         Box(Modifier.testTag(MessagesTags.column(paneIndex)).align(Alignment.TopCenter).widthIn(max = MikeDimens.messageColumnMax).fillMaxWidth().fillMaxHeight())
         // The shared area wraps its list's height; at the bottom of the pane, a short chat hugs the composer (mockup `.msgs`).
@@ -307,7 +314,7 @@ private fun RowFrame(row: Row, gap: Dp, side: Dp, pane: PaneModel, actions: AppA
             if (shown) {
                 // Raised into this row's own gap, never over the message above it (task W, B5), at the end of the
                 // message's own direction: the side its first line does not start from, so it never lies over that
-                // line's words (an English reply in a Hebrew window keeps its bar at the right; task C4).
+                // line's words (a Hebrew reply keeps its bar at the left; task C4).
                 // A bubble keeps it at the window's end, the bubble's own side.
                 val side = when {
                     (row as? Row.Message)?.kind == MessageKind.USER -> Alignment.TopEnd

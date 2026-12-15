@@ -49,7 +49,7 @@ import dev.androidagent.node.testkit.SampleNodes
 /**
  * The pictures of first run (task B10): each step, the consent with one tick and with three,
  * each card state of both engines, the first place with and without recent folders. Every case
- * is drawn in English and Hebrew, dark and light, at 1440 and 640 wide. The engine steps are
+ * is drawn dark and light, at 1440 and 640 wide. The engine steps are
  * also drawn at 1100x800, the size of mockup 11.
  */
 object FirstRunCases : CaseList {
@@ -79,16 +79,9 @@ object FirstRunCases : CaseList {
             "firstrun/welcome", listOf("F01"),
             listOf(
                 "the orb, 'Mike on your computer.' in display 28 and the line under it, centred in a 560 column",
-                "'Get started' is the one primary button; 'Language' with its chip under it; the first dot of four is the accent pill",
-                "Hebrew: the window is mirrored, the first dot is the rightmost",
+                "'Get started' is the one primary button; the first dot of four is the accent pill",
             ),
             node = SampleNodes::firstRun,
-        ),
-        appCase(
-            "firstrun/welcome-language-menu", listOf("F01"),
-            listOf("the language menu open under its chip: the system's language, English, עברית, the chosen one checked"),
-            node = SampleNodes::firstRun,
-            arrange = { ui.firstRunScreen.languageMenuOpen = true },
         ),
         appCase(
             "firstrun/consent-one-tick", listOf("F02"),
@@ -138,7 +131,7 @@ object FirstRunCases : CaseList {
             "engines-code", listOf("F04", "F03"),
             listOf(
                 "Codex as mockup 11: the bar, 'Waiting for sign-in' tag in working colours",
-                "the code K7QF-92XM in mono 28 on sunken, left to right also in Hebrew; 'Copy code' beside it; 'Open sign-in page' primary at the end",
+                "the code K7QF-92XM in mono 28 on sunken, left to right; 'Copy code' beside it; 'Open sign-in page' primary at the end",
                 "the waiting line with its spinner and Cancel; the vault note",
             ),
         ) {
@@ -180,7 +173,6 @@ object FirstRunCases : CaseList {
             "firstrun/claude-terminal-waiting", listOf("F08"),
             listOf(
                 "After the click: the same buttons, and under them 'Finish the sign-in in the terminal. Mike checks every few seconds.' in text-2",
-                "Hebrew: the sentence reads right to left, Mike in it left to right",
             ),
             node = SampleNodes::firstRun, frame = mockup,
             control = { RecordingAppControl(terminalEngines = setOf(Engine.CLAUDE)) },
@@ -192,7 +184,7 @@ object FirstRunCases : CaseList {
         engines(
             "engines-failed", listOf("F09"),
             listOf(
-                "Codex: 'Sign-in failed' tag, a warning and the node's English message left to right, 'Try again'; in Hebrew the message sits right beside its warning icon at the right edge, not across the card",
+                "Codex: 'Sign-in failed' tag, a warning and the node's English message left to right, 'Try again'",
                 "Claude signed in: 'Claude is ready · signed in'; 'Continue' enabled",
             ),
         ) {

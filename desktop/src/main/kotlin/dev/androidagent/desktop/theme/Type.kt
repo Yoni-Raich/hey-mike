@@ -28,7 +28,6 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import dev.androidagent.desktop.text.Language
 import java.util.Locale
 
 /**
@@ -127,9 +126,8 @@ object MikeType {
         return style.copy(fontSize = style.fontSize * factor, lineHeight = style.lineHeight * factor)
     }
 
-    /** An overline is upper case in Latin script, and not in Hebrew (DESIGN §10.2). */
-    fun overlineText(text: String, language: Language): String =
-        if (language.rtl) text else text.uppercase(Locale.ROOT)
+    /** An overline is upper case (DESIGN §10.2); upper-casing Hebrew letters in a title from a chat changes nothing. */
+    fun overlineText(text: String): String = text.uppercase(Locale.ROOT)
 
     private fun style(
         size: TextUnit,

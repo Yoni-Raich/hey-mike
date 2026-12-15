@@ -65,7 +65,7 @@ class LiveAnnouncer(private val strings: MikeStrings) {
                 continue
             }
             if (key != null) {
-                if (key != asked[chat.id]) out += Announcement(chat.id, OsText.line(askText(chat), strings), assertive = true)
+                if (key != asked[chat.id]) out += Announcement(chat.id, askText(chat), assertive = true)
                 asked[chat.id] = key
                 said[chat.id] = chat.status
                 pending.remove(chat.id)
@@ -106,7 +106,7 @@ class LiveAnnouncer(private val strings: MikeStrings) {
     /** What to say when [chatId] was opened in the focused pane (X06); null for a chat not in [node]. */
     fun opened(node: NodeState, chatId: String): Announcement? {
         val chat = node.chats.firstOrNull { it.id == chatId } ?: return null
-        return Announcement(chatId, OsText.line(strings.attention.opened(title(chat)), strings), assertive = false)
+        return Announcement(chatId, strings.attention.opened(title(chat)), assertive = false)
     }
 
     private fun flush(chatId: String): Announcement? {
@@ -114,7 +114,7 @@ class LiveAnnouncer(private val strings: MikeStrings) {
         if (chat.status == said[chatId]) return null
         said[chatId] = chat.status
         val word = statusWord(chat.status) ?: return null
-        return Announcement(chatId, OsText.line(strings.attention.statusOf(title(chat), word), strings), assertive = false)
+        return Announcement(chatId, strings.attention.statusOf(title(chat), word), assertive = false)
     }
 
     private fun askText(chat: ChatSummary): String =

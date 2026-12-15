@@ -54,7 +54,6 @@ import dev.androidagent.desktop.overlays.OverlaysTags
 import dev.androidagent.desktop.pane.PaneTags
 import dev.androidagent.desktop.settings.SettingsTags
 import dev.androidagent.desktop.testing.bringIntoView
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.theme.MikeMotion
 import dev.androidagent.node.AcceptConsent
 import dev.androidagent.node.AnswerApproval
@@ -401,10 +400,10 @@ class RealNodeAppTest {
     }
 
     @Test
-    fun `the app in Hebrew on the real node the list on the right, a Hebrew message reads right to left`() =
-        realNodeTest(language = Language.HEBREW) {
+    fun `on the real node the window stays left to right and a Hebrew message reads right to left`() =
+        realNodeTest {
             val chat = newGeneralChat()
-            assertEquals("the list is on the right", 1440f, compose.onNodeWithTag(ShellTags.list, useUnmergedTree = true).getBoundsInRoot().right.value, 1f)
+            assertEquals("the list is on the left", 0f, compose.onNodeWithTag(ShellTags.list, useUnmergedTree = true).getBoundsInRoot().left.value, 1f)
             codex.script(null, ScriptedRun.build { reply("שלום, איך אפשר לעזור?") })
             send("שלום עולם, מה שלומך?")
             val messages = chatStates().single { it.chatId == chat }.messages

@@ -56,7 +56,6 @@ import dev.androidagent.desktop.components.SectionHeader
 import dev.androidagent.desktop.components.ToastModel
 import dev.androidagent.desktop.components.raisedSurface
 import dev.androidagent.desktop.env.Notification
-import dev.androidagent.desktop.env.strings
 import dev.androidagent.desktop.gallery.CaseList
 import dev.androidagent.desktop.gallery.Frame
 import dev.androidagent.desktop.gallery.ScreenCase
@@ -91,12 +90,11 @@ object AttentionCases : CaseList {
         appCase(
             "attention/sheet", listOf("W02", "T01", "T02", "T03", "X06"),
             listOf(
-                "Window title in a chrome bar: `Mike — N need you` (Hebrew: the count in words, the line right to left).",
+                "Window title in a chrome bar: `Mike — N need you`.",
                 "Tray: the tooltip `Mike — N need you · N working`, then the menu: Open Mike, Needs you with each chat as `title — need` oldest first, Working · N, New chat, Stop all…, Settings, Quit Mike.",
                 "Notifications: raised cards, `Mike` small on top, the chat's title, one body line by kind; no buttons; a command cut with `…` at 80.",
                 "The merged card says `N chats need you · …` with the titles; the first-close card says `Mike is still running in the tray`.",
                 "Live regions: assertive `Approval needed in …`, `Mike asks in …`; polite `<title>: <status>` and `Opened <title>`.",
-                "Hebrew: the sheet mirrors; Hebrew titles read right to left, Latin titles and commands stay left to right inside the Hebrew lines.",
             ),
             frame = sheet,
         ) { Sheet(node.state.value) },
@@ -113,13 +111,13 @@ object AttentionCases : CaseList {
         appCase(
             "attention/toasts", listOf("X05"),
             listOf(
-                "The window with a chat open; at the bottom centre of the pane two in-app toasts: the node's notice in English as it came, then `Copied` (Hebrew: הועתק).",
+                "The window with a chat open; at the bottom centre of the pane two in-app toasts: the node's notice in English as it came, then `Copied`.",
                 "Toasts: raised, radius 12, 40 high, 13/18 text.",
             ),
             arrange = {
                 ui.openChat(SampleIds.DONE)
                 node.request(UiRequest.Notice("notice-1", "The queued message was sent.", chatId = SampleIds.DONE))
-                ui.toast(ToastModel("copied", env.strings(ui.prefs).core.copied))
+                ui.toast(ToastModel("copied", MikeStrings.English.core.copied))
             },
         ),
         appCase(
@@ -133,7 +131,6 @@ object AttentionCases : CaseList {
     )
 
     /** The bilingual headings of the sheet; it is a picture for reviewers, not an app text. */
-    private fun heading(strings: MikeStrings, en: String, he: String) = if (strings.language.rtl) he else en
 
     /** [state] with every top-level chat that needs the user or has an outcome put back to working, as before a run got there. */
     private fun beforeRun(state: NodeState): NodeState = state.copy(
@@ -178,7 +175,7 @@ object AttentionCases : CaseList {
 
         @Composable
         fun Title() {
-            Section(heading(strings, "Window title", "כותרת החלון"))
+            Section("Window title")
             Box(
                 Modifier.fillMaxWidth().height(MikeDimens.titleBar).background(colors.chrome, RoundedCornerShape(MikeDimens.radius8)).padding(horizontal = MikeDimens.space12),
                 contentAlignment = Alignment.CenterStart,
@@ -187,7 +184,7 @@ object AttentionCases : CaseList {
 
         @Composable
         fun Tray() {
-            Section(heading(strings, "Tray", "מגש"))
+            Section("Tray")
             Box(Modifier.raisedSurface(RoundedCornerShape(MikeDimens.radius8)).padding(horizontal = MikeDimens.space8, vertical = MikeDimens.space4)) {
                 Text(Bidi.safe(tray.tooltip), style = MikeType.caption, color = colors.text)
             }
@@ -205,9 +202,9 @@ object AttentionCases : CaseList {
 
         @Composable
         fun Notes() {
-            Section(heading(strings, "Notifications", "התראות"))
+            Section("Notifications")
             if (notes.isEmpty()) {
-                Text(heading(strings, "None", "אין"), style = MikeType.note, color = colors.text3)
+                Text("None", style = MikeType.note, color = colors.text3)
             }
             Column(verticalArrangement = Arrangement.spacedBy(MikeDimens.space8)) {
                 for (note in notes) NoteCard(note, strings)
@@ -216,7 +213,7 @@ object AttentionCases : CaseList {
 
         @Composable
         fun Live() {
-            Section(heading(strings, "Live regions", "אזורים חיים"))
+            Section("Live regions")
             Column(verticalArrangement = Arrangement.spacedBy(MikeDimens.space4)) {
                 for ((mode, text) in spoken) {
                     Row(horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8)) {
@@ -224,7 +221,7 @@ object AttentionCases : CaseList {
                         Text(Bidi.safe(text), style = MikeType.body, color = colors.text)
                     }
                 }
-                if (spoken.isEmpty()) Text(heading(strings, "Nothing to say", "אין מה להשמיע"), style = MikeType.note, color = colors.text3)
+                if (spoken.isEmpty()) Text("Nothing to say", style = MikeType.note, color = colors.text3)
             }
         }
 

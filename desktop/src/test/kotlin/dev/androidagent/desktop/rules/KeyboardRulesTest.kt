@@ -46,7 +46,6 @@ import dev.androidagent.desktop.messages.MessagesTags
 import dev.androidagent.desktop.pane.PaneTags
 import dev.androidagent.desktop.testing.AppTest
 import dev.androidagent.desktop.testing.appTest
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.theme.MikeMotion
 import dev.androidagent.node.AnswerApproval
 import dev.androidagent.node.AnswerQuestion
@@ -506,7 +505,7 @@ class KeyboardRulesTest {
     }
 
     @Test
-    fun `commands are found by key, not by the character typed an event with a Hebrew character and the key of K opens the palette`() = appTest(busyNode, language = Language.HEBREW) {
+    fun `commands are found by key, not by the character typed an event with a Hebrew character and the key of K opens the palette`() = appTest(busyNode) {
         ui.openChat(SampleIds.WORKING)
         advance(0)
         // Ctrl with the K key on a Hebrew layout types 'ל' (U+05DC).

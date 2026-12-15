@@ -30,7 +30,6 @@ import androidx.compose.ui.test.performTextInput
 import dev.androidagent.desktop.app.SideTab
 import dev.androidagent.desktop.testing.AppTest
 import dev.androidagent.desktop.testing.appTest
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.node.ChatStatus
 import dev.androidagent.node.ComposerState
 import dev.androidagent.node.Draft
@@ -160,7 +159,7 @@ class FilesTabTest {
     }
 
     @Test
-    fun `a Hebrew file name and a name with spaces show whole`() = appTest(withFiles, language = Language.HEBREW) {
+    fun `a Hebrew file name and a name with spaces show whole`() = appTest(withFiles) {
         showFiles()
         compose.onNodeWithText("רשימת משימות.md", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("release notes draft.txt", useUnmergedTree = true).assertIsDisplayed()

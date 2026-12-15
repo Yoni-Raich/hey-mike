@@ -96,7 +96,7 @@ internal fun AttachmentChips(files: List<FileRef>, client: NodeClient, env: AppE
 internal fun AttachmentChip(file: FileRef, client: NodeClient, env: AppEnvironment, modifier: Modifier = Modifier) {
     val colors = LocalMikeColors.current
     val strings = LocalStrings.current
-    val size = Formats(strings.language, env.zone).size(file.sizeBytes)
+    val size = Formats(env.zone).size(file.sizeBytes)
     val thumbnail by rememberThumbnail(client, file)
     val local = client.node is LocalNode
     val shape = RoundedCornerShape(MikeDimens.attachmentChipRadius)
@@ -134,10 +134,10 @@ internal fun AttachmentChip(file: FileRef, client: NodeClient, env: AppEnvironme
             Spacer(Modifier.width(MikeDimens.gapIconText))
         }
         Text(
-            Bidi.auto(name, strings.language), style = MikeType.labelSm, color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            Bidi.auto(name), style = MikeType.labelSm, color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.clearAndSetSemantics { },
         )
         Spacer(Modifier.width(MikeDimens.gapIconText))
-        Text(Bidi.ltr(size, strings.language), style = MikeType.caption, color = colors.text3, maxLines = 1, modifier = Modifier.heightIn(max = MikeDimens.attachmentChip).clearAndSetSemantics { })
+        Text(Bidi.ltr(size), style = MikeType.caption, color = colors.text3, maxLines = 1, modifier = Modifier.heightIn(max = MikeDimens.attachmentChip).clearAndSetSemantics { })
     }
 }

@@ -20,7 +20,6 @@
 
 package dev.androidagent.desktop.env
 
-import dev.androidagent.desktop.text.Language
 import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.desktop.theme.ThemeMode
 import java.io.File
@@ -51,12 +50,6 @@ class AppEnvironment(
     @Volatile var manageChatSync: (() -> Unit)? = null
     @Volatile var pairedPhone: kotlinx.coroutines.flow.StateFlow<Boolean>? = null
 }
-
-/** The interface language: the one chosen in [prefs], else the system's. */
-fun AppEnvironment.language(prefs: UiPrefs): Language = prefs.language ?: look.language
-
-/** The strings of [language]. */
-fun AppEnvironment.strings(prefs: UiPrefs): MikeStrings = MikeStrings.of(language(prefs))
 
 /** The colours to draw: the theme chosen in [prefs], else the system's light or dark, read now. */
 fun AppEnvironment.themeMode(prefs: UiPrefs): ThemeMode = when (prefs.theme) {
