@@ -6,16 +6,26 @@ and complete phone E2E are established.
 ## Choose the channel
 
 Check [published releases](https://github.com/Yoni-Raich/hey-mike/releases)
-and [dev nightly](#dev-nightly) at release time. Compare package, version
+and [dev preview](#manual-dev-preview) at release time. Compare package, version
 code and signer with the intended upgrade device. A local version override
 can differ from the values in the checkout.
 
-## Dev nightly
+## Manual dev preview
 
-The [nightly workflow](../.github/workflows/dev-nightly.yml) checks dev on
-push, on schedule and on manual dispatch. An unchanged release commit can skip
-the build. The nightly uses a test-signed Dev Debug APK and an increasing
-version code. Android requires a matching signer and user confirmation.
+Use GitHub Actions → Publish dev APK → Run workflow on main. The
+[workflow](../.github/workflows/dev-nightly.yml) checks out dev. Check the
+dev head and its CI results before starting. A push or timer cannot publish.
+The existing dev-nightly tag and APK filename keep installed apps working.
+Only this rolling test asset is replaced. An unchanged commit is skipped.
+
+Use version.properties as the local build and minimum code. For example,
+0.19.0-dev.1301 uses 1301. For beta use 0.19.0-beta.N with versionCode N.
+The manual workflow picks the highest of this minimum, the previous preview
+code plus one and the latest stable code plus one. It puts that number in
+the APK code and name. Missing release metadata stops publication.
+Before a stable release, choose a code above both channels and a plain
+version such as 0.19.0. Update the shared file when changing stage or
+preparing a local build that needs to upgrade a published preview.
 
 Keep the existing test key in the repository secrets `DEV_KEYSTORE_BASE64`,
 `DEV_KEYSTORE_PASSWORD`, `DEV_KEY_ALIAS` and `DEV_KEY_PASSWORD`. Never commit
