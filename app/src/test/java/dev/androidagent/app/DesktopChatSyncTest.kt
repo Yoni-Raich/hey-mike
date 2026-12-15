@@ -56,6 +56,10 @@ class DesktopChatSyncTest {
         exchange(null, null, background = true)
     }
 
+    @Test(timeout = 30000) fun upgradedPairReplaysLegacyCursorsOnceThenStops() = runBlocking {
+        exchange(null, null, background = true, upgrade = true)
+    }
+
     @Test(timeout = 30000) fun pairedOverExistingSshThenSwitchesToDirectWithoutLosingProjectsOrChats() = runBlocking {
         val forwards = AtomicInteger()
         val ssh = SshServer.setUpDefaultServer().apply {
@@ -91,14 +95,16 @@ class DesktopChatSyncTest {
         }
     }
 
-    private suspend fun exchange(hub: RemoteHub?, computer: RemoteComputer?, background: Boolean = false) {
+    private suspend fun exchange(hub: RemoteHub?, computer: RemoteComputer?, background: Boolean = false,
+                                 upgrade: Boolean = false) {
         val identity = HeldCertificate.Builder().commonName("test").build()
         val tls = HandshakeCertificates.Builder().heldCertificate(identity).build().sslContext()
         val host = "127.0.0.2"
         val invite = ChatLink.token()
         val sealed = SealedLinkFile(File(tmp.root, "peers"), box)
+        val edits = background
         val outgoing = SharedMessage(UUID.randomUUID().toString(), "Chat", "CODEX", 1,
-            UUID.randomUUID().toString(), "user", "מה נשמע?", 2)
+            UUID.randomUUID().toString(), "user", "מה נשמע?", 2, textRevision = 3)
         val incoming = outgoing.copy(id = UUID.randomUUID().toString(), role = "assistant", text = "All good", time = 3)
         var received: SyncPage? = null
         val store = object : ChatSyncStore {
@@ -108,6 +114,10 @@ class DesktopChatSyncTest {
         val executor = Executors.newSingleThreadExecutor()
         try {
             tls.serverSocketFactory.createServerSocket(ChatLink.port, 2, InetAddress.getByName(host)).use { server ->
+                if (edits) {
+                    val ssl = server as javax.net.ssl.SSLServerSocket
+                    ssl.sslParameters = ssl.sslParameters.apply { applicationProtocols = arrayOf(ChatLink.editsProtocol) }
+                }
                 server.soTimeout = 10000
                 val exchange = executor.submit {
                     val key = server.accept().use { peer ->
@@ -117,13 +127,24 @@ class DesktopChatSyncTest {
                         assertEquals(invite, input.readUTF())
                         input.readUTF().also { DataOutputStream(peer.getOutputStream()).writeUTF("Test PC") }
                     }
+                    if (upgrade) server.accept().use { peer ->
+                        peer.soTimeout = 10000
+                        val input = DataInputStream(peer.getInputStream())
+                        assertEquals(ChatLink.protocol, input.readUTF())
+                        assertEquals("sync", input.readUTF())
+                        assertEquals(key, input.readUTF())
+                        assertEquals(2L, input.readLong())
+                        assertEquals(SyncPage(1, emptyList()), ChatLink.receive(input))
+                        ChatLink.send(DataOutputStream(peer.getOutputStream()), SyncPage(2, emptyList()))
+                    }
                     server.accept().use { peer ->
                         peer.soTimeout = 10000
                         val input = DataInputStream(peer.getInputStream())
                         assertEquals(ChatLink.protocol, input.readUTF()); assertEquals("sync", input.readUTF())
                         assertEquals(key, input.readUTF()); assertEquals(0L, input.readLong())
-                        assertEquals(listOf(outgoing), ChatLink.receive(input).messages)
-                        ChatLink.send(DataOutputStream(peer.getOutputStream()), SyncPage(2, listOf(incoming)))
+                        val expected = if (edits) outgoing else outgoing.copy(textRevision = 0)
+                        assertEquals(listOf(expected), ChatLink.receive(input).messages)
+                        ChatLink.send(DataOutputStream(peer.getOutputStream()), SyncPage(2, listOf(incoming)), edits)
                     }
                     repeat((if (background) 1 else 0) + (if (computer != null) 1 else 0)) {
                         server.accept().use { peer ->
@@ -140,14 +161,19 @@ class DesktopChatSyncTest {
                 }
                 val pin = ChatLink.pin(identity.certificate)
                 DesktopChatSync(sealed, store, hub).pair("mike-sync:1:$host:$pin:$invite", computer, viaSsh = computer != null)
+                if (upgrade) {
+                    val legacy = sealed.read()!!.decodeToString().replaceFirst("{", """{"sent":1,"received":2,""")
+                    sealed.write(legacy.encodeToByteArray())
+                }
                 val restored = DesktopChatSync(sealed, store, hub)
                 try {
                     if (background) {
                         assertFalse(withTimeout(10000) { restored.background() })
                         assertTrue(sealed.read()!!.decodeToString().contains("\"sent\":1,\"received\":2"))
+                        assertTrue(sealed.read()!!.decodeToString().contains("\"edits\":true"))
                     } else restored.foreground(true)
                     withTimeout(10000) { restored.computers.first { it.singleOrNull()?.status == "Connected" } }
-                    assertEquals(listOf(incoming), received?.messages)
+                    assertEquals(listOf(if (edits) incoming else incoming.copy(textRevision = 0)), received?.messages)
                     if (computer != null) {
                         assertTrue(restored.computers.value.single().viaSsh)
                         restored.configure(pin, computer, viaSsh = false)

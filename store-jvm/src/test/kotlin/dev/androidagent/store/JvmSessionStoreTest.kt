@@ -52,6 +52,34 @@ import java.sql.DriverManager
 import java.sql.SQLException
 
 class JvmSessionStoreTest {
+    @Test fun editsSurviveRestartAndStaleReplay() = runBlocking {
+        val source = store()
+        val chat = source.createSession()
+        val id = java.util.UUID.randomUUID().toString()
+        source.append(ChatMessage(id, chat.id, "user", "first", 123))
+        val initial = source.page(0)
+        source.updateMessage(id, "second")
+        val edit = source.page(initial.cursor)
+        assertEquals("second", edit.messages.single().text)
+        source.updateMessage(id, "third")
+        val latest = source.page(edit.cursor)
+        val target = JvmSessionStore(outside).also { opened += it }
+        target.merge(initial)
+        target.merge(latest)
+        target.close()
+        JvmSessionStore(outside).use { resumed ->
+            val received = resumed.page(0)
+            resumed.merge(edit)
+            resumed.merge(initial)
+            resumed.merge(latest)
+            assertEquals("third", resumed.page(0).messages.single().text)
+            assertTrue(resumed.page(received.cursor).messages.isEmpty())
+            resumed.updateMessage(id, "fourth")
+            source.merge(resumed.page(received.cursor))
+            assertEquals("fourth", source.page(latest.cursor).messages.single().text)
+        }
+    }
+
     private lateinit var root: File
     private lateinit var outside: File
     private val opened = mutableListOf<JvmSessionStore>()

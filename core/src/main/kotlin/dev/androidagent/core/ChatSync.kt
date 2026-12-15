@@ -10,10 +10,11 @@ private val managerBrief = Regex("manager-brief:[0-9a-f]{24}")
 @Serializable
 data class SharedMessage(val chat: String, val title: String, val engine: String, val opened: Long,
                          val id: String, val role: String, val text: String, val time: Long,
-                         val titleRevision: Long = 0) {
+                         val titleRevision: Long = 0, val textRevision: Long = 0) {
     fun isLegacyBrief() = role == "assistant" && managerBrief.matches(id)
 
     fun validate() {
+        require(textRevision in 0 until Long.MAX_VALUE)
         require(UUID.fromString(chat).toString() == chat)
         require(isLegacyBrief() || UUID.fromString(id).toString() == id)
         require(role == "user" || role == "assistant")
@@ -39,6 +40,15 @@ interface ChatSyncStore {
             "CREATE TABLE IF NOT EXISTS sync_messages(seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL)",
             "CREATE TABLE IF NOT EXISTS sync_hidden(id TEXT PRIMARY KEY)",
             "CREATE TABLE IF NOT EXISTS sync_titles(chat TEXT PRIMARY KEY, rev INTEGER NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS sync_edits(id TEXT PRIMARY KEY, rev INTEGER NOT NULL)",
+            """CREATE TRIGGER IF NOT EXISTS sync_edited AFTER UPDATE OF text,state ON messages
+                WHEN NEW.role IN ('user','assistant') AND NEW.state='complete'
+                AND OLD.text != NEW.text AND OLD.state='complete' BEGIN
+                INSERT OR IGNORE INTO sync_edits(id,rev) VALUES(NEW.id,0);
+                UPDATE sync_edits SET rev=rev+1 WHERE id=NEW.id;
+                INSERT OR REPLACE INTO sync_messages(id) VALUES(NEW.id);
+            END""",
+            "CREATE TRIGGER IF NOT EXISTS sync_drop_edit AFTER DELETE ON messages BEGIN DELETE FROM sync_edits WHERE id=OLD.id; END",
             """CREATE TRIGGER IF NOT EXISTS sync_rename AFTER UPDATE OF title ON sessions WHEN OLD.title != NEW.title BEGIN
                 INSERT OR IGNORE INTO sync_titles(chat,rev) VALUES(NEW.id,0);
                 UPDATE sync_titles SET rev=rev+1 WHERE chat=NEW.id;
@@ -49,7 +59,16 @@ interface ChatSyncStore {
             "CREATE TRIGGER IF NOT EXISTS sync_removed AFTER DELETE ON sessions BEGIN INSERT OR IGNORE INTO sync_hidden VALUES(OLD.id); END",
         )
         const val backfill = "INSERT OR IGNORE INTO sync_messages(id) SELECT id FROM messages WHERE ${eligible} ORDER BY created,rowid"
-        const val read = "SELECT l.seq,s.id,s.title,s.engine,s.created,m.id,m.role,m.text,m.created,COALESCE(t.rev,0) FROM sync_messages l JOIN messages m ON m.id=l.id JOIN sessions s ON s.id=m.session LEFT JOIN sync_titles t ON t.chat=s.id WHERE l.seq>? AND m.state='complete' ORDER BY l.seq LIMIT 8"
+        const val read = """SELECT l.seq,s.id,s.title,s.engine,s.created,m.id,m.role,m.text,m.created,
+            COALESCE(t.rev,0),COALESCE(e.rev,0) FROM sync_messages l JOIN messages m ON m.id=l.id
+            JOIN sessions s ON s.id=m.session LEFT JOIN sync_titles t ON t.chat=s.id
+            LEFT JOIN sync_edits e ON e.id=m.id WHERE l.seq>? AND m.state='complete' ORDER BY l.seq LIMIT 8"""
+        // Equal positive revisions converge by SQLite binary text order. Never rewrite a legacy row at revision zero.
+        const val edit = """UPDATE messages SET text=? WHERE id=? AND session=? AND role=? AND created=? AND state='complete'
+            AND (? > COALESCE((SELECT rev FROM sync_edits WHERE id=messages.id),0)
+            OR (? = (SELECT rev FROM sync_edits WHERE id=messages.id) AND text < ?))"""
+        const val rememberEdit = "INSERT OR REPLACE INTO sync_edits(id,rev) VALUES(?,?)"
+        const val requeue = "INSERT OR REPLACE INTO sync_messages(id) VALUES(?)"
         const val rename = """UPDATE sessions SET title=?,title_pending=0 WHERE id=? AND
             (? > COALESCE((SELECT rev FROM sync_titles WHERE chat=sessions.id),0) OR
             (? = COALESCE((SELECT rev FROM sync_titles WHERE chat=sessions.id),0) AND title < ?))"""

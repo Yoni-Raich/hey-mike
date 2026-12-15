@@ -31,15 +31,17 @@ class ChatSyncIntegrationTest {
             phone.append(message)
             val sent = phone.page(0)
             var pin: String
-            fun exchange(pin: String, token: String, cursor: Long, upload: SyncPage): SyncPage = ChatLink.connect(host, pin) { input, output ->
-                output.writeUTF("sync"); output.writeUTF(token); output.writeLong(cursor)
-                ChatLink.send(output, upload)
-                ChatLink.receive(input)
-            }
+            fun exchange(pin: String, token: String, cursor: Long, upload: SyncPage, modern: Boolean = true): SyncPage =
+                ChatLink.connect(host, pin, offerEdits = modern) { input, output, edits ->
+                    assertEquals(modern, edits)
+                    output.writeUTF("sync"); output.writeUTF(token); output.writeLong(cursor)
+                    ChatLink.send(output, upload, edits)
+                    ChatLink.receive(input)
+                }
             ChatSyncServer(credentials, box, desktop).use { server ->
                 val invite = server.invite(host).split(':')
                 pin = invite[3]
-                fun pair() = ChatLink.connect(host, pin) { input, output ->
+                fun pair() = ChatLink.connect(host, pin) { input, output, _ ->
                     output.writeUTF("pair"); output.writeUTF(invite[4]); output.writeUTF(key); output.flush()
                     input.readUTF()
                 }
@@ -100,6 +102,16 @@ class ChatSyncIntegrationTest {
                 phone.merge(next)
                 assertEquals(briefs + tail, desktop.messages(old.id).first())
                 assertEquals(briefs + tail, phone.messages(old.id).first())
+                val cursor = phone.page(batch.cursor).cursor
+                phone.updateMessage(tail.id, "corrected")
+                val correction = phone.page(cursor)
+                val echoed = exchange(pin, key, next.cursor, correction)
+                assertEquals(1L, echoed.messages.single().textRevision)
+                assertEquals("corrected", desktop.messages(old.id).first().last().text)
+                val legacy = exchange(pin, key, next.cursor, mixed, modern = false)
+                assertEquals(0L, legacy.messages.single().textRevision)
+                assertEquals("corrected", legacy.messages.single().text)
+                assertTrue(exchange(pin, key, echoed.cursor, correction).messages.isEmpty())
             }
         } }
     }

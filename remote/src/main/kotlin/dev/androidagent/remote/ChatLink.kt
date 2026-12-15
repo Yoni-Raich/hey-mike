@@ -23,14 +23,17 @@ import kotlinx.serialization.json.Json
 object ChatLink {
     const val port = 47652
     const val protocol = "mike-chat-sync/1"
+    const val editsProtocol = "mike-chat-edits/1"
     private const val maxFrame = 32 * 1024 * 1024
     private val random = SecureRandom()
     fun token(): String = encode(ByteArray(32).also(random::nextBytes))
     fun pin(certificate: X509Certificate): String = encode(MessageDigest.getInstance("SHA-256").digest(certificate.publicKey.encoded))
     private fun encode(bytes: ByteArray) = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
     fun validToken(value: String) = value.matches(Regex("[A-Za-z0-9_-]{43}"))
-    fun send(output: DataOutputStream, page: SyncPage) {
-        val bytes = Json.encodeToString(page).toByteArray(Charsets.UTF_8)
+    fun send(output: DataOutputStream, page: SyncPage, edits: Boolean = false) {
+        // Old peers use strict JSON. Default fields are omitted by the encoder.
+        val wire = if (edits) page else page.copy(messages = page.messages.map { it.copy(textRevision = 0) })
+        val bytes = Json.encodeToString(wire).toByteArray(Charsets.UTF_8)
         require(bytes.size <= maxFrame) { "Chat page is too large" }
         output.writeInt(bytes.size)
         output.write(bytes)
@@ -43,7 +46,8 @@ object ChatLink {
         input.readFully(bytes)
         return Json.decodeFromString<SyncPage>(bytes.toString(Charsets.UTF_8)).also { it.validate() }
     }
-    fun <T> connect(host: String, pinned: String, endpointPort: Int = port, action: (DataInputStream, DataOutputStream) -> T): T {
+    fun <T> connect(host: String, pinned: String, endpointPort: Int = port, offerEdits: Boolean = true,
+                    action: (DataInputStream, DataOutputStream, Boolean) -> T): T {
         require(validToken(pinned))
         val trust = object : X509TrustManager {
             override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
@@ -59,10 +63,11 @@ object ChatLink {
             raw.soTimeout = 10000
             (context.socketFactory.createSocket(raw, host, endpointPort, true) as SSLSocket).use { tls ->
                 tls.enabledProtocols = arrayOf("TLSv1.3")
+                if (offerEdits) tls.sslParameters = tls.sslParameters.apply { applicationProtocols = arrayOf(editsProtocol) }
                 tls.startHandshake()
                 val output = DataOutputStream(tls.outputStream)
                 output.writeUTF(protocol)
-                action(DataInputStream(tls.inputStream), output)
+                action(DataInputStream(tls.inputStream), output, tls.applicationProtocol == editsProtocol)
             }
         }
     }

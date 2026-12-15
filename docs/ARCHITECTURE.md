@@ -97,7 +97,17 @@ Keep process control and credentials out of the UI.
    assistant ID may use a manager-brief key with 24 lowercase hex digits.
    Windows stores it and omits it in replies to older phones. Advance the
    cursor even when the entire reply page was filtered.
-4. Foreground sync and Android background jobs share a transfer lock.
+4. Editing completed text advances a per-message revision and puts the same
+   ID back in the outgoing page queue. Keep the original chat, role, time and
+   local attachments. Accept a higher revision. For competing edits at the
+   same positive revision, both stores keep the greater text in SQLite binary
+   order. Revision zero represents unversioned data and cannot replace text.
+5. Both ends signal edit support with TLS ALPN `mike-chat-edits/1`. With a
+   legacy peer, omit the new field and keep the existing sync protocol.
+   When a saved pairing first gains support, replay both histories once to
+   recover versioned edits acknowledged by an older peer. This cannot infer
+   which of two conflicting pre-upgrade copies was edited last.
+6. Foreground sync and Android background jobs share a transfer lock.
    A per-desktop switch controls background work, including catch-up on exit.
    Android controls job timing. Revalidate pairing during transfer.
    Removing a link invalidates its work. Already transferred copies can remain.

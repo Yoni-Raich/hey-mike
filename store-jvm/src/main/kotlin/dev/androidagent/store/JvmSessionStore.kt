@@ -169,7 +169,7 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable, 
             while (r.next()) {
                 cursor = r.getLong(1)
                 add(SharedMessage(r.getString(2), r.getString(3), r.getString(4), r.getLong(5),
-                    r.getString(6), r.getString(7), r.getString(8), r.getLong(9), r.getLong(10)))
+                    r.getString(6), r.getString(7), r.getString(8), r.getLong(9), r.getLong(10), r.getLong(11)))
             }
         } }
         SyncPage(cursor, rows)
@@ -186,7 +186,13 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable, 
                     exec(ChatSyncStore.rememberRevision, m.chat, m.titleRevision)
                     changed += m.chat
                 }
-                if (exec(ChatSyncStore.newMessage, m.id, m.chat, m.role, m.text, m.time) == 0) continue
+                val inserted = exec(ChatSyncStore.newMessage, m.id, m.chat, m.role, m.text, m.time) > 0
+                if (!inserted) {
+                    if (m.textRevision == 0L || exec(ChatSyncStore.edit, m.text, m.id, m.chat, m.role, m.time,
+                            m.textRevision, m.textRevision, m.text) == 0) continue
+                    exec(ChatSyncStore.requeue, m.id)
+                }
+                if (m.textRevision > 0) exec(ChatSyncStore.rememberEdit, m.id, m.textRevision)
                 exec(ChatSyncStore.touch, m.time, m.time - 1, m.time - 1, m.chat)
                 changed += m.chat
             }

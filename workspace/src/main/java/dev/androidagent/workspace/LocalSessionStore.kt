@@ -62,7 +62,7 @@ class LocalSessionStore(context: Context) : SessionStore, ChatSyncStore {
             while (r.moveToNext()) {
                 cursor = r.getLong(0)
                 add(SharedMessage(r.getString(1), r.getString(2), r.getString(3), r.getLong(4),
-                    r.getString(5), r.getString(6), r.getString(7), r.getLong(8), r.getLong(9)))
+                    r.getString(5), r.getString(6), r.getString(7), r.getLong(8), r.getLong(9), r.getLong(10)))
             }
         } }
         SyncPage(cursor, rows)
@@ -82,7 +82,14 @@ class LocalSessionStore(context: Context) : SessionStore, ChatSyncStore {
                     changed += m.chat
                 }
                 db.execSQL(ChatSyncStore.newMessage, arrayOf(m.id, m.chat, m.role, m.text, m.time))
-                if (!db.rawQuery("SELECT changes()", null).use { it.moveToFirst(); it.getInt(0) > 0 }) continue
+                if (!db.rawQuery("SELECT changes()", null).use { it.moveToFirst(); it.getInt(0) > 0 }) {
+                    if (m.textRevision == 0L) continue
+                    db.execSQL(ChatSyncStore.edit, arrayOf<Any>(m.text, m.id, m.chat, m.role, m.time,
+                        m.textRevision, m.textRevision, m.text))
+                    if (!db.rawQuery("SELECT changes()", null).use { it.moveToFirst(); it.getInt(0) > 0 }) continue
+                    db.execSQL(ChatSyncStore.requeue, arrayOf(m.id))
+                }
+                if (m.textRevision > 0) db.execSQL(ChatSyncStore.rememberEdit, arrayOf<Any>(m.id, m.textRevision))
                 db.execSQL(ChatSyncStore.touch, arrayOf(m.time, m.time - 1, m.time - 1, m.chat))
                 changed += m.chat
             }
