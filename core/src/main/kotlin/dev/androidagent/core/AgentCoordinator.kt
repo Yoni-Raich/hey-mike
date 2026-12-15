@@ -145,7 +145,7 @@ class AgentCoordinator(
     private val epoch = AtomicLong()
     private val lifecycleLock = Any()
     private val toolLock = Mutex()
-    private val assistantFlushLock = Mutex()
+    private val response = AssistantResponseBuffer(scope, lifecycleLock, epoch::get, sessions::updateMessage, ::speakOnOverlay)
     private var runJob: Job? = null
     /** The engine of the chat the current run belongs to, for the words the run shows. */
     @Volatile private var runEngine: EngineKind = EngineKind.CODEX
@@ -154,7 +154,6 @@ class AgentCoordinator(
     private var completion: CompletableDeferred<Unit>? = null
     private var thread: String? = null
     private var turn: String? = null
-    private var assistantItemId: String? = null
     private var lastMessageWasFinal = false
     private var runStartedNanos = 0L
     private var firstResponseMs: Long? = null
@@ -172,17 +171,10 @@ class AgentCoordinator(
     private val approvalNanos = java.util.concurrent.atomic.AtomicLong(0)
     private val metricsState = MutableStateFlow<Map<String, RunMetrics>>(emptyMap())
     val metrics = metricsState.asStateFlow()
-    private var assistantId: String? = null
-    private var tracedAssistantId: String? = null
-    private var tracedAssistantText: String? = null
     private val traceFailureReported = AtomicBoolean(false)
-    private val assistantText = StringBuilder()
-    private var assistantOutcome = "complete"
     private val startup = TurnStartBuffer()
     private var voiceMode = false
     private val remoteItems = mutableSetOf<String>()
-    private var textRevision = 0L
-    private var textFlushJob: Job? = null
     /** The agent's words already mirrored onto the overlay, so the same line is not resent. */
     private var overlaySpeech: String? = null
     private var pendingLocalApproval: PendingLocalApproval? = null
@@ -280,19 +272,15 @@ class AgentCoordinator(
             completion = runCompletion
             thread = null
             turn = null
-            assistantId = null
-            assistantItemId = null
+            response.reset()
             lastMessageWasFinal = false
             runStartedNanos = nowNanos()
             firstResponseMs = null
             toolCalls = 0
             toolMs = 0L
             approvalNanos.set(0)
-            assistantText.clear()
-            assistantOutcome = "complete"
             startup.reset()
             remoteItems.clear()
-            textRevision = 0L
             overlaySpeech = null
             runWorkspace = null
             screenSticky = false
@@ -319,9 +307,7 @@ class AgentCoordinator(
             voiceMode = true
             thread = threadId
             turn = null
-            assistantId = null
-            assistantText.clear()
-            assistantOutcome = "complete"
+            response.reset()
             startup.reset()
             overlaySpeech = null
             completion = null
@@ -351,19 +337,15 @@ class AgentCoordinator(
             completion = runCompletion
             thread = threadId
             turn = turnId
-            assistantId = null
-            assistantItemId = null
+            response.reset()
             lastMessageWasFinal = false
             runStartedNanos = nowNanos()
             firstResponseMs = null
             toolCalls = 0
             toolMs = 0L
             approvalNanos.set(0)
-            assistantText.clear()
-            assistantOutcome = "complete"
             startup.reset()
             remoteItems.clear()
-            textRevision = 0L
             overlaySpeech = null
             runWorkspace = sessions.workspace(session.id)
             screenSticky = false
@@ -530,8 +512,7 @@ class AgentCoordinator(
                 synchronized(lifecycleLock) {
                     if (epoch.get() == context.stoppingEpoch) {
                         thread = null
-                        assistantId = null
-                        assistantText.clear()
+                        response.clearSegment()
                         completion = null
                         mutableState.value = RunState(sessionId = context.sessionId, status = "Voice ended", runId = state.value.runId)
                         context.sessionId?.let { id -> mutableOutcomes.value = mutableOutcomes.value + (id to mutableState.value) }
@@ -647,7 +628,7 @@ class AgentCoordinator(
                 sessions.append(message(sessionId, "system", error.message ?: "Run failed"))
                 synchronized(lifecycleLock) {
                     if (isCurrentLocked(token)) {
-                        assistantOutcome = "error"
+                        response.outcome = "error"
                         mutableState.value = state.value.copy(
                             phase = RunPhase.ERROR, status = error.message ?: "Run failed", controlling = false,
                             outcomeUnknown = startup.pending || turn != null, startedAt = null,
@@ -1068,16 +1049,15 @@ class AgentCoordinator(
                 jobs.forEach { it.cancel() }
                 toolJobs.clear()
             }
-            val flush = textFlushJob.also { it?.cancel() }
-            textFlushJob = null
+            val flush = response.cancelFlush()
             val result = StopContext(
                 stoppingEpoch = stoppingEpoch,
                 snapshot = snapshot,
                 threadId = thread,
                 turnId = turn,
                 dispatchPending = startup.pending,
-                assistantId = assistantId,
-                text = assistantText.toString(),
+                assistantId = response.id,
+                text = response.text,
                 controls = controls,
                 toolsInFlight = toolsInFlight,
                 flush = flush,
@@ -1132,9 +1112,7 @@ class AgentCoordinator(
                 context.flush?.let { job -> runCatching { withTimeout(1_000) { job.join() } } }
                 context.assistantId?.let { id ->
                     runCatching {
-                        assistantFlushLock.withLock {
-                            sessions.updateMessage(id, context.text.ifBlank { "Stopped." }, "interrupted")
-                        }
+                        response.save(id, context.text.ifBlank { "Stopped." }, "interrupted")
                     }
                 }
                 runCatching { overlay.setCaptureHidden(false) }
@@ -1169,9 +1147,7 @@ class AgentCoordinator(
                     if (epoch.get() == context.stoppingEpoch) {
                         thread = null
                         turn = null
-                        assistantId = null
-                        assistantText.clear()
-                        assistantOutcome = "complete"
+                        response.reset()
                         completion = null
                         mutableState.value = RunState(
                             sessionId = context.snapshot.sessionId,
@@ -1323,9 +1299,7 @@ class AgentCoordinator(
         pendingStop = null
         thread = null
         turn = null
-        assistantId = null
-        assistantText.clear()
-        assistantOutcome = "complete"
+        response.reset()
         completion = null
         mutableState.value = RunState(
             sessionId = pending.sessionId,
@@ -1743,10 +1717,7 @@ class AgentCoordinator(
                 appendAssistant(event.text, event.itemId)
             }
             is EngineEvent.MessageCompleted -> if (matches(event) && !isVoiceMode()) {
-                if (assistantItemId != event.itemId || assistantText.toString() != event.text) {
-                    if (assistantItemId == event.itemId) {
-                        synchronized(lifecycleLock) { assistantText.clear(); textRevision++ }
-                    }
+                if (synchronized(lifecycleLock) { response.needsCompletion(event.itemId, event.text) }) {
                     appendAssistant(event.text, event.itemId)
                 }
                 lastMessageWasFinal = event.phase == "final_answer"
@@ -2010,7 +1981,7 @@ class AgentCoordinator(
                     "failed" -> {
                         val error = event.error ?: "${runEngine.label} could not finish"
                         synchronized(lifecycleLock) {
-                            assistantOutcome = "error"
+                            response.outcome = "error"
                             mutableState.value = state.value.copy(
                                 phase = RunPhase.ERROR, status = error, startedAt = null,
                                 limit = (event.limitReached ?: UsageLimitText.recognize(error))?.copy(engine = runEngine),
@@ -2019,7 +1990,7 @@ class AgentCoordinator(
                         state.value.sessionId?.let { sessions.append(message(it, "system", error)) }
                     }
                     "interrupted" -> synchronized(lifecycleLock) {
-                        assistantOutcome = "interrupted"
+                        response.outcome = "interrupted"
                         mutableState.value = state.value.copy(status = "Interrupted")
                     }
                     "completed" -> if (event.backgroundTasks.isNotEmpty()) state.value.sessionId?.let { sessionId ->
@@ -2047,7 +2018,7 @@ class AgentCoordinator(
                     }
                 } else {
                     synchronized(lifecycleLock) {
-                        assistantOutcome = "error"
+                        response.outcome = "error"
                         mutableState.value = state.value.copy(
                             phase = RunPhase.ERROR, status = event.message, outcomeUnknown = event.uncertain, startedAt = null,
                             limit = (event.limitReached ?: UsageLimitText.recognize(event.message))?.copy(engine = runEngine),
@@ -2481,23 +2452,20 @@ class AgentCoordinator(
     private suspend fun appendAssistant(text: String, itemId: String?) {
         if (text.isEmpty()) return
         val token = epoch.get()
-        if (itemId != null && assistantItemId != null && itemId != assistantItemId) flushAssistantSegment()
+        if (response.changesItem(itemId)) flushAssistantSegment()
         ensureCurrent(token)
-        if (assistantId == null) {
+        if (response.id == null) {
             val session = state.value.sessionId ?: return
             val id = UUID.randomUUID().toString()
-            synchronized(lifecycleLock) { assistantId = id; assistantItemId = itemId }
-            tracedAssistantId = null
-            tracedAssistantText = null
+            synchronized(lifecycleLock) { response.start(id, itemId) }
             sessions.append(ChatMessage(id, session, "assistant", "", System.currentTimeMillis(), "streaming"))
         }
         synchronized(lifecycleLock) {
             ensureCurrentLocked(token)
             if (firstResponseMs == null) firstResponseMs = (nowNanos() - runStartedNanos) / 1_000_000
-            assistantText.append(text)
-            textRevision++
+            response.append(text)
         }
-        scheduleAssistantFlush()
+        response.scheduleFlush()
     }
 
     /**
@@ -2515,15 +2483,15 @@ class AgentCoordinator(
     }
 
     private suspend fun flushAssistantSegment(clear: Boolean = true) {
-        val flush = synchronized(lifecycleLock) { textFlushJob.also { it?.cancel(); textFlushJob = null } }
+        val flush = synchronized(lifecycleLock) { response.cancelFlush() }
         flush?.join()
-        val id = assistantId
+        val id = response.id
         if (id != null) {
-            val text = assistantText.toString()
-            assistantFlushLock.withLock { sessions.updateMessage(id, text, "complete") }
-            if ((id != tracedAssistantId || text != tracedAssistantText) && text.isNotBlank()) {
+            val text = response.text
+            response.save(id, text, "complete")
+            if ((id != response.tracedId || text != response.tracedText) && text.isNotBlank()) {
                 state.value.sessionId?.let { sessionId ->
-                    trace(sessionId, if (id == tracedAssistantId) "assistant_revision" else "assistant", buildJsonObject {
+                    trace(sessionId, if (id == response.tracedId) "assistant_revision" else "assistant", buildJsonObject {
                         put("messageId", id)
                         put("threadId", thread.orEmpty())
                         put("turnId", turn.orEmpty())
@@ -2531,43 +2499,13 @@ class AgentCoordinator(
                         put("phase", if (lastMessageWasFinal) "final_answer" else "message")
                     })
                 }
-                tracedAssistantId = id
-                tracedAssistantText = text
+                response.tracedId = id
+                response.tracedText = text
             }
             speakOnOverlay(text)
         }
         if (clear) synchronized(lifecycleLock) {
-            assistantId = null; assistantItemId = null; assistantText.clear(); textRevision = 0
-        }
-    }
-
-    private fun scheduleAssistantFlush() {
-        synchronized(lifecycleLock) {
-            val id = assistantId ?: return
-            if (textFlushJob != null) return
-            val token = epoch.get()
-            val job = scope.launch(start = CoroutineStart.LAZY) {
-                while (isActive) {
-                    delay(75)
-                    val snapshot = synchronized(lifecycleLock) {
-                        if (epoch.get() != token || assistantId != id) null
-                        else AssistantTextSnapshot(textRevision, assistantText.toString())
-                    } ?: return@launch
-                    runCatching {
-                        assistantFlushLock.withLock { sessions.updateMessage(id, snapshot.text, "streaming") }
-                    }
-                    speakOnOverlay(snapshot.text)
-                    val settled = synchronized(lifecycleLock) {
-                        epoch.get() == token && assistantId == id && textRevision == snapshot.revision
-                    }
-                    if (settled) return@launch
-                }
-            }
-            textFlushJob = job
-            job.invokeOnCompletion {
-                synchronized(lifecycleLock) { if (textFlushJob === job) textFlushJob = null }
-            }
-            job.start()
+            response.clearSegment()
         }
     }
 
@@ -2579,11 +2517,10 @@ class AgentCoordinator(
                 // A call still open when the turn ends would hold the tool lock
                 // (and a chat panel) into the next turn, so later calls never run.
                 inFlightCalls.values.forEach { it.close(CALL_TURN_ENDED) }
-                val flush = textFlushJob.also { it?.cancel() }
-                textFlushJob = null
+                val flush = response.cancelFlush()
                 startup.reset()
                 voiceMode = false
-                AssistantFinal(assistantId, assistantText.toString(), assistantOutcome, flush, deviceHeld.also { deviceHeld = false })
+                AssistantFinal(response.id, response.text, response.outcome, flush, deviceHeld.also { deviceHeld = false })
             }
         } ?: return
         final.flush?.let { job -> runCatching { withTimeout(1_000) { job.join() } } }
@@ -2592,16 +2529,16 @@ class AgentCoordinator(
         runCatching { overlay.setCaptureHidden(false) }
         final.id?.let { id ->
             runCatching {
-                assistantFlushLock.withLock { sessions.updateMessage(id, final.text, final.outcome) }
+                response.save(id, final.text, final.outcome)
             }
-            if ((id != tracedAssistantId || final.text != tracedAssistantText) && final.text.isNotBlank()) {
-                trace(sessionId, if (id == tracedAssistantId) "assistant_revision" else "assistant", buildJsonObject {
+            if ((id != response.tracedId || final.text != response.tracedText) && final.text.isNotBlank()) {
+                trace(sessionId, if (id == response.tracedId) "assistant_revision" else "assistant", buildJsonObject {
                     put("messageId", id)
                     put("text", final.text)
                     put("phase", if (final.outcome == "complete" && lastMessageWasFinal) "final_answer" else final.outcome)
                 })
-                tracedAssistantId = id
-                tracedAssistantText = final.text
+                response.tracedId = id
+                response.tracedText = final.text
             }
         }
         if (final.text.isBlank()) {
@@ -2633,9 +2570,7 @@ class AgentCoordinator(
                 mutableOutcomes.value = mutableOutcomes.value + (sessionId to mutableState.value)
                 thread = null
                 turn = null
-                assistantId = null
-                assistantText.clear()
-                assistantOutcome = "complete"
+                response.reset()
                 startup.reset()
                 completion = null
             }
@@ -2795,7 +2730,6 @@ class AgentCoordinator(
         /** What the taps did, for Mike. Guarded by the coordinator's lifecycle lock. */
         val log = mutableListOf<PanelActionLog>()
     }
-    private data class AssistantTextSnapshot(val revision: Long, val text: String)
     private data class AssistantFinal(val id: String?, val text: String, val outcome: String, val flush: Job?, val device: Boolean)
     private data class StopContext(
         val stoppingEpoch: Long,
