@@ -153,13 +153,12 @@ internal fun ConnectedDeviceCard(
 
 internal fun formatGrants(grants: Set<NodeGrant>): String = NodeGrantText.join(grants)
 
-/** What this phone can share with its computer, in the order of the setup dialog. */
+/**
+ * What this phone can share with its computer today. Only status is served by the phone's link so far; live
+ * chats, runs, approvals and screen control join in the change that connects them, never ticked in advance.
+ */
 internal val phoneShareChoices: List<NodeGrant> = listOf(
-    NodeGrant.VIEW_CHATS,
-    NodeGrant.START_RUNS,
-    NodeGrant.ANSWER_APPROVALS,
     NodeGrant.READ_DEVICE_STATUS,
-    NodeGrant.SCREEN_CONTROL,
 )
 
 /**
@@ -182,7 +181,8 @@ internal fun PhoneShareDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    "Choose what $peerName may use on this phone. $peerName then decides what this phone may use there.",
+                    "Choose what $peerName may use on this phone. $peerName then decides what this phone may use there. " +
+                        "More options appear here as Mike adds them.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 for (grant in phoneShareChoices) {

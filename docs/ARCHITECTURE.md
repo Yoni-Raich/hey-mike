@@ -167,15 +167,18 @@ no peer call. The shared contracts are in `:core` (`ConnectedNodes`,
    Unpairing on either side also drops the chat-sync pairing on that side.
 4. **Ordering.** Requests, Stop and approvals are handled concurrently.
    File and preview frames go through one bounded ordered lane per link,
-   so chunks are never committed out of order and the reader slows down
-   when a handler falls behind.
+   so chunks are never committed out of order. When that lane is full the
+   reader waits, which can delay later frames, Stop included, behind a
+   stalled preview. Untested, and acceptable only while previews stay
+   small; revisit when preview is wired.
 5. **Files and preview.** Transfers are capped, checked with SHA-256 and
    committed only inside an allowed scope. They need explicit consent to
    overwrite. Preview tunnels connect only to `127.0.0.1` on the host for
    a port bound to an approved run. The viewer listens only on loopback.
    Both answer only the link that opened them and have per-peer limits.
 6. **Status (December 2026).** Setup, the link, status and Settings are
-   wired into both apps. Remote chats, tools, files and preview are built
+   wired into both apps. The setup dialogs offer only access the link
+   serves now; each new grant joins in the change that wires it. Remote chats, tools, files and preview are built
    and tested at the protocol level, but no screen or engine uses them yet.
    See `PROGRESS.md`.
 

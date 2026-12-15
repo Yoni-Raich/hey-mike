@@ -28,6 +28,13 @@
   Windows wiring end to end, cross-peer frames, limits and zero peer calls
   without setup. `FirstDemoPcChatTest` counted engine starts before the
   start happened; it now waits for it.
+- Review follow-up: the phone no longer limits itself to one computer
+  and checks its own limits before a computer asks its person. Both
+  dialogs offer only access the link serves today (Windows: live chats,
+  runs, approvals, status; Android: status). 354 desktop-app tests and
+  lint passed; `:desktop-app:createDistributable` with Temurin 21 and
+  the packaged `Mike.exe --self-check` passed 8 checks, exit 0.
+  `ProductStartTest` covers the product start path with the new link.
 - Not done: no screen shows remote chats, and no engine uses remote tools,
   files or preview yet. Nothing ran on a real phone or an installed
   desktop, and nothing was installed. The Windows dialogs were not opened

@@ -188,4 +188,40 @@ class NodeEnrollmentTest {
             assertTrue(second.grants.peers().isEmpty())
         }
     }
+
+    @Test(timeout = 30_000)
+    fun onePhoneSetsUpLiveControlWithTwoComputers() {
+        Pc { EnrollmentDecision(setOf(NodeGrant.READ_DEVICE_STATUS)) }.use { home ->
+            Pc { EnrollmentDecision(setOf(NodeGrant.VIEW_CHATS)) }.use { office ->
+                val phone = Phone()
+                assertTrue(phone.enroll(home, emptySet()).accepted)
+                assertTrue(phone.enroll(office, emptySet()).accepted)
+                assertEquals(setOf(home.id, office.id), phone.grants.peers().map { it.peerDeviceId }.toSet())
+                assertEquals(setOf(NodeGrant.VIEW_CHATS), phone.grants.peer(office.id)?.peerGrants)
+            }
+        }
+    }
+
+    @Test(timeout = 30_000)
+    fun aLocalLimitRefusesBeforeTheComputerIsAsked() {
+        Pc { EnrollmentDecision(setOf(NodeGrant.READ_DEVICE_STATUS)) }.use { first ->
+            Pc { EnrollmentDecision(setOf(NodeGrant.READ_DEVICE_STATUS)) }.use { second ->
+                val id = UUID.randomUUID().toString()
+                val limited = PeerGrantStore(SealedLinkFile(File(tmp.root, "limited-$id.bin"), plainBox), id, maxPeers = 1)
+                fun enroll(pc: Pc) = NodeEnrollmentClient.enroll(
+                    open = { ChatLink.openPinned("127.0.0.1", pc.pin, pc.sync.boundPort) },
+                    localIdentity = PeerIdentity(id, "Mobile", PeerDeviceKind.PHONE, "0.17.0"),
+                    syncKey = pc.syncKey,
+                    tlsPin = pc.pin,
+                    sharedGrants = emptySet(),
+                    grantStore = limited,
+                )
+                assertTrue(enroll(first).accepted)
+                val refused = enroll(second)
+                assertFalse(refused.accepted)
+                assertTrue("the second computer never asked its person", second.prompts.isEmpty())
+                assertTrue(second.grants.peers().isEmpty())
+            }
+        }
+    }
 }

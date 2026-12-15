@@ -176,15 +176,16 @@ class DesktopDeviceLink(
     }
 
     companion object {
-        /** Access the person can give the phone on this computer, in the order of the request dialog. */
+        /**
+         * Access the person can give the phone on this computer, in the order of the request dialog. Only what
+         * this computer's link actually serves today: files, commands and preview join the list in the change
+         * that attaches their endpoints, so nobody grants something that later starts working unasked.
+         */
         val offered: List<NodeGrant> = listOf(
             NodeGrant.VIEW_CHATS,
             NodeGrant.START_RUNS,
             NodeGrant.ANSWER_APPROVALS,
             NodeGrant.READ_DEVICE_STATUS,
-            NodeGrant.FILE_TRANSFER,
-            NodeGrant.RUN_COMMANDS,
-            NodeGrant.PORT_FORWARDING,
         )
     }
 }

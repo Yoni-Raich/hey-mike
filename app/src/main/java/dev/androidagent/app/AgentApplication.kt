@@ -596,8 +596,8 @@ class AgentGraph(private val app: Application) {
      */
     internal val nodeGrants = dev.androidagent.remote.PeerGrantStore(
         dev.androidagent.remote.SealedLinkFile(File(app.noBackupFilesDir, "node-grants.bin"), KeystoreSecretBox("mike_node_grants")),
+        // One phone may pair with several computers; each computer limits itself to one phone.
         DeviceIdentity.of(app),
-        maxPeers = 1,
     )
     internal val nodeLink = PhoneNodeLink(
         grants = nodeGrants,

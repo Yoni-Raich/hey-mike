@@ -135,6 +135,12 @@ object NodeEnrollmentClient {
         grantStore: PeerGrantStore,
     ): EnrollmentOutcome {
         require(ChatLink.validToken(syncKey)) { "Pair for chat sync first" }
+        // Check every local limit before the computer asks its person, so a refusal here never leaves the
+        // computer holding credentials this device did not keep.
+        val known = grantStore.peers()
+        if (known.none { it.tlsPin == tlsPin } && known.size >= grantStore.maxPeers) {
+            return EnrollmentOutcome(false, null, "Unpair the other computer on this device first.")
+        }
         val inbound = generateSequence { ChatLink.token() }.first { it != syncKey }
         val reply = open().use { socket ->
             socket.soTimeout = NodeEnrollmentServer.CONFIRM_WINDOW_MS + 15_000
