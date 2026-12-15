@@ -48,6 +48,9 @@ interface DockStrings {
     /** The label before the engine's reason. */
     val reason: String
 
+    /** The label before the target device name on a cross-device tool approval. */
+    val targetDevice: String
+
     /** Under the buttons when typed text answers the card (DESIGN §5.1). */
     val typeAnswerHint: String
     val showAll: String
@@ -138,6 +141,7 @@ object DockStringsEn : DockStrings {
     override val approvalOther = "Mike asks for your approval"
     override val inFolder = "In"
     override val reason = "Reason:"
+    override val targetDevice = "Target:"
     override val typeAnswerHint = "Or type your answer below · Esc back to typing"
     override val showAll = "Show all"
     override val showLess = "Show less"

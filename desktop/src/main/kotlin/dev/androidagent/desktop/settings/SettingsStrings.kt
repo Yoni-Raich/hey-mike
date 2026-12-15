@@ -196,6 +196,20 @@ interface SettingsStrings {
     val kindComputer: String
     val kindServer: String
     val kindUnknown: String
+    val openMikeOnPhone: String
+    val whatThisDeviceShares: String
+    fun whatICanUseOn(name: String): String
+    val liveControl: String
+    val liveControlNote: String
+    fun routeLabel(route: String): String
+    val allowedProjectsLabel: String
+    val activeRemoteWorkLabel: String
+    val reconnect: String
+    val changeAccess: String
+    val unpair: String
+    val stopRemoteWork: String
+    val historySyncOnly: String
+    val noneGranted: String
 
     // Privacy.
     val agreement: String
@@ -407,6 +421,20 @@ object SettingsStringsEn : SettingsStrings {
     override val kindComputer = "Computer"
     override val kindServer = "Server"
     override val kindUnknown = "Device"
+    override val openMikeOnPhone = "Open Mike on your phone"
+    override val whatThisDeviceShares = "What this device shares"
+    override fun whatICanUseOn(name: String) = "What I can use on $name"
+    override val liveControl = "Live control"
+    override val liveControlNote = "Turn off to close live channels while keeping local chats, history sync and SSH."
+    override fun routeLabel(route: String) = "Route: $route"
+    override val allowedProjectsLabel = "Allowed projects"
+    override val activeRemoteWorkLabel = "Active remote work"
+    override val reconnect = "Reconnect"
+    override val changeAccess = "Change access"
+    override val unpair = "Unpair"
+    override val stopRemoteWork = "Stop remote work"
+    override val historySyncOnly = "History sync only"
+    override val noneGranted = "None granted"
 
     override val agreement = "What you agreed to"
     override val consentStatements = listOf(

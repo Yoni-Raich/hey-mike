@@ -377,6 +377,21 @@ fun Composer(node: NodeState, chat: ChatState, pane: PaneModel, paneIndex: Int, 
                 }
             }
             Box(Modifier.padding(top = MikeDimens.space8, start = MikeDimens.space4, end = MikeDimens.space4)) { chips() }
+            if (node.nodes.isNotEmpty()) {
+                val homeId = chat.summary?.homeNodeId
+                val hostName = node.nodes.firstOrNull { it.id == homeId }?.name
+                    ?: node.settings.nodeName.ifBlank { strings.composer.thisComputer }
+                Text(
+                    strings.composer.hostLabel(hostName),
+                    style = MikeType.caption,
+                    color = colors.text3,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .padding(top = MikeDimens.space4, start = MikeDimens.space4, end = MikeDimens.space4)
+                        .testTag(ComposerTags.host(paneIndex)),
+                )
+            }
         }
     }
 }

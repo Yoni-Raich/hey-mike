@@ -202,6 +202,8 @@ data class ApprovalCard(
     val choices: Set<ApprovalChoice> = setOf(ApprovalChoice.ALLOW, ApprovalChoice.DENY),
     /** Epoch milliseconds. */
     val waitingSince: Long? = null,
+    /** Target device display name for cross-device tool approvals (e.g. "Mobile" or "Pc"). */
+    val targetDeviceName: String? = null,
 )
 
 /** A question the agent asks the user. With [options] the user may still type something else. */

@@ -16,6 +16,8 @@ import dev.androidagent.core.PeerIdentity
 import dev.androidagent.core.PeerRouteKind
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -70,6 +72,16 @@ class NodeMuxSession(
     private val closedLatch = CountDownLatch(1)
     private val pendingRequests = ConcurrentHashMap<String, CompletableDeferred<NodeWireMessage>>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * File and preview streams depend on frame order (chunks before their commit, bytes in sequence). Those
+     * frames go through one ordered lane; everything else is still handled concurrently so Stop and approvals
+     * never wait behind a transfer. The bounded lane holds the reader back when a handler falls behind.
+     */
+    private val orderedLane = Channel<NodeWireEnvelope>(ORDERED_LANE_CAPACITY)
+    private val orderedWorker = scope.launch {
+        for (envelope in orderedLane) dispatch(envelope)
+    }
 
     private val mutablePeerGrants = MutableStateFlow(initialPeerGrants)
     val peerGrants: StateFlow<Set<NodeGrant>> = mutablePeerGrants.asStateFlow()
@@ -190,6 +202,7 @@ class NodeMuxSession(
             }
         }
         runCatching { closeUnderlying.close() }
+        orderedLane.close()
         scope.cancel()
         closedLatch.countDown()
         runCatching { onClosed(this, reason) }
@@ -263,23 +276,29 @@ class NodeMuxSession(
                 return
             }
         }
-        scope.launch {
-            runCatching { onMessage(this@NodeMuxSession, envelope) }
-                .onFailure { err ->
-                    if (envelope.correlationId.isNotEmpty()) {
-                        runCatching {
-                            reply(
-                                envelope,
-                                NodeWireMessage.ErrorFrame(
-                                    code = "HANDLER_ERROR",
-                                    message = err.message ?: "Request failed",
-                                ),
-                                NodeFramePriority.CONTROL,
-                            )
-                        }
+        if (isOrdered(message)) {
+            orderedLane.trySendBlocking(envelope)
+            return
+        }
+        scope.launch { dispatch(envelope) }
+    }
+
+    private suspend fun dispatch(envelope: NodeWireEnvelope) {
+        runCatching { onMessage(this@NodeMuxSession, envelope) }
+            .onFailure { err ->
+                if (envelope.correlationId.isNotEmpty()) {
+                    runCatching {
+                        reply(
+                            envelope,
+                            NodeWireMessage.ErrorFrame(
+                                code = "HANDLER_ERROR",
+                                message = err.message ?: "Request failed",
+                            ),
+                            NodeFramePriority.CONTROL,
+                        )
                     }
                 }
-        }
+            }
     }
 
     private fun sendErrorBestEffort(code: String, message: String) {
@@ -293,6 +312,21 @@ class NodeMuxSession(
             output.writeInt(encoded.size)
             output.write(encoded)
             output.flush()
+        }
+    }
+
+    private companion object {
+        const val ORDERED_LANE_CAPACITY = 256
+
+        fun isOrdered(message: NodeWireMessage): Boolean = when (message) {
+            is NodeWireMessage.FileTransferInit,
+            is NodeWireMessage.FileChunk,
+            is NodeWireMessage.FileTransferDone,
+            is NodeWireMessage.PreviewOpen,
+            is NodeWireMessage.PreviewData,
+            is NodeWireMessage.PreviewClose,
+            -> true
+            else -> false
         }
     }
 }

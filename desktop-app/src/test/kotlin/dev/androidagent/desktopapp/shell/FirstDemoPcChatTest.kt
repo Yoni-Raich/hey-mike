@@ -275,6 +275,9 @@ class FirstDemoPcChatTest {
                     state.summary?.status == ChatStatus.WORKING || state.summary?.status == ChatStatus.STARTING
                 }
             }
+            // STARTING can show before the engine call itself; wait for the start, then make sure it was the only one.
+            withTimeout(5_000) { while (pcEngine.starts.get() == 0) kotlinx.coroutines.delay(10) }
+            kotlinx.coroutines.delay(200)
             assertEquals(1, pcEngine.starts.get())
 
             // 4. Finish the turn on the PC while the phone is offline.

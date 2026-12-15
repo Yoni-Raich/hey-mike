@@ -314,7 +314,20 @@ data class RecentFolder(
 )
 
 /** Another node paired with this one. */
-@Serializable data class PairedNode(val id: String, val name: String, val kind: NodeKind, val reachable: Boolean)
+@Serializable
+data class PairedNode(
+    val id: String,
+    val name: String,
+    val kind: NodeKind,
+    val reachable: Boolean,
+    val route: String = "",
+    val statusNote: String = "",
+    val liveEnabled: Boolean = false,
+    val sharedByThisDevice: List<String> = emptyList(),
+    val usableOnPeer: List<String> = emptyList(),
+    val allowedProjects: List<String> = emptyList(),
+    val activeRemoteWork: List<String> = emptyList(),
+)
 
 /** Where an app update stands. */
 @Serializable(with = UpdatePhaseSerializer::class)

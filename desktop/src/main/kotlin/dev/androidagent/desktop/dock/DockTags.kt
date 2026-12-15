@@ -41,6 +41,7 @@ object DockTags {
     const val approvalFolder = "dock:approvalFolder"
     fun approvalFile(index: Int): String = "dock:approvalFile:$index"
     const val approvalReason = "dock:approvalReason"
+    const val approvalTarget = "dock:approvalTarget"
 
     /** Allow on an approval card. */
     const val approvalAllow = "approval:allow"

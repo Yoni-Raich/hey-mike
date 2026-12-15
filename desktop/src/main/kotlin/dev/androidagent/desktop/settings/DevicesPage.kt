@@ -25,6 +25,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -36,7 +38,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import dev.androidagent.desktop.app.AppActions
@@ -44,6 +45,7 @@ import dev.androidagent.desktop.components.Label
 import dev.androidagent.desktop.components.MikeTextField
 import dev.androidagent.desktop.components.PrimaryButton
 import dev.androidagent.desktop.components.QuietButton
+import dev.androidagent.desktop.components.SecondaryButton
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeDimens
@@ -56,8 +58,10 @@ import dev.androidagent.node.RenameNode
 
 /**
  * Devices (DESIGN §4.6, mockup 12-C): this computer's name, which other devices will see
- * (`RenameNode`), and its node id, left to right, with Copy; the paired nodes, each reachable or
- * not, or `No other devices yet`.
+ * (`RenameNode`), its stable node id with Copy, and paired nodes with route, honest reachability
+ * ("Open Mike on your phone" when offline), directional grants ("What this device shares" vs
+ * "What I can use on <peer>"), local live switch, active remote work with local Stop, Reconnect,
+ * and Unpair.
  */
 @Composable
 internal fun DevicesPage(ctx: SettingsContext) {
@@ -103,16 +107,17 @@ internal fun DevicesPage(ctx: SettingsContext) {
     PageSection(s.otherDevices)
     ctx.env.manageChatSync?.let { manage -> PrimaryButton("Phone chat sync", manage, Modifier) }
     val pairedPhone = ctx.env.pairedPhone?.collectAsState()?.value == true
-    if (pairedPhone) Text("Paired phone", style = MikeType.body, color = colors.text)
+    if (pairedPhone && ctx.node.nodes.isEmpty()) Text("Paired phone", style = MikeType.body, color = colors.text)
     if (ctx.node.nodes.isEmpty() && !pairedPhone) {
         Text(s.noDevices, style = MikeType.body, color = colors.text, modifier = Modifier.testTag(SettingsTags.noDevices))
         Text(s.pairedNote, style = MikeType.note, color = colors.text3, modifier = Modifier.padding(top = MikeDimens.space4))
     }
-    for (paired in ctx.node.nodes) PairedRow(paired)
+    for (paired in ctx.node.nodes) PairedDeviceCard(paired, ctx)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PairedRow(paired: PairedNode) {
+private fun PairedDeviceCard(paired: PairedNode, ctx: SettingsContext) {
     val colors = LocalMikeColors.current
     val s = LocalStrings.current.settings
     val kind = when (paired.kind) {
@@ -122,24 +127,140 @@ private fun PairedRow(paired: PairedNode) {
         NodeKind.UNKNOWN -> s.kindUnknown
     }
     val icon = if (paired.kind == NodeKind.PHONE) MikeIcons.phone else MikeIcons.computer
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .testTag(SettingsTags.pairedNode(paired.id))
-            .semantics(mergeDescendants = true) {}
-            .padding(vertical = MikeDimens.settingRowPadding),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(MikeDimens.space12),
-    ) {
-        Icon(icon, contentDescription = null, tint = colors.text2, modifier = Modifier.size(MikeDimens.iconButton))
-        Column(Modifier.weight(1f)) {
-            Label(paired.name, MikeType.body, colors.text)
-            Label(kind, MikeType.caption, colors.text3)
+    val statusText = when {
+        paired.statusNote.isNotBlank() -> paired.statusNote
+        paired.reachable -> s.reachable
+        paired.kind == NodeKind.PHONE -> s.openMikeOnPhone
+        else -> s.notReachable
+    }
+
+    SettingCard(Modifier.testTag(SettingsTags.pairedNode(paired.id))) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(MikeDimens.space12),
+        ) {
+            Icon(icon, contentDescription = null, tint = colors.text2, modifier = Modifier.size(MikeDimens.iconButton))
+            Column(Modifier.weight(1f)) {
+                Label(paired.name, MikeType.listTitle, colors.text)
+                Label(kind, MikeType.caption, colors.text3)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MikeDimens.space4)) {
+                val tint = if (paired.reachable) colors.done else colors.textFaint
+                Box(Modifier.size(MikeDimens.space8).background(tint, MikeDimens.radiusFull))
+                Label(
+                    statusText,
+                    MikeType.caption,
+                    if (paired.reachable) colors.text2 else colors.text3,
+                    Modifier.testTag(SettingsTags.pairedStatusNote(paired.id)),
+                )
+            }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MikeDimens.space4)) {
-            val tint = if (paired.reachable) colors.done else colors.textFaint
-            Box(Modifier.size(MikeDimens.space8).background(tint, MikeDimens.radiusFull))
-            Label(if (paired.reachable) s.reachable else s.notReachable, MikeType.caption, if (paired.reachable) colors.text2 else colors.text3)
+
+        if (paired.route.isNotBlank()) {
+            Label(
+                s.routeLabel(paired.route),
+                MikeType.caption,
+                colors.text3,
+                Modifier.testTag(SettingsTags.pairedRoute(paired.id)),
+            )
+        }
+
+        val toggleLive = ctx.env.toggleLiveLink
+        if (toggleLive != null) {
+            ToggleLine(
+                title = s.liveControl,
+                note = s.liveControlNote,
+                tag = SettingsTags.pairedLiveSwitch(paired.id),
+                checked = paired.liveEnabled,
+                onChange = { enabled -> toggleLive(paired.id, enabled) },
+            )
+        }
+
+        val sharesText = if (paired.sharedByThisDevice.isEmpty()) {
+            s.historySyncOnly
+        } else {
+            paired.sharedByThisDevice.joinToString(", ")
+        }
+        Column(
+            Modifier.fillMaxWidth().testTag(SettingsTags.pairedShares(paired.id)),
+            verticalArrangement = Arrangement.spacedBy(MikeDimens.space4),
+        ) {
+            Text(s.whatThisDeviceShares, style = MikeType.caption, color = colors.text3)
+            Label(sharesText, MikeType.body, colors.text2)
+        }
+
+        val usableText = if (paired.usableOnPeer.isEmpty()) {
+            s.noneGranted
+        } else {
+            paired.usableOnPeer.joinToString(", ")
+        }
+        Column(
+            Modifier.fillMaxWidth().testTag(SettingsTags.pairedUsable(paired.id)),
+            verticalArrangement = Arrangement.spacedBy(MikeDimens.space4),
+        ) {
+            Text(s.whatICanUseOn(paired.name), style = MikeType.caption, color = colors.text3)
+            Label(usableText, MikeType.body, colors.text2)
+        }
+
+        if (paired.allowedProjects.isNotEmpty()) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(MikeDimens.space4)) {
+                Text(s.allowedProjectsLabel, style = MikeType.caption, color = colors.text3)
+                for (project in paired.allowedProjects) {
+                    Label(project, MikeType.codeSm, colors.text2)
+                }
+            }
+        }
+
+        if (paired.activeRemoteWork.isNotEmpty()) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(MikeDimens.space4)) {
+                Text(s.activeRemoteWorkLabel, style = MikeType.caption, color = colors.needs)
+                for (work in paired.activeRemoteWork) {
+                    Label(work, MikeType.body, colors.text)
+                }
+            }
+        }
+
+        val reconnect = ctx.env.reconnectPeer
+        val changeAccess = ctx.env.changeAccess
+        val unpair = ctx.env.unpairPeer
+        val stopWork = ctx.env.stopRemoteWork
+        if (reconnect != null || changeAccess != null || unpair != null || (paired.activeRemoteWork.isNotEmpty() && stopWork != null)) {
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8),
+                verticalArrangement = Arrangement.spacedBy(MikeDimens.space8),
+            ) {
+                if (paired.activeRemoteWork.isNotEmpty() && stopWork != null) {
+                    SecondaryButton(
+                        s.stopRemoteWork,
+                        { stopWork(paired.id) },
+                        Modifier.testTag(SettingsTags.pairedStopWork(paired.id)),
+                    )
+                }
+                if (changeAccess != null) {
+                    SecondaryButton(
+                        s.changeAccess,
+                        { changeAccess(paired.id) },
+                        Modifier.testTag(SettingsTags.pairedChangeAccess(paired.id)),
+                    )
+                }
+                if (reconnect != null) {
+                    SecondaryButton(
+                        s.reconnect,
+                        { reconnect(paired.id) },
+                        Modifier.testTag(SettingsTags.pairedReconnect(paired.id)),
+                    )
+                }
+                if (unpair != null) {
+                    QuietButton(
+                        s.unpair,
+                        { unpair(paired.id) },
+                        Modifier.testTag(SettingsTags.pairedUnpair(paired.id)),
+                        small = true,
+                    )
+                }
+            }
         }
     }
 }

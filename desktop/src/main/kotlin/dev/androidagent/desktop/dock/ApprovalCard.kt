@@ -117,6 +117,9 @@ internal fun ApprovalCardView(card: ApprovalCard, dock: DockScope) {
                 card.command?.let { CommandBlock(it, folded = !dock.pane.showAllCard) { cut -> overflow = cut } }
                 if (card.files.isNotEmpty()) FileList(card.files, folded = !dock.pane.showAllCard)
                 card.workingFolder?.let { LabelledLine(words.inFolder, DockText.exact(it, colors.needs, colors.needsBg), DockTags.approvalFolder, mono = true) }
+                card.targetDeviceName?.takeIf { it.isNotBlank() }?.let { target ->
+                    LabelledLine(words.targetDevice, AnnotatedString(DockText.plain(target)), DockTags.approvalTarget, mono = false)
+                }
                 card.reason?.takeIf { it.isNotBlank() }?.let { reason ->
                     LabelledLine(words.reason, AnnotatedString(DockText.plain(reason)), DockTags.approvalReason, mono = false)
                 }

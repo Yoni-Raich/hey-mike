@@ -1303,6 +1303,17 @@ internal fun ApprovalCard(
                 color = MaterialTheme.colorScheme.onTertiaryContainer,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
             )
+            val targetDevice = remember(approval) {
+                (approval.details["targetDevice"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
+            }
+            if (targetDevice != null) {
+                Text(
+                    "Target: $targetDevice",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                )
+            }
             var showAll by rememberSaveable(approval.requestId) { mutableStateOf(false) }
             summary.lines.forEach { (label, value) ->
                 val long = value.length > APPROVAL_DETAIL_LIMIT

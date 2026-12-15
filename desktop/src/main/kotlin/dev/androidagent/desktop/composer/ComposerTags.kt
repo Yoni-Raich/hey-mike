@@ -68,4 +68,7 @@ object ComposerTags {
 
     /** The drop zone shown while files are dragged over the composer. */
     fun dropZone(paneIndex: Int): String = "composer:dropZone:$paneIndex"
+
+    /** The host label shown near the composer when the device has paired nodes. */
+    fun host(paneIndex: Int): String = "composer:host:$paneIndex"
 }
