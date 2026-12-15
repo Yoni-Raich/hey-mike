@@ -177,9 +177,7 @@ class AgentCoordinator(
     private val remoteItems = mutableSetOf<String>()
     /** The agent's words already mirrored onto the overlay, so the same line is not resent. */
     private var overlaySpeech: String? = null
-    private var pendingLocalApproval: PendingLocalApproval? = null
-    /** One accepted engine answer, claimed before asynchronous transport work starts. */
-    private var answeringApproval: ApprovalRequest? = null
+    private val approvals = RunApprovals(mutableState, sendGrants, fullAccess)
     /** The `ask_user` call waiting for the user. Changed only under [lifecycleLock]. */
     private var pendingQuestion: PendingQuestion? = null
     private var pendingPanel: PendingPanel? = null
@@ -461,7 +459,7 @@ class AgentCoordinator(
         val context = synchronized(lifecycleLock) {
             if (!voiceMode) return
             val stoppingEpoch = epoch.incrementAndGet()
-            cancelLocalApprovalLocked()
+            approvals.cancel()
             voiceMode = false
             val controls = controlJobs.toList().also { jobs ->
                 jobs.forEach { it.cancel() }
@@ -552,7 +550,7 @@ class AgentCoordinator(
             // The chat's level for this turn, read once: given to the engine when the
             // thread opens and written here, so it can be found afterwards. A level
             // that cannot be read is ASK, never FULL.
-            val full = runCatching { fullAccess(sessionId) }.getOrDefault(false)
+            val full = approvals.hasFullAccess(sessionId)
             trace(sessionId, if (agentContext) "child_update" else "user", buildJsonObject {
                 put("text", prompt)
                 displayPrompt?.let { put("displayText", it) }
@@ -1040,7 +1038,7 @@ class AgentCoordinator(
             val snapshot = state.value
             if (!snapshot.active || snapshot.phase == RunPhase.STOPPING || completion?.isCompleted == true) return
             val stoppingEpoch = epoch.incrementAndGet()
-            cancelLocalApprovalLocked()
+            approvals.cancel()
             val controls = controlJobs.toList().also { jobs ->
                 jobs.forEach { it.cancel() }
                 controlJobs.clear()
@@ -1327,42 +1325,9 @@ class AgentCoordinator(
     }
 
     private fun answerApproval(requestId: String, allow: Boolean, scope: ApprovalScope): Boolean {
-        val handledLocally = synchronized(lifecycleLock) {
-            val pending = pendingLocalApproval
-            if (
-                pending != null && pending.id == requestId &&
-                state.value.pendingApproval?.requestId == requestId && !pending.decision.isCompleted &&
-                isCurrentTurnLocked(pending.token, pending.threadId, pending.turnId)
-            ) {
-                val send = pending.send
-                if (allow && send != null) {
-                    val grant = when (scope) {
-                        ApprovalScope.ONCE -> null
-                        // No recipient on screen means nothing to pin the grant
-                        // to; never widen it to the whole app on the user's behalf.
-                        ApprovalScope.CONTACT -> send.recipient?.let { SendGrant(send.packageName, send.appLabel, it) }
-                        ApprovalScope.APP -> SendGrant(send.packageName, send.appLabel, null)
-                    }
-                    grant?.let { runCatching { sendGrants.add(it) } }
-                }
-                pending.decision.complete(allow)
-                true
-            } else {
-                false
-            }
-        }
-        if (handledLocally) return true
         val request = synchronized(lifecycleLock) {
-            val approval = state.value.pendingApproval
-            if (
-                approval == null || approval.requestId != requestId || pendingLocalApproval != null ||
-                state.value.phase == RunPhase.STOPPING || !matchesLocked(approval)
-            ) {
-                null
-            } else {
-                ApprovalRequest(epoch.get(), approval).takeUnless { it == answeringApproval }
-                    ?.also { answeringApproval = it }
-            }
+            if (approvals.answerLocal(requestId, allow, scope, ::isCurrentTurnLocked)) return true
+            approvals.claimEngine(requestId, epoch.get(), ::matchesLocked)
         } ?: return false
         launchControl {
             try {
@@ -1377,7 +1342,7 @@ class AgentCoordinator(
                 }
             } finally {
                 synchronized(lifecycleLock) {
-                    if (answeringApproval == request) answeringApproval = null
+                    approvals.release(request)
                 }
             }
         }
@@ -1432,7 +1397,7 @@ class AgentCoordinator(
         request: SendRequest,
         dispatch: suspend () -> ToolResult,
     ): ToolResult {
-        if (runCatching { sendGrants.covers(request) }.getOrDefault(false)) return dispatch()
+        if (approvals.covers(request)) return dispatch()
         if (autoApproved("send_message", request.appLabel)) return dispatch()
         val pending = openLocalApproval(
             prefix = "send",
@@ -1508,19 +1473,13 @@ class AgentCoordinator(
 
     private enum class LocalOutcome { ALLOWED, DENIED, TIMED_OUT, STOPPED }
 
-    /** The chat this coordinator runs has full access, and it may use it. */
-    private fun hasFullAccess(): Boolean {
-        val sessionId = state.value.sessionId ?: return false
-        return runCatching { fullAccess(sessionId) }.getOrDefault(false)
-    }
-
     /**
      * True when full access answers this approval, so no card is shown. The
      * answer is written to the chat's trace: nobody saw it, so it has to be
      * findable afterwards.
      */
     private suspend fun autoApproved(method: String, what: String): Boolean {
-        if (!hasFullAccess()) return false
+        if (!approvals.hasFullAccess(state.value.sessionId)) return false
         val token = synchronized(lifecycleLock) {
             if (!state.value.active || state.value.phase == RunPhase.STOPPING) throw CancellationException("Run stopped")
             epoch.get()
@@ -1547,30 +1506,7 @@ class AgentCoordinator(
             if (!isCurrentTurnLocked(token, currentThread, currentTurn)) {
                 throw CancellationException("Run stopped")
             }
-            check(state.value.approval == null && pendingLocalApproval == null) {
-                "Another approval is already waiting for the user."
-            }
-            val id = "$prefix-${UUID.randomUUID()}"
-            val approval = EngineEvent.Approval(
-                requestId = id,
-                method = method,
-                details = details,
-                threadId = currentThread,
-                turnId = currentTurn,
-            )
-            PendingLocalApproval(
-                id = id,
-                token = token,
-                threadId = currentThread,
-                turnId = currentTurn,
-                decision = CompletableDeferred(),
-                send = send,
-            ).also {
-                pendingLocalApproval = it
-                mutableState.value = state.value.copy(
-                    approval = approval,
-                    status = "Waiting for your approval",
-                )
+            approvals.open(prefix, method, details, send, token, currentThread, currentTurn).also {
                 // Name where the card is. The floating card is all the user can
                 // see while another app is in front, so "waiting for approval"
                 // on its own tells them nothing they can act on.
@@ -1595,9 +1531,9 @@ class AgentCoordinator(
         }
         approvalNanos.addAndGet(nowNanos() - askedAt)
         return synchronized(lifecycleLock) {
-            val stillCurrent = pendingLocalApproval === pending &&
+            val stillCurrent = approvals.owns(pending) &&
                 isCurrentTurnLocked(pending.token, pending.threadId, pending.turnId)
-            clearLocalApprovalLocked(pending)
+            approvals.clear(pending)
             when {
                 !stillCurrent -> LocalOutcome.STOPPED
                 decision == null -> LocalOutcome.TIMED_OUT
@@ -1675,28 +1611,7 @@ class AgentCoordinator(
     }
 
     private fun clearLocalApproval(pending: PendingLocalApproval) {
-        synchronized(lifecycleLock) { clearLocalApprovalLocked(pending) }
-    }
-
-    private fun clearLocalApprovalLocked(pending: PendingLocalApproval) {
-        if (pendingLocalApproval !== pending) return
-        pendingLocalApproval = null
-        if (state.value.approval?.requestId == pending.id) {
-            mutableState.value = state.value.copy(approval = null, status = "Working")
-        }
-    }
-
-    private fun cancelLocalApprovalLocked() {
-        val pending = pendingLocalApproval ?: return
-        pending.decision.complete(false)
-        pendingLocalApproval = null
-        // The waiter clears its own card, but only while it still owns the
-        // pending slot. It no longer does, so leaving the card in the state
-        // would strand it: every later approval, local or engine, is refused
-        // while one is already showing.
-        if (state.value.approval?.requestId == pending.id) {
-            mutableState.value = state.value.copy(approval = null)
-        }
+        synchronized(lifecycleLock) { approvals.clear(pending) }
     }
 
     private suspend fun handleEvent(event: EngineEvent) {
@@ -1942,7 +1857,7 @@ class AgentCoordinator(
                     return
                 }
                 val accepted = synchronized(lifecycleLock) {
-                    if (matchesLocked(event) && state.value.approval == null && pendingLocalApproval == null) {
+                    if (matchesLocked(event) && state.value.approval == null && !approvals.hasLocal) {
                         mutableState.value = state.value.copy(approval = event, status = "Waiting for your approval")
                         overlay.updateState(OverlayState(OverlayPhase.RUNNING, "Waiting for approval"))
                         true
@@ -2513,7 +2428,7 @@ class AgentCoordinator(
         val final = synchronized(lifecycleLock) {
             if (epoch.get() != token) null
             else {
-                cancelLocalApprovalLocked()
+                approvals.cancel()
                 // A call still open when the turn ends would hold the tool lock
                 // (and a chat panel) into the next turn, so later calls never run.
                 inFlightCalls.values.forEach { it.close(CALL_TURN_ENDED) }
@@ -2684,16 +2599,6 @@ class AgentCoordinator(
         ChatMessage(UUID.randomUUID().toString(), session, role, text, System.currentTimeMillis(), attachmentPaths = attachments)
 
     private data class SteerRequest(val token: Long, val sessionId: String?, val threadId: String, val turnId: String, val prompt: String)
-    private data class ApprovalRequest(val token: Long, val approval: EngineEvent.Approval)
-    private data class PendingLocalApproval(
-        val id: String,
-        val token: Long,
-        val threadId: String,
-        val turnId: String,
-        val decision: CompletableDeferred<Boolean>,
-        /** Set for a send approval, so an "always" answer knows what to remember. */
-        val send: SendRequest? = null,
-    )
     /** [answer] is null when the user chose not to answer. */
     private class QuestionReply(val answer: String?)
     private class PendingQuestion(val question: UserQuestion, val reply: CompletableDeferred<QuestionReply>)
