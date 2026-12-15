@@ -1,5 +1,15 @@
 # Progress
 
+## 15 December 2026 · Manual dev releases
+
+- From dev 9b1494fb. Only manual dispatch publishes the rolling preview.
+  Retain update URLs and normal Android CI. See [version rules](docs/RELEASES.md).
+- Local Dev Debug metadata showed dev.androidagent.app.dev 0.19.0-dev.1301
+  (1301). All 7 AppUpdateManagerTest and 3 AppVersionTest cases passed.
+  Ran the workflow number step with live metadata and checked duplicate
+  commits, next code and missing metadata using fixtures.
+- No live dispatch, release signing, phone installation or runtime check.
+
 ## 15 December 2026 · Optional Jev
 
 - Settings > Jev controls a personal key. Saving a key keeps the feature
