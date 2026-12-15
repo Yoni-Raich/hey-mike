@@ -34,6 +34,9 @@ pairing and a signed phone upgrade on the exact release candidate.
 - `TurnStartBuffer` holds early events until the engine confirms the turn.
   Keep tests for a lost reply, Stop during startup and reuse of the same
   coordinator when changing how runs start.
+- After splitting responses, approvals and tool jobs, check the whole flow
+  on a device. Stop while waiting for approval, then start another turn.
+  Check that partial text remains and no old approval can run a tool.
 
 ## How to keep this plan useful
 

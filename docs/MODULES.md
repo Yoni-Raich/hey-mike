@@ -13,6 +13,9 @@ On Android, `AgentViewModel` connects the screen to app state. Use
 `ChatEngines` for engine choices, `ComputerChatHistory` for remote Claude
 history and `UpdateController` for app updates. `AgentCoordinator`
 in `:core` manages the run and uses `TurnEvents` to check event IDs.
+For [run lifecycle](ARCHITECTURE.md#run-lifecycle) changes, see
+`AssistantResponseBuffer` for text, `RunApprovals` for permissions and
+`RunToolCalls` for tool jobs. These helpers stay inside `:core`.
 Engine adapters translate provider events. Phone
 actions pass through `:device-tools`. Stop closes access to new actions before
 interrupting work in progress. A completed action can still have effects.
