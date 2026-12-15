@@ -9,7 +9,9 @@ transitive dependencies are outside this view.
 
 ## From a request to an answer
 
-On Android, `AgentViewModel` connects the screen to app state. `AgentCoordinator`
+On Android, `AgentViewModel` connects the screen to app state. Use
+`ChatEngines` for engine choices, `ComputerChatHistory` for remote Claude
+history and `UpdateController` for app updates. `AgentCoordinator`
 in `:core` manages the run. Engine adapters translate provider events. Phone
 actions pass through `:device-tools`. Stop closes access to new actions before
 interrupting work in progress. A completed action can still have effects.

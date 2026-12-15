@@ -32,6 +32,37 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EngineChoicesTest {
+    @Test fun availabilityKeepsActiveEngineAndDistinguishesMissingFromUnknown() {
+        val codex = EngineKind.CODEX
+        val claude = EngineKind.CLAUDE
+        val agy = EngineKind.ANTIGRAVITY
+        assertEquals(listOf(claude, codex), ChatEngines.available(claude, false, false, false).toList())
+        assertEquals(listOf(codex, agy, claude), ChatEngines.available(codex, true, true, false).toList())
+        assertEquals(setOf(codex), ChatEngines.available(codex, true, false, true))
+        assertEquals(setOf(agy, codex), ChatEngines.available(agy, true, false, true))
+    }
+
+    @Test fun onlyAnUnusedPhoneChatCanChooseClaudeBeforeSetup() {
+        val blank = ChatSession("chat", "Chat", 0, 0, hasMessages = false)
+        val options = setOf(EngineKind.CODEX)
+        ChatEngines.checkSwitch(blank, EngineKind.CLAUDE, options, null, false)
+        val parked = dev.androidagent.core.ParkedThread("thread", 1)
+        for (chat in listOf(blank.copy(hasMessages = true), blank.copy(engineThreadId = "thread"),
+            blank.copy(parked = mapOf(EngineKind.CLAUDE to parked)), blank.copy(parentSessionId = "parent"))) {
+            org.junit.Assert.assertThrows(IllegalStateException::class.java) {
+                ChatEngines.checkSwitch(chat, EngineKind.CLAUDE, options, null, false)
+            }
+        }
+        fun reason(kind: EngineKind, pc: String?, voice: Boolean = false) =
+            org.junit.Assert.assertThrows(IllegalStateException::class.java) {
+                ChatEngines.checkSwitch(blank, kind, options, pc, voice)
+            }.message
+        assertEquals("End voice before changing the model.", reason(EngineKind.CODEX, null, true))
+        assertEquals("Set up Claude on Pc from Computers.", reason(EngineKind.CLAUDE, "Pc"))
+        assertEquals("Install agy on Pc and sign in.", reason(EngineKind.ANTIGRAVITY, "Pc"))
+        assertTrue(reason(EngineKind.ANTIGRAVITY, null)!!.contains("only in a computer project chat"))
+    }
+
     private val sonnet = AgentModel("sonnet", reasoningEfforts = listOf(ReasoningEffortOption("low"), ReasoningEffortOption("high")), defaultReasoningEffort = "low")
     private val opus = AgentModel("opus", reasoningEfforts = listOf(ReasoningEffortOption("max")))
     private val plain = AgentModel("haiku")

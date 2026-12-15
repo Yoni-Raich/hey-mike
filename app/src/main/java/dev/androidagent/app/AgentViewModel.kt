@@ -34,9 +34,6 @@ import dev.androidagent.remote.RemoteBinding
 import dev.androidagent.remote.RemoteComputer
 import dev.androidagent.remote.RemoteSetup
 import dev.androidagent.remote.RemoteStore
-import dev.androidagent.remote.ClaudeHistorySync
-import dev.androidagent.remote.ClaudeReaderException
-import dev.androidagent.remote.ClaudeDesktopUnknownException
 import dev.androidagent.runtime.ClaudeInstallPhase
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -104,7 +101,10 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     private var pcThreadsRefreshJob: Job? = null
     private var purgedUnstarted = false
     private var previousChat: String? = null
-    private val pcSyncLocks = mutableMapOf<String, Mutex>()
+    private val computerHistory = ComputerChatHistory(graph.sessions, graph.remote, mutable) { id ->
+        graph.coordinator.phaseOf(id) != null
+    }
+    private val updates = UpdateController(application, updateManager, preferences, mutable)
     private val pcImportLocks = mutableMapOf<String, Mutex>()
 
     init {
@@ -529,7 +529,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     // The chat on screen, if nobody has written in it yet, is already a new chat.
     fun newChat() = task {
         val id = current.value
-        val blank = id != null && mutable.value.messages.isEmpty() && graph.sessions.getSession(id)?.let(::isBlank) == true
+        val blank = id != null && mutable.value.messages.isEmpty() && graph.sessions.getSession(id)?.let(ChatEngines::isBlank) == true
         if (!blank) current.value = graph.sessions.createSession(mutable.value.defaultEngine).id.also(graph.permissions::startChat)
     }
 
@@ -542,12 +542,8 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         // The empty chat open now (on first launch, the one made at start) follows the choice.
         val id = current.value ?: return
         val session = mutable.value.sessions.firstOrNull { it.id == id } ?: return
-        if (isBlank(session) && session.engine != kind && graph.computers.binding(id) == null) useEngine(kind)
+        if (ChatEngines.isBlank(session) && session.engine != kind && graph.computers.binding(id) == null) useEngine(kind)
     }
-
-    /** Nobody wrote in it and no engine holds a thread for it, in use or parked. */
-    private fun isBlank(session: ChatSession): Boolean =
-        !session.hasMessages && session.engineThreadId == null && session.parked.isEmpty() && session.parentSessionId == null
 
     private fun rememberDefaultEngine(kind: EngineKind) {
         if (!kind.capabilities.supportsDefaultEngine) return
@@ -555,19 +551,13 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         mutable.update { it.copy(defaultEngine = kind) }
     }
 
-    /**
-     * The engines the chat [id] can run on, where it runs: the one it is on,
-     * Codex, and Claude where it is set up. For a chat on this phone that is
-     * the downloaded Claude Code and its sign-in; for a chat on a computer it
-     * is that computer's own Claude Code, signed in there.
-     */
-    private fun enginesFor(id: String?, running: EngineKind, state: AgentUiState): Set<EngineKind> = buildSet {
-        add(running)
-        add(EngineKind.CODEX)
+    private fun enginesFor(id: String?, running: EngineKind, state: AgentUiState): Set<EngineKind> {
         val computer = id?.let(graph.computers::binding)?.computerId
-        val claude = if (computer == null) state.claude.ready else state.computerClaude[computer]?.ready == true
-        if (computer != null && computerCatalogs[computer to EngineKind.ANTIGRAVITY]?.notInstalled != true) add(EngineKind.ANTIGRAVITY)
-        if (claude) add(EngineKind.CLAUDE)
+        return ChatEngines.available(
+            running, computer != null,
+            claudeReady = if (computer == null) state.claude.ready else state.computerClaude[computer]?.ready == true,
+            agyMissing = computer != null && computerCatalogs[computer to EngineKind.ANTIGRAVITY]?.notInstalled == true,
+        )
     }
 
     /**
@@ -618,19 +608,9 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun checkEngineAllowed(id: String, session: ChatSession, kind: EngineKind) {
-        check(!(graph.voice.state.value.active && graph.voiceConversation.sessionId.value == id)) { "End voice before changing the model." }
-        // A chat nobody wrote in yet may be pointed at an engine that is still
-        // being set up, as onboarding does; its first message then says what is missing.
         val computer = graph.computers.binding(id)?.let { graph.computers.computer(it.computerId) }
-        if (kind.capabilities.requiresComputer) {
-            check(computer != null) { "${kind.label} runs only in a computer project chat." }
-            check(kind in enginesFor(id, session.engine, mutable.value)) { "Install agy on ${computer.label} and sign in." }
-            return
-        }
-        check(kind in enginesFor(id, session.engine, mutable.value) || (isBlank(session) && computer == null)) {
-            if (computer != null) "Set up Claude on ${computer.label} from Computers."
-            else "Set up ${kind.label} in Settings first."
-        }
+        ChatEngines.checkSwitch(session, kind, enginesFor(id, session.engine, mutable.value), computer?.label,
+            voiceActive = graph.voice.state.value.active && graph.voiceConversation.sessionId.value == id)
     }
 
     /**
@@ -671,7 +651,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun discardIfUnstarted(id: String) = runCatching {
         val session = graph.sessions.getSession(id) ?: return@runCatching
         if (mutable.value.composerSeeds[id]?.isNotEmpty() == true || !graph.sessions.composerDraft(id).isNullOrEmpty()) return@runCatching
-        if (!isBlank(session) || id in mutable.value.pcChatLoading) return@runCatching
+        if (!ChatEngines.isBlank(session) || id in mutable.value.pcChatLoading) return@runCatching
         if (graph.coordinator.phaseOf(id) != null) return@runCatching
         if (graph.voiceConversation.sessionId.value == id && graph.voice.state.value.active) return@runCatching
         graph.queue.cancelSession(id)
@@ -748,12 +728,12 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun checkPcChatBusy(sessionId: String) {
         if (graph.coordinator.phaseOf(sessionId) != null) return
-        if (isComputerClaude(sessionId)) { syncPcChat(sessionId); return }
+        if (computerHistory.isComputerClaude(sessionId)) { syncPcChat(sessionId); return }
         val binding = graph.computers.binding(sessionId)
         // The chat's Codex thread, also while it is parked during a turn on Claude.
         val thread = binding?.thread(EngineKind.CODEX)?.takeIf { sessionOf(sessionId)?.engine == EngineKind.CODEX }
         if (binding == null || thread == null || binding.imported(EngineKind.CODEX, thread) == false) {
-            syncState(sessionId, busy = false, problem = null)
+            computerHistory.syncState(sessionId, busy = false, problem = null)
             return
         }
         viewModelScope.launch {
@@ -799,111 +779,13 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         ids.forEach { id ->
             if (graph.remote.setup.value[id] is RemoteSetup.NeedsTailscaleApproval) reconnectComputer(id)
         }
-        current.value?.takeIf(::isComputerClaude)?.let(::syncPcChat)
+        current.value?.takeIf(computerHistory::isComputerClaude)?.let(::syncPcChat)
     }
 
     private fun sessionOf(id: String) = graph.sessions.sessions.value.firstOrNull { it.id == id }
 
-    /**
-     * The Claude session a computer chat runs on, once it has one. Every
-     * Claude thread of a chat bound to a computer lives on that computer:
-     * imported ones, ones Mike started there, and ones from builds that did
-     * not record the engine in the binding yet.
-     */
-    private fun computerClaudeThread(id: String): String? {
-        if (graph.computers.binding(id) == null) return null
-        return sessionOf(id)?.takeIf { it.engine == EngineKind.CLAUDE }?.engineThreadId
-    }
-
-    private fun isComputerClaude(id: String): Boolean = computerClaudeThread(id) != null
-
-    fun syncPcChat(sessionId: String) = task { refreshClaudeHistory(sessionId) }
-
-    /** What the last look at a computer chat found: held elsewhere or not, and what went wrong if anything. */
-    private fun syncState(sessionId: String, busy: Boolean, problem: String?) = mutable.update {
-        it.copy(
-            pcBusyChats = if (busy) it.pcBusyChats + sessionId else it.pcBusyChats - sessionId,
-            pcSyncProblems = if (problem == null) it.pcSyncProblems - sessionId else it.pcSyncProblems + (sessionId to problem),
-        )
-    }
-
-    /** Why sending is held back in [sessionId], in words that name the real cause. */
-    private fun pcBlockedReason(sessionId: String): String =
-        mutable.value.pcSyncProblems[sessionId] ?: "Close this session in Claude on the computer before sending in Mike."
-
-    private suspend fun refreshClaudeHistory(sessionId: String) {
-        if (!isComputerClaude(sessionId) || graph.coordinator.phaseOf(sessionId) != null) return
-        pcSyncLocks.getOrPut(sessionId) { Mutex() }.withLock {
-            if (graph.coordinator.phaseOf(sessionId) != null) return@withLock
-            var binding = graph.computers.binding(sessionId) ?: return@withLock
-            val thread = computerClaudeThread(sessionId) ?: return@withLock
-            // Park, never drop, the Codex thread this chat may have on the computer.
-            binding.opened(EngineKind.CLAUDE, thread).takeIf { it != binding }?.let { bound ->
-                binding = bound
-                withContext(Dispatchers.IO) { graph.computers.bind(sessionId, bound) }
-            }
-            // A session brought in from the computer may have another writer, so
-            // not knowing fails closed. A chat Mike started keeps working as it
-            // did before it could be synced.
-            val imported = binding.importedFromPc == true
-            mutable.update { it.copy(pcSyncing = it.pcSyncing + sessionId) }
-            try {
-                val snapshot = try {
-                    graph.remote.readClaudeSnapshot(binding.computerId, thread)
-                } catch (failure: ClaudeReaderException) {
-                    if (failure.missing && !imported) {
-                        // Its first turn never reached Claude Code: nothing to read, nobody else to wait for.
-                        syncState(sessionId, busy = false, problem = null)
-                        return@withLock
-                    }
-                    if (!failure.history) throw failure
-                    // The text cannot be shown, but Claude itself still has the whole session.
-                    val busy = graph.remote.isClaudeThreadBusy(binding.computerId, thread)
-                    syncState(sessionId, busy, "Earlier messages from the computer can't be shown here: ${failure.message}. Claude still has them.")
-                    return@withLock
-                }
-                val busy = snapshot.busy
-                val history = snapshot.messages
-                if (graph.computers.binding(sessionId) != binding || graph.coordinator.phaseOf(sessionId) != null) return@withLock
-                val local = withContext(Dispatchers.IO) { graph.sessions.messages(sessionId).first() }
-                if (binding.importedFromPc != true) withContext(Dispatchers.IO) {
-                    graph.remote.adoptLocalClaudeHistory(binding.computerId, thread, history, local)
-                }
-                val owned = withContext(Dispatchers.IO) { graph.remote.ownedClaudeMessages(binding.computerId, thread) }
-                ClaudeHistorySync.additions(sessionId, binding.computerId, thread, history, local, owned).forEach {
-                    if (graph.coordinator.phaseOf(sessionId) != null) return@withLock
-                    graph.sessions.append(it)
-                }
-                syncState(sessionId, busy, problem = null)
-            } catch (cancelled: CancellationException) { throw cancelled }
-            catch (failure: Exception) {
-                // Shown above the composer, where it stays until it is solved.
-                syncState(sessionId, busy = imported, problem = "Mike couldn't check this session on the computer: ${failure.message}")
-            } finally { mutable.update { it.copy(pcSyncing = it.pcSyncing - sessionId) } }
-        }
-    }
-
-    fun openClaudeDesktop(sessionId: String) = task {
-        check(graph.coordinator.phaseOf(sessionId) == null) { "Wait for this chat to finish before opening Desktop." }
-        check(isComputerClaude(sessionId)) { "This chat is not a Claude session on a computer." }
-        mutable.update { it.copy(pcDesktopOpening = it.pcDesktopOpening + sessionId) }
-        try {
-            refreshClaudeHistory(sessionId)
-            check(graph.coordinator.phaseOf(sessionId) == null) { "Wait for this chat to finish before opening Desktop." }
-            check(sessionId !in mutable.value.pcBusyChats) { pcBlockedReason(sessionId) }
-            val binding = graph.computers.binding(sessionId) ?: kotlin.error("This chat no longer runs on a computer.")
-            val thread = computerClaudeThread(sessionId) ?: kotlin.error("Send a message first to create the Claude session.")
-            try {
-                graph.remote.openClaudeDesktop(binding.computerId, thread)
-            } catch (unknown: ClaudeDesktopUnknownException) {
-                // It may be open there now. Sending waits for a check that
-                // finds nobody else writing; the handoff is not tried again on its own.
-                syncState(sessionId, busy = true, problem = unknown.message)
-                return@task
-            }
-            mutable.update { it.copy(pcBusyChats = it.pcBusyChats + sessionId, infoMessage = "Opening the same session in Claude Desktop. Close it there, then refresh here to continue in Mike.") }
-        } finally { mutable.update { it.copy(pcDesktopOpening = it.pcDesktopOpening - sessionId) } }
-    }
+    fun syncPcChat(sessionId: String) = task { computerHistory.refreshClaudeHistory(sessionId) }
+    fun openClaudeDesktop(sessionId: String) = task { computerHistory.openClaudeDesktop(sessionId) }
 
     /** Open a native conversation with its original computer, engine and ID. */
     fun openPcThread(id: String, threadId: String, engine: EngineKind = EngineKind.CODEX) = task {
@@ -919,7 +801,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
             binding.computerId == id && wanted in PcChats.followed(binding, sessionOf(session))
         }?.let {
             current.value = it.key
-            if (engine == EngineKind.CLAUDE) refreshClaudeHistory(it.key)
+            if (engine == EngineKind.CLAUDE) computerHistory.refreshClaudeHistory(it.key)
             return
         }
         val thread = graph.remote.threads.value[id]?.firstOrNull { it.engine == engine && it.id == threadId }
@@ -934,7 +816,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
             current.value = session.id
             try {
                 if (engine == EngineKind.CLAUDE) {
-                    refreshClaudeHistory(session.id)
+                    computerHistory.refreshClaudeHistory(session.id)
                 } else {
                     val messages = graph.remote.readThread(id, threadId)
                     // Oldest first, a millisecond apart, so the order survives sorting.
@@ -1127,7 +1009,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun receiveShare(text: String?, uris: List<Uri>) = task {
         val open = current.value
-        val blank = open != null && mutable.value.messages.isEmpty() && graph.sessions.getSession(open)?.let(::isBlank) == true
+        val blank = open != null && mutable.value.messages.isEmpty() && graph.sessions.getSession(open)?.let(ChatEngines::isBlank) == true
         val id = if (blank) open!! else graph.sessions.createSession(mutable.value.defaultEngine).id.also(graph.permissions::startChat)
         current.value = id
         mutable.update {
@@ -1291,12 +1173,12 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     /** False, with the words back in the composer, while the computer's Claude conversation is held elsewhere. */
     private suspend fun computerChatFree(draft: TurnDraft): Boolean {
         val id = draft.sessionId
-        if (draft.engine != EngineKind.CLAUDE || !isComputerClaude(id) || graph.coordinator.phaseOf(id) != null) return true
-        refreshClaudeHistory(id)
+        if (draft.engine != EngineKind.CLAUDE || !computerHistory.isComputerClaude(id) || graph.coordinator.phaseOf(id) != null) return true
+        computerHistory.refreshClaudeHistory(id)
         if (id !in mutable.value.pcBusyChats) return true
         // Nothing was sent; the words go back where they were typed.
         restoreDraft(id, draft.text)
-        kotlin.error(pcBlockedReason(id))
+        kotlin.error(computerHistory.pcBlockedReason(id))
     }
 
     /**
@@ -2333,70 +2215,12 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         return file
     }
     fun error(message: String) { mutable.update { it.copy(errorMessage = message) } }
-    fun checkForUpdates(manual: Boolean = true) = task {
-        mutable.update { it.copy(updateStatus = UpdateStatus.Checking) }
-        try {
-            val info = updateManager.checkForUpdates()
-            if (info.isUpdateAvailable) {
-                val dismissedKey = preferences.getString("dismissed_update_key", null)
-                    ?: preferences.getString("dismissed_update_tag", null)
-                val isDismissed = dismissedKey == (info.commitSha ?: info.latestTag)
-                mutable.update { it.copy(updateStatus = UpdateStatus.Available(info), updateInfo = info, isUpdateBannerVisible = !isDismissed) }
-            } else {
-                mutable.update { it.copy(updateStatus = UpdateStatus.UpToDate(info.latestVersionName), updateInfo = info) }
-                if (manual) mutable.update { it.copy(infoMessage = "You have the latest version (${info.latestVersionName}).") }
-            }
-        } catch (e: Exception) {
-            if (manual) {
-                mutable.update { it.copy(updateStatus = UpdateStatus.Error(e.message ?: "Failed to check for updates")) }
-                error(e.message ?: "Failed to check for updates.")
-            } else {
-                // Background check stays silent on rate limit or network absence
-                mutable.update { it.copy(updateStatus = UpdateStatus.Idle) }
-            }
-        }
-    }
-    fun downloadUpdate() = task {
-        val info = mutable.value.updateInfo ?: return@task
-        mutable.update { it.copy(updateStatus = UpdateStatus.Downloading(0f, 0L, info.apkSize)) }
-        try {
-            val apk = updateManager.downloadUpdate(info) { progress, downloaded, total ->
-                mutable.update { it.copy(updateStatus = UpdateStatus.Downloading(progress, downloaded, total)) }
-            }
-            mutable.update { it.copy(updateStatus = UpdateStatus.ReadyToInstall(apk, info)) }
-        } catch (e: Exception) {
-            mutable.update { it.copy(updateStatus = UpdateStatus.Error(e.message ?: "Failed to download update")) }
-            error("Download failed: ${e.message}")
-        }
-    }
-    fun installUpdate() {
-        val status = mutable.value.updateStatus
-        val apk = (status as? UpdateStatus.ReadyToInstall)?.apkFile ?: return
-        val app = getApplication<Application>()
-        try {
-            if (!updateManager.canRequestPackageInstalls()) {
-                val intent = updateManager.createPermissionIntent()
-                app.startActivity(intent)
-                return
-            }
-            val intent = updateManager.createInstallIntent(apk)
-            app.startActivity(intent)
-        } catch (e: Exception) {
-            error("Could not start package installer: ${e.message}")
-        }
-    }
-    fun openInstallPermission() {
-        val app = getApplication<Application>()
-        runCatching { app.startActivity(updateManager.createPermissionIntent()) }
-            .onFailure { error("Could not open install settings: ${it.message}") }
-    }
-    fun dismissUpdateBanner() {
-        val info = mutable.value.updateInfo
-        if (info != null) {
-            preferences.edit().putString("dismissed_update_key", info.commitSha ?: info.latestTag).apply()
-        }
-        mutable.update { it.copy(isUpdateBannerVisible = false) }
-    }
+    fun checkForUpdates(manual: Boolean = true) = task { updates.checkForUpdates(manual) }
+    fun downloadUpdate() = task { updates.downloadUpdate() }
+    fun installUpdate() = updates.installUpdate()
+    fun openInstallPermission() = updates.openInstallPermission()
+    fun dismissUpdateBanner() = updates.dismissUpdateBanner()
+
     private fun parsePort(value: String): Int = value.trim().toIntOrNull()?.takeIf { it in 1..65535 } ?: kotlin.error("Enter a port from 1 to 65535.")
     private fun task(block: suspend () -> Unit): Job = viewModelScope.launch {
         try { block() } catch (cancelled: CancellationException) { throw cancelled }
