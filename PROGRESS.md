@@ -1,5 +1,14 @@
 # Progress
 
+## 15 December 2026 · Early turn events
+
+- Based on #188 at `8b9291f3`. Moved pending state and early events into
+  `TurnStartBuffer`. The coordinator keeps its lock, run token and Stop order.
+- Windows JDK 17 passed `gradlew.bat :checkModuleMap :core:test :core:animalsnifferMain --no-daemon`.
+  XML reports show 1,218 core tests with no skips, including four new buffer
+  tests and existing Stop, late reply and disconnect cases. No live engine
+  or device test.
+
 ## 15 December 2026 · Turn event matching
 
 - From dev `ad3700dd`. Moved event IDs and matching rules into `TurnEvents`.
