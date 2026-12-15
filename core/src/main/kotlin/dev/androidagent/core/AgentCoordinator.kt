@@ -1664,141 +1664,7 @@ class AgentCoordinator(
                     put("turnId", event.turnId)
                 })
             }
-            is EngineEvent.ToolCall -> {
-                if (!matches(event)) {
-                    runCatching { engine.answerTool(event.requestId, ToolResult("Run stopped. No device action was performed.", success = false)) }
-                    return
-                }
-                val receivedAt = nowNanos()
-                val token = synchronized(lifecycleLock) { epoch.get() }
-                val sessionId = synchronized(lifecycleLock) { state.value.sessionId } ?: run {
-                    runCatching { engine.answerTool(event.requestId, ToolResult("No chat owns this call. No device action was performed.", success = false)) }
-                    return
-                }
-                flushAssistantSegment()
-                lastMessageWasFinal = false
-                toolQueue.launch(event, onFinish = { settleCall(token, sessionId, event, it) }) { call ->
-                    if (!isCurrentTurn(token, event.threadId.orEmpty(), event.turnId.orEmpty())) return@launch
-                    // The chat's own tools leave the phone alone, so they do not wait for it.
-                    if (event.name in ChatTools.NAMES) {
-                        serveChatTool(token, sessionId, event, receivedAt, call)
-                        return@launch
-                    }
-                    val independent = !tools.requiresDeviceLease(event.name)
-                    if (independent) {
-                        synchronized(lifecycleLock) {
-                            val work = runWorkspace
-                            if (!isCurrentTurnLocked(token, event.threadId.orEmpty(), event.turnId.orEmpty()) || work == null) return@launch
-                            tools.beginIndependentTool(event.name, token.toString(), work)
-                        }
-                    } else if (!claimDevice(token, event.threadId.orEmpty(), event.turnId.orEmpty())) return@launch
-                    val visible = usesScreen(event.name, event.arguments)
-                    if (visible) {
-                        synchronized(lifecycleLock) { if (deviceHeld) screenSticky = true }
-                    }
-                    val capture = tools.hidesOverlayDuringCapture(event.name)
-                    // act_and_observe wraps the real action, so report that
-                    // instead: callers care that a tap is happening, not
-                    // which envelope carried it.
-                    val toolName = if (event.name == "act_and_observe") {
-                        runCatching { event.arguments["action"]?.jsonPrimitive?.contentOrNull }.getOrNull()
-                            ?.takeIf { it.isNotBlank() } ?: event.name
-                    } else {
-                        event.name
-                    }
-                    val status = toolName.replace('_', ' ')
-                    val overlayState = if (visible) {
-                        OverlayState(OverlayPhase.CONTROLLING, status)
-                    } else {
-                        OverlayState(OverlayPhase.RUNNING, status)
-                    }
-                    var captureHidden = false
-                    var result: ToolResult
-                    var callTraced = false
-                    val callStarted = nowNanos()
-                    var dispatchStarted: Long? = null
-                    var dispatchFinished: Long? = null
-                    var waitedNanos = 0L
-                    try {
-                        if (visible) runWorkspace?.let { tools.screenInUse(token.toString(), it) }
-                        if (visible) {
-                            // Idempotent show also checks a replaced/reconnected window host.
-                            overlay.showState(overlayState)
-                        } else if (!independent) {
-                            overlay.updateState(overlayState)
-                        }
-                        // Attach before hiding: a first screen read must not create
-                        // a visible card after the capture has already hidden it.
-                        if (capture) {
-                            captureHidden = true
-                            overlay.setCaptureHidden(true)
-                        }
-                        ensureCurrentTurn(token, event.threadId.orEmpty(), event.turnId.orEmpty())
-                        synchronized(lifecycleLock) {
-                            mutableState.value = state.value.copy(phase = if (visible) RunPhase.CONTROLLING else RunPhase.TOOL, controlling = visible, status = status, toolName = toolName)
-                        }
-                        withContext(NonCancellable) { trace(sessionId, "tool_call", buildJsonObject {
-                            put("threadId", event.threadId.orEmpty())
-                            put("turnId", event.turnId.orEmpty())
-                            put("requestId", event.requestId)
-                            put("name", event.name)
-                            put("arguments", event.arguments)
-                        }); callTraced = true }
-                        ensureCurrentTurn(token, event.threadId.orEmpty(), event.turnId.orEmpty())
-                        val toolStart = nowNanos()
-                        dispatchStarted = toolStart
-                        // Any approval this call raises is subtracted below,
-                        // so tool time stays device time.
-                        val approvalsBefore = approvalNanos.get()
-                        toolCalls++
-                        try { result = tools.invoke(event.name, event.arguments) }
-                        finally {
-                            val waited = approvalNanos.get() - approvalsBefore
-                            waitedNanos = waited
-                            dispatchFinished = nowNanos()
-                            toolMs += ((nowNanos() - toolStart) - waited).coerceAtLeast(0) / 1_000_000
-                        }
-                    } catch (cancelled: CancellationException) {
-                        if (callTraced) traceToolCancelled(sessionId, event, callStarted, cancelled)
-                        throw cancelled
-                    } catch (error: Exception) {
-                        result = ToolResult(error.message ?: "Device action failed", success = false)
-                    } finally {
-                        if (captureHidden) withContext(NonCancellable) {
-                            runCatching { overlay.setCaptureHidden(false) }
-                        }
-                        synchronized(lifecycleLock) {
-                            if (isCurrentTurnLocked(token, event.threadId.orEmpty(), event.turnId.orEmpty())) {
-                                mutableState.value = state.value.copy(phase = RunPhase.THINKING, controlling = false, status = "Working")
-                                if (!independent) overlay.updateState(OverlayState(OverlayPhase.THINKING))
-                            }
-                        }
-                        handBackUnlessOnScreen()
-                    }
-                    val resultStarted = nowNanos()
-                    withContext(NonCancellable) {
-                        val imagePath = result.imageBase64?.let { persistTraceImage(sessionId, it) }
-                        trace(sessionId, "tool_result", buildJsonObject {
-                            put("threadId", event.threadId.orEmpty())
-                            put("turnId", event.turnId.orEmpty())
-                            put("requestId", event.requestId)
-                            put("name", event.name)
-                            put("success", result.success)
-                            put("elapsedMs", (nowNanos() - callStarted).coerceAtLeast(0) / 1_000_000)
-                            put("text", result.text)
-                            put("attachments", buildJsonArray { result.attachmentPaths.forEach { add(it) } })
-                            imagePath?.let { put("imageArtifact", it) }
-                            if (result.imageBase64 != null && imagePath == null) put("imageArtifactError", "Image could not be saved")
-                        })
-                    }
-                    if (isCurrentTurn(token, event.threadId.orEmpty(), event.turnId.orEmpty())) {
-                        sessions.append(message(sessionId, "tool", "${event.name}: ${result.text.take(4_000)}", attachments = result.attachmentPaths))
-                        if (call.answer(result)) {
-                            traceToolTiming(sessionId, event, receivedAt, dispatchStarted, dispatchFinished, resultStarted, waitedNanos)
-                        }
-                    }
-                }
-            }
+            is EngineEvent.ToolCall -> handleToolCall(event)
             is EngineEvent.Activity -> synchronized(lifecycleLock) {
                 if (isCurrentLocked(epoch.get()) && !state.value.controlling && TurnEvents.matches(thread, turn, event)) {
                     mutableState.value = state.value.copy(status = event.text)
@@ -1926,6 +1792,142 @@ class AgentCoordinator(
                 }
             }
             is EngineEvent.AccountChanged, is EngineEvent.UsageChanged, EngineEvent.SkillsChanged -> Unit
+        }
+    }
+
+    private suspend fun handleToolCall(event: EngineEvent.ToolCall) {
+        if (!matches(event)) {
+            runCatching { engine.answerTool(event.requestId, ToolResult("Run stopped. No device action was performed.", success = false)) }
+            return
+        }
+        val receivedAt = nowNanos()
+        val token = synchronized(lifecycleLock) { epoch.get() }
+        val sessionId = synchronized(lifecycleLock) { state.value.sessionId } ?: run {
+            runCatching { engine.answerTool(event.requestId, ToolResult("No chat owns this call. No device action was performed.", success = false)) }
+            return
+        }
+        flushAssistantSegment()
+        lastMessageWasFinal = false
+        toolQueue.launch(event, onFinish = { settleCall(token, sessionId, event, it) }) { call ->
+            if (!isCurrentTurn(token, event.threadId.orEmpty(), event.turnId.orEmpty())) return@launch
+            // The chat's own tools leave the phone alone, so they do not wait for it.
+            if (event.name in ChatTools.NAMES) {
+                serveChatTool(token, sessionId, event, receivedAt, call)
+                return@launch
+            }
+            val independent = !tools.requiresDeviceLease(event.name)
+            if (independent) {
+                synchronized(lifecycleLock) {
+                    val work = runWorkspace
+                    if (!isCurrentTurnLocked(token, event.threadId.orEmpty(), event.turnId.orEmpty()) || work == null) return@launch
+                    tools.beginIndependentTool(event.name, token.toString(), work)
+                }
+            } else if (!claimDevice(token, event.threadId.orEmpty(), event.turnId.orEmpty())) return@launch
+            val visible = usesScreen(event.name, event.arguments)
+            if (visible) {
+                synchronized(lifecycleLock) { if (deviceHeld) screenSticky = true }
+            }
+            val capture = tools.hidesOverlayDuringCapture(event.name)
+            // act_and_observe wraps the real action, so report that
+            // instead: callers care that a tap is happening, not
+            // which envelope carried it.
+            val toolName = if (event.name == "act_and_observe") {
+                runCatching { event.arguments["action"]?.jsonPrimitive?.contentOrNull }.getOrNull()
+                    ?.takeIf { it.isNotBlank() } ?: event.name
+            } else {
+                event.name
+            }
+            val status = toolName.replace('_', ' ')
+            val overlayState = if (visible) {
+                OverlayState(OverlayPhase.CONTROLLING, status)
+            } else {
+                OverlayState(OverlayPhase.RUNNING, status)
+            }
+            var captureHidden = false
+            var result: ToolResult
+            var callTraced = false
+            val callStarted = nowNanos()
+            var dispatchStarted: Long? = null
+            var dispatchFinished: Long? = null
+            var waitedNanos = 0L
+            try {
+                if (visible) runWorkspace?.let { tools.screenInUse(token.toString(), it) }
+                if (visible) {
+                    // Idempotent show also checks a replaced/reconnected window host.
+                    overlay.showState(overlayState)
+                } else if (!independent) {
+                    overlay.updateState(overlayState)
+                }
+                // Attach before hiding: a first screen read must not create
+                // a visible card after the capture has already hidden it.
+                if (capture) {
+                    captureHidden = true
+                    overlay.setCaptureHidden(true)
+                }
+                ensureCurrentTurn(token, event.threadId.orEmpty(), event.turnId.orEmpty())
+                synchronized(lifecycleLock) {
+                    mutableState.value = state.value.copy(phase = if (visible) RunPhase.CONTROLLING else RunPhase.TOOL, controlling = visible, status = status, toolName = toolName)
+                }
+                withContext(NonCancellable) { trace(sessionId, "tool_call", buildJsonObject {
+                    put("threadId", event.threadId.orEmpty())
+                    put("turnId", event.turnId.orEmpty())
+                    put("requestId", event.requestId)
+                    put("name", event.name)
+                    put("arguments", event.arguments)
+                }); callTraced = true }
+                ensureCurrentTurn(token, event.threadId.orEmpty(), event.turnId.orEmpty())
+                val toolStart = nowNanos()
+                dispatchStarted = toolStart
+                // Any approval this call raises is subtracted below,
+                // so tool time stays device time.
+                val approvalsBefore = approvalNanos.get()
+                toolCalls++
+                try { result = tools.invoke(event.name, event.arguments) }
+                finally {
+                    val waited = approvalNanos.get() - approvalsBefore
+                    waitedNanos = waited
+                    dispatchFinished = nowNanos()
+                    toolMs += ((nowNanos() - toolStart) - waited).coerceAtLeast(0) / 1_000_000
+                }
+            } catch (cancelled: CancellationException) {
+                if (callTraced) traceToolCancelled(sessionId, event, callStarted, cancelled)
+                throw cancelled
+            } catch (error: Exception) {
+                result = ToolResult(error.message ?: "Device action failed", success = false)
+            } finally {
+                if (captureHidden) withContext(NonCancellable) {
+                    runCatching { overlay.setCaptureHidden(false) }
+                }
+                synchronized(lifecycleLock) {
+                    if (isCurrentTurnLocked(token, event.threadId.orEmpty(), event.turnId.orEmpty())) {
+                        mutableState.value = state.value.copy(phase = RunPhase.THINKING, controlling = false, status = "Working")
+                        if (!independent) overlay.updateState(OverlayState(OverlayPhase.THINKING))
+                    }
+                }
+                handBackUnlessOnScreen()
+            }
+            val resultStarted = nowNanos()
+            withContext(NonCancellable) {
+                val imagePath = result.imageBase64?.let { persistTraceImage(sessionId, it) }
+                trace(sessionId, "tool_result", buildJsonObject {
+                    put("threadId", event.threadId.orEmpty())
+                    put("turnId", event.turnId.orEmpty())
+                    put("requestId", event.requestId)
+                    put("name", event.name)
+                    put("success", result.success)
+                    put("elapsedMs", (nowNanos() - callStarted).coerceAtLeast(0) / 1_000_000)
+                    put("text", result.text)
+                    put("attachments", buildJsonArray { result.attachmentPaths.forEach { add(it) } })
+                    imagePath?.let { put("imageArtifact", it) }
+                    if (result.imageBase64 != null && imagePath == null) put("imageArtifactError", "Image could not be saved")
+                })
+            }
+            if (isCurrentTurn(token, event.threadId.orEmpty(), event.turnId.orEmpty())) {
+                sessions.append(message(sessionId, "tool", "${event.name}: ${result.text.take(4_000)}", attachments = result.attachmentPaths))
+                if (call.answer(result)) {
+                    traceToolTiming(sessionId, event, receivedAt, dispatchStarted, dispatchFinished, resultStarted, waitedNanos)
+                }
+            }
         }
     }
 
@@ -2374,9 +2376,9 @@ class AgentCoordinator(
         if (id != null) {
             val text = response.text
             response.save(id, text, "complete")
-            if ((id != response.tracedId || text != response.tracedText) && text.isNotBlank()) {
+            response.traceType(id, text)?.let { type ->
                 state.value.sessionId?.let { sessionId ->
-                    trace(sessionId, if (id == response.tracedId) "assistant_revision" else "assistant", buildJsonObject {
+                    trace(sessionId, type, buildJsonObject {
                         put("messageId", id)
                         put("threadId", thread.orEmpty())
                         put("turnId", turn.orEmpty())
@@ -2384,8 +2386,7 @@ class AgentCoordinator(
                         put("phase", if (lastMessageWasFinal) "final_answer" else "message")
                     })
                 }
-                response.tracedId = id
-                response.tracedText = text
+                response.markTraced(id, text)
             }
             speakOnOverlay(text)
         }
@@ -2416,14 +2417,13 @@ class AgentCoordinator(
             runCatching {
                 response.save(id, final.text, final.outcome)
             }
-            if ((id != response.tracedId || final.text != response.tracedText) && final.text.isNotBlank()) {
-                trace(sessionId, if (id == response.tracedId) "assistant_revision" else "assistant", buildJsonObject {
+            response.traceType(id, final.text)?.let { type ->
+                trace(sessionId, type, buildJsonObject {
                     put("messageId", id)
                     put("text", final.text)
                     put("phase", if (final.outcome == "complete" && lastMessageWasFinal) "final_answer" else final.outcome)
                 })
-                response.tracedId = id
-                response.tracedText = final.text
+                response.markTraced(id, final.text)
             }
         }
         if (final.text.isBlank()) {
