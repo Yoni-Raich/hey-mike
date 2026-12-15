@@ -62,6 +62,7 @@ class ChatSyncServer(folder: File, box: SecretBox, private val store: ChatSyncSt
         val tls = SSLContext.getInstance("TLSv1.3").apply { init(km.keyManagers, null, null) }
         val socket = tls.serverSocketFactory.createServerSocket(ChatLink.port, 8, InetAddress.getByName(host)) as SSLServerSocket
         socket.enabledProtocols = arrayOf("TLSv1.3")
+        socket.sslParameters = socket.sslParameters.apply { applicationProtocols = arrayOf(ChatLink.editsProtocol) }
         listener = socket
         kotlin.concurrent.thread(isDaemon = true, name = "Mike chat listener") {
             while (!socket.isClosed) {
@@ -100,7 +101,8 @@ class ChatSyncServer(folder: File, box: SecretBox, private val store: ChatSyncSt
                 require(authorized())
                 // Old phones upload their own TaskDesk rows but reject non-UUIDs on receipt.
                 // Keep the original IDs in the store and advance even past an all-brief page.
-                ChatLink.send(output, page.copy(messages = page.messages.filterNot { it.isLegacyBrief() }))
+                ChatLink.send(output, page.copy(messages = page.messages.filterNot { it.isLegacyBrief() }),
+                    edits = peer.applicationProtocol == ChatLink.editsProtocol)
             }
         }
     }

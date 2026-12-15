@@ -1,5 +1,14 @@
 # Progress
 
+## 15 December 2026 · Sync corrections to completed messages
+
+- From dev `113e3354`. Before the fix, `:store-jvm:test --tests "*editsSurviveRestartAndStaleReplay"`
+  failed on an empty edit page. After the fix, Windows JDK 17 passed
+  `gradlew.bat :remote:animalsnifferMain :desktop-app:test --tests "*ChatSyncIntegrationTest*" :app:testDevDebugUnitTest --tests "*Desktop*Sync*" :workspace:testDebugUnitTest --tests "*LocalChatSync*" :store-jvm:test :core:animalsnifferMain :remote:test --no-daemon`.
+- Covered retries, competing edits, restart, legacy frames, one upgrade replay,
+  direct TLS and SSH on loopback. Preflight and diff checks passed.
+  No real phone pairing, installed desktop, signed build or hosted CI for this change.
+
 ## 15 December 2026 · Workflow checks
 
 - From `e525349a`. Added local preflight and audit plus a read-only GitHub

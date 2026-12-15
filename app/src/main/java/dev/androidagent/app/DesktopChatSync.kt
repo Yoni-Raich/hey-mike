@@ -27,6 +27,7 @@ private data class DesktopPeer(
     // Older pairings have no SSH computer. Only the user can attach one.
     val computerId: String? = null, val sshKey: String? = null, val viaSsh: Boolean = false,
     val background: Boolean = true,
+    val edits: Boolean = false,
 )
 
 data class DesktopLinkRow(
@@ -108,11 +109,11 @@ class DesktopChatSync internal constructor(
         return (sshKey == null || sshKey == saved.hostKey) && (!viaSsh || host in saved.hosts)
     }
 
-    private suspend fun <T> DesktopPeer.connect(action: (DataInputStream, DataOutputStream) -> T): T {
+    private suspend fun <T> DesktopPeer.connect(action: (DataInputStream, DataOutputStream, Boolean) -> T): T {
         check(validComputer())
         if (!viaSsh) return ChatLink.connect(host, pin, action = action)
         return checkNotNull(remote).withDesktopSync(checkNotNull(computerId), host, checkNotNull(sshKey)) { port ->
-            ChatLink.connect("127.0.0.1", pin, port, action)
+            ChatLink.connect("127.0.0.1", pin, port, action = action)
         }
     }
 
@@ -128,7 +129,7 @@ class DesktopChatSync internal constructor(
                 require(old == null || old.pin == invite.pin || old.pin == replacePin)
                 val next = DesktopPeer("", invite.host, invite.pin, ChatLink.token()).attach(target, viaSsh)
                 // Keep the working pairing until the replacement has authenticated.
-                val name = next.connect { input, output ->
+                val name = next.connect { input, output, _ ->
                     output.writeUTF("pair")
                     output.writeUTF(invite.ticket)
                     output.writeUTF(next.key)
@@ -223,25 +224,28 @@ class DesktopChatSync internal constructor(
             var catchingUp = false
             try {
                 val outgoing = store.page(peer.sent)
-                val incoming = peer.connect { input, output ->
+                val (incoming, edits) = peer.connect { input, output, edits ->
                     context.ensureActive()
                     check(generation.value == revision && peer.validComputer())
                     output.writeUTF("sync")
                     output.writeUTF(peer.key)
                     output.writeLong(peer.received)
-                    ChatLink.send(output, outgoing)
-                    ChatLink.receive(input)
+                    ChatLink.send(output, outgoing, edits)
+                    ChatLink.receive(input) to edits
                 }
                 context.ensureActive()
                 lock.withLock {
                     val current = peers()
                     if (generation.value != revision || peer !in current || !peer.validComputer()) return
                     store.merge(incoming)
-                    catchingUp = outgoing.cursor != peer.sent || incoming.cursor != peer.received
+                    // A legacy transfer could acknowledge a correction without applying it.
+                    val replay = edits && !peer.edits && (peer.sent != 0L || peer.received != 0L)
+                    catchingUp = replay || outgoing.cursor != peer.sent || incoming.cursor != peer.received
                     statuses[peer.pin] = if (outgoing.messages.size == ChatSyncStore.PAGE_SIZE ||
                         incoming.messages.size == ChatSyncStore.PAGE_SIZE) "Syncing…" else "Connected"
-                    if (catchingUp) {
-                        val next = peer.copy(sent = outgoing.cursor, received = incoming.cursor)
+                    if (catchingUp || edits != peer.edits) {
+                        val next = if (replay) peer.copy(sent = 0, received = 0, edits = true)
+                            else peer.copy(sent = outgoing.cursor, received = incoming.cursor, edits = edits)
                         save(current.map { if (it == peer) next else it }, restart = false)
                         peer = next
                     } else publish(current)
