@@ -33,6 +33,7 @@ Run the relevant commands from the root. Windows examples use PowerShell.
 .\gradlew.bat :app:assembleDevDebug :app:lintDevDebug --no-daemon
 .\gradlew.bat :desktop-app:test --tests "*ChatSyncIntegrationTest*" :app:testDevDebugUnitTest --tests "*Desktop*Sync*" :workspace:testDebugUnitTest --tests "*LocalChatSync*" --no-daemon
 python -m unittest tools.test_prepare_runtime tools.test_codex_runtime
+python -m unittest tools.test_workflow
 python .agents/skills/repo-maintenance/scripts/test_ci_history.py
 git diff --check
 ```

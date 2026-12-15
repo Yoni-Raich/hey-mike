@@ -57,6 +57,10 @@ build can include changes that have not reached dev or a published release.
 - x86_64 emulator app-server exits `SIGSYS` (159) — not a valid runtime target; Q8 is. Emulator Compose fixture tests do not prove real chat, ADB, or voice.
 
 ## Workflow
+- Run `python tools/workflow.py preflight` before a PR (add `--base main`
+  for a release) and `python tools/workflow.py audit` at handoff. Refresh
+  origin first. An audit is never permission to delete files or branches.
+  Test changes to these checks with `python -m unittest tools.test_workflow`.
 - Follow the [development workflow](CONTRIBUTING.md#development-workflow).
   Keep trials on `exp/<topic>` until the user decides what to adopt. Report
   the result, retained work and next decision before closing the task.
