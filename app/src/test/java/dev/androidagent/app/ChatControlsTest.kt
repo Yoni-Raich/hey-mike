@@ -20,6 +20,8 @@
 
 package dev.androidagent.app
 
+import dev.androidagent.app.ui.ComputerDraft
+import dev.androidagent.remote.RemoteComputer
 import dev.androidagent.app.ui.AgentUiState
 import dev.androidagent.app.update.AppUpdateInfo
 import dev.androidagent.app.update.bannerKey
@@ -27,6 +29,24 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ChatControlsTest {
+    @Test fun vpnOnlyComputerDefaultsToSshPortAndUsesVpnLabel() {
+        val draft = ComputerDraft(vpnHost = " pc.vpn ", user = " me ", password = "test", port = "")
+        val pc = draft.toComputer(null)
+        assertEquals("pc.vpn", pc.label)
+        assertEquals("me", pc.user)
+        assertEquals(22, pc.port)
+        for (invalid in listOf("0", "65536", "abc")) {
+            check(runCatching { draft.copy(port = invalid).toComputer(null) }.isFailure)
+        }
+    }
+
+    @Test fun blankPasswordOnlyAllowedOnEditAndKeepsComputerIdentity() {
+        val pc = RemoteComputer("id", "pc", "pc", user = "me", lastFolder = "/src", hostKey = "key")
+        val draft = ComputerDraft(id = pc.id, host = " pc ", vpnHost = "pc", user = "me")
+        assertEquals(pc, draft.toComputer(pc))
+        check(runCatching { draft.toComputer(null) }.isFailure)
+    }
+
     @Test fun clearingOneComputerChatKeepsOtherChatsAndTheirErrors() {
         val state = AgentUiState().withComputerSync("one", true, "offline")
             .withComputerSync("two", true, "locked")

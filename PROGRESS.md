@@ -2,6 +2,15 @@
 
 ## 15 December 2026 · Android chat controls
 
+- Moved saved Codex accounts, computer connections and local chat settings
+  out of AgentViewModel. Always release the account lock and restore queue
+  state if refreshing saved accounts fails. Added four settings and SSH
+  draft tests. The first compile missed a capabilities import. Four desktop
+  pairing tests then hit EOF. With Conscrypt disabled in the new preferences
+  test only, the command below passed and a second run with
+  `:app:testDevDebugUnitTest --rerun` passed in the opposite test order.
+  Final XML counts were 140 app, 89 UI logic and 8 remote, no skips.
+  Live account changes and SSH connections remain untested.
 - From dev `f31c416c`. Extracted engine eligibility, computer Claude history
   and Android update handling from AgentViewModel. Added tests for voice,
   setup and parked threads, per-chat sync state and preview dismissal keys.

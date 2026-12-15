@@ -31,9 +31,7 @@ import dev.androidagent.app.ui.*
 import dev.androidagent.app.update.*
 import dev.androidagent.core.*
 import dev.androidagent.remote.RemoteBinding
-import dev.androidagent.remote.RemoteComputer
 import dev.androidagent.remote.RemoteSetup
-import dev.androidagent.remote.RemoteStore
 import dev.androidagent.runtime.ClaudeInstallPhase
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -43,7 +41,6 @@ import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.util.UUID
 import dev.androidagent.uilogic.ChatEngines
-import dev.androidagent.uilogic.EngineChoices
 import dev.androidagent.uilogic.ModelChoice
 import dev.androidagent.uilogic.PcChats
 import dev.androidagent.uilogic.folderName
@@ -53,6 +50,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     val graph = (application as AgentApplication).graph
     val updateManager = AppUpdateManager(application)
     private val preferences = application.getSharedPreferences("ui", 0)
+    private val settings = ChatSettings(preferences)
     private val current = MutableStateFlow<String?>(null)
     private val draftWrites = Channel<Pair<String, String>>(Channel.UNLIMITED)
     /**
@@ -82,29 +80,32 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     private val antigravityUsage = mutableMapOf<String, AccountUsage>()
     private val antigravityUsageRefreshAt = mutableMapOf<String, Long>()
     private val antigravityUsageJobs = mutableMapOf<String, Job>()
-    private var engines = EngineChoices()
-        .update(EngineKind.CODEX) { ModelChoice(model = preferences.getString(KEY_MODEL, null), effort = preferences.getString(KEY_EFFORT, null)) }
-        .update(EngineKind.CLAUDE) { ModelChoice(model = preferences.getString(KEY_CLAUDE_MODEL, null), effort = preferences.getString(KEY_CLAUDE_EFFORT, null)) }
+    private var engines = settings.readChoices()
     private val mutable = MutableStateFlow(
         AgentUiState(
             selectedModel = engines.of(EngineKind.CODEX).model,
             selectedReasoningEffort = engines.of(EngineKind.CODEX).effort,
             longContext = graph.longContext,
-            onboarding = readOnboarding(),
-            defaultEngine = ChatEngines.parse(preferences.getString(KEY_DEFAULT_ENGINE, null)),
-            pins = preferences.getStringSet(KEY_PINS, null).orEmpty().toSet(),
+            onboarding = settings.readOnboarding(),
+            defaultEngine = settings.defaultEngine,
+            pins = settings.pins,
         )
     )
     val ui: StateFlow<AgentUiState> = mutable.asStateFlow()
     private val usageByThread = mutableMapOf<String, TokenUsage>()
     private var setupJob: Job? = null
-    private var pcThreadsRefreshJob: Job? = null
     private var purgedUnstarted = false
     private var previousChat: String? = null
     private val computerHistory = ComputerChatHistory(graph.sessions, graph.remote, mutable) { id ->
         graph.coordinator.phaseOf(id) != null
     }
     private val updates = UpdateController(application, updateManager, preferences, mutable)
+    private val connections = ComputerConnections(graph.computers, graph.remote, mutable, viewModelScope, ::task)
+    private val accounts = CodexAccounts(
+        application, graph, mutable, ::task, ::loadModels,
+        clearLimits = { engines = engines.withLimits(EngineKind.CODEX, emptyList()) },
+        project = ::project,
+    )
     private val pcImportLocks = mutableMapOf<String, Mutex>()
 
     init {
@@ -127,14 +128,14 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try { checkForUpdates(manual = false) } catch (_: Exception) {}
         }
-        viewModelScope.launch { refreshSavedAccounts() }
+        viewModelScope.launch { accounts.refreshSavedAccounts() }
         viewModelScope.launch { graph.usageWindows.state.collect(::showUsageWindows) }
         viewModelScope.launch {
             graph.sessions.sessions.collect { list ->
                 mutable.update { it.copy(sessions = list) }
                 project()
                 if (current.value == null || list.none { it.id == current.value }) {
-                    val saved = preferences.getString("session", null)
+                    val saved = settings.session
                     current.value = list.firstOrNull { it.id == saved }?.id ?: list.firstOrNull()?.id
                 }
                 if (list.isEmpty()) current.value = graph.sessions.createSession(mutable.value.defaultEngine).id.also(graph.permissions::startChat)
@@ -153,7 +154,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
             previousChat = id
             // A computer conversation may be held open by Codex on the computer.
             checkPcChatBusy(id)
-            preferences.edit().putString("session", id).apply()
+            settings.session = id
             // The skills and commands of the chat just left belong to its engine, not to this one.
             mutable.update { it.copy(activeSessionId = id, messages = emptyList(), attachments = emptyList(), isDrawerOpen = false, isLoadingMessages = true, availableSkills = emptyList(), availableCommands = emptyList()) }
             updateTitle()
@@ -315,7 +316,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
             when (event) {
                 is EngineEvent.AccountChanged -> {
                     mutable.update { it.copy(accountStatus = event.status, infoMessage = if (event.status.signedIn) "Signed in. You can start chatting." else null) }
-                    if (event.status.signedIn) { rememberAccount(event.status); loadModels(); runCatching { graph.engine.refreshUsage() } }
+                    if (event.status.signedIn) { accounts.rememberAccount(event.status); loadModels(); runCatching { graph.engine.refreshUsage() } }
                 }
                 is EngineEvent.UsageChanged -> {
                     usageChanged(EngineKind.CODEX, event)
@@ -341,7 +342,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
             graph.accountSwitched.collect {
                 engines = engines.withLimits(EngineKind.CODEX, emptyList())
                 runCatching { graph.engine.account() }.getOrNull()?.let { status -> mutable.update { it.copy(accountStatus = status) } }
-                refreshSavedAccounts()
+                accounts.refreshSavedAccounts()
                 runCatching { loadModels() }
                 project()
             }
@@ -547,7 +548,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun rememberDefaultEngine(kind: EngineKind) {
         if (!kind.capabilities.supportsDefaultEngine) return
-        preferences.edit().putString(KEY_DEFAULT_ENGINE, kind.name).apply()
+        settings.defaultEngine = kind
         mutable.update { it.copy(defaultEngine = kind) }
     }
 
@@ -659,66 +660,16 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         graph.sessions.deleteSession(id)
     }
 
-    /** Save a new or edited computer, then connect to it straight away. */
-    fun saveComputer(draft: ComputerDraft) = task {
-        val host = draft.host.trim()
-        val vpnHost = draft.vpnHost.trim().takeIf { it.isNotEmpty() && it != host }
-        val user = draft.user.trim()
-        check(host.isNotEmpty() || vpnHost != null) { "Enter the computer's home network or VPN address." }
-        check(user.isNotEmpty()) { "Enter the Windows user name." }
-        val port = draft.port.trim().ifEmpty { "22" }.toIntOrNull()?.takeIf { it in 1..65535 }
-            ?: kotlin.error("The port is a number from 1 to 65535.")
-        val existing = draft.id?.let(graph.computers::computer)
-        check(existing != null || draft.password.isNotEmpty()) { "Enter the password." }
-        val base = existing ?: RemoteComputer(id = RemoteStore.newId(), label = host, host = host, user = user)
-        val computer = base.copy(
-            label = draft.label.trim().ifEmpty { host.ifEmpty { vpnHost.orEmpty() } }, host = host, vpnHost = vpnHost, port = port, user = user, access = draft.access,
-        )
-        val saved = withContext(Dispatchers.IO) {
-            graph.computers.save(computer, draft.password.takeIf { it.isNotEmpty() }, makeDefault = draft.isDefault)
-        }
-        // The old connection used the old address, password or access.
-        graph.remote.reload(saved.id)
-        setUpComputer(saved.id)
-    }
-
-    fun connectComputer(id: String) = task { setUpComputer(id) }
-
-    fun openComputers() = mutable.update { it.copy(isComputersOpen = true) }
-
-    fun computerClaudeLogin(id: String) = graph.remote.claudeSignIn.start(id)
-    fun computerClaudeCode(id: String, code: String) = graph.remote.claudeSignIn.submit(id, code)
-    fun cancelComputerClaudeLogin(id: String) = task { graph.remote.claudeSignIn.cancel(id) }
-    fun checkComputerClaude(id: String) = graph.remote.claudeSignIn.check(id)
-
-    /** Connect to the computer, then pick the folder of a new project. */
-    fun newProject(id: String) {
-        mutable.update { it.copy(isComputersOpen = true) }
-        if (graph.remote.setup.value[id] is RemoteSetup.Working) return
-        connectComputer(id)
-    }
-
-    /**
-     * List every computer's conversations again, connecting in the
-     * background to one not tried yet in this app run. Quiet: a failure only
-     * shows on the computer's own row.
-     */
-    fun refreshPcThreads() {
-        if (pcThreadsRefreshJob?.isActive == true) return
-        pcThreadsRefreshJob = viewModelScope.launch {
-            coroutineScope {
-                graph.computers.state.value.computers.forEach { computer ->
-                    launch {
-                        if (graph.remote.setup.value[computer.id] == null) graph.remote.connectQuietly(computer.id)
-                        else graph.remote.refreshThreads(computer.id, force = false)
-                    }
-                }
-            }
-        }
-    }
-
-    /** Connect to a computer from the side panel, without opening the computers screen. */
-    fun reconnectComputer(id: String) = task { graph.remote.reload(id); graph.remote.setUp(id, install = false) }
+    fun saveComputer(draft: ComputerDraft) = connections.saveComputer(draft)
+    fun connectComputer(id: String) = connections.connectComputer(id)
+    fun openComputers() = connections.openComputers()
+    fun computerClaudeLogin(id: String) = connections.computerClaudeLogin(id)
+    fun computerClaudeCode(id: String, code: String) = connections.computerClaudeCode(id, code)
+    fun cancelComputerClaudeLogin(id: String) = connections.cancelComputerClaudeLogin(id)
+    fun checkComputerClaude(id: String) = connections.checkComputerClaude(id)
+    fun newProject(id: String) = connections.newProject(id)
+    fun refreshPcThreads() = connections.refreshPcThreads()
+    fun reconnectComputer(id: String) = connections.reconnectComputer(id)
 
     /**
      * A native computer conversation may be held by another client. A Claude
@@ -861,15 +812,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setDefaultComputer(id: String) = task { withContext(Dispatchers.IO) { graph.computers.setDefault(id) } }
-
-    private suspend fun setUpComputer(id: String) {
-        val result = graph.remote.setUp(id)
-        // The user may have closed the sheet while it connected.
-        if (result is RemoteSetup.Ready && mutable.value.isComputersOpen) {
-            browseFolder(id, graph.computers.computer(id)?.lastFolder.orEmpty())
-        }
-    }
+    fun setDefaultComputer(id: String) = connections.setDefaultComputer(id)
 
     /** Remove a computer and the chats that run on it. Nothing on the computer changes. */
     fun removeComputer(id: String) = task {
@@ -889,24 +832,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         mutable.update { state -> state.copy(folderBrowser = state.folderBrowser?.takeIf { it.computerId != id }) }
     }
 
-    fun browseFolder(id: String, path: String) = task { listFolder(id, path) }
-
-    private suspend fun listFolder(id: String, path: String) {
-        mutable.update { state ->
-            val previous = state.folderBrowser?.takeIf { it.computerId == id }
-            state.copy(folderBrowser = FolderBrowserState(id, previous?.listing, loading = true))
-        }
-        val listing = runCatching { graph.remote.listFolders(id, path) }
-        mutable.update { state ->
-            val browser = state.folderBrowser?.takeIf { it.computerId == id } ?: return@update state
-            state.copy(
-                folderBrowser = listing.fold(
-                    { browser.copy(listing = it, loading = false, error = null) },
-                    { browser.copy(loading = false, error = it.message ?: "Could not list that folder.") },
-                ),
-            )
-        }
-    }
+    fun browseFolder(id: String, path: String) = connections.browseFolder(id, path)
 
     /** A new chat whose Codex runs on the computer, in [path]. */
     fun openFolderChat(id: String, path: String) = task {
@@ -925,23 +851,9 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         note(session.id, "This chat runs on ${computer.label}, in $path. Mike works there with Codex (shell, files, git, skills) and can still use this phone.")
     }
 
-    // First launch and consent live in the same "ui" preferences as the model
-    // choice: on this phone only, never sent anywhere.
-    private fun readOnboarding() = OnboardingProgress(
-        welcomed = preferences.getBoolean(KEY_WELCOMED, false),
-        consentVersion = preferences.getInt(KEY_CONSENT_VERSION, 0).takeIf { it > 0 },
-        consentAt = preferences.getLong(KEY_CONSENT_AT, 0L).takeIf { it > 0L },
-        finished = preferences.getBoolean(KEY_ONBOARDED, false),
-    )
-
     private fun saveOnboarding(change: (OnboardingProgress) -> OnboardingProgress) {
         val next = change(mutable.value.onboarding)
-        preferences.edit()
-            .putBoolean(KEY_WELCOMED, next.welcomed)
-            .putInt(KEY_CONSENT_VERSION, next.consentVersion ?: 0)
-            .putLong(KEY_CONSENT_AT, next.consentAt ?: 0L)
-            .putBoolean(KEY_ONBOARDED, next.finished)
-            .apply()
+        settings.saveOnboarding(next)
         mutable.update { it.copy(onboarding = next) }
     }
 
@@ -1047,7 +959,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun togglePin(key: String) {
         val pins = mutable.value.pins.let { if (key in it) it - key else it + key }
-        preferences.edit().putStringSet(KEY_PINS, pins).apply()
+        settings.pins = pins
         mutable.update { it.copy(pins = pins) }
     }
 
@@ -1423,7 +1335,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                 graph.runtime.prepare(); graph.engine.connect()
                 val account = graph.engine.account()
                 mutable.update { it.copy(accountStatus = account) }
-                rememberAccount(account)
+                accounts.rememberAccount(account)
                 loadModels()
                 loadSlashCatalog()
                 runCatching { graph.engine.refreshUsage() }
@@ -1440,7 +1352,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         // Signing out ends this sign-in for good, so it leaves the saved list;
         // the other saved accounts stay one tap away.
         withContext(Dispatchers.IO) { graph.accounts.state().activeId?.let(graph.accounts::remove) }
-        refreshSavedAccounts()
+        accounts.refreshSavedAccounts()
         engines = engines.withLimits(EngineKind.CODEX, emptyList())
         mutable.update { it.copy(accountStatus = AccountStatus(false, "Sign in to Codex")) }
         project()
@@ -1659,88 +1571,9 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
             .onFailure { error("No app on this phone can open the sign-in page.") }
     }
 
-    private val accountChange get() = graph.accountChange
-
-    /**
-     * Sign in to one more account. The live one is saved and taken off
-     * Codex first, so the device-code sign-in lands in an empty slot instead
-     * of replacing it.
-     */
-    fun addAccount() = changeAccount("adding an account") {
-        withContext(Dispatchers.IO) { graph.accounts.detach() }
-        val status = graph.engine.login()
-        mutable.update { it.copy(accountStatus = status, isSettingsOpen = true) }
-    }
-
-    /**
-     * Make a saved account the live one. Only Codex's credentials file is
-     * swapped: every chat, its thread and its history stay as they are and
-     * resume under this account on the next turn. The quota shown is read
-     * again, because quota is the one thing that belongs to the account.
-     */
-    fun switchAccount(id: String) {
-        if (mutable.value.savedAccounts.activeId == id && mutable.value.accountStatus?.signedIn == true) return
-        changeAccount("switching account") { activate(id) }
-    }
-
-    private suspend fun activate(id: String) {
-        val target = withContext(Dispatchers.IO) { graph.accounts.activate(id) }
-        val account = graph.engine.account()
-        mutable.update { it.copy(accountStatus = account, infoMessage = "Switched to ${target.label}. Your chats are unchanged.") }
-        runCatching { graph.engine.refreshUsage() }
-        runCatching { loadModels() }
-    }
-
-    fun removeAccount(id: String) = task {
-        check(mutable.value.savedAccounts.activeId != id) { "Switch to another account first, or log out of this one." }
-        withContext(Dispatchers.IO) { graph.accounts.remove(id) }
-        refreshSavedAccounts()
-    }
-
-    /**
-     * Codex writes auth.json while it runs, so the swap happens with the
-     * app-server stopped and nothing queued able to start it again.
-     */
-    private fun changeAccount(what: String, block: suspend () -> Unit) = task {
-        check(!graph.coordinator.state.value.active && !graph.voice.state.value.active) { "Stop the current run or voice conversation before $what." }
-        if (!accountChange.tryLock()) return@task
-        val wasPaused = graph.queue.paused.value
-        graph.queue.pause()
-        engines = engines.withLimits(EngineKind.CODEX, emptyList())
-        mutable.update { it.copy(isSwitchingAccount = true, errorMessage = null) }
-        project()
-        try {
-            // A usage-window start may have a sign-in lent; wait for it to come back.
-            graph.accountFiles.withLock {
-                graph.engine.close()
-                block()
-            }
-        } finally {
-            refreshSavedAccounts()
-            mutable.update { it.copy(isSwitchingAccount = false) }
-            accountChange.unlock()
-            if (!wasPaused) graph.queue.resume()
-        }
-    }
-
-    /** Keep the live sign-in in the saved list, under the email Codex reports. */
-    private suspend fun rememberAccount(status: AccountStatus) {
-        if (!status.signedIn) return
-        runCatching { withContext(Dispatchers.IO) { graph.accounts.captureActive(status.label) } }
-        refreshSavedAccounts()
-    }
-
-    private suspend fun refreshSavedAccounts() {
-        val saved = runCatching { withContext(Dispatchers.IO) { graph.accounts.state() } }.getOrNull() ?: return
-        val changed = saved != mutable.value.savedAccounts
-        mutable.update { it.copy(savedAccounts = saved) }
-        withContext(Dispatchers.IO) { showResetCredits() }
-        // Which account is in use, and which are saved, is on the widget too.
-        if (changed) {
-            dev.androidagent.app.widget.UsageWidget.refresh(getApplication())
-            withContext(Dispatchers.IO) { runCatching { graph.usageWindows.rearm() } }
-        }
-    }
+    fun addAccount() = accounts.addAccount()
+    fun switchAccount(id: String) = accounts.switchAccount(id)
+    fun removeAccount(id: String) = accounts.removeAccount(id)
 
     private fun showUsageWindows(windows: UsageWindowsState) {
         val now = System.currentTimeMillis()
@@ -1760,7 +1593,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         )
         mutable.update { it.copy(usageWindows = ui) }
         // A window start may have read another account's banked resets.
-        viewModelScope.launch(Dispatchers.IO) { showResetCredits() }
+        viewModelScope.launch(Dispatchers.IO) { accounts.showResetCredits() }
     }
 
     /** On: the next start is planned at once, and windows that are not running start now. */
@@ -1791,7 +1624,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                 val vault = graph.accounts.state()
                 val live = vault.activeId ?: return@runCatching
                 graph.usageBook.record(live, limits, vault.accounts.map { it.id }, resetCredits)
-                showResetCredits()
+                accounts.showResetCredits()
                 dev.androidagent.app.widget.UsageWidget.refresh(getApplication())
                 if (limits.isNotEmpty()) graph.usageWindows.rearm()
             }
@@ -1799,25 +1632,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Each saved account's banked resets, from the book, for the usage panel and the account list. */
-    private fun showResetCredits() {
-        val credits = runCatching { graph.usageBook.all() }.getOrDefault(emptyMap())
-            .mapNotNull { (id, usage) -> usage.resetCredits?.let { id to it } }.toMap()
-        mutable.update { if (it.resetCredits == credits) it else it.copy(resetCredits = credits) }
-    }
-    fun refreshAccount() = task {
-        if (graph.runtime.status.value.phase !in setOf(RuntimePhase.READY, RuntimePhase.RUNNING)) return@task
-        // A switch has Codex stopped on purpose; reading now would restart it mid-swap.
-        if (accountChange.isLocked) return@task
-        mutable.update { it.copy(isRefreshingAccount = true) }
-        try {
-            val account = graph.engine.account()
-            mutable.update { it.copy(accountStatus = account) }
-            rememberAccount(account)
-            runCatching { graph.engine.refreshUsage() }
-        } finally {
-            mutable.update { it.copy(isRefreshingAccount = false) }
-        }
-    }
+    fun refreshAccount() = accounts.refreshAccount()
 
     /**
      * Re-read the grants that are changed in system Settings rather than in a
@@ -2041,16 +1856,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         graph.longContext = enabled
         mutable.update { it.copy(longContext = enabled) }
     }
-    /** Each engine's pick under its own keys; Codex keeps the keys the assistant panel reads. */
-    private fun persistChoice(kind: EngineKind) {
-        if (!kind.capabilities.supportsPersistedChoice) return
-        val choice = engines.of(kind)
-        val (modelKey, effortKey) = if (kind == EngineKind.CLAUDE) KEY_CLAUDE_MODEL to KEY_CLAUDE_EFFORT else KEY_MODEL to KEY_EFFORT
-        preferences.edit().apply {
-            if (choice.model.isNullOrBlank()) remove(modelKey) else putString(modelKey, choice.model)
-            if (choice.effort.isNullOrBlank()) remove(effortKey) else putString(effortKey, choice.effort)
-        }.apply()
-    }
+    private fun persistChoice(kind: EngineKind) = settings.persistChoice(kind, engines)
     fun discover() = task {
         mutable.update { it.copy(isDiscoveringAdb = true) }
         try {
@@ -2232,16 +2038,6 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
 
 /** A share of more files than this keeps the first ones. */
 private const val MAX_SHARED_FILES = 10
-private const val KEY_WELCOMED = "onboardingWelcomed"
-private const val KEY_CONSENT_VERSION = "consentVersion"
-private const val KEY_CONSENT_AT = "consentAt"
-private const val KEY_ONBOARDED = "onboardingFinished"
-private const val KEY_MODEL = "model"
-private const val KEY_EFFORT = "reasoningEffort"
-private const val KEY_CLAUDE_MODEL = "claudeModel"
-private const val KEY_CLAUDE_EFFORT = "claudeReasoningEffort"
-private const val KEY_DEFAULT_ENGINE = "defaultEngine"
-private const val KEY_PINS = "pins"
 private const val CLAUDE_SIGN_IN = "Sign in to Claude"
 
 /** Long enough for Mike to reach Developer options, including turning them on. */
