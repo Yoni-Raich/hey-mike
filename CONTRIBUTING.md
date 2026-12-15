@@ -32,6 +32,24 @@ build use the [worktree guide](.agents/skills/worktree-lifecycle/SKILL.md).
 - Do not commit credentials, tokens, pairing codes, keystores, raw private
   screen captures, or generated build output.
 
+### Automated checks
+
+Run these from the root with Python 3.9 or newer. Refresh origin first.
+
+| When | Command | What to review |
+| --- | --- | --- |
+| Before a PR | `python tools/workflow.py preflight` | Current branch, version, whitespace and files changed since the common base. Review untracked files separately. |
+| Before a release PR | `python tools/workflow.py preflight --base main` | Release branch name and version increase over origin/main. Also check published codes in the [release guide](docs/RELEASES.md). |
+| At handoff and release planning | `python tools/workflow.py audit` | Local and cached origin refs, worktrees and, on Windows, build buckets. Nothing is deleted. |
+
+The [workflow-policy job](.github/workflows/workflow-policy.yml) rechecks PRs
+on changes to code, draft state or target. It fails a non-draft `exp/` PR.
+Only `release/X.Y.Z` with matching, increasing versions can pass for `main`.
+The job also checks pushes to dev and main and compares numeric v tags to
+the stable name after push. A failed job blocks merging only when required
+by repository rules. It cannot undo a push or prove approval, signing or
+device testing. See [test selection](docs/TESTING.md#choose-checks).
+
 ### Run an experiment
 
 1. Write a short note in the task or draft PR. Include the owner, base SHA,

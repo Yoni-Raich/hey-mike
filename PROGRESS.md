@@ -1,5 +1,16 @@
 # Progress
 
+## 15 December 2026 · Workflow checks
+
+- From `e525349a`. Added local preflight and audit plus a read-only GitHub
+  workflow. Ran `python tools/workflow.py preflight` and `audit` against
+  origin/dev at `2a9b2992`. No cleanup performed.
+- `python -m unittest tools.test_workflow tools.test_prepare_runtime tools.test_codex_runtime`
+  passed 35 tests. `python .agents/skills/repo-maintenance/scripts/test_ci_history.py`
+  passed 8. Parsed YAML and ran the CI command locally with simulated PRs.
+  Draft trial and normal PR passed. Ready trial failed as expected.
+- No hosted run, branch rule changes, package build or device test.
+
 ## 15 December 2026 · Development workflow
 
 - From `834c8faa`. Defined experiment decisions, test selection, integration,
