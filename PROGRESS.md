@@ -1,5 +1,38 @@
 # Progress
 
+## 16 December 2026 · Connected devices: files, preview, setup and app wiring
+
+- On `feat/connected-nodes` over dev `c6e60b4a`, after commits 1–6 of
+  [CONNECTED_NODES](docs/design/CONNECTED_NODES.md). Before this entry,
+  commits 3–6 existed only as classes exercised by tests. No production
+  code created a peer record, a control credential or a live listener.
+- Commit 7: scoped file transfer with SHA-256 and overwrite consent, and
+  loopback-only preview tunnels bound to an approved run. Review found that
+  chunks and tunnel frames were accepted from any linked peer and that the
+  link handled frames concurrently, which could commit a file out of
+  order. Frames now answer only their opening peer, each peer has limits
+  and file and preview frames use an ordered lane.
+- Added live-control setup (`mike-node-enroll/1`) over the chat-sync
+  pairing, with consent on both devices. Wired it into both apps. Windows
+  serves the link on the chat-sync listener, asks in a dialog and shows the
+  phone in Settings → Devices with Change access, live switch, Stop remote
+  work and Unpair. Android adds Set up live control, Change access,
+  Reconnect and Unpair under the paired computer, and dials out only while
+  Mike is in front.
+- Windows JDK 17: `:core:test :remote:test :remote:animalsnifferMain
+  :core:animalsnifferMain :node:test :node-conformance:test
+  :runtime-desktop:test :desktop:test :desktop-app:test
+  :app:testDevDebugUnitTest` across runs. XML counts: 1,223 core,
+  208 remote (6 skipped), 756 desktop, 351+ desktop-app and 145 app tests.
+  New tests cover setup (accept, decline, wrong key, second phone), the
+  Windows wiring end to end, cross-peer frames, limits and zero peer calls
+  without setup. `FirstDemoPcChatTest` counted engine starts before the
+  start happened; it now waits for it.
+- Not done: no screen shows remote chats, and no engine uses remote tools,
+  files or preview yet. Nothing ran on a real phone or an installed
+  desktop, and nothing was installed. The Windows dialogs were not opened
+  in an interactive session.
+
 ## 15 December 2026 · Turn event matching
 
 - From dev `ad3700dd`. Moved event IDs and matching rules into `TurnEvents`.

@@ -139,6 +139,46 @@ Keep process control and credentials out of the UI.
    Android controls job timing. Revalidate pairing during transfer.
    Removing a link invalidates its work. Already transferred copies can remain.
 
+## Connected devices (live control)
+
+[CONNECTED_NODES](design/CONNECTED_NODES.md) is the plan. Live control sits
+beside chat sync and never changes it. A device that never set it up makes
+no peer call. The shared contracts are in `:core` (`ConnectedNodes`,
+`NodeProtocol`). Transport and enforcement are in `:remote`.
+
+1. **Setup.** Live control starts from an existing chat-sync pairing. The
+   phone sends a one-shot `mike-node-enroll/1` request on the same pinned
+   TLS listener. The sync key proves the pairing but never opens a live
+   session. Each device generates its own inbound credential. The phone
+   sends its credential with what its person chose to share. Windows asks
+   its person and, only after acceptance, generates the phone's credential.
+   It also stores its grants and allowed project folders. Declining, a
+   timeout or a wrong key stores nothing on either device. Each desktop has
+   one phone, as for chat sync.
+2. **Link.** `mike-node/1` runs on the same listener. The phone dials out
+   only while Mike is in front, directly or through its pinned SSH forward.
+   It retries with bounded backoff and jitter and checks the stable device
+   ID of the answering peer. The phone never listens, and Windows never
+   falls back to SSH execution.
+3. **Access.** Every request is checked on the device that performs it,
+   and again after approval. The checks cover the target ID, live switch,
+   confirmation, grant and project folder. Removing a grant, turning live
+   control off or unpairing closes streams and stops affected remote work.
+   Unpairing on either side also drops the chat-sync pairing on that side.
+4. **Ordering.** Requests, Stop and approvals are handled concurrently.
+   File and preview frames go through one bounded ordered lane per link,
+   so chunks are never committed out of order and the reader slows down
+   when a handler falls behind.
+5. **Files and preview.** Transfers are capped, checked with SHA-256 and
+   committed only inside an allowed scope. They need explicit consent to
+   overwrite. Preview tunnels connect only to `127.0.0.1` on the host for
+   a port bound to an approved run. The viewer listens only on loopback.
+   Both answer only the link that opened them and have per-peer limits.
+6. **Status (December 2026).** Setup, the link, status and Settings are
+   wired into both apps. Remote chats, tools, files and preview are built
+   and tested at the protocol level, but no screen or engine uses them yet.
+   See `PROGRESS.md`.
+
 ## Other feature boundaries
 
 - **Jev.** Settings owns the TypeSafe key and opt-in. Both are sealed with

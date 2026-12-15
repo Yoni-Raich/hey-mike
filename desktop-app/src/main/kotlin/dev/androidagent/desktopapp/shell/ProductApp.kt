@@ -38,6 +38,7 @@ import dev.androidagent.desktopapp.LaunchArgs
 import dev.androidagent.desktopapp.ProductStrings
 import dev.androidagent.desktopapp.node.DesktopHosts
 import dev.androidagent.desktopapp.node.DesktopNode
+import dev.androidagent.desktopapp.node.NodeIdentity
 import dev.androidagent.desktopapp.tray.AwtTray
 import dev.androidagent.desktopapp.tray.TrayEntry
 import dev.androidagent.desktopapp.tray.TrayNotifier
@@ -213,6 +214,8 @@ interface RunningNode {
     val node: MikeNode
     val manageChatSync: (() -> Unit)? get() = null
     val pairedPhone: kotlinx.coroutines.flow.StateFlow<Boolean>? get() = null
+    /** The live link to the paired phone, or null where the node has none (tests, the fake engines). */
+    val deviceLink: DesktopDeviceLink? get() = null
     fun close()
 }
 
@@ -293,17 +296,52 @@ internal class ProductDeps(
         ): (AppFolders, NodeUpdater) -> RunningNode = { folders, updater ->
             val hosts = overrides.hosts?.invoke(folders.paths) ?: DesktopHosts.forWindows(folders.paths)
             val factory = overrides.factory
-            val desktop = if (factory != null) {
-                DesktopNode.start(hosts, version, secrets(), updater, computerName(), factory)
-            } else {
-                DesktopNode.start(hosts, version, secrets(), updater, computerName())
+            // Made before the node so the node can show paired devices; the node's own name is read when asked.
+            val started = java.util.concurrent.atomic.AtomicReference<DesktopNode?>(null)
+            val devices = DesktopDeviceLink(
+                folder = folders.desktop,
+                box = secrets(),
+                nodeId = NodeIdentity.of(hosts.paths.node),
+                version = version.name,
+                nodeName = {
+                    started.get()?.node?.state?.value?.settings?.nodeName.orEmpty().ifBlank { computerName() }
+                },
+                ask = DeviceAccessDialogs::ask,
+                changeAccessDialog = DeviceAccessDialogs::changeAccess,
+                confirmUnpair = DeviceAccessDialogs::confirmUnpair,
+            )
+            val desktop = try {
+                if (factory != null) {
+                    DesktopNode.start(hosts, version, secrets(), updater, computerName(), factory, pairedNodes = devices.pairedNodes)
+                } else {
+                    DesktopNode.start(hosts, version, secrets(), updater, computerName(), pairedNodes = devices.pairedNodes)
+                }
+            } catch (failure: Throwable) {
+                devices.close()
+                throw failure
             }
-            val link = ChatSyncServer(folders.desktop, secrets(), desktop.desktop.store)
+            started.set(desktop)
+            val link = try {
+                ChatSyncServer(
+                    folders.desktop,
+                    secrets(),
+                    desktop.desktop.store,
+                    liveNodeServer = devices.attach(desktop.node),
+                    onDisconnectPhone = devices::dropAllPeers,
+                    enrollment = devices::enrollment,
+                )
+            } catch (failure: Throwable) {
+                runCatching { devices.close() }
+                runCatching { desktop.close() }
+                throw failure
+            }
+            devices.forgetSyncPairing = link::forgetPhone
             object : RunningNode {
                 override val node: MikeNode = desktop.node
                 override val manageChatSync = link::manage
                 override val pairedPhone = link.paired
-                override fun close() { try { link.close() } finally { desktop.close() } }
+                override val deviceLink = devices
+                override fun close() { try { link.close(); devices.close() } finally { desktop.close() } }
             }
         }
 
@@ -407,6 +445,13 @@ class ProductSession internal constructor(
             }
             env.manageChatSync = running.manageChatSync
             env.pairedPhone = running.pairedPhone
+            running.deviceLink?.let { devices ->
+                env.toggleLiveLink = devices::setLive
+                env.unpairPeer = devices::unpair
+                env.stopRemoteWork = devices::stopRemoteWork
+                env.changeAccess = devices::changeAccess
+                // The phone always dials in, so this computer offers no Reconnect.
+            }
             holder.ready(running.node)
         } catch (e: CancellationException) {
             throw e

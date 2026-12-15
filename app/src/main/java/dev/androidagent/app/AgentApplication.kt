@@ -590,6 +590,42 @@ class AgentGraph(private val app: Application) {
     )
     /** The app's own window is on screen. */
     val appInFront = kotlinx.coroutines.flow.MutableStateFlow(false)
+    /**
+     * Live control with the paired computer, kept apart from chat sync. Nothing is shared and no peer call is
+     * made until a person sets it up on both devices; the key never leaves this phone's Keystore.
+     */
+    internal val nodeGrants = dev.androidagent.remote.PeerGrantStore(
+        dev.androidagent.remote.SealedLinkFile(File(app.noBackupFilesDir, "node-grants.bin"), KeystoreSecretBox("mike_node_grants")),
+        DeviceIdentity.of(app),
+        maxPeers = 1,
+    )
+    internal val nodeLink = PhoneNodeLink(
+        grants = nodeGrants,
+        identity = ::nodeIdentity,
+        targets = desktopChatSync::linkTargets,
+        remote = remote,
+        status = {
+            val battery = app.getSystemService(android.os.BatteryManager::class.java)
+            dev.androidagent.remote.LocalNodeStatusSnapshot(
+                identity = nodeIdentity(),
+                appForeground = appInFront.value,
+                batteryPercent = battery?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 0..100 },
+                charging = battery?.isCharging,
+                activeRuns = if (::runCoordinator.isInitialized) runCoordinator.sessionStates.value.values.count { it.active } else 0,
+            )
+        },
+        forgetSync = desktopChatSync::forget,
+    )
+
+    /** How this phone names itself to its paired computer. */
+    internal fun nodeIdentity(): dev.androidagent.core.PeerIdentity = dev.androidagent.core.PeerIdentity(
+        deviceId = nodeGrants.localDeviceId,
+        displayName = runCatching {
+            android.provider.Settings.Global.getString(app.contentResolver, android.provider.Settings.Global.DEVICE_NAME)
+        }.getOrNull()?.takeIf { it.isNotBlank() }?.take(60) ?: "Mobile",
+        kind = dev.androidagent.core.PeerDeviceKind.PHONE,
+        appVersion = BuildConfig.VERSION_NAME,
+    )
     /** The chat the app shows, so a question for it is not also sent as a notification. */
     val openChat = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     /** A question a chat asked while its card is not on screen goes to the notification shade. */

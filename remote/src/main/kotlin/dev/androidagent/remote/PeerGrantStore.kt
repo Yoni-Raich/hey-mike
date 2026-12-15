@@ -45,7 +45,7 @@ data class AccessChangeEvent(
 class PeerGrantStore(
     private val file: SealedLinkFile,
     val localDeviceId: String,
-    private val maxPeers: Int = Int.MAX_VALUE,
+    val maxPeers: Int = Int.MAX_VALUE,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val lock = Any()

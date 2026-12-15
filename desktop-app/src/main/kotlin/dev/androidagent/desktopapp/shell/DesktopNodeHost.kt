@@ -751,6 +751,22 @@ class DesktopNodeHost(
     private fun ChatState.streamingTextOrNull(): String? =
         messages.lastOrNull { it.state == MessageState.STREAMING }?.text
 
+    /** Short lines naming the runs [peerDeviceId] started here and that still run, for Settings. */
+    fun activeWorkFor(peerDeviceId: String): List<String> =
+        activeRunsByChat.values.filter { it.peerDeviceId == peerDeviceId }.sortedBy { it.startedAtMs }.map { it.summary }
+
+    /** The local Stop in Settings: stops every run [peerDeviceId] started here, without changing its access. */
+    fun stopRemoteWork(peerDeviceId: String) {
+        for (run in activeRunsByChat.values.filter { it.peerDeviceId == peerDeviceId }) {
+            approvals.cancelForRun(run.chatId, run.runId)
+            scope.launch {
+                runCatching { node.perform(StopChat("local-stop-${UUID.randomUUID()}", run.chatId), Origin.Local) }
+                ledger.updateState(run.requestId, RequestOutcomeState.STOPPED, detail = "Stopped on this computer.")
+                activeRunsByChat.remove(run.chatId, run)
+            }
+        }
+    }
+
     override fun close() {
         unsubscribeGrants()
         watches.values.forEach { it.cancel() }

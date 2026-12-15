@@ -236,11 +236,13 @@ class MainActivity : ComponentActivity() {
         model.graph.overlay.setAppForeground(true)
         model.graph.appInFront.value = true
         model.graph.desktopChatSync.foreground(true)
+        model.graph.nodeLink.foreground(true)
     }
     override fun onStop() {
         model.graph.overlay.setAppForeground(false)
         model.graph.appInFront.value = false
         model.graph.desktopChatSync.foreground(false)
+        model.graph.nodeLink.foreground(false)
         super.onStop()
     }
     // Every grant the checklist tracks is flipped in a system Settings screen,

@@ -47,7 +47,15 @@ object ChatLink {
         return Json.decodeFromString<SyncPage>(bytes.toString(Charsets.UTF_8)).also { it.validate() }
     }
     fun <T> connect(host: String, pinned: String, endpointPort: Int = port, offerEdits: Boolean = true,
-                    action: (DataInputStream, DataOutputStream, Boolean) -> T): T {
+                    action: (DataInputStream, DataOutputStream, Boolean) -> T): T =
+        openPinned(host, pinned, endpointPort, readTimeoutMs = 10000, alpn = if (offerEdits) editsProtocol else null).use { tls ->
+            val output = DataOutputStream(tls.outputStream)
+            output.writeUTF(protocol)
+            action(DataInputStream(tls.inputStream), output, tls.applicationProtocol == editsProtocol)
+        }
+
+    /** A TLSv1.3 socket to [host] that only accepts the computer whose key matches [pinned]. Closed on failure. */
+    fun openPinned(host: String, pinned: String, endpointPort: Int = port, readTimeoutMs: Int = 10000, alpn: String? = null): SSLSocket {
         require(validToken(pinned))
         val trust = object : X509TrustManager {
             override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
@@ -58,17 +66,23 @@ object ChatLink {
             }
         }
         val context = SSLContext.getInstance("TLSv1.3").apply { init(null, arrayOf<TrustManager>(trust), null) }
-        return Socket().use { raw ->
+        val raw = Socket()
+        try {
             raw.connect(InetSocketAddress(host, endpointPort), 4000)
-            raw.soTimeout = 10000
-            (context.socketFactory.createSocket(raw, host, endpointPort, true) as SSLSocket).use { tls ->
+            raw.soTimeout = readTimeoutMs
+            val tls = context.socketFactory.createSocket(raw, host, endpointPort, true) as SSLSocket
+            try {
                 tls.enabledProtocols = arrayOf("TLSv1.3")
-                if (offerEdits) tls.sslParameters = tls.sslParameters.apply { applicationProtocols = arrayOf(editsProtocol) }
+                if (alpn != null) tls.sslParameters = tls.sslParameters.apply { applicationProtocols = arrayOf(alpn) }
                 tls.startHandshake()
-                val output = DataOutputStream(tls.outputStream)
-                output.writeUTF(protocol)
-                action(DataInputStream(tls.inputStream), output, tls.applicationProtocol == editsProtocol)
+                return tls
+            } catch (failure: Throwable) {
+                runCatching { tls.close() }
+                throw failure
             }
+        } catch (failure: Throwable) {
+            runCatching { raw.close() }
+            throw failure
         }
     }
 }

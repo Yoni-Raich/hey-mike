@@ -36,6 +36,15 @@ data class DesktopLinkRow(
     val background: Boolean = true,
 )
 
+/**
+ * How to reach one paired computer, for live control only: [key] is the chat-sync key that proves the pairing
+ * during live-control setup, never a control credential. SSH targets go through the computer's pinned forward.
+ */
+internal data class DesktopLinkTarget(
+    val name: String, val host: String, val pin: String, val key: String,
+    val viaSsh: Boolean, val computerId: String?, val sshKey: String?,
+)
+
 internal class DesktopInvite private constructor(val host: String, val pin: String, val ticket: String) {
     companion object {
         fun parse(code: String): DesktopInvite {
@@ -158,6 +167,15 @@ class DesktopChatSync internal constructor(
             val saved = peers()
             val peer = saved.single { it.pin == pin }
             if (peer.background != enabled) save(saved.map { if (it == peer) it.copy(background = enabled) else it })
+        }
+    }
+
+    /** Paired computers that pass the same identity checks as a sync, for the live link. */
+    internal suspend fun linkTargets(): List<DesktopLinkTarget> = withContext(Dispatchers.IO) {
+        lock.withLock {
+            peers().filter { it.validComputer() }.map {
+                DesktopLinkTarget(it.name, it.host, it.pin, it.key, it.viaSsh, it.computerId, it.sshKey)
+            }
         }
     }
 

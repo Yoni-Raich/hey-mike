@@ -5,6 +5,7 @@ import com.google.zxing.qrcode.QRCodeWriter
 import dev.androidagent.core.ChatSyncStore
 import dev.androidagent.core.NodeProtocol
 import dev.androidagent.remote.ChatLink
+import dev.androidagent.remote.NodeEnrollmentServer
 import dev.androidagent.remote.NodeLinkServer
 import dev.androidagent.remote.SealedLinkFile
 import dev.androidagent.remote.SecretBox
@@ -31,7 +32,10 @@ class ChatSyncServer(
     private val port: Int = ChatLink.port,
     private val liveNodeServer: NodeLinkServer? = null,
     private val onDisconnectPhone: () -> Unit = {},
+    /** Built with this server's [syncKeyMatches]; null keeps live-control setup off. */
+    enrollment: ((syncKeyMatches: (String) -> Boolean) -> NodeEnrollmentServer)? = null,
 ) : AutoCloseable {
+    private val enrollmentServer = enrollment?.invoke(::syncKeyMatches)
     private val state = SealedLinkFile(File(folder, "chat-link.bin"), box)
     private val props = Properties().apply { state.read()?.inputStream()?.use(::load) }
     private val identity by lazy {
@@ -92,6 +96,10 @@ class ChatSyncServer(
             liveNodeServer?.handleConnection(peer, input, output)
             return
         }
+        if (protocol == NodeProtocol.ENROLL_PROTOCOL) {
+            enrollmentServer?.handleConnection(peer, input, output)
+            return
+        }
         require(protocol == ChatLink.protocol)
         when (input.readUTF()) {
             "pair" -> {
@@ -124,6 +132,14 @@ class ChatSyncServer(
     }
     private fun matches(a: String, b: String) = MessageDigest.isEqual(a.toByteArray(), b.toByteArray())
 
+    /** Drops the phone's sync key and stops listening. Chat history stays. */
+    fun forgetPhone() {
+        synchronized(this) { props.remove("key"); save(); this.paired.value = false; ticket = ""; listener?.close(); listener = null }
+    }
+
+    /** True only for the sync key of the phone paired with this computer now. */
+    fun syncKeyMatches(key: String): Boolean = synchronized(this) { props.getProperty("key")?.let { matches(it, key) } == true }
+
     @Synchronized internal fun invite(host: String): String {
         listen(host)
         ticket = ChatLink.token()
@@ -140,7 +156,7 @@ class ChatSyncServer(
             val choice = JOptionPane.showOptionDialog(null, "Sync chat text with your phone over Wi-Fi or VPN.", "Chat sync",
                 JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, choices, choices.last())
             if (paired && choice == 1) {
-                synchronized(this) { props.remove("key"); save(); this.paired.value = false; ticket = ""; listener?.close(); listener = null }
+                forgetPhone()
                 runCatching { onDisconnectPhone() }
                 return
             }
