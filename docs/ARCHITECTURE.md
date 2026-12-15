@@ -22,6 +22,13 @@ The view model reads engine readiness and delegates switch rules to
 and Desktop handoff for computer-bound chats. This is separate from paired
 phone and Windows chat sync. `UpdateController` handles Android update
 checks, download state, banner dismissal and installer handoff.
+`ChatSettings` stores model choices, pins, the last chat and onboarding
+in the existing Android UI preferences. `CodexAccounts` coordinates saved
+account changes with the queue and the shared credential lock.
+`ComputerConnections` handles connection setup, reconnects, thread list
+refresh and folder browsing. The view model still coordinates computer
+removal because it also affects queued turns and local chats.
+
 Each chat has its own coordinator and one active turn. `AgentCoordinator`
 owns turn state, steering, queued input, approvals and cancellation.
 The screen renders app events. Engine adapters translate provider messages.
