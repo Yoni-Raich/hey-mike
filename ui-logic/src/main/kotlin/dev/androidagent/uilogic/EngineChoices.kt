@@ -25,6 +25,7 @@ import dev.androidagent.core.ChatSession
 import dev.androidagent.core.EngineKind
 import dev.androidagent.core.UsageLimit
 import dev.androidagent.core.capabilities
+import dev.androidagent.core.label
 
 /**
  * One engine's model list and the user's pick from it.
@@ -110,6 +111,31 @@ data class EngineChoices(
 
 /** What a chat's engine decides in the app. */
 object ChatEngines {
+    fun isBlank(session: ChatSession): Boolean =
+        !session.hasMessages && session.engineThreadId == null && session.parked.isEmpty() && session.parentSessionId == null
+
+    /** Keep the current engine visible even if setup has changed. An unknown catalog is not a missing install. */
+    fun available(running: EngineKind, onComputer: Boolean, claudeReady: Boolean, agyMissing: Boolean): Set<EngineKind> = buildSet {
+        add(running)
+        add(EngineKind.CODEX)
+        if (onComputer && !agyMissing) add(EngineKind.ANTIGRAVITY)
+        if (claudeReady) add(EngineKind.CLAUDE)
+    }
+
+    fun checkSwitch(session: ChatSession, kind: EngineKind, available: Set<EngineKind>, computerLabel: String?, voiceActive: Boolean) {
+        check(!voiceActive) { "End voice before changing the model." }
+        if (kind.capabilities.requiresComputer) {
+            check(computerLabel != null) { "${kind.label} runs only in a computer project chat." }
+            check(kind in available) { "Install agy on $computerLabel and sign in." }
+            return
+        }
+        // Onboarding can select a phone engine before its first sign-in.
+        check(kind in available || (isBlank(session) && computerLabel == null)) {
+            if (computerLabel != null) "Set up Claude on $computerLabel from Computers."
+            else "Set up ${kind.label} in Settings first."
+        }
+    }
+
     fun of(sessions: List<ChatSession>, id: String?): EngineKind =
         sessions.firstOrNull { it.id == id }?.engine ?: EngineKind.CODEX
 

@@ -1,5 +1,14 @@
 # Progress
 
+## 15 December 2026 · Android chat controls
+
+- From dev `f31c416c`. Extracted engine eligibility, computer Claude history
+  and Android update handling from AgentViewModel. Added tests for voice,
+  setup and parked threads, per-chat sync state and preview dismissal keys.
+- Windows JDK 17 passed `gradlew.bat :checkModuleMap :ui-logic:test :ui-logic:animalsnifferMain :app:testDevDebugUnitTest :remote:test --tests "*ClaudeHistorySyncTest*" :app:lintDevDebug --no-daemon`.
+  XML reports show 89 UI logic, 136 app and 8 remote tests with no skips.
+  No live SSH, device, account, installer or hosted CI test for this branch.
+
 ## 15 December 2026 · English Windows interface and shared orb
 
 - From dev `d3191709`. Adopted the desktop preview's English interface, orb,

@@ -17,6 +17,11 @@ through contracts. Keep test helpers out of production dependencies.
 
 Android builds the app graph in `AgentApplication.kt`. `AgentViewModel`
 connects Compose to app events. `AgentRuns` manages concurrent chats.
+The view model reads engine readiness and delegates switch rules to
+`ChatEngines` in `:ui-logic`. `ComputerChatHistory` handles Claude history
+and Desktop handoff for computer-bound chats. This is separate from paired
+phone and Windows chat sync. `UpdateController` handles Android update
+checks, download state, banner dismissal and installer handoff.
 Each chat has its own coordinator and one active turn. `AgentCoordinator`
 owns turn state, steering, queued input, approvals and cancellation.
 The screen renders app events. Engine adapters translate provider messages.
