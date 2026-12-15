@@ -15,7 +15,14 @@ a desktop permission to control the phone.
 See [the record](../PROGRESS.md) for checks and remaining gaps. Verify live
 pairing and a signed phone upgrade on the exact release candidate.
 
-## Order of work
+## Current priority · 15 December 2026
+
+Follow the [connected devices and engines plan](design/CONNECTED_NODES.md).
+Start with the standalone checks and Antigravity diagnosis. Then prove one
+phone and one PC can work in both directions. Keep the coordinator cleanup
+paused. Android frame performance is a separate task.
+
+## Earlier order of work
 
 | Order | Work | Ready for review when |
 | --- | --- | --- |
@@ -31,7 +38,7 @@ pairing and a signed phone upgrade on the exact release candidate.
   workflows out of `AgentViewModel`. Keep permission prompts in Android.
 - `TurnEvents` matches engine events to a thread and turn. Keep lifecycle
   locking, steering, Stop and the screen lease in their current owners.
-- Next, review startup buffering. Cover events before the start reply,
+- When this work resumes, review startup buffering. Cover events before the start reply,
   a lost reply and Stop during startup before changing the buffer.
 
 ## How to keep this plan useful
