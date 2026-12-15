@@ -18,7 +18,7 @@ build can include changes that have not reached dev or a published release.
 ## Build / test (Windows uses `gradlew.bat`)
 
 - Quick: `./gradlew :app:assembleDevDebug`; unit: `./gradlew :core:test`; scoped: `./gradlew :device-tools:test :core:test`
-- Full gate (evidence for releases): `./gradlew.bat test :node:test :node-conformance:test :runtime-desktop:test :text-rules:test :desktop:test :desktop-app:test assembleDevRelease assembleDevDebugAndroidTest :voice:lintDebug :connect-protocol:animalsnifferMain :core:animalsnifferMain :engine-codex:animalsnifferMain :engine-claude:animalsnifferMain :mcp-loopback:animalsnifferMain :remote:animalsnifferMain :ui-logic:animalsnifferMain :text-rules:animalsnifferMain :app:assembleDevDebug :app:lintDevDebug :desktop-app:createDistributable -Pmike.packagingJdk=<JDK with jpackage> --no-daemon` + `Mike.exe --self-check <file>` from that build (exit 0) + `python -m unittest tools.test_prepare_runtime tools.test_codex_runtime` + `python .agents/skills/repo-maintenance/scripts/test_ci_history.py` + `git diff --check` (covers everything CI runs)
+- Full gate (evidence for releases): `./gradlew.bat :checkModuleMap test :node:test :node-conformance:test :runtime-desktop:test :text-rules:test :desktop:test :desktop-app:test assembleDevRelease assembleDevDebugAndroidTest :voice:lintDebug :connect-protocol:animalsnifferMain :core:animalsnifferMain :engine-codex:animalsnifferMain :engine-claude:animalsnifferMain :mcp-loopback:animalsnifferMain :remote:animalsnifferMain :ui-logic:animalsnifferMain :text-rules:animalsnifferMain :app:assembleDevDebug :app:lintDevDebug :desktop-app:createDistributable -Pmike.packagingJdk=<JDK with jpackage> --no-daemon` + `Mike.exe --self-check <file>` from that build (exit 0) + `python -m unittest tools.test_prepare_runtime tools.test_codex_runtime` + `python .agents/skills/repo-maintenance/scripts/test_ci_history.py` + `git diff --check` (covers everything CI runs)
 - [CI](.github/workflows/android.yml) defines the exact jobs. Ubuntu runs
   Python, JVM and Android checks on Java 17. Windows builds with Java 17 and
   packages with Temurin 21, then runs the packaged self-check. A green CI run
@@ -30,6 +30,7 @@ build can include changes that have not reached dev or a published release.
 ## Architecture (see `docs/ARCHITECTURE.md`)
 
 - Use [module ownership](docs/MODULES.md) and `./gradlew -q :moduleMap --no-daemon`.
+  Run `:checkModuleMap` when changing modules or dependencies.
   Keep shared contracts platform neutral. Keep phone actions behind the device
   gateway and Windows UI behind the node contract. Document boundary changes.
 - Rules: UI observes app events, never raw Codex JSON. All device ops go through `device-tools`; arbitrary shell = visible-control mode with overlay states Starting/Thinking/Running/Controlling/Stopping/Done/Error. The engine (Codex or Claude) belongs to the turn: a chat keeps one thread per engine and can change engine between turns (`EngineSwitch`, `ChatHandoff`). Chats run in parallel, uncapped (`AgentRuns`); the phone's screen goes to one run at a time (`DeviceLease`: a run that reads or acts on the screen keeps it to its end, any other tool holds it for one call). Stop revokes new tool calls first, then interrupts — never claim completed side effects were undone.

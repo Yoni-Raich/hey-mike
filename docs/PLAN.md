@@ -1,8 +1,8 @@
 # Development plan
 
-This plan covers the Android and Windows integration reviewed on 14 December
-2026 at `f4141e75`. It describes a local candidate. Check the target branch
-and [release channel](RELEASES.md) before promising a feature to a user.
+This plan starts from `dev` at `2a9b2992` on 15 December 2026. Check the
+target branch and [release channel](RELEASES.md) before promising a feature
+to a user. Use the [module map](MODULES.md) when choosing where to work.
 
 ## What works together in source
 
@@ -12,16 +12,15 @@ Windows can run through a local node. An SSH computer, a paired desktop and
 a phone chat have separate identities. Pairing for history sync does not give
 a desktop permission to control the phone.
 
-The candidate built a debug APK and passed scoped sync and runtime tests.
-See [the record](../PROGRESS.md) for commands. Live pairing, the Windows
-package and a signed phone upgrade still need evidence on this revision.
+See [the record](../PROGRESS.md) for checks and remaining gaps. Verify live
+pairing and a signed phone upgrade on the exact release candidate.
 
 ## Order of work
 
 | Order | Work | Ready for review when |
 | --- | --- | --- |
-| 1 | Check the combined source against the intended dev base. Keep the Android preview and Desktop changes traceable. | Both parents are known, the diff has no duplicate sync controls and scoped tests pass. |
-| 2 | Test history sync across Android and Windows. | Direct and SSH transfers resume after disconnect, retry and restart. Old briefing IDs advance the cursor. A removed pairing cannot continue. |
+| 1 | Establish module ownership before changing sync or splitting large classes. | All modules have a role. CI checks the map and rejects dependency cycles. |
+| 2 | Fix and test history sync across Android and Windows. | A corrected message reaches the other store exactly once. An older replay cannot undo it. Test direct and SSH resume, legacy IDs and removal of pairing. |
 | 3 | Review the separate Windows UI changes. | Compare the orb and composer with the existing UI. Verify English, Hebrew, mixed text, keyboard use and focus. Decide on language support separately. |
 | 4 | Reduce the size of the Android run and screen code in small changes. | Each extraction has a test for the old behavior and a clear caller. No engine JSON reaches the UI. |
 | 5 | Prepare a release only after the owner chooses the channel. | The [release checks](RELEASES.md) pass on the exact packages. Record gaps before tagging. |
