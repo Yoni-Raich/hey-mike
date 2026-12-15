@@ -20,9 +20,9 @@ answer would make costly.
 
 ## Key
 
-The key lives in `typesafe.key` in this chat's folder, or in the app's files
-folder. Never ask for it in chat. Never pass it as an argument or print it. If
-the tool says `no_jev_key`, tell the user where to put the file.
+Only the user can add their own key and enable Jev under Settings > Jev.
+Never ask for a key in chat or read a key file. When disabled, stop.
+Requests send the supplied data to TypeSafe and can use paid credits.
 
 ## mode=ask
 

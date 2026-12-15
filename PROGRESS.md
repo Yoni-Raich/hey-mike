@@ -1,5 +1,17 @@
 # Progress
 
+## 15 December 2026 · Optional Jev
+
+- Settings > Jev controls a personal key. Saving a key keeps the feature
+  off. The browser and screen tools ignore legacy files.
+- Ran `:core:test :web:testDebugUnitTest :workspace:testDebugUnitTest
+  :app:testDevDebugUnitTest :app:assembleDevDebug :app:lintDevDebug` on
+  Windows with JDK 17. 1,461 passed, 14 skipped. Three DesktopChatSyncTest
+  cases hit EOF once and passed on rerun. Lint had 0 errors and 101 warnings.
+- Dev Debug 1248 built only. Store tests use a fake SecretBox on Android
+  API 30 and 35 under Robolectric. No real Keystore, UI, live TypeSafe
+  request or installation check. Test key can use paid credits.
+
 ## 15 December 2026 · PR 179
 
 - Windows CI and all eight packaged checks passed at 6da5a4f6. Linux

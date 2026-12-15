@@ -5,6 +5,21 @@ Review the engine, computer and permissions before sharing sensitive data.
 The table groups common permissions. Check the merged manifest for your build.
 Android grants and Mike's action approvals are separate.
 
+## Optional Jev requests
+
+In Settings > Jev, save your own TypeSafe API key and switch Jev on.
+Saving or replacing a key leaves Jev off. Test key sends one sample equation
+after confirmation, even when off. TypeSafe may charge for each request.
+
+While on, Mike can send task data and questions to TypeSafe without asking
+again for each question. Screen and browser loops ask before starting and
+send text from the screen or page. Turning Jev off stops further steps.
+It cannot recall a request already sent.
+
+Remove key clears the saved copy on this phone. It does not revoke the key
+at TypeSafe. Older plain text `typesafe.key` files are ignored and remain
+where you put them. Remove old copies separately and rotate exposed keys.
+
 ## Declared permissions
 
 | Permission | Why it is declared | User impact |

@@ -62,6 +62,7 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Login
 import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.Memory
@@ -144,7 +145,7 @@ private enum class SettingsRoute {
     RUNTIME, ACCOUNT, SCREEN_CONTROL, FLOATING_CONTROL, WIRELESS_ADB,
     NOTIFICATIONS, INSTALL_UPDATES, MICROPHONE,
     MODEL, WORKSPACE, USAGE, UPDATES, SEND_APPROVALS, ASSISTANT, AUTOMATIONS,
-    MEMORY, PRIVACY, CONNECTED_APPS, ACCOUNT_CONNECTIONS,
+    MEMORY, PRIVACY, CONNECTED_APPS, ACCOUNT_CONNECTIONS, JEV,
 }
 
 private fun SetupItem.route(): SettingsRoute = when (this) {
@@ -177,6 +178,7 @@ private fun SettingsRoute.title(): String = when (this) {
     SettingsRoute.MEMORY -> "Memory"
     SettingsRoute.PRIVACY -> "Privacy and consent"
     SettingsRoute.CONNECTED_APPS -> "Connected apps"
+    SettingsRoute.JEV -> "Jev"
     SettingsRoute.ACCOUNT_CONNECTIONS -> "Account connections"
 }
 
@@ -199,6 +201,7 @@ private fun SettingsRoute.icon(): ImageVector = when (this) {
     SettingsRoute.MEMORY -> Icons.Outlined.Psychology
     SettingsRoute.PRIVACY -> Icons.Outlined.Shield
     SettingsRoute.CONNECTED_APPS -> Icons.Outlined.Key
+    SettingsRoute.JEV -> Icons.Outlined.Bolt
     SettingsRoute.ACCOUNT_CONNECTIONS -> Icons.Outlined.Key
 }
 
@@ -368,6 +371,11 @@ private fun SettingsHub(state: AgentUiState, onOpen: (SettingsRoute) -> Unit) {
             icon = SettingsRoute.ACCOUNT_CONNECTIONS.icon(), title = "Account connections",
             summary = accountConnectionsHubSummary(),
             onClick = { onOpen(SettingsRoute.ACCOUNT_CONNECTIONS) },
+        )
+        SettingsHubRow(
+            icon = SettingsRoute.JEV.icon(), title = "Jev",
+            summary = jevSummary(),
+            onClick = { onOpen(SettingsRoute.JEV) },
         )
         SettingsHubRow(
             icon = SettingsRoute.CONNECTED_APPS.icon(), title = "Connected apps",
@@ -585,6 +593,7 @@ private fun SettingsDetail(route: SettingsRoute, state: AgentUiState, actions: A
             SettingsRoute.MEMORY -> MemorySettings(actions.onOpenExactAlarmSettings)
             SettingsRoute.PRIVACY -> PrivacySettings(state, actions)
             SettingsRoute.CONNECTED_APPS -> ConnectedAppsSettings()
+            SettingsRoute.JEV -> JevSettings()
             SettingsRoute.ACCOUNT_CONNECTIONS -> AccountConnectionsSettings(onOpenAccounts)
         }
     }

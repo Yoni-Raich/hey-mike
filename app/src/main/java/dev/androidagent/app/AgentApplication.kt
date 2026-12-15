@@ -529,6 +529,10 @@ class AgentGraph(private val app: Application) {
         )
         return gateway
     }
+    val jev = JevSettingsStore(app) { enabled ->
+        WorkspaceSeeder.updateJev(runtime.homeDirectory, app, claudeHost.homeDirectory, enabled)
+    }
+
     private fun runTools(): CompositeDeviceToolGateway {
         // Jev's loop acts through this chat's own tools (its browser page, its
         // screen), so it routes through the composite it belongs to.
@@ -540,13 +544,13 @@ class AgentGraph(private val app: Application) {
                     if (outcome == WorkflowConfirmationOutcome.ALLOWED) leaveApprovalScreen()
                 }
             },
-            keyHome = app.filesDir,
+            credential = jev::active,
         )
         composite = runToolsWith(jevTools)
         return composite
     }
     private fun runToolsWith(jevTools: DeviceToolGateway): CompositeDeviceToolGateway = CompositeDeviceToolGateway(
-        listOf(dev.androidagent.web.WebToolGateway(browserHost, app.filesDir) { android.util.Log.i("MikeBrowserTiming", it) }, jevTools, workflowTools, knowledgeTools,
+        listOf(dev.androidagent.web.WebToolGateway(browserHost, jev::active) { android.util.Log.i("MikeBrowserTiming", it) }, jevTools, workflowTools, knowledgeTools,
             dev.androidagent.core.UserMemoryToolGateway(userMemory), automationTools,
             computerTools, copyFiles, dev.androidagent.core.ChatToolGateway(), connectedTools(),
             dev.androidagent.core.connections.AccountReadGateway(phoneEngine) {
@@ -722,7 +726,7 @@ class AgentGraph(private val app: Application) {
         runCatching { automationHost.start() }
         runCatching {
             // Claude reads the same skills from its own home.
-            WorkspaceSeeder.installDefaultSkills(runtime.homeDirectory, app, claudeHost.homeDirectory)
+            WorkspaceSeeder.installDefaultSkills(runtime.homeDirectory, app, claudeHost.homeDirectory, jev.active() != null)
         }
         // Report a binary downloaded in an earlier run as ready. This checks
         // its hash and never downloads.

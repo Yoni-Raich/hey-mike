@@ -153,17 +153,30 @@ object WorkspaceSeeder {
      * Install the app-managed defaults in Codex's standard user-skill root and,
      * when [claudeHome] is given, in Claude's `<claudeHome>/.claude/skills`.
      */
-    fun installDefaultSkills(homeDir: File, context: Context, claudeHome: File? = null) {
-        installDefaultSkills(homeDir, claudeHome) { relativePath ->
+    fun installDefaultSkills(homeDir: File, context: Context, claudeHome: File? = null, jevEnabled: Boolean = false) {
+        seedSkills(homeDir, claudeHome, jevEnabled) { relativePath ->
             context.assets.open("$ASSET_PREFIX/skills/$relativePath").use { it.readBytes() }
         }
+    }
+
+    /** Refresh just the optional skill when the user changes the switch. */
+    fun updateJev(homeDir: File, context: Context, claudeHome: File, enabled: Boolean) {
+        val read: (String) -> ByteArray = { path ->
+            context.assets.open("$ASSET_PREFIX/skills/$path").use { it.readBytes() }
+        }
+        installSkillsInto(File(homeDir, ".agents/skills"), homeDir, homeDir, read, enabled, onlyJev = true)
+        installSkillsInto(File(claudeHome, ".claude/skills"), claudeHome, homeDir, read, enabled, onlyJev = true)
     }
 
     /** Where quick-actions keeps the contacts and intents the agent saved. Never touched by an install. */
     fun quickActionsDir(homeDir: File): File = File(homeDir, QUICK_ACTIONS_DIR)
 
     internal fun installDefaultSkills(homeDir: File, claudeHome: File? = null, readAsset: (String) -> ByteArray) {
-        installSkillsInto(File(homeDir, ".agents/skills"), homeDir, homeDir, readAsset)
+        seedSkills(homeDir, claudeHome, true, readAsset)
+    }
+
+    internal fun seedSkills(homeDir: File, claudeHome: File?, jevEnabled: Boolean, readAsset: (String) -> ByteArray) {
+        installSkillsInto(File(homeDir, ".agents/skills"), homeDir, homeDir, readAsset, jevEnabled)
 
         // Remove only paths created by older releases. Keep all
         // unrelated user and repository skills untouched.
@@ -172,11 +185,11 @@ object WorkspaceSeeder {
         // Claude reads the same skills from its own root. The data they point
         // at (preferences, quick actions, workflows) stays in [homeDir], so
         // both engines share one copy.
-        claudeHome?.let { installSkillsInto(File(it, ".claude/skills"), it, homeDir, readAsset) }
+        claudeHome?.let { installSkillsInto(File(it, ".claude/skills"), it, homeDir, readAsset, jevEnabled) }
     }
 
     /** [skillsHome] is the home [skillsDir] belongs to; nothing on the way from it to [skillsDir] may be a link. */
-    private fun installSkillsInto(skillsDir: File, skillsHome: File, homeDir: File, readAsset: (String) -> ByteArray) {
+    private fun installSkillsInto(skillsDir: File, skillsHome: File, homeDir: File, readAsset: (String) -> ByteArray, jevEnabled: Boolean, onlyJev: Boolean = false) {
         // A link on the way (the skills folder itself or a parent) is removed and
         // a real folder made, so nothing below is written into its target.
         LinkSafeFiles.ensureRealFolder(skillsDir, skillsHome)
@@ -187,6 +200,11 @@ object WorkspaceSeeder {
             WORKFLOW_DEFINITIONS_DIR_PLACEHOLDER to dev.androidagent.core.WorkflowLibrary.directoryIn(homeDir).absolutePath,
         )
         for (name in DEFAULT_SKILL_NAMES) {
+            if (onlyJev && name != "jev") continue
+            if (name == "jev" && !jevEnabled) {
+                LinkSafeFiles.delete(File(skillsDir, name))
+                continue
+            }
             val bytes = readAsset("$name/SKILL.md")
             require(bytes.isNotEmpty()) { "Bundled skill $name is empty" }
             val staging = File(skillsDir, ".$name.installing")
@@ -205,7 +223,7 @@ object WorkspaceSeeder {
             LinkSafeFiles.delete(target)
             require(staging.renameTo(target)) { "Could not install bundled skill $name" }
         }
-        for (name in RETIRED_SKILL_NAMES) LinkSafeFiles.delete(File(skillsDir, name))
+        if (!onlyJev) for (name in RETIRED_SKILL_NAMES) LinkSafeFiles.delete(File(skillsDir, name))
     }
 
     private fun fill(bytes: ByteArray, placeholders: Map<String, String>): String =
