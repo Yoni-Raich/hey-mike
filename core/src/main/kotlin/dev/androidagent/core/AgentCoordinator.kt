@@ -1287,8 +1287,8 @@ class AgentCoordinator(
         var recheck = false
         synchronized(lifecycleLock) {
             val pending = pendingStop ?: return
-            val eventThread = threadIdOf(event)
-            val eventTurn = turnIdOf(event)
+            val eventThread = TurnEvents.threadIdOf(event)
+            val eventTurn = TurnEvents.turnIdOf(event)
             val engineWide = event is EngineEvent.Failure && eventThread.isNullOrBlank() && eventTurn.isNullOrBlank()
             if (!engineWide && (pending.threadId == null || eventThread != pending.threadId)) return
             when (event) {
@@ -1388,7 +1388,7 @@ class AgentCoordinator(
             val approval = state.value.pendingApproval
             if (
                 approval == null || approval.requestId != requestId || pendingLocalApproval != null ||
-                state.value.phase == RunPhase.STOPPING || !approvalMatchesLocked(approval)
+                state.value.phase == RunPhase.STOPPING || !matchesLocked(approval)
             ) {
                 null
             } else {
@@ -1662,7 +1662,7 @@ class AgentCoordinator(
             } else {
                 turn = startedTurn
                 awaitingTurn = false
-                val events = startupEvents.filter { turnIdOf(it) == startedTurn }
+                val events = startupEvents.filter { TurnEvents.turnIdOf(it) == startedTurn }
                 startupEvents.clear()
                 events
             }
@@ -1677,8 +1677,8 @@ class AgentCoordinator(
         // before handling its failure would strand the whole run.
         if (event is EngineEvent.Failure && event.uncertain) return@synchronized false
         val expectedThread = thread
-        val eventThread = threadIdOf(event)
-        val eventTurn = turnIdOf(event)
+        val eventThread = TurnEvents.threadIdOf(event)
+        val eventTurn = TurnEvents.turnIdOf(event)
         if (expectedThread.isNullOrBlank() || eventThread != expectedThread || eventTurn.isNullOrBlank()) {
             false
         } else {
@@ -1690,22 +1690,13 @@ class AgentCoordinator(
         }
     }
 
-    private fun matches(threadId: String?, turnId: String?): Boolean = synchronized(lifecycleLock) {
-        state.value.active && state.value.phase != RunPhase.STOPPING &&
-            !threadId.isNullOrBlank() && !turnId.isNullOrBlank() &&
-            threadId == thread && turnId == turn
+    private fun matches(event: EngineEvent): Boolean = synchronized(lifecycleLock) {
+        matchesLocked(event)
     }
 
-    private fun approvalMatchesLocked(approval: EngineEvent.Approval): Boolean =
-        state.value.active && state.value.phase != RunPhase.STOPPING &&
-            !approval.threadId.isNullOrBlank() && !approval.turnId.isNullOrBlank() &&
-            approval.threadId == thread && approval.turnId == turn
+    private fun matchesLocked(event: EngineEvent): Boolean =
+        state.value.active && state.value.phase != RunPhase.STOPPING && TurnEvents.matches(thread, turn, event)
 
-    private fun failureMatches(event: EngineEvent.Failure): Boolean = synchronized(lifecycleLock) {
-        if (!state.value.active || state.value.phase == RunPhase.STOPPING) return@synchronized false
-        if (event.threadId.isNullOrBlank() && event.turnId.isNullOrBlank()) true
-        else event.threadId == thread && (event.turnId == turn || (event.uncertain && event.turnId.isNullOrBlank()))
-    }
 
     private fun isCurrent(token: Long): Boolean = synchronized(lifecycleLock) { isCurrentLocked(token) }
 
@@ -1722,7 +1713,7 @@ class AgentCoordinator(
     private fun isCurrentApproval(request: ApprovalRequest): Boolean = synchronized(lifecycleLock) { isCurrentApprovalLocked(request) }
 
     private fun isCurrentApprovalLocked(request: ApprovalRequest): Boolean =
-        isCurrentLocked(request.token) && state.value.approval == request.approval && approvalMatchesLocked(request.approval)
+        isCurrentLocked(request.token) && state.value.approval == request.approval && matchesLocked(request.approval)
 
     private fun ensureCurrent(token: Long) {
         synchronized(lifecycleLock) { ensureCurrentLocked(token) }
@@ -1771,10 +1762,10 @@ class AgentCoordinator(
                     )
                 }
             }
-            is EngineEvent.TextDelta -> if (matches(event.threadId, event.turnId) && !isVoiceMode()) {
+            is EngineEvent.TextDelta -> if (matches(event) && !isVoiceMode()) {
                 appendAssistant(event.text, event.itemId)
             }
-            is EngineEvent.MessageCompleted -> if (matches(event.threadId, event.turnId) && !isVoiceMode()) {
+            is EngineEvent.MessageCompleted -> if (matches(event) && !isVoiceMode()) {
                 if (assistantItemId != event.itemId || assistantText.toString() != event.text) {
                     if (assistantItemId == event.itemId) {
                         synchronized(lifecycleLock) { assistantText.clear(); textRevision++ }
@@ -1784,7 +1775,7 @@ class AgentCoordinator(
                 lastMessageWasFinal = event.phase == "final_answer"
                 flushAssistantSegment(clear = false)
             }
-            is EngineEvent.GeneratedImage -> if (matches(event.threadId, event.turnId)) {
+            is EngineEvent.GeneratedImage -> if (matches(event)) {
                 val token = epoch.get()
                 val sessionId = state.value.sessionId ?: return
                 flushAssistantSegment()
@@ -1820,7 +1811,7 @@ class AgentCoordinator(
                 })
             }
             is EngineEvent.ToolCall -> {
-                if (!matches(event.threadId, event.turnId)) {
+                if (!matches(event)) {
                     runCatching { engine.answerTool(event.requestId, ToolResult("Run stopped. No device action was performed.", success = false)) }
                     return
                 }
@@ -1962,14 +1953,12 @@ class AgentCoordinator(
                 }
             }
             is EngineEvent.Activity -> synchronized(lifecycleLock) {
-                if (isCurrentLocked(epoch.get()) && !state.value.controlling &&
-                    (event.threadId == null || (event.threadId == thread &&
-                        (event.turnId == turn || (event.connectionStatus && event.turnId == null))))) {
+                if (isCurrentLocked(epoch.get()) && !state.value.controlling && TurnEvents.matches(thread, turn, event)) {
                     mutableState.value = state.value.copy(status = event.text)
                     overlay.updateState(OverlayState(OverlayPhase.RUNNING, event.text))
                 }
             }
-            is EngineEvent.ItemActivity -> if (event.remote && matches(event.threadId, event.turnId) && !isVoiceMode()) {
+            is EngineEvent.ItemActivity -> if (event.remote && matches(event) && !isVoiceMode()) {
                 val sessionId = state.value.sessionId ?: return
                 val key = "remote:${event.threadId}:${event.turnId}:${event.itemId}"
                 val visible = SecretRedactor.redact("${event.title}\n\n${event.detail.take(4_000)}")
@@ -1997,15 +1986,15 @@ class AgentCoordinator(
                     ?.close(CALL_CANCELLED_BY_ENGINE)
             }
             is EngineEvent.Approval -> {
-                if (synchronized(lifecycleLock) { approvalMatchesLocked(event) } && autoApproved(event.method, event.requestId)) {
+                if (synchronized(lifecycleLock) { matchesLocked(event) } && autoApproved(event.method, event.requestId)) {
                     // Trace writing can suspend while Stop revokes the run.
-                    if (synchronized(lifecycleLock) { approvalMatchesLocked(event) }) {
+                    if (synchronized(lifecycleLock) { matchesLocked(event) }) {
                         engine.answerApproval(event.requestId, true)
                     }
                     return
                 }
                 val accepted = synchronized(lifecycleLock) {
-                    if (approvalMatchesLocked(event) && state.value.approval == null && pendingLocalApproval == null) {
+                    if (matchesLocked(event) && state.value.approval == null && pendingLocalApproval == null) {
                         mutableState.value = state.value.copy(approval = event, status = "Waiting for your approval")
                         overlay.updateState(OverlayState(OverlayPhase.RUNNING, "Waiting for approval"))
                         true
@@ -2017,7 +2006,7 @@ class AgentCoordinator(
                     runCatching { engine.answerApproval(event.requestId, false) }
                 }
             }
-            is EngineEvent.TurnFinished -> if (matches(event.threadId, event.turnId)) {
+            is EngineEvent.TurnFinished -> if (matches(event)) {
                 state.value.sessionId?.let { sessionId -> trace(sessionId, "turn_finished", buildJsonObject {
                     put("threadId", event.threadId); put("turnId", event.turnId); put("status", event.status)
                 }) }
@@ -2065,7 +2054,7 @@ class AgentCoordinator(
                 }
                 if (!isVoiceMode()) completion?.complete(Unit)
             }
-            is EngineEvent.Failure -> if (failureMatches(event)) {
+            is EngineEvent.Failure -> if (matches(event)) {
                 state.value.sessionId?.let { sessions.append(message(it, "system", event.message)) }
                 if (isVoiceMode()) {
                     synchronized(lifecycleLock) {
@@ -2779,36 +2768,6 @@ class AgentCoordinator(
         job.invokeOnCompletion { synchronized(lifecycleLock) { toolJobs.remove(job) } }
         job.start()
         return job
-    }
-
-    private fun threadIdOf(event: EngineEvent): String? = when (event) {
-        is EngineEvent.TurnStarted -> event.threadId
-        is EngineEvent.TextDelta -> event.threadId
-        is EngineEvent.ToolCall -> event.threadId
-        is EngineEvent.TurnFinished -> event.threadId
-        is EngineEvent.Approval -> event.threadId
-        is EngineEvent.ApprovalResolved -> event.threadId
-        is EngineEvent.Failure -> event.threadId
-        is EngineEvent.MessageCompleted -> event.threadId
-        is EngineEvent.GeneratedImage -> event.threadId
-        is EngineEvent.Activity -> event.threadId
-        is EngineEvent.ItemActivity -> event.threadId
-        is EngineEvent.UsageChanged, is EngineEvent.AccountChanged, EngineEvent.SkillsChanged -> null
-    }
-
-    private fun turnIdOf(event: EngineEvent): String? = when (event) {
-        is EngineEvent.TurnStarted -> event.turnId
-        is EngineEvent.TextDelta -> event.turnId
-        is EngineEvent.ToolCall -> event.turnId
-        is EngineEvent.TurnFinished -> event.turnId
-        is EngineEvent.Approval -> event.turnId
-        is EngineEvent.ApprovalResolved -> event.turnId
-        is EngineEvent.Failure -> event.turnId
-        is EngineEvent.MessageCompleted -> event.turnId
-        is EngineEvent.GeneratedImage -> event.turnId
-        is EngineEvent.Activity -> event.turnId
-        is EngineEvent.ItemActivity -> event.turnId
-        is EngineEvent.UsageChanged, is EngineEvent.AccountChanged, EngineEvent.SkillsChanged -> null
     }
 
     private fun message(session: String, role: String, text: String, attachments: List<String> = emptyList()) =

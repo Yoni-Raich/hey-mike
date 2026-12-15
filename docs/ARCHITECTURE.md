@@ -31,6 +31,10 @@ removal because it also affects queued turns and local chats.
 
 Each chat has its own coordinator and one active turn. `AgentCoordinator`
 owns turn state, steering, queued input, approvals and cancellation.
+It checks run lifetime under its lock and uses `TurnEvents` for identity
+checks. Text, tools and approvals need both IDs. Global status and failure
+events can omit IDs. A connection update or uncertain failure can also
+apply to a single thread when the engine has no turn ID.
 The screen renders app events. Engine adapters translate provider messages.
 
 - Steering changes the current task. Queued input starts after it ends.
