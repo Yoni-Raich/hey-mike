@@ -1,5 +1,15 @@
 # Progress
 
+## 15 December 2026 · Module boundaries
+
+- From dev `2a9b2992`. On Windows with JDK 17,
+  `gradlew.bat -q :moduleMap :checkModuleMap --no-daemon` passed for 31 modules
+  and 60 direct dependencies. The printed graph matched the original.
+- The check failed as expected with missing rows. A temporary Gradle init
+  script added edges from core to app, store-testkit and engine-codex.
+  The check reported cycles, app and test dependencies and undocumented edges.
+  `git diff --check` passed. No app build, device test or hosted CI run.
+
 ## 15 December 2026 · Workflow previews, media access and location
 
 - Based on dev bfc59f2b. Added resolved confirmation previews, an item read

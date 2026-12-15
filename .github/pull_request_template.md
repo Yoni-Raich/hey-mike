@@ -1,6 +1,7 @@
 ## Change
 
-Describe the user-visible result.
+Describe the result. If a module boundary changed, explain why and link the
+updated [module map](../docs/MODULES.md).
 
 ## Checks
 

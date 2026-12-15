@@ -8,6 +8,7 @@ explicit when reporting a result.
 Run the relevant commands from the root. Windows examples use PowerShell.
 
 ```powershell
+.\gradlew.bat -q :moduleMap :checkModuleMap --no-daemon
 .\gradlew.bat :core:test --tests "*AgentRunsTest*" --no-daemon
 .\gradlew.bat :device-tools:testDebugUnitTest :automations:testDebugUnitTest --no-daemon
 .\gradlew.bat :app:assembleDevDebug :app:lintDevDebug --no-daemon

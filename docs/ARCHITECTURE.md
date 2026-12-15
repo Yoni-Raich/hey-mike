@@ -5,6 +5,14 @@ Use the [module map](MODULES.md) to find the owner of a change. The
 This guide covers the combined Android and Windows source. A published
 build can have a different feature set.
 
+## Module boundaries
+
+Gradle defines the projects and their dependencies. The [module map](MODULES.md)
+records which connections we expect and which module owns each behavior.
+Run `:checkModuleMap` before merging a structural change. Keep app entry
+points at the top of the graph. Shared code receives platform services
+through contracts. Keep test helpers out of production dependencies.
+
 ## Run lifecycle
 
 Android builds the app graph in `AgentApplication.kt`. `AgentViewModel`

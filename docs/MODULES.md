@@ -18,22 +18,101 @@ On Windows, `:desktop-app` builds the node and connects it to `:desktop`.
 The UI talks to `MikeNode` through `:node-contract`. Keep engine processes,
 credentials and database access behind that interface.
 
-| Change | Start here | Check next |
+## Adding a feature
+
+1. Start in the module that owns the behavior below. Put production code in
+   its existing source set and package. Put tests beside the module under
+   `src/test` or `src/androidTest`. Keep screens and platform permissions in
+   the app that displays them.
+2. For a feature shared by both apps, define the smallest shared behavior
+   first. Keep Android and Windows APIs in adapters. Use common storage tests
+   for both stores. Keep the desktop UI on the node contract.
+3. Extend an existing package first. Create a module when you need a separate
+   platform boundary, reusable contract or independently tested implementation.
+   Give it one job and a caller. Avoid a general helpers module.
+4. For a new module, register it in `settings.gradle.kts` and add its build file.
+   For any dependency change, run `:moduleMap`, explain the direction in the
+   PR, update the table and run `:checkModuleMap` plus the affected tests.
+   A cycle needs a design change. Move the shared contract down or pass in
+   the dependency from the app that wires the pieces together.
+
+## Keeping the repository clean
+
+- Start features from current `dev`. Keep experiments on a separate branch.
+  Record the question and the result in the PR. Merge only the accepted scope.
+  Close the worktree after preserving the work. See the
+  [worktree guide](../.agents/skills/worktree-lifecycle/SKILL.md).
+- Keep scripts in `tools/`, build output in managed build folders and scratch
+  files outside the checkout. Keep agent development skills in `.agents/skills/`
+  and shipped phone skills in `app/src/main/assets/agent_stack/skills/`.
+- Update existing docs first. Use [PLAN](PLAN.md) for priorities,
+  [ARCHITECTURE](ARCHITECTURE.md) for design decisions and
+  [PROGRESS](../PROGRESS.md) for dated checks and gaps.
+
+## Module ownership
+
+Each row lists what the module uses directly. CI checks these rows against
+Gradle. Keep one row per module and use a dash (—) for no local dependencies.
+The check compares names and dependencies. Reviewers judge the responsibility.
+Even with a matching table, the check rejects cycles, dependencies on the
+two app entry points and production dependencies on test support. When
+adding a test helper module, include it in `testModules` in the root build.
+
+### Shared code and engines
+
+| Module | Owns | Direct dependencies |
 | --- | --- | --- |
-| Android UI, permissions and wiring | `:app` | Compose screens and lifecycle |
-| Run state, events and shared data types | `:core` | Coordinator tests and both callers |
-| Chat rows, labels and direction | `:ui-logic`, `:text-rules` | Hebrew, English and mixed input |
-| Engine protocols | `:engine-codex`, `:engine-claude` | Event mapping and cancellation |
-| SSH, engine routing and remote sessions | `:remote` | Reconnect and host identity |
-| Local tool bridge | `:mcp-loopback` | Tool access and cancellation |
-| Android runtime and Windows processes | `:runtime`, `:runtime-desktop` | Runtime pins and process shutdown |
-| Phone actions | `:device-tools`, `:a11y`, `:adb` | Gateway, accessibility and ADB permissions |
-| Floating controls, audio and rules | `:overlay`, `:voice`, `:automations` | Stop, audio focus and rule triggers |
-| In-app browser | `:web` | Navigation, page visibility and URL policy |
-| Phone and computer storage | `:workspace`, `:store-jvm` | Shared cases in `:store-testkit` |
-| Desktop UI and Windows app | `:desktop`, `:desktop-app` | Keyboard, tray and shutdown |
-| Desktop state and actions | `:node-contract`, `:node` | `:node-testkit` and `:node-conformance` |
-| Connect services | `:connect-protocol`, `:connect-sdk`, `:connect-host` | `:connect-sdk-testing` and `:samples:connect-clock` |
+| `:core` | Run lifecycle, Stop, approvals, engine events and chat sync contracts | :connect-protocol |
+| `:text-rules` | Shared text and direction rules | — |
+| `:ui-logic` | Chat presentation and state mapping shared by both apps | :core, :remote, :text-rules |
+| `:engine-codex` | Codex protocol, threads and turn events | :core |
+| `:engine-claude` | Claude protocol, threads and turn events | :core |
+| `:mcp-loopback` | Local tool calls between an engine and its host | :core |
+| `:remote` | SSH, remote engine routing, reconnect and chat link transport | :core, :engine-claude, :engine-codex, :mcp-loopback |
+
+### Android
+
+| Module | Owns | Direct dependencies |
+| --- | --- | --- |
+| `:app` | Android screens, permission prompts, background jobs and wiring | :a11y, :adb, :automations, :connect-host, :core, :device-tools, :engine-claude, :engine-codex, :mcp-loopback, :overlay, :remote, :runtime, :ui-logic, :voice, :web, :workspace |
+| `:workspace` | Android sessions, local files and workspace setup | :core |
+| `:runtime` | Android engine processes and network proxy | :core |
+| `:device-tools` | Phone action gateway, dispatch and permission checks | :adb, :core |
+| `:a11y` | Android accessibility service, screen reads and gestures | :core |
+| `:adb` | ADB pairing, discovery and transport | :core |
+| `:overlay` | Floating controls and visible Stop | :core |
+| `:voice` | Realtime audio and microphone state | :core |
+| `:automations` | Android rules, triggers and scheduling | :core, :voice |
+| `:web` | In-app browser, navigation and page actions | :core |
+
+### Windows
+
+| Module | Owns | Direct dependencies |
+| --- | --- | --- |
+| `:node-contract` | Windows UI contract for state and actions | — |
+| `:node` | Local node, chat actions and engine coordination | :core, :node-contract, :remote, :ui-logic |
+| `:desktop` | Desktop screens, keyboard and focus | :node-contract, :text-rules |
+| `:desktop-app` | Windows startup, tray, sync server and wiring | :desktop, :node, :runtime-desktop, :store-jvm |
+| `:runtime-desktop` | Windows engine processes and local secret protection | :core, :remote |
+| `:store-jvm` | Desktop sessions, database and files | :core |
+
+### Connect and sample
+
+| Module | Owns | Direct dependencies |
+| --- | --- | --- |
+| `:connect-protocol` | Wire types for connected apps | — |
+| `:connect-sdk` | API for apps that connect to Mike | :connect-protocol |
+| `:connect-host` | Android discovery, grants and calls to connected apps | :connect-sdk, :core |
+| `:connect-sdk-testing` | Test helpers for apps using the SDK | :connect-sdk |
+| `:samples:connect-clock` | Example app using the SDK | :connect-sdk |
+
+### Test support
+
+| Module | Owns | Direct dependencies |
+| --- | --- | --- |
+| `:node-testkit` | Shared node test helpers | :node-contract |
+| `:node-conformance` | Checks for implementations of the node contract | :core, :node-testkit |
+| `:store-testkit` | Shared storage tests | :core |
 
 ## Example change across both apps
 
