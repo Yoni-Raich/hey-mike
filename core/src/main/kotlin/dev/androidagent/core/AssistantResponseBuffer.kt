@@ -41,8 +41,20 @@ internal class AssistantResponseBuffer(
         private set
     val text: String get() = content.toString()
     var outcome = "complete"
-    var tracedId: String? = null
-    var tracedText: String? = null
+    private var tracedId: String? = null
+    private var tracedText: String? = null
+
+    fun traceType(messageId: String, value: String): String? = when {
+        value.isBlank() -> null
+        messageId != tracedId -> "assistant"
+        value != tracedText -> "assistant_revision"
+        else -> null
+    }
+
+    fun markTraced(messageId: String, value: String) {
+        tracedId = messageId
+        tracedText = value
+    }
 
     fun start(messageId: String, item: String?) {
         id = messageId

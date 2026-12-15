@@ -40,6 +40,17 @@ While waiting for the start reply, each coordinator uses its own
 arrival order. An uncertain failure bypasses the buffer because the reply
 may never arrive. The coordinator keeps the early turn ID for Stop and
 guards against late replies from an earlier run.
+
+Each coordinator has three helpers in `:core` that share its run lifetime.
+
+- `AssistantResponseBuffer` collects text for one message, checks revisions
+  and serializes delayed and final writes. Stop saves the partial text.
+- `RunApprovals` tracks the current request and checks permission scope.
+  The coordinator holds the lifecycle lock for claims and checks the turn
+  again before dispatch. A contact grant needs a recipient.
+- `RunToolCalls` queues tool jobs and limits each call to one reply attempt.
+  A cancelled request releases the queue. The coordinator still checks the
+  turn, controls the device lease and records outcomes.
 The screen renders app events. Engine adapters translate provider messages.
 
 - Steering changes the current task. Queued input starts after it ends.
