@@ -52,6 +52,7 @@ import dev.androidagent.node.ModelSelection
 import dev.androidagent.node.NodePhase
 import dev.androidagent.node.NodeSettings
 import dev.androidagent.node.NodeState
+import dev.androidagent.node.PairedNode
 import dev.androidagent.node.QueuedItem
 import dev.androidagent.node.SkillView
 import dev.androidagent.node.TokenUsageView
@@ -134,7 +135,7 @@ internal class ChatStates(private val core: NodeCore) {
 
     private val nodeSources: List<StateFlow<*>> = listOf(
         projector.chats, built, core.engineIntents.engines, core.engineIntents.accounts, core.settings.state, core.otherIntents.memory,
-        platform.updater.state,
+        platform.updater.state, platform.pairedNodes,
     )
 
     private val nodeState = MutableStateFlow(NodeState(phase = NodePhase.STARTING))
@@ -366,6 +367,7 @@ internal class ChatStates(private val core: NodeCore) {
         val saved = values[4] as SavedSettings
         val memory = values[5] as MemorySummary
         val update = values[6] as AppUpdate
+        @Suppress("UNCHECKED_CAST") val pairedNodes = values[7] as List<PairedNode>
         return NodeState(
             phase = NodePhase.READY,
             chats = chats,
@@ -382,6 +384,7 @@ internal class ChatStates(private val core: NodeCore) {
             memory = memory,
             consent = Consent(accepted = saved.consentVersion != null, acceptedAt = saved.consentAt, textVersion = saved.consentVersion ?: 0),
             recentFolders = saved.recentFolders.map { it.toView() },
+            nodes = pairedNodes,
             update = update,
         )
     }

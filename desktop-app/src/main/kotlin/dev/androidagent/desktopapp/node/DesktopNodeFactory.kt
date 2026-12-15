@@ -30,6 +30,7 @@ import dev.androidagent.node.NodeCapability
 import dev.androidagent.node.NodeInfo
 import dev.androidagent.node.NodeKind
 import dev.androidagent.node.NodeSettings
+import dev.androidagent.node.PairedNode
 import dev.androidagent.node.local.NodeEngine
 import dev.androidagent.node.local.NodePlatform
 import dev.androidagent.node.local.NodeUpdater
@@ -37,6 +38,9 @@ import dev.androidagent.remote.SecretBox
 import dev.androidagent.store.JvmSessionStore
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 
 /** Builds the node's platform on this computer from its hosts. Starts no engine and no process. */
@@ -63,6 +67,7 @@ class DesktopNodeFactory(
         computerName: String,
         nodeName: () -> String,
         clock: () -> Long = System::currentTimeMillis,
+        pairedNodes: StateFlow<List<PairedNode>> = MutableStateFlow<List<PairedNode>>(emptyList()).asStateFlow(),
     ): DesktopPlatform {
         val paths = hosts.paths
         val store = JvmSessionStore(paths.node)
@@ -119,6 +124,7 @@ class DesktopNodeFactory(
                 // The node's context stays `Dispatchers.Default` (many threads): `DesktopNode.close` runs on the stop's
                 // own thread, never on it. See DesktopNode.CLOSE_WAIT_MILLIS for the arithmetic.
                 closeWaitMillis = DesktopNode.CLOSE_WAIT_MILLIS,
+                pairedNodes = pairedNodes,
             )
             return DesktopPlatform(platform, store, hosts)
         } catch (failure: Throwable) {

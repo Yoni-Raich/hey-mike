@@ -818,6 +818,23 @@ class RemoteHub(
             link.withChatForward(host, expectedKey, usePort)
         }
 
+    /** Opens a persistent pinned SSH forward to a saved address of this computer until closed. */
+    suspend fun openDesktopForward(
+        computerId: String,
+        host: String,
+        expectedKey: String,
+        remotePort: Int = ChatLink.port,
+    ): PortForwardHandle = withContext(Dispatchers.IO) {
+        fun verify() {
+            val saved = checkNotNull(store.computer(computerId))
+            check(saved.hostKey == expectedKey && host in saved.hosts)
+        }
+        verify()
+        val link = connection(computerId).link
+        verify()
+        link.openForward(host, remotePort, expectedKey)
+    }
+
     private suspend fun connection(computerId: String, onAttempt: (RemoteRoute) -> Unit = {}): Connection = linkLock.withLock {
         links[computerId]?.let { return@withLock it }
         var missed: SshUnreachable? = null

@@ -37,6 +37,7 @@ import dev.androidagent.node.AppUpdate
 import dev.androidagent.node.ChatStatus
 import dev.androidagent.node.NodeInfo
 import dev.androidagent.node.NodeSettings
+import dev.androidagent.node.PairedNode
 import dev.androidagent.remote.SecretBox
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -93,6 +94,8 @@ class NodePlatform(
      * [context], for a context the caller drives itself (a test's scheduler).
      */
     val closeWaitMillis: Long = 5_000,
+    /** Live paired peers known to this host (empty when standalone / unpaired). */
+    val pairedNodes: StateFlow<List<PairedNode>> = MutableStateFlow<List<PairedNode>>(emptyList()).asStateFlow(),
 )
 
 /** One engine of the platform: the engine, its runtime, and what prepares and forgets for it. */

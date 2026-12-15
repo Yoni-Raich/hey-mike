@@ -3,7 +3,9 @@ package dev.androidagent.desktopapp.shell
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import dev.androidagent.core.ChatSyncStore
+import dev.androidagent.core.NodeProtocol
 import dev.androidagent.remote.ChatLink
+import dev.androidagent.remote.NodeLinkServer
 import dev.androidagent.remote.SealedLinkFile
 import dev.androidagent.remote.SecretBox
 import kotlinx.coroutines.runBlocking
@@ -22,7 +24,14 @@ import javax.net.ssl.*
 import javax.swing.*
 
 /** The listener exists only after the user offers or pairs a link. One paired phone per computer. */
-class ChatSyncServer(folder: File, box: SecretBox, private val store: ChatSyncStore) : AutoCloseable {
+class ChatSyncServer(
+    folder: File,
+    box: SecretBox,
+    private val store: ChatSyncStore,
+    private val port: Int = ChatLink.port,
+    private val liveNodeServer: NodeLinkServer? = null,
+    private val onDisconnectPhone: () -> Unit = {},
+) : AutoCloseable {
     private val state = SealedLinkFile(File(folder, "chat-link.bin"), box)
     private val props = Properties().apply { state.read()?.inputStream()?.use(::load) }
     private val identity by lazy {
@@ -32,11 +41,13 @@ class ChatSyncServer(folder: File, box: SecretBox, private val store: ChatSyncSt
                 save()
             }
     }
+    val certificatePin: String get() = ChatLink.pin(identity.certificate)
+    val boundPort: Int get() = listener?.localPort ?: port
     private fun save() = state.write(ByteArrayOutputStream().also { props.store(it, null) }.toByteArray())
     private var ticket = ""
     private var expires = 0L
     @Volatile private var listener: SSLServerSocket? = null
-    private val workers = java.util.concurrent.ThreadPoolExecutor(0, 4, 10L, TimeUnit.SECONDS,
+    private val workers = java.util.concurrent.ThreadPoolExecutor(0, 8, 10L, TimeUnit.SECONDS,
         java.util.concurrent.SynchronousQueue<Runnable>(), java.util.concurrent.ThreadFactory { r -> Thread(r, "Mike chat sync").apply { isDaemon = true } })
     val paired = kotlinx.coroutines.flow.MutableStateFlow(props.containsKey("key"))
     private val reconnect = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { task ->
@@ -60,7 +71,7 @@ class ChatSyncServer(folder: File, box: SecretBox, private val store: ChatSyncSt
         }
         val km = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(keys, charArrayOf()) }
         val tls = SSLContext.getInstance("TLSv1.3").apply { init(km.keyManagers, null, null) }
-        val socket = tls.serverSocketFactory.createServerSocket(ChatLink.port, 8, InetAddress.getByName(host)) as SSLServerSocket
+        val socket = tls.serverSocketFactory.createServerSocket(port, 8, InetAddress.getByName(host)) as SSLServerSocket
         socket.enabledProtocols = arrayOf("TLSv1.3")
         socket.sslParameters = socket.sslParameters.apply { applicationProtocols = arrayOf(ChatLink.editsProtocol) }
         listener = socket
@@ -76,7 +87,12 @@ class ChatSyncServer(folder: File, box: SecretBox, private val store: ChatSyncSt
         peer.soTimeout = 10000
         val input = DataInputStream(peer.inputStream)
         val output = DataOutputStream(peer.outputStream)
-        require(input.readUTF() == ChatLink.protocol)
+        val protocol = input.readUTF()
+        if (protocol == NodeProtocol.PROTOCOL) {
+            liveNodeServer?.handleConnection(peer, input, output)
+            return
+        }
+        require(protocol == ChatLink.protocol)
         when (input.readUTF()) {
             "pair" -> {
                 val code = input.readUTF()
@@ -125,6 +141,7 @@ class ChatSyncServer(folder: File, box: SecretBox, private val store: ChatSyncSt
                 JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, choices, choices.last())
             if (paired && choice == 1) {
                 synchronized(this) { props.remove("key"); save(); this.paired.value = false; ticket = ""; listener?.close(); listener = null }
+                runCatching { onDisconnectPhone() }
                 return
             }
             if (choice != 0) return
