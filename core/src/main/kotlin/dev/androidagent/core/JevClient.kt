@@ -31,7 +31,6 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
-import java.io.File
 import java.net.HttpURLConnection
 import java.net.URI
 
@@ -74,16 +73,14 @@ fun interface JevAsk {
 
 class JevFailure(message: String) : IllegalStateException(message)
 
+/** A new instance per opt-in, so an old approval cannot survive a key change. */
+class JevCredential(val key: String) {
+    init { require(key.isNotEmpty() && key.length <= 4096 && key.all { it.code in 33..126 }) }
+}
+
 object JevClient {
-    const val KEY_FILE = "typesafe.key"
     const val DEFAULT_MODEL = "jev-latest"
     private const val ENDPOINT = "https://api.typesafe.ai/v1/systemone"
-
-    /** The TypeSafe key from the first of [places] that has a non-empty [KEY_FILE], or null. */
-    fun key(vararg places: File?): String? = places.asSequence()
-        .filterNotNull()
-        .map { File(it, KEY_FILE) }
-        .firstNotNullOfOrNull { file -> file.takeIf { it.isFile }?.readText()?.trim()?.takeIf { it.isNotEmpty() } }
 
     /**
      * A live client. Short timeouts by default: in a loop a late answer is a
@@ -103,6 +100,7 @@ object JevClient {
         val started = System.nanoTime()
         val connection = URI(ENDPOINT).toURL().openConnection() as HttpURLConnection
         try {
+            connection.instanceFollowRedirects = false
             connection.requestMethod = "POST"
             connection.connectTimeout = connectMs
             connection.readTimeout = readMs
@@ -112,9 +110,7 @@ object JevClient {
             connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val code = connection.responseCode
             if (code !in 200..299) {
-                // 400/422 explain a bad question; show that, never the key.
-                val detail = runCatching { connection.errorStream?.use { it.readBytes().toString(Charsets.UTF_8) } }.getOrNull()
-                throw JevFailure("HTTP $code" + (detail?.let { ": " + it.take(300) } ?: ""))
+                throw JevFailure("HTTP $code")
             }
             val reply = connection.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
             val ms = (System.nanoTime() - started) / 1_000_000

@@ -35,6 +35,22 @@ class WebToolGatewayTest {
 
     private suspend fun call(json: String) = gateway.invoke("browser", Json.parseToJsonElement(json).jsonObject)
 
+    @Test fun jevRequiresOptInEvenForDirectCalls() = runBlocking {
+        var credential: dev.androidagent.core.JevCredential? = null
+        val browser = WebToolGateway(host, credential = { credential })
+        browser.beginRun("test", File("chat-one"))
+        fun advertised() = browser.definitions.single().inputSchema.toString().lowercase()
+        assertFalse("jev" in advertised() || "pilot" in advertised())
+        credential = dev.androidagent.core.JevCredential("fake")
+        assertTrue("jev" in advertised() && "pilot" in advertised())
+        credential = null
+        for (op in listOf("jev", "pilot")) {
+            val result = browser.invoke("browser", Json.parseToJsonElement("""{"operation":"$op"}""").jsonObject)
+            assertFalse(result.success)
+            assertTrue(result.text, "no_jev_key" in result.text)
+        }
+    }
+
     @Test fun timingLogHasNoTargetsOrFailureMessage() = runBlocking {
         val logs = mutableListOf<String>()
         host.failure = IOException("private.example/user-secret")

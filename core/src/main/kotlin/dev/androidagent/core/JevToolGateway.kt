@@ -39,7 +39,7 @@ import java.io.File
  *    the internal browser's page (`source: browser`, forwarded to the browser
  *    tool, which owns that page). One approval covers the run.
  *
- * The key is read from `typesafe.key` in the chat's folder, or in [keyHome].
+ * Only Settings can supply an active credential.
  * It is never an argument and never appears in a result.
  */
 class JevToolGateway(
@@ -47,19 +47,16 @@ class JevToolGateway(
     private val router: () -> DeviceToolGateway,
     /** Asks the user before a screen loop starts. The default refuses. */
     private val confirm: suspend (WorkflowConfirmation) -> WorkflowConfirmationOutcome = { WorkflowConfirmationOutcome.UNAVAILABLE },
-    /** A second place for the key, shared by every chat. */
-    private val keyHome: File? = null,
+    private val credential: () -> JevCredential? = { null },
     /** Tests replace the network. */
     private val client: (String) -> JevAsk = { JevClient.http(it) },
 ) : DeviceToolGateway {
 
     @Volatile private var revoked = true
-    @Volatile private var workspace: File? = null
 
-    override val definitions: List<ToolDefinition> = listOf(DEFINITION)
+    override val definitions: List<ToolDefinition> get() = if (credential() != null) listOf(DEFINITION) else emptyList()
 
     override fun beginRun(runId: String, workspace: File) {
-        this.workspace = workspace
         revoked = false
     }
 
@@ -79,10 +76,11 @@ class JevToolGateway(
     override suspend fun invoke(name: String, arguments: JsonObject): ToolResult {
         if (revoked) throw IllegalStateException("Run stopped. Jev did nothing.")
         if (name != TOOL) throw ToolNotServiceable("jev_unsupported", "The Jev gateway does not implement \"$name\".")
+        val access = credential() ?: return noKey()
         return try {
             when (arguments.s("mode")) {
-                "ask" -> ask(arguments)
-                "run" -> run(arguments)
+                "ask" -> ask(arguments, access)
+                "run" -> run(arguments, access)
                 else -> fail("bad_mode", "mode must be ask or run.")
             }
         } catch (cancelled: CancellationException) {
@@ -94,21 +92,14 @@ class JevToolGateway(
         }
     }
 
-    private fun key(): String? = JevClient.key(workspace, keyHome)
+    private fun noKey() = fail("no_jev_key", "Jev is off. Only the user can enable it in Settings.")
 
-    private fun noKey() = fail(
-        "no_jev_key",
-        "Jev needs a TypeSafe API key in ${JevClient.KEY_FILE} in this chat's folder" +
-            (keyHome?.let { " or in ${it.absolutePath}" } ?: "") + ". Ask the user to put it there; never pass a key in an argument.",
-    )
-
-    private suspend fun ask(arguments: JsonObject): ToolResult {
-        val key = key() ?: return noKey()
+    private suspend fun ask(arguments: JsonObject, access: JevCredential): ToolResult {
         val state = arguments["state"] ?: return fail("bad_ask", "ask needs state: the text or JSON the questions are about.")
         val questions = arguments["questions"] as? JsonObject ?: return fail("bad_ask", "ask needs questions: name to {type, instructions, criteria}.")
         if (questions.isEmpty() || questions.size > 32) return fail("bad_ask", "ask takes 1-32 questions.")
         val model = arguments.s("model") ?: JevClient.DEFAULT_MODEL
-        val reply = client(key).ask(model, state, questions)
+        val reply = client(access.key).ask(model, state, questions)
         val body = buildJsonObject {
             put("ok", true)
             put("ms", reply.ms)
@@ -118,7 +109,7 @@ class JevToolGateway(
         return ToolResult(body.toString())
     }
 
-    private suspend fun run(arguments: JsonObject): ToolResult {
+    private suspend fun run(arguments: JsonObject, access: JevCredential): ToolResult {
         val specJson = arguments["spec"] as? JsonObject ?: return fail("bad_spec", "run needs spec. Read the jev skill for its shape.")
         if (arguments.s("source") == "browser") {
             // The browser tool owns its page, its approval and its taps.
@@ -129,7 +120,6 @@ class JevToolGateway(
             })
         }
         if (arguments.s("source") != null && arguments.s("source") != "screen") return fail("bad_source", "source must be screen or browser.")
-        val key = key() ?: return noKey()
         val spec = JevLoopSpec.parse(specJson)
         val surface = JevScreenSurface({ tool, args -> router().invoke(tool, args) }, spec.watch)
         // Learn which app the loop is about before asking, so the approval names it.
@@ -150,7 +140,7 @@ class JevToolGateway(
         if (outcome != WorkflowConfirmationOutcome.ALLOWED) {
             return fail("approval_denied", "The user did not approve the Jev loop ($outcome). Nothing was done.")
         }
-        val report = JevLoop(surface, client(key), isRevoked = { revoked }).run(spec)
+        val report = JevLoop(surface, client(access.key), isRevoked = { revoked || credential() !== access }).run(spec)
         return ToolResult(JevLoop.render(report))
     }
 
@@ -178,7 +168,7 @@ class JevToolGateway(
                 "asks Jev each time something new appears, and acts by your rules: tap the chosen candidate, tap, type, key, " +
                 "note or stop, with minConfidence, a random human-like delay (cancelled if the screen changes), and limits. " +
                 "Use run when the screen changes faster than your turns or the task repeats many times. The spec's full shape " +
-                "and examples are in the jev skill; read it before the first run. Needs typesafe.key in the chat folder and, " +
+                "and examples are in the jev skill; read it before the first run. Requires user opt-in and, " +
                 "for run, one user approval. Screen text goes to TypeSafe."
 
         val DEFINITION = ToolDefinition(

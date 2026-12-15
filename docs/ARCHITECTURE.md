@@ -90,6 +90,11 @@ Keep process control and credentials out of the UI.
 
 ## Other feature boundaries
 
+- **Jev.** Settings owns the TypeSafe key and opt-in. Both are sealed with
+  Android Keystore in a no-backup file. Expose the tool, browser operations
+  and skill only when enabled. Check access again on each call. A loop
+  belongs to one activation and stops when that activation changes.
+
 - **Browser.** Keep each page tied to its chat. Enforce URL policy and
   local-network approval across navigation. Hidden pages must remain invisible
   through rotation. Verify a visible page before returning control to the user.

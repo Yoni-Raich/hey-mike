@@ -308,6 +308,7 @@ class JevLoop(
                 if (seen.candidates.isNotEmpty()) put("candidates", buildJsonArray { seen.candidates.forEach { add(JsonPrimitive(it.text)) } })
             }
             val stateLine = SecretRedactor.redactUiText(summary(seen.state)).take(140)
+            if (isRevoked()) { ended = "stopped"; break@loop }
             val reply = try {
                 jev.ask(spec.model, stateJson, questions).also { failures = 0 }
             } catch (cancelled: CancellationException) {
@@ -322,6 +323,7 @@ class JevLoop(
                 }
                 continue
             }
+            if (isRevoked()) { ended = "stopped"; break@loop }
             val match = spec.rules.firstOrNull { matches(it.whenever, reply.answers) }
             if (match == null) {
                 rounds += Round(stateLine, reply.answers, reply.ms, 0, "no rule matched", emptyList())
@@ -354,6 +356,7 @@ class JevLoop(
             var outcome = "acted"
             var stop = false
             for ((i, step) in match.steps.withIndex()) {
+                if (isRevoked()) { ended = "stopped"; break@loop }
                 val action = when (step.kind) {
                     "tap_choice" -> chosenIndex(step.pick!!, reply.answers, names)?.let { JevAction.TapCandidate(it) }
                     "tap" -> JevAction.Tap(step.target!!)

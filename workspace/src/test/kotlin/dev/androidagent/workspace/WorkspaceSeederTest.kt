@@ -45,7 +45,7 @@ class WorkspaceSeederTest {
     }
 
     @Test
-    fun theShippedGuidanceIsAccessibilityFirstAndPointsAtEveryShippedSkill() {
+    fun theShippedGuidanceIsAccessibilityFirstAndPointsOnlyAtDefaultSkills() {
         val shipped = File(assetRoot(), "AGENTS.md").readText()
         assertTrue(shipped.contains("Observe → Evaluate → Plan → Act → Verify"))
         assertTrue(shipped.contains("ADB being disconnected is normal"))
@@ -62,7 +62,9 @@ class WorkspaceSeederTest {
             ),
             shippedSkills,
         )
-        for (skill in shippedSkills) assertTrue("AGENTS.md must point at $skill", shipped.contains("`$skill`"))
+        // Optional Jev is advertised through its tool definition only after opt-in.
+        assertFalse(shipped.contains("jev", ignoreCase = true))
+        for (skill in shippedSkills - "jev") assertTrue("AGENTS.md must point at $skill", shipped.contains("`$skill`"))
         assertFalse(shipped.contains("recovery-and-safety"))
     }
 
@@ -187,6 +189,17 @@ class WorkspaceSeederTest {
         assertFalse("retired skill must be removed", retired.exists())
         assertEquals("the user's own skills stay", "mine", userOwn.readText())
         assertFalse("legacy CODEX_HOME skill copy should be removed", legacy.exists())
+    }
+
+    @Test
+    fun jevSkillFollowsOptInForBothEngines() {
+        val home = tempFolder.newFolder("codex")
+        val claude = tempFolder.newFolder("claude")
+        for (enabled in listOf(false, true, false)) {
+            WorkspaceSeeder.seedSkills(home, claude, enabled, fakeSkills)
+            assertEquals(enabled, File(home, ".agents/skills/jev/SKILL.md").isFile)
+            assertEquals(enabled, File(claude, ".claude/skills/jev/SKILL.md").isFile)
+        }
     }
 
     @Test

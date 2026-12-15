@@ -70,6 +70,20 @@ class JevLoopTest {
     }
 
     @Test
+    fun `turning off during a request prevents the next tap`() = runTest {
+        var off = false
+        val surface = FakeSurface(listOf(obs("q", "x", "y")))
+        val jev = FakeJev {
+            off = true
+            mapOf("answer" to JevAnswer("choice", choice = "x", confidence = 1.0))
+        }
+        val report = JevLoop(surface, jev, isRevoked = { off }, nanoTime = clock()).run(spec(quiz))
+        assertEquals(1, jev.asked.size)
+        assertEquals(0, report.actions)
+        assertTrue(surface.done.isEmpty())
+    }
+
+    @Test
     fun `low confidence skips the round`() = runTest {
         val surface = FakeSurface(listOf(obs("q", "x", "y")))
         val jev = FakeJev { mapOf("answer" to JevAnswer("choice", choice = "x", confidence = 0.2)) }

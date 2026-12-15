@@ -49,7 +49,7 @@ class CompositeDeviceToolGateway(
     }
 
     /** Tool name to its ordered fallback chain. */
-    private val routes: Map<String, List<DeviceToolGateway>> =
+    private val routes: Map<String, List<DeviceToolGateway>> get() =
         members
             .flatMap { member -> member.definitions.map { it.name to member } }
             .groupBy({ it.first }, { it.second })
@@ -59,7 +59,7 @@ class CompositeDeviceToolGateway(
      * `device_status` is answered here, so it carries a description of every backend
      * rather than whichever member happened to declare it.
      */
-    override val definitions: List<ToolDefinition> =
+    override val definitions: List<ToolDefinition> get() =
         members.flatMap { it.definitions }.distinctBy { it.name }.map { definition ->
             if (definition.name == DEVICE_STATUS) definition.copy(description = DEVICE_STATUS_DESCRIPTION) else definition
         }

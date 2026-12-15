@@ -59,10 +59,11 @@ class JevToolGatewayTest {
         seen: MutableList<String> = mutableListOf(),
     ): Pair<JevToolGateway, File> {
         val chat = tmp.newFolder()
-        File(chat, JevClient.KEY_FILE).writeText("test-key\n")
-        lateinit var gw: JevToolGateway
-        gw = JevToolGateway(
+        File(chat, "typesafe.key").writeText("ignored-key\n")
+        val testCredential = JevCredential("test-key")
+        val gw = JevToolGateway(
             router = { screen },
+            credential = { testCredential },
             confirm = confirm,
             client = { key ->
                 seen += key
@@ -147,9 +148,25 @@ class JevToolGatewayTest {
     }
 
     @Test
-    fun `no key file gives a clear error`() = runTest {
+    fun `an existing composite follows enable and disable`() = runTest {
+        var access: JevCredential? = null
+        val gateway = JevToolGateway(router = { FakeScreen() }, credential = { access })
+        val composite = CompositeDeviceToolGateway(listOf(gateway))
+        composite.beginRun("r", tmp.newFolder())
+        assertTrue(composite.definitions.isEmpty())
+        access = JevCredential("fake")
+        assertEquals("jev", composite.definitions.single().name)
+        assertTrue(composite.invoke("jev", args("{}")).text.contains("bad_mode"))
+        access = null
+        assertTrue(composite.definitions.isEmpty())
+        assertFalse(composite.invoke("jev", args("{}")).success)
+    }
+
+    @Test
+    fun `disabled ignores legacy key and hides the tool`() = runTest {
         val gw = JevToolGateway(router = { FakeScreen() })
-        gw.beginRun("r", tmp.newFolder())
+        gw.beginRun("r", tmp.newFolder().also { File(it, "typesafe.key").writeText("legacy") })
+        assertTrue(gw.definitions.isEmpty())
         val result = gw.invoke("jev", args("""{"mode": "ask", "state": "x", "questions": {"a": {"type": "noul"}}}"""))
         assertTrue(result.text.contains("no_jev_key"))
     }
