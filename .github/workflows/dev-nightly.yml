@@ -1,11 +1,6 @@
-name: Dev nightly
+name: Publish dev APK
 
 on:
-  push:
-    branches:
-      - dev
-  schedule:
-    - cron: "17 2 * * *"
   workflow_dispatch:
 
 permissions:
@@ -35,36 +30,40 @@ jobs:
           packages: platform-tools
       - uses: gradle/actions/setup-gradle@v5
 
-      - name: Check whether dev changed
+      - name: Check dev and choose the next build number
         id: state
         env:
           GH_TOKEN: ${{ github.token }}
-        shell: bash
+        shell: python
         run: |
-          set -euo pipefail
-          head_sha="$(git rev-parse HEAD)"
-          release_json="$(gh api repos/${{ github.repository }}/releases/tags/dev-nightly 2>/dev/null || printf '{}')"
-          previous_sha="$(jq -r '.body // ""' <<<"$release_json" | sed -n 's/^Commit: *//p' | head -n 1)"
-          previous_code="$(jq -r '.body // ""' <<<"$release_json" | sed -n 's/^Version code: *//p' | head -n 1)"
-          base_code="$(sed -n 's/^versionCode=//p' version.properties)"
-          if [[ "$previous_sha" == "$head_sha" ]]; then
-            echo "should_build=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if [[ ! "$previous_code" =~ ^[0-9]+$ ]]; then previous_code=999; fi
-          if [[ ! "$base_code" =~ ^[0-9]+$ ]]; then base_code=0; fi
-          next_code=$(( previous_code + 1 ))
-          if (( next_code < base_code + 1 )); then next_code=$(( base_code + 1 )); fi
-          if (( next_code < 1000 )); then next_code=1000; fi
-          version_name="$(sed -n 's/^versionName=//p' version.properties)-dev.${head_sha:0:12}"
-          echo "should_build=true" >> "$GITHUB_OUTPUT"
-          echo "head_sha=$head_sha" >> "$GITHUB_OUTPUT"
-          echo "version_code=$next_code" >> "$GITHUB_OUTPUT"
-          echo "version_name=$version_name" >> "$GITHUB_OUTPUT"
+          import json, os, re, subprocess
+          from pathlib import Path
 
-      - name: Stop when dev has no new commit
-        if: steps.state.outputs.should_build != 'true'
-        run: echo "dev-nightly already contains this commit"
+          def release(path):
+              repo = os.environ["GITHUB_REPOSITORY"]
+              return json.loads(subprocess.check_output(["gh", "api", f"repos/{repo}/releases/{path}"]))["body"]
+
+          def code(body):
+              match = re.search(r"^Version code: *([0-9]+)[ \t\r]*$", body, re.M)
+              if not match:
+                  raise SystemExit("Missing published version code. Check the release notes.")
+              return int(match[1])
+
+          head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          previous = release("tags/dev-nightly")
+          if f"Commit: {head}" in previous.splitlines():
+              result = "should_build=false"
+          else:
+              props = dict(line.split("=", 1) for line in Path("version.properties").read_text().splitlines() if "=" in line)
+              base = int(props["versionCode"])
+              name = re.fullmatch(r"([0-9]+[.][0-9]+[.][0-9]+)-(dev|beta)[.]([0-9]+)", props["versionName"])
+              if not name or int(name[3]) != base:
+                  raise SystemExit("Expected X.Y.Z-dev.N or X.Y.Z-beta.N matching versionCode.")
+              number = max(base, code(previous) + 1, code(release("latest")) + 1)
+              version = f"{name[1]}-{name[2]}.{number}"
+              result = f"should_build=true\nhead_sha={head}\nversion_code={number}\nversion_name={version}"
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(result, file=output)
 
       - name: Prepare the stable dev signing key
         if: steps.state.outputs.should_build == 'true'
@@ -105,7 +104,7 @@ jobs:
           cp "$apk" "$RUNNER_TEMP/hey-mike-dev-nightly.apk"
           sha256sum "$RUNNER_TEMP/hey-mike-dev-nightly.apk" > "$RUNNER_TEMP/hey-mike-dev-nightly.apk.sha256"
           {
-            echo "Automated debug build from the dev branch."
+            echo "Manually published debug build from dev."
             echo
             echo "Commit: ${{ steps.state.outputs.head_sha }}"
             echo "Version code: ${{ steps.state.outputs.version_code }}"
@@ -123,13 +122,13 @@ jobs:
           if gh release view dev-nightly >/dev/null 2>&1; then
             gh release edit dev-nightly \
               --target "${{ steps.state.outputs.head_sha }}" \
-              --title "Dev Nightly" \
+              --title "Dev preview" \
               --notes-file "$RUNNER_TEMP/dev-nightly-notes.md" \
               --prerelease
           else
             gh release create dev-nightly \
               --target "${{ steps.state.outputs.head_sha }}" \
-              --title "Dev Nightly" \
+              --title "Dev preview" \
               --notes-file "$RUNNER_TEMP/dev-nightly-notes.md" \
               --prerelease
           fi
