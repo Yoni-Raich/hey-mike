@@ -1,10 +1,10 @@
 # One Mike library across devices
 
-Design proposal · 17 December 2026 · Identity, shared data and sync protocol
+Design proposal · 17 December 2026 · Identity, shared data, protocol and state machines
 
 [Current behavior](FULL_SYNC_MAP.md) · [Live control](CONNECTED_NODES.md) · [Development plan](../PLAN.md)
 
-This contract describes a target. Existing builds still use the history link and a separate live connection. Parts 1 and 2 define ownership and shared records. Part 3 proposes how the devices exchange them.
+This contract describes a target. Existing builds still use the history link and a separate live connection. Parts 1 and 2 define ownership and shared records. Part 3 proposes how the devices exchange them. [Part 4](#part-4-state-machines) defines the transitions and recovery rules.
 
 ## Part 1. Identity and ownership
 
@@ -362,4 +362,180 @@ Prioritize revocation, errors and gap repair, then chat changes, then bulk files
 | Disk full | Withhold receipts for uncommitted changes. Stop bulk transfer, keep the previous view and resume when space returns. |
 | Same coverage but a different shared digest | Compare per-kind digests at the same cut. Rebuild local derived state and verify again. Preserve both copies if disagreement persists. |
 
-**Next contract.** Define the state machines, event guards, timeouts and transitions for enrollment, transport, replication, files and live execution. Before shipping, test the actual codecs, key storage, TLS negotiation, SQLite crashes, upgrades and a real phone with two PCs. Keep the paused library experiment outside this baseline.
+Before shipping, test the actual codecs, key storage, TLS negotiation, SQLite crashes, upgrades and a real phone with two PCs. Keep the paused library experiment outside this baseline.
+
+## Part 4. State machines
+
+**Design only.** Keep five independent answers for each device. Has it joined? Can we talk now? Which library changes match? Which files can I open? What did the host do with my request? A standalone installation starts with an editable private library and no peer workers. Either side can be the first to hold data.
+
+### One rule for all transitions
+
+Use a pure reducer in `:core`. It takes a saved state and a typed event and returns the next state, writes and effects. Android and Windows use the same rules. Keep transport in `:remote`, transactions in `:workspace` and `:store-jvm`, and scheduling in `:app` and `:desktop-app`. Expose the Windows view through `:node-contract`. Keep phone actions behind `:device-tools`.
+
+- Serialize decisions for one key. Check the expected state revision in the transaction. Order roster changes and initial library publication at library level. Two links can receive data together. They must use the same unique change IDs and recheck dependencies under the store lock. Never hold a transaction open for network, user input or hashing a file.
+- Save state, effects that require recovery and their stable IDs with the affected records before replying. After a crash, reload facts and reconcile unfinished effects. Only retry safe reads and idempotent protocol steps. A recorded intent to run a tool is never proof that it did or did not run.
+- Each worker carries a local ownership epoch. On replacement, invalidate it before starting its successor. Check the epoch, peer, link, current rights, roster, scope, both replica generations, session and operation ID again at commit and before releasing data. For pending joins use the bound proposal instead. Drop stale callbacks, including timers and failures. A late close cannot close a newer session.
+- Rows below describe successful guards. Comma-separated states mean any one of them. Unlisted transitions have no effect. A valid repeated request gets its saved receipt after fresh authorization. Wrong identity, conflicting bytes, lost rights and unsupported versions follow the failure rules in Part 3. Never treat them as ordinary retries. Local edits continue during every wait.
+
+### 1. Enrollment
+
+Key by join ID and proposal digest. Track the two durable journals separately. The phone coordinates admission for both phone-first and PC-first users. Windows shows the invitation in both cases. Existing links keep working within their prior scope until replacement. Store a closed attempt as a tombstone so delayed success cannot recreate it.
+
+#### Phone journal
+
+| From | Event | To | Guard and effect |
+|---|---|---|---|
+| Idle | Scan | Checking | Verify the invitation and show the proposed library, members and scope. |
+| Checking | Consent | Prepared | Verify both proofs, reserve the roster version, save the proposal and send `JOIN_PREPARE`. |
+| Prepared | PC prepared | Committed | Validate `PREPARED`, commit pending admission and send `JOIN_COMMIT`. |
+| Committed | PC committed | Activating | Save `COMMITTED` and the activation decision. Send `ACTIVATE`. |
+| Activating | PC active | Active | Verify `ACTIVE` or equivalent saved status. Enable normal handshake only. |
+| Checking, Prepared | Cancel | Closed | Record cancellation and notify the PC if bound. Release the reservation. |
+| Committed, Activating, Active | Remove | Closed | Fence access and issue a newer roster decision. Cancel after commitment uses this path. |
+
+#### Windows journal
+
+| From | Event | To | Guard and effect |
+|---|---|---|---|
+| Idle | Invite | Offered | Show scope and create one expiring ticket. |
+| Offered | Prepare | Prepared | Check ticket and agreed proposal. Consume ticket with the durable binding and reply `PREPARED`. |
+| Prepared | Commit | Committed | Verify phone commitment and save receipt before `COMMITTED`. |
+| Committed | Activate | Active | Verify the matching activation and reply `ACTIVE`. Await a fresh handshake. |
+| Offered | Expire | Closed | Invalidate the unused ticket. |
+| Offered, Prepared, Committed, Active | Leave | Closed | Deny the old link locally. Save a pending notice if the phone is away. |
+
+A local cancellation or a verified remote cancellation closes that attempt on the receiving side. A leaving PC may deliver a signed leave notice on a restricted control path with fresh proof, even when normal sync is disabled. Allow only its own removal and receipt. A new scan creates a new attempt. Resolve any pending roster decision first. On restart discard unconsumed invitations and recheck unfinished proposals. If either side has committed, offer explicit removal instead of letting an abandoned join lock admission forever.
+
+**Resume.** On a lost reply use `JOIN_STATUS` with fresh proof. If the PC has saved the expected step, consume its receipt. If it is one step behind, resend the same decision. If the PC never saved a binding, close that uncommitted attempt and scan again. Never resend a ticket for recovery. A missing committed record, conflicting proof or impossible gap blocks for recovery. Expiry applies only to an unused invitation. A pending commitment survives every timeout. No content or live grant crosses a pending join.
+
+### 2. Connectivity
+
+Key by link and channel. The table describes sync. Android owns dialing. Windows waits for an incoming connection and enters negotiation after selecting the protocol. An invitation uses its own restricted exchange. The live channel has separate rights and can be down while sync is ready.
+
+| From | Event | To | Guard and effect |
+|---|---|---|---|
+| Offline, Backoff | Eligible | Opening | Active membership, allowed route, worker lease and retry deadline met. Dial or accept. |
+| Opening | Transport verified | Proving | Pin and protocol match. Exchange fresh handshake proofs. |
+| Proving | Mutual ready | Ready | Both proofs and `READY` agree on the current roster, scope and session. Start reconciliation. |
+| Opening, Proving, Ready | Transient loss | Backoff | Fence the session. Retain durable progress. Schedule one retry if eligible. |
+| Opening, Proving, Ready, Backoff | Yield | Offline | Route change, worker handoff or job end. Release the lease and close the old transport. |
+| Offline, Opening, Proving, Ready, Backoff | Disconnect | Paused | Save the user's pause. Suppress scheduled reconnects. |
+| Paused | Resume | Offline | Clear the pause. Recheck eligibility. |
+| Offline, Opening, Proving, Ready, Backoff, Paused | Trust failure | Blocked | Stop data and automatic retries. Preserve any user pause. |
+| Blocked | Repair | Offline | Require verified repair or compatible upgrade. Honor a saved pause before dialing. |
+| Offline, Opening, Proving, Ready, Backoff, Paused, Blocked | Revoke | Closed | Fence both channels, end peer grants and invalidate timers. |
+
+**Scheduling defaults to test.** Use monotonic time for elapsed deadlines. Give opening and proof 15 seconds each. After 30 seconds of silence send a heartbeat and allow 15 seconds for a response. A silent peer is unavailable. A healthy heartbeat does not prove transfer progress. After 60 seconds without requested data or a progress response, end the stalled exchange and compare fresh summaries. Long local checks report bounded progress. Do not restart the deadline for repeated identical progress.
+
+**Crossing a boundary.** Leaving Ready ends the replication session and interrupts transfers from this source. Revocation takes priority over ordinary loss. Close the affected link and replication key even if they were waiting. If a user pauses during a repair, keep the pause flag until explicit resume. A new Ready event wakes a waiting exchange. If a local repair finishes while the channel is already ready, request a fresh handshake so the exchange cannot miss its wake-up.
+
+Use jitter between half and all of `min(60 seconds, 2^attempt seconds)`, starting at attempt zero. Reset after a successful exchange or 60 healthy seconds. A new viable route may wake a wait once. Keep one timer per owner and key. Recompute waits after restart. Never turn a clock change into proof of freshness.
+
+**Handoff.** On background entry release the foreground lease and close live viewing. Schedule bounded sync only for enabled peers. Use up to the existing four-minute background budget, ending earlier on job cancellation, no eligible work or system limits. Persist each completed unit as it finishes. A background failure yields to the scheduler. On foreground return fence the job and take a new lease. A late job completion cannot clear the new lease. On process start restore pause and repair decisions, discard sockets and timers, and begin eligible links offline. A paused, blocked or closed link stays that way.
+
+### 3. Library replication
+
+Key by library, peer link and replica pair. Keep the last verified cut and time separately from this round. All network events require a ready sync session. A verified local transaction can survive a disconnect. A stale worker cannot publish a staged view.
+
+| From | Event | To | Guard and effect |
+|---|---|---|---|
+| Waiting | Ready | Comparing | Recover the import receipt, staged manifest and local tail. Compare scope, generations and coverage. |
+| Comparing | Baseline needed | Inventory | First join, certified rebuild or missing log range. Preserve unsent work. Capture cuts and enable tail tracking together. |
+| Comparing, Inventory | Plan verified | Staging | Both agree on the same import or checkpoint. Resume only matching verified pages. |
+| Staging | Pages complete | Validating | Check manifest, identities, references, logical digest and legacy isolation in a shadow view. |
+| Validating | Publish | Comparing | Recheck authority, plan and source revision. Commit view switch, translated tail, maps, coverage and receipt together. Announce the baseline. |
+| Comparing | Offers verified | CatchingUp | Compatible baseline and common prefixes. Freeze the target cut and request missing ranges in both directions. |
+| CatchingUp | Gap | CatchingUp | Stage within quota and request parents. Advance only committed prefixes. |
+| CatchingUp | Range unavailable | Inventory | Verify `NEED_BASE`. Retain edits and request a certified checkpoint. |
+| CatchingUp | Covered | Verifying | All target dependencies covered locally. Compare barriers at the frozen cut, even for an empty exchange. |
+| Verifying | Match | Current | Verify peer barrier and confirmation for this round. Save the cut and verification time. |
+| Current | More work | Comparing | Local write, peer offer or periodic check starts another round. |
+| Comparing, Inventory, Staging, Validating, CatchingUp, Verifying, Current | Session ends | Waiting | Keep verified partial work. Discard round receipts that were never committed. |
+| Comparing, Inventory, Staging, Validating, CatchingUp, Verifying, Current | Unsafe | Blocked | Storage failure, fork, restore suspicion, unsupported data or failed isolation. Record the reason and repair requirement. |
+| Blocked | Repaired | Waiting | Verify the specific fix. Reauthenticate and compare before continuing. |
+| Waiting, Comparing, Inventory, Staging, Validating, CatchingUp, Verifying, Current, Blocked | Revoke | Closed | End this peer's work. Preserve already published history and isolate its unpublished staging. |
+
+**Concurrent edits.** Set a durable dirty marker whenever local coverage advances. Queue peer hints during a round. On match, compare the saved cut with current coverage in the same transaction. If either side has more work, take the next round immediately without displaying a false idle state. A lost hint is repaired by exchanging summaries every 60 seconds while ready in front, and on every reconnect. Conflicts with preserved alternatives can match and still need user review.
+
+**Crash and repair.** Resume nonterminal rounds from Waiting. A saved publication receipt rules out a second import. Reuse cuts and verified pages only under the same authorized plan. If one peer has published and the other has not, finish the pending plan using its saved manifest before ordinary exchange. A digest mismatch triggers one local rebuild and comparison at the same cut. Continued disagreement blocks publication. A changed scope fences the old round and requires new agreement. A restored replica starts a new generation under Part 1 recovery.
+
+### 4. Attachments
+
+Key by library, object ID and expected digest. Track references separately from the bytes. Select one authorized source at a time. A verified local copy can satisfy several references after individual access checks.
+
+| From | Event | To | Guard and effect |
+|---|---|---|---|
+| Known | Needed | Queued | A current shared reference needs local bytes. Check available space and policy. |
+| Queued | Source ready | Receiving | Verify the manifest and source. Request missing ranges only. |
+| Receiving | Chunk | Receiving | Verify the range and persist bytes before recording it as staged. |
+| Receiving | Complete | Checking | All ranges present. Verify full length and digest. |
+| Checking | Verified | Available | Recheck rights and a live reference. Publish immutable bytes before marking the object available. |
+| Receiving, Checking | Interrupted | Queued | Keep verified ranges for the same manifest. Recheck them after restart. |
+| Queued, Receiving, Checking | Failed | Unavailable | Record missing source, size limit, corruption or storage pressure. Isolate suspect bytes. |
+| Unavailable | Retry | Queued | Source, space or policy changed, or user requested retry. Never reuse corrupt ranges. |
+| Available | Bytes lost | Queued | Keep the message visible with a placeholder. |
+| Known, Queued, Receiving, Checking, Unavailable, Available | Last reference gone | Detached | Cancel requests and fence late publication. Respect local recovery and active run references before cleanup. |
+
+On restart, verify any bytes published before a crash but missing their database receipt. A receipt without valid bytes needs recovery. A source losing access interrupts its transfer even if another member can supply the file. Recheck rights before switching. Detaching ends this reference lifecycle. A new reference starts at Known. File status does not advance chat coverage. A large change carried as an object still blocks its own origin until applied.
+
+### 5. Live execution
+
+Sync never feeds events into the host's command queue. Use the separate [live protocol](CONNECTED_NODES.md). Local work uses the same host decisions without a network requirement. Remote work needs current directional rights, a verified home, a valid project mapping when required and a ready live channel. A viewer may subscribe with read access alone. Refresh a missing event sequence from a host snapshot.
+
+#### Requester
+
+Key by home, chat and request ID. Bind the payload digest before sending. Watching is independent of sending. A person can open a second screen without creating a request.
+
+| From | Event | To | Guard and effect |
+|---|---|---|---|
+| Draft | Send | Submitted | Explicit user action. Save the ID and payload binding before the first dispatch. |
+| Submitted | Accepted | Tracking | Save the matching host receipt and queue or run ID. |
+| Submitted | Rejected | Rejected | Host proves refusal before acceptance. Keep the draft. |
+| Submitted, Tracking | Lost evidence | Unknown | Lost reply, restart or stale live view. Keep last known facts. Query the same host. |
+| Unknown | Located | Tracking | Verified active request and matching payload. Resume watching. |
+| Unknown | Refusal proven | Rejected | Host supplies a durable rejection for this request. |
+| Tracking | Stop | StopPending | Send a targeted Stop for the known run. Keep local Stop on the host available. |
+| StopPending | Lost evidence | StopPending | Display **Stop not confirmed**. Query that run when authorized. |
+| Submitted, Tracking, Unknown, StopPending | Final proof | Finished | Record the verified outcome for this request. A normal completion may win the Stop race. |
+
+After 15 seconds without a submission or Stop receipt, take Lost evidence. A Stop receipt alone keeps StopPending until the host reports a terminal result. If the host still reports running, keep showing the pending intent and allow explicit targeted Stop again. A lost watch with no pending request simply becomes history only. Missing or expired evidence is never permission to resubmit. A user can explicitly start a separate chat with a warning under Part 1.
+
+#### Host
+
+Key by authenticated caller and request ID. Keep the chat, payload digest, queue and run binding in the acceptance record. Terminal results include completed, failed and stopped. A durable rejection has no run.
+
+| From | Event | To | Guard and effect |
+|---|---|---|---|
+| New | Reject | Rejected | Record refusal for an authenticated request that fails policy. |
+| New | Accept | Queued | Validate once and atomically reserve the request, queue entry and run ID before replying. |
+| Queued | Dispatch | Running | Recheck policy, ownership and queue order. Save the dispatch claim before invoking the engine. |
+| Running | Ask | Awaiting | Persist one approval ID with its run, target, action digest and deadline. |
+| Awaiting | Decision | Running | First valid answer wins. Recheck rights before action. Denial or expiry grants no action. |
+| Queued, Running, Awaiting, Reconciling | Stop | Stopping | Match the run. Close its tool gate and cancel pending approvals before interrupting known work. |
+| Running, Awaiting | Worker lost | Reconciling | Freeze tool dispatch and check the original runtime. Never launch a replacement on uncertainty. |
+| Reconciling | Still active | Running | Prove the original worker and current rights. Restore its sequence. |
+| Reconciling | Still waiting | Awaiting | Prove the same pending approval is valid and unanswered. |
+| Running, Awaiting, Stopping, Reconciling, Queued | Final | Terminal | Require host evidence, including safe pre-dispatch failure or cancellation. Save outcome and final history once. |
+
+Return the recorded result for a duplicate with the same binding. Refuse changed content. Keep an ID tombstone if details expire. Recheck queued work after restart. A dispatch claim with no proven outcome enters Reconciling. Stopping survives a restart with the gate closed. An unreachable worker stays uncertain.
+
+The host sets the approval and target deadlines using its local policy. An expired approval takes Decision as a denial. If the deadline cannot be verified after a reboot, expire it. The tool gateway checks the exact approval and open gate together when admitting a call. Stop fences new calls even if an answer was accepted a moment earlier. An already dispatched side effect may still finish.
+
+A host may continue when only a viewer disconnects. On loss of a required target, suspend that action until its deadline, then report unavailable or unknown depending on dispatch evidence. Never replay a tool call. Revoking a required grant closes the affected gate immediately and follows targeted Stop for affected work. Local independent runs continue.
+
+### What to show and test
+
+Show the most actionable issue first for each peer. Keep the last match time, file counts, conflicts and live outcome separate. Never promise a background completion time. Show a standalone library normally when no peer exists.
+
+| Trace | Observable result |
+|---|---|
+| PC has projects and pins. Empty phone scans. Reverse the starting data and repeat. | Same shared records after both matches. Each host retains its own folders. No live rights granted. |
+| Cancel while the PC's activation reply is delayed. | The old attempt stays closed. New access requires a new admission. |
+| Background transfer yields to foreground. Old job reports success after a new session starts. | The old callback cannot publish, update progress or cancel the replacement. |
+| Both sides write while one publishes, then the other restarts. | Resume the original plan, import each tail once and compare the later cut. |
+| Phone matches PC A, PC B sleeps, two files missing. | **Last synced with A** plus **B offline** and **2 files pending**. Text remains usable. |
+| Delete the last reference during verification. Late completion arrives. | No file becomes available through the removed reference. Keep any separate recovery copy. |
+| A user sends once, loses the receipt and reopens on another screen. | Query the same host. One acceptance at most. Never start another run from history. |
+| Two approval answers race Stop, then a delayed Stop arrives during another run. | At most one answer recorded. No new tool after the gate closes. The new run is untouched. |
+
+**First implementation slice.** Start with shared reducer tests using fake clocks, two journals and an effect recorder. Deliver each reply twice, drop it, restart either side, and replace a worker before its callback. Assert durable records and effects as well as labels. Then run the same traces against both stores before enabling network traffic. Keep the old link and the paused experiment isolated. Validate the timing defaults, process death, real QR flows and upgrades on devices before release.

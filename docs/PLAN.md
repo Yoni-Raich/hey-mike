@@ -19,9 +19,10 @@ pairing and a signed phone upgrade on the exact release candidate.
 
 Use the [source map](design/FULL_SYNC_MAP.md) for current behavior and the
 [full sync proposal](design/FULL_SYNC.md) for ownership, shared records,
-conflicts and the proposed wire protocol. Next, define state machines for
-joining, connectivity, replication, attachments and live execution.
-Keep the two-way library experiment paused during this design work.
+conflicts and the proposed wire protocol. [Part 4](design/FULL_SYNC.md#part-4-state-machines)
+defines the state machines. Start implementation with the shared join
+reducer and tests for dropped replies, restart and stale callbacks. Keep
+the two-way library experiment paused and the current link unchanged.
 
 ## Connected devices · 15 December 2026
 

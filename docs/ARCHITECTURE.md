@@ -123,7 +123,9 @@ on one row and keeps actions for the active turn below it.
 This section describes the current implementation. The
 [full sync proposal](design/FULL_SYNC.md) covers identity, membership,
 chat ownership, portable fields, offline merge rules and a proposed
-`mike-sync/2` protocol. It has no effect on current pairings.
+`mike-sync/2` protocol. Its [state machines](design/FULL_SYNC.md#part-4-state-machines)
+separate enrollment, connectivity, replication, files and live execution.
+The proposal has no effect on current pairings.
 
 Android stores sessions in `:workspace`. Windows uses `:store-jvm`.
 Both implement shared storage contracts. Windows UI talks to `MikeNode`

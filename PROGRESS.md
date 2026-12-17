@@ -1,5 +1,18 @@
 # Progress
 
+## 17 December 2026 · Full sync state machines
+
+- [Part 4](docs/design/FULL_SYNC.md#part-4-state-machines) defines five
+  lifecycles across seven transition tables, including separate decisions
+  on each side of a join and each side of a live request.
+- An in-memory Python check read the Markdown tables. It found 135 distinct
+  state and event pairs, all states reachable and a path to an end state
+  from each. Seven example paths, 798 event orders and ten negative cases
+  passed. Local links and table structure passed too.
+- The check assumes valid guards and ignores unlisted events. It checks
+  graph transitions only. No Kotlin, timers, effects, databases, network
+  or physical devices were exercised. The library experiment stays paused.
+
 ## 17 December 2026 · Full sync protocol proposal
 
 - Part 3 of the [design](docs/design/FULL_SYNC.md) covers first import,
