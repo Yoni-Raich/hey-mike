@@ -1,10 +1,10 @@
 # One Mike library across devices
 
-Design proposal · 17 December 2026 · Identity, ownership and shared data
+Design proposal · 17 December 2026 · Identity, shared data and sync protocol
 
 [Current behavior](FULL_SYNC_MAP.md) · [Live control](CONNECTED_NODES.md) · [Development plan](../PLAN.md)
 
-This contract describes a target. Existing builds still use the history link and a separate live connection. The names below describe records and rules. They do not fix a network format.
+This contract describes a target. Existing builds still use the history link and a separate live connection. Parts 1 and 2 define ownership and shared records. Part 3 proposes how the devices exchange them.
 
 ## Part 1. Identity and ownership
 
@@ -232,4 +232,134 @@ Deletion applies before display. A deleted project makes its chats ungrouped. A 
 | Delete a chat while a reply finishes offline. | Keep the deletion visible in recovery and preserve the reply there. No automatic restore or second run. |
 | Deliver the same event twice, then a stale earlier event. | One effect. A missing dependency waits for repair. Contradictory bytes under the same ID block that change. |
 
-**Next contract.** Define version negotiation, proof of origin, snapshots and incremental delivery, gap repair, acknowledgements, relay and safe restart. Keep the paused library experiment out of the protocol baseline.
+## Part 3. Sync protocol
+
+**Proposed version 2.** A change from Part 2 may arrive more than once. Each store applies it once. No sync frame can start a run, invoke a tool, accept an approval or grant account access.
+
+### What the user sees
+
+- **Connecting** covers identity checks. **Merging libraries** covers the initial import. Keep the current library usable. Show committed record progress and a separate attachment count.
+- **Last synced with this PC** refers to a completed exchange with that peer. A phone can be current with PC A and still be waiting for PC B. Show when each was last verified.
+- **Needs review** counts conflicts with saved alternatives. **Sync blocked** names the gap, version, identity or storage problem. Preserve the last good copy. Missing file bytes do not block chat text.
+
+### Transport and compatibility
+
+Reuse the pinned Windows TLS 1.3 listener. Android opens a two-way connection directly or through its trusted SSH tunnel. Live control uses a separate connection so a file transfer cannot block Stop. Disable early data for sync. See [TLS replay considerations](https://www.rfc-editor.org/rfc/rfc8446.html#section-8).
+
+Offer only `mike-sync/2` in ALPN for full sync. In `ChatSyncServer.serve`, dispatch on the negotiated value **before** the existing `readUTF()` call. The client closes on a missing or different selection before sending any frame, ticket or credential. A version 2 link never retries as version 1.
+
+Existing history pairs keep their old framing on separate connections until the user accepts the new scope. Before activation, isolate or pause every legacy export that might send newly shared rows, including background jobs and other paired PCs. Verify isolation before inserting the first new row. Report limited sync on older links.
+
+### Frame format and limits
+
+Prefix each frame with its unsigned four-byte big-endian length, excluding the prefix. Encode one deterministic CBOR map with text keys per frame. Follow [RFC 8949 section 4.2.1](https://www.rfc-editor.org/rfc/rfc8949.html#section-4.2.1). Reject duplicate keys, indefinite lengths, invalid UTF-8, floats, trailing bytes and unknown required fields. UUIDs use 16 bytes. SHA-256 digests use 32 bytes. Sequence numbers start at one and fit positive signed 64-bit integers. Zero denotes an empty prefix. Rotate the replica before exhaustion.
+
+| Proposed limit | Rule |
+|---|---|
+| 1 MiB per frame, 16 KiB before authentication | Check before allocation. Close on zero or excessive length. No compression in version 2. |
+| 32 nesting levels and 4,096 values per frame | Bound decoding. Page inventories, manifests and proofs. |
+| 128 changes per batch and 256 KiB per chunk | Stop at the first count or byte bound. Transfer an oversized change as a verified object. Never truncate text. |
+| Four in-flight data frames and 2 MiB per direction | Honor both limits. Reserve control capacity for receipts, gap requests and errors. Return flow credit separately from apply progress. |
+
+Use the smaller limits offered by the two devices. Declare object lengths, check overflow and available quota, and stream into private storage with bounded memory. Reject unsupported sizes with an actionable error. These limits need measurement on Android and Windows.
+
+### Trust and proof of origin
+
+The phone holds a protected roster signing key. Each member holds its own protected signing key. Bind the public keys to member IDs and authorized replica generations in the roster. Keep TLS pins, signing keys, link credentials and live control grants distinct.
+
+Use a maintained [COSE Sign1](https://www.rfc-editor.org/rfc/rfc9052.html#section-4.2) implementation with [ESP256](https://www.rfc-editor.org/rfc/rfc9864.html#section-4.2.1), P-256 with SHA-256, algorithm −9. Require the algorithm and key ID in the protected header, an attached payload, empty external AAD and no unprotected fields. Select the verification key from the trusted roster. Confirm library and platform support before implementation.
+
+Encode `["mike-sync/2/change", body]` using the deterministic encoding above. The body includes every Part 2 change field except `payloadDigest` and `originProof`. Hash exactly those bytes for the payload digest. Sign the same bytes as the COSE payload. Verify before comparing digests. Duplicate detection compares content because signatures can differ. Use distinct purpose strings for join, handshake, roster, import and checkpoint records. The phone can read the data it relays as a library member.
+
+#### First scan and lost replies
+
+1. Windows displays its endpoint, public key pin, invitation ID and random 32-byte single-use ticket in the QR. Expire unused tickets after three minutes. Show scope beside the code. Never encode a reusable credential or personal content. Android verifies the pin before disclosing the ticket.
+2. Exchange fresh nonces and proposed keys. Bind the invitation ID, PC pin, both device keys and identities, roster key, proposed members, library, link, join ID, scope, versions and nonces to one signed proposal. Both sides prove possession of their keys. The PC verifies the invitation. An existing phone checks its saved roster and shows the new member before admission.
+3. Use Part 1's durable steps. The phone sends `JOIN_PREPARE`, receives `PREPARED`, sends `JOIN_COMMIT`, receives `COMMITTED`, sends `ACTIVATE` and receives `ACTIVE`. Each response identifies the join and proposal digest. Consume the ticket atomically with PC preparation. Persist decisions before replying. Pending members have access only to their join exchange.
+4. On reconnect, `JOIN_STATUS` uses the saved join ID with fresh proof from the bound keys. Return the last durable step only for that proposal. Never reuse the ticket to recover. Reject a changed proposal or cancelled attempt. After activation open a normal authenticated session before inventory.
+
+#### Every connection after joining
+
+1. Android sends `HELLO` with versions, required features, limits, fresh nonce and opaque link ID. Windows replies with `CHALLENGE` carrying its nonce, offer, selection and fresh session ID. No roster contents, titles, history or cursors yet.
+2. Both send role-specific `PROOF` messages covering both offers, selected version and features, both nonces, session ID, pinned server key, identities, link, library and last known scope and roster versions. Verify the best common selection and the keys already bound to the link. Refuse an incompatible requirement.
+3. The phone checks membership before releasing a signed `ROSTER` chain to an authorized but stale PC. Each version binds its predecessor digest, active members, replica and key bindings, retirements and scope. Reject rollback and conflicting digests for one version. Both send `READY` for the same roster digest, scope, replica generations and session. Until both validate, allow only handshake and repair traffic.
+4. Each reconnect replaces the previous session for that link. Fence old workers from committing, including jobs crossing foreground and background. A roster or scope change closes the data window until agreement resumes. Check access on receipt and inside the commit boundary.
+
+For planned key rotation, require the old and new keys to prove the transition and the coordinator to certify it. Retain the old public key and its final accepted sequence and digest for history. Route key loss, an unproved change or roster rollback to Part 1 recovery. Unpair invalidates the link. Never trust a removed peer's timestamps to establish when a change was made.
+
+### Data frames and coverage
+
+After `READY` each frame includes `version, type, sessionId, frameNo, libraryId, scopeVersion, rosterVersion, linkId, fromReplica, toReplica, body`. Replies include `replyTo`. Number frames separately per direction starting at one. Reject stale sessions, wrong generations or directions and unexpected frame numbers. A retry uses a new frame number and the original change ID.
+
+Coverage maps each **origin replica** to the last consecutive sequence durably applied or covered by a verified baseline. An absent origin starts at zero. Bind every prefix to its contents. Start with SHA-256 of the deterministic CBOR array `["mike-sync/2/prefix", libraryId, origin]`. At step n hash the encoded array `[previousDigest, n, payloadDigest]`. Persist the chain with the changes. Different digests at the same position require repair.
+
+| Frame | Required body and effect |
+|---|---|
+| `SUMMARY` | Exchange ID, baseline ID, frozen applied vector with prefix digests, earliest retained ranges and logical state digest. Page large summaries with an index, count and overall digest. |
+| `WANT` | Exchange ID and inclusive ranges by origin, bounded by the sender's offer. Include missing dependencies from other origins. |
+| `BATCH` | Exchange ID, batch ID and signed changes or object descriptors. Send parents first when possible. Preserve the original author, body and signature on relay. |
+| `CREDIT` | Data frame number from this session. Release its reserved bytes and frame slot once, after processing or bounded staging. Ignore duplicate returns. Never advance coverage. |
+| `STAGED` | Transfer ID and verified chunk ranges saved locally. Allows resuming the transfer. The sender still needs `CREDIT` to reclaim the frame slot. |
+| `APPLIED` | Exchange ID, consecutive positions and prefix digests actually committed by this receiver. May repeat. |
+| `NEED_BASE` | Origin, unavailable range and reason. Request a verified baseline. Never skip the range. |
+| `BARRIER`, `MATCH` | Exchange ID, baseline ID, agreed cut and logical state digest. Confirm both stores cover the same cut with identical results. |
+| `CHANGED` | Offer of later positions. Coalesce bursts. A notification carries no acknowledgement. |
+| `ERROR` | Code, exchange or object ID, safe reason and retry class. No raw frames, user text, paths or keys in diagnostics. |
+
+**Compare shared state.** At a cut that includes all dependencies, sort portable records by kind then canonical key. Hash a deterministic CBOR array with the library, schema and scope header, records, sorted head IDs and content digests, conflict candidates, ordered pins, message positions, unresolved links and deletion markers. Exclude local data, receipt times, file availability and signatures. Exclude hidden recovery content from the shared view on every device. Include its deletion markers. A matching count alone cannot establish convergence.
+
+### First import and replica rebuild
+
+1. **Capture both sources.** Each store captures a consistent cut and starts tracking subsequent writes at the same durable boundary. Private sources use a source namespace, import ID and local position. Shared stores use their current vector. Persist the cut IDs. Keep local editing available throughout transfer.
+2. **Agree on identity.** Exchange paged `INVENTORY` records with typed IDs, immutable evidence and digests. Apply Part 1 matching rules. The phone offers an `IMPORT_PLAN` with both cuts, ID map, pin order, message prefix and unresolved items. Both verify and sign its digest. Preserve established IDs and positions. A new plan needs separate staging. Never attribute a legacy import to a device that did not sign it.
+3. **Offer a baseline.** A signed `MANIFEST` binds library, roster, scope, snapshot ID, schema, cut, mapping digest, ordered page hashes, sizes, page count and logical digest. Page the manifest if needed. For the first join use the jointly approved plan and signed sources. For recovery use a coordinator-certified checkpoint with covered origin prefixes. Preserve signed changes where available. A checkpoint attests historical state and confers no new rights.
+4. **Stage and verify.** `GET_PARTS` requests missing indexes. `PART` identifies the manifest, index, offset, length, digest and bytes. Verify each against the manifest and persist progress. Reject overlaps, conflicting duplicates, surplus bytes and wrong scope. Resume only with fresh authentication and the same verified manifest. Keep the old library readable. Preserve Part 2's heads, ancestry, moves, deletion markers and prefix evidence.
+5. **Publish once.** Validate all pages, references or explicit unresolved edges, coverage and the logical digest in a shadow view. Retain unsent work with its original IDs. Translate private edits since the cut once using a durable source-position map. Hold ambiguous items for review. In one short transaction apply the last local tail, switch the active view, commit maps and coverage and record the import receipt. A crash leaves the old view or the validated new one. A retry finds the saved receipt.
+6. **Catch up.** Both stores advertise the published baseline and request changes beyond it. A local publish makes no claim about the other side. First join is current only after the shared barrier.
+
+After database replacement, register a fresh generation and preserve trustworthy unsent changes separately. Never reuse an old generation's cursor. Give a new member a scoped baseline without private recovery copies or deleted payloads. The certified prefixes and deletion markers cover omitted history. Never send an old payload to fill a deliberately excluded range.
+
+### Incremental sync and reconnect
+
+```text
+Android                               Windows
+   |--------- SUMMARY A:8 W:3 ---------->|
+   |<-------- SUMMARY A:6 W:4 -----------|
+   |--------- WANT W:4 ----------------->|
+   |<-------- WANT A:7..8 ---------------|
+   |--------- BATCH A:7,A:8 ------------>|
+   |<-------- BATCH W:4 -----------------|
+   |<-------- APPLIED A:8 ---------------|
+   |--------- APPLIED W:4 -------------->|
+   |<------- BARRIER A:8 W:4 ----------->|
+   |<------- MATCH same state ---------->|
+```
+
+A and W are origin replicas. Requests and replies may cross. Each round freezes two offers that include all their dependencies. The target is the per-origin maximum of those vectors. Check the smaller common prefix for each origin against the longer log, requesting proof or a baseline where needed. Compute the barrier digest at the agreed cut, even if writes have since arrived. Each side records success only after validating the other side's matching barrier and confirmation. Immediately offer later changes in the next round.
+
+**Receiver.** Stage out-of-order items by original ID. Check authorization, origin, digest, dependencies and writer rights. Apply only the next consecutive item per origin with all parents covered. After each advance reconsider pending items across origins. Commit effects, deduplication keys, heads, prefix digests and coverage together. Only then issue `APPLIED`. For a verified duplicate return current coverage. Bound pending storage by credit and quota. Ask for gaps before accepting more dependent items. Other independent origins can progress.
+
+**Sender.** Accept receipts only from the authenticated receiver in the current exchange. Verify each position and digest against the offered cut or previously verified prefix. Ignore older matching receipts. Reject impossible advances or wrong digests. After reconnect compare fresh receiver coverage with saved progress. Investigate a regression as a possible restore. Socket writes, timeouts, empty batches, file receipts and returned credit never prove application.
+
+**Lost receipt.** If Windows commits A:7 and disconnects before replying, its next summary covers A:7. If the phone repeats A:7, Windows verifies the duplicate without applying it again. If A:8 arrived first, Windows holds it and reports six until A:7 arrives and both commit.
+
+**Multiple PCs.** The phone acknowledges PC A for itself only. It later offers the same origin and sequence to PC B. No transitive acknowledgement or legacy forwarding. On removal, the coordinator signs the last prefix it had accepted for the retired origin. Other members verify old history against that cut. Hold work beyond it for review. Revalidate an active offline writer against the current roster. A changed scope requires new agreement and inventory before delivery.
+
+Keep the change log in the first implementation. Prune only with a verified checkpoint that covers every dependency and either confirmed coverage by all current members or a requirement for lagging devices to rebuild. A timer cannot prove a peer has a recovery path.
+
+### Files, scheduling and failures
+
+Use the manifest and chunk path for large changes and attachments. Bind purpose, object ID, length, SHA-256, chunk layout and owner reference. A large change enters coverage only after full validation and application. File bytes may follow the text. Check the current shared reference before transfer and final publication. Verify the full digest before making a file available. Failed downloads leave retryable placeholders. Stop when authorization ends. Never accept a remote path or expose a folder browser through sync.
+
+Prioritize revocation, errors and gap repair, then chat changes, then bulk files. Alternate directions fairly. While in front, wait for `CHANGED` or heartbeat traffic. On Android background entry, checkpoint work and resume in bounded scheduled jobs. Avoid simultaneous writers for one link. Changing between direct and SSH transport keeps the same identities and coverage.
+
+| Condition | Required action |
+|---|---|
+| Network loss or process death | Reconnect with capped backoff and jitter. Authenticate again, compare summaries and request missing parts. |
+| Expired invitation, invalid proof, changed pin or removed member | Close and stop automatic retries for this condition. Offer explicit repair. Never downgrade. |
+| Unsupported schema, scope or required operation | Pause this exchange. Preserve pending work and identify the device needing an update or scope decision. |
+| Bad digest or conflicting content for one ID | Isolate the item. Check the common prefix and request verified repair. Stop repeated identical failures. |
+| Disk full | Withhold receipts for uncommitted changes. Stop bulk transfer, keep the previous view and resume when space returns. |
+| Same coverage but a different shared digest | Compare per-kind digests at the same cut. Rebuild local derived state and verify again. Preserve both copies if disagreement persists. |
+
+**Next contract.** Define the state machines, event guards, timeouts and transitions for enrollment, transport, replication, files and live execution. Before shipping, test the actual codecs, key storage, TLS negotiation, SQLite crashes, upgrades and a real phone with two PCs. Keep the paused library experiment outside this baseline.

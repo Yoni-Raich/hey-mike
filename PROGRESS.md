@@ -1,5 +1,16 @@
 # Progress
 
+## 17 December 2026 · Full sync protocol proposal
+
+- Part 3 of the [design](docs/design/FULL_SYNC.md) covers first import,
+  authenticated relay, receipt loss, gap repair, files and legacy isolation.
+- Temporary Python models exercised 12,960 delivery and interruption cases
+  with six changes, 120 staged imports and 120 two-PC relay cases. Additional
+  checks rejected stale frame context and an acknowledgement past the offer.
+  The models used synthetic data, in-memory copies and simplified digests.
+- No application changes. The wire codec, signatures, TLS, real database
+  transactions, Android scheduling and physical devices remain untested.
+
 ## 17 December 2026 · Shared data and conflict rules
 
 - Part 2 of the [full sync proposal](docs/design/FULL_SYNC.md) defines
