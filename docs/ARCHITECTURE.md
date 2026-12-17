@@ -95,6 +95,11 @@ runtime downloads and generated artifacts outside Git.
 
 ## Windows interface
 
+Codex device sign-in shows the code and the OpenAI device page in setup
+and Settings. The phone QR contains the fixed public page URL only. The
+user enters the code and chooses an account in the browser. This gives
+Windows its own session. It does not grant access to a paired phone's vault.
+
 Windows uses English labels, menus, dialogs and tray text regardless of the
 system language. Keep the shell left to right. The language of the interface
 does not control the direction of chat text, titles or file names. Keep

@@ -132,6 +132,21 @@ object SettingsCases : CaseList {
             arrange = { page(SettingsSection.ENGINES) },
         ),
         appCase(
+            "settings/codex-login", listOf("G03"),
+            listOf("Example device code, copy action, sign-in page and phone QR."),
+            node = SampleNodes::signedOut,
+            arrange = {
+                node.setState { state ->
+                    state.copy(engines = state.engines.map {
+                        if (it.kind == Engine.CODEX) it.copy(signIn = dev.androidagent.node.SignIn.InProgress(
+                            "https://auth.openai.com/codex/device", "TEST-CODE"
+                        )) else it
+                    })
+                }
+                page(SettingsSection.ENGINES)
+            },
+        ),
+        appCase(
             "settings/engines-runtime-error", listOf("G03"),
             listOf(
                 "Codex's runtime in ERROR: the node's sentence in `failed`, left to right, and a primary `Download again`.",

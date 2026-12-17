@@ -50,6 +50,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
+import dev.androidagent.desktop.app.PhoneSignIn
+import dev.androidagent.desktop.app.codexDevicePage
 import dev.androidagent.desktop.app.AppActions
 import dev.androidagent.desktop.app.AppState
 import dev.androidagent.desktop.app.NodeClient
@@ -294,7 +296,8 @@ private fun InProgress(
     val model = ui.firstRunScreen
     val code = signIn.userCode?.takeIf { it.isNotBlank() }
     val url = signIn.loginUrl?.takeIf { isOpenableLink(it) }
-    val open = url?.let {
+    val devicePage = if (kind == Engine.CODEX) codexDevicePage(signIn) else null
+    val open = (devicePage ?: url)?.let {
         CardAction(
             s.openSignInPage, FirstRunTags.openSignInPage(kind), { env.platform.openLink(it) }, MikeIcons.openExternal,
             if (signIn.needsPastedCode) ActionKind.SECONDARY else ActionKind.PRIMARY,
@@ -314,6 +317,7 @@ private fun InProgress(
                 CardButton(open)
             }
         }
+        if (devicePage != null) PhoneSignIn(devicePage)
     } else if (open != null) {
         CardActions(listOf(open))
     }

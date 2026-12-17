@@ -1,5 +1,17 @@
 # Progress
 
+## 17 December 2026 · Desktop Codex sign-in
+
+- Added copy and browser actions in Settings and a URL-only phone QR
+  in Settings and first run. No change to the phone, vault or live protocol.
+- Windows JDK 17 passed `:checkModuleMap` and `:desktop:test` filtered to
+  EnginesPageTest, EngineStepTest and GalleryTest (40 passed after fixing
+  the gallery group ID). Rendered `settings/codex-login` and decoded the
+  official device page from all four PNGs with OpenCV.
+- `:desktop-app:createDistributable` with Temurin 21 and the packaged
+  self-check passed (8 checks). QA root `desktop-app/build/qa/codex-signin`.
+  No real login or install. The build still has the 1301 version number.
+
 ## 16 December 2026 · Connected devices: files, preview, setup and app wiring
 
 - On `feat/connected-nodes` over dev `c6e60b4a`, after commits 1–6 of

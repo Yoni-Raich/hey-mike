@@ -42,6 +42,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
+import dev.androidagent.desktop.app.AppActions
+import dev.androidagent.desktop.app.PhoneSignIn
+import dev.androidagent.desktop.app.codexDevicePage
 import dev.androidagent.desktop.app.TerminalPlace
 import dev.androidagent.desktop.app.rememberTerminalSignIn
 import dev.androidagent.desktop.app.terminalOffered
@@ -148,11 +151,31 @@ private fun EngineCard(ctx: SettingsContext, engine: EngineState) {
 
         SignInLine(ctx, engine, offerSignIn = !offered)
 
-        if (kind == Engine.CODEX) Accounts(ctx, enabled)
+        if (kind == Engine.CODEX) {
+            val pending = engine.signIn as? SignIn.InProgress
+            if (pending != null) {
+                val url = codexDevicePage(pending)
+                val code = pending.userCode?.takeIf { it.isNotBlank() }
+                FlowRow(
+                    modifier = Modifier.padding(vertical = MikeDimens.space8),
+                    horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8),
+                    verticalArrangement = Arrangement.spacedBy(MikeDimens.space8),
+                ) {
+                    if (code != null) SecondaryButton(strings.firstRun.copyCode, {
+                        AppActions(ctx.client, ctx.ui, ctx.env).copy(code)
+                    }, Modifier.testTag("codex:copyCode"), icon = MikeIcons.copy, small = true)
+                    if (url != null) PrimaryButton(strings.firstRun.openSignInPage, {
+                        ctx.env.platform.openLink(url)
+                    }, Modifier.testTag("codex:open"), icon = MikeIcons.openExternal, small = true)
+                }
+                if (url != null && code != null) PhoneSignIn(url)
+            }
+            Accounts(ctx, enabled && pending == null)
+        }
 
         FlowRow(horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8), verticalArrangement = Arrangement.spacedBy(MikeDimens.space8)) {
             if (kind == Engine.CODEX) {
-                SecondaryButton(s.addAccount, { ctx.send(control, AddCodexAccount(ctx.id())) }, Modifier.testTag(SettingsTags.addAccount), enabled = enabled, icon = MikeIcons.add, small = true)
+                SecondaryButton(s.addAccount, { ctx.send(control, AddCodexAccount(ctx.id())) }, Modifier.testTag(SettingsTags.addAccount), enabled = enabled && engine.signIn !is SignIn.InProgress, icon = MikeIcons.add, small = true)
             }
             when (engine.runtime.stage) {
                 RuntimeStage.MISSING ->
