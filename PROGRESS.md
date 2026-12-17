@@ -1,5 +1,15 @@
 # Progress
 
+## 17 December 2026 · Full sync identity proposal
+
+- [Design only](docs/design/FULL_SYNC.md). Covers private libraries, a
+  resumable join, multiple PCs, chat ownership, deletion and recovery.
+- A temporary Python model explored 20 reachable states and 200 transitions
+  for one join. It checked 128 input combinations each for sync admission
+  and run routing. It assumes durable steps and treats a crash as losing
+  the current exchange. It does not test real storage, transport or Kotlin.
+- No build or device change. The two-way library experiment stays paused.
+
 ## 17 December 2026 · Full sync inventory
 
 - [Source map](docs/design/FULL_SYNC_MAP.md) at `1cda49c7`. Traced pairing,

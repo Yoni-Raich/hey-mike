@@ -120,6 +120,10 @@ on one row and keeps actions for the active turn below it.
 
 ## Phone and desktop chat sync
 
+This section describes the current implementation. The
+[full sync proposal](design/FULL_SYNC.md) covers the planned identity,
+membership and chat ownership rules. It has no effect on current pairings.
+
 Android stores sessions in `:workspace`. Windows uses `:store-jvm`.
 Both implement shared storage contracts. Windows UI talks to `MikeNode`
 through `:node-contract`. The app wires the real node, runtime and store.

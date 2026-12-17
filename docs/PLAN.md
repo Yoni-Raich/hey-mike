@@ -17,8 +17,9 @@ pairing and a signed phone upgrade on the exact release candidate.
 
 ## Current priority · 17 December 2026
 
-Start with the [full sync source map](design/FULL_SYNC_MAP.md). Define who
-shares a library and who owns each chat before adding more sync fields.
+Use the [source map](design/FULL_SYNC_MAP.md) for current behavior and the
+[identity and ownership proposal](design/FULL_SYNC.md) for the target.
+Next, define the shared records and how concurrent changes merge.
 Keep the two-way library experiment paused during this design work.
 
 ## Connected devices · 15 December 2026

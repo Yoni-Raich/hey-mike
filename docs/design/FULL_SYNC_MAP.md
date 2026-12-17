@@ -147,4 +147,4 @@ A possible screen state is **History synced 5 minutes ago · 2 files pending · 
 4. **Which conflicts need a choice?** Define ordering, concurrent edit recovery, moves, pin versus unpin, deletion versus offline edits, and parent removal. Keep both drafts or memory versions when a safe merge is impossible. Specify retention for deletions and peers that miss it.
 5. **What does ready mean?** For phone-first, PC-first and two populated devices, compare normalized project IDs, chat membership, ordered pins, titles, messages, edit versions, parent edges and attachment availability after a quiet period. Repeat after disconnect, concurrent offline changes, restart and upgrade. No duplicate run, leaked grant or silent fallback to another host. Verify an unpaired standalone device still works.
 
-The next design deliverable is the identity and ownership contract, followed by the state transition tables and protocol examples. Decide membership and deletion scope before defining the wire format.
+The [identity and ownership proposal](FULL_SYNC.md) builds on these findings. It covers membership, deletion scope and recovery before defining the wire format.
