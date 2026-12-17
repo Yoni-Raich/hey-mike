@@ -37,10 +37,11 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
-class LocalSessionStore(context: Context) : SessionStore, ChatSyncStore {
+class LocalSessionStore(context: Context) : SessionStore, ChatSyncStore, AutoCloseable {
     private val appContext = context.applicationContext
     private val base = File(context.filesDir, "sessions").apply { mkdirs() }
-    private val db = Database(context).writableDatabase
+    private val database = Database(context)
+    private val db = database.writableDatabase
     private val lock = Mutex()
     private val streams = ConcurrentHashMap<String, MutableStateFlow<List<ChatMessage>>>()
     private val sessionStream = MutableStateFlow(loadSessions())
@@ -50,10 +51,38 @@ class LocalSessionStore(context: Context) : SessionStore, ChatSyncStore {
         try {
             val first = db.rawQuery("SELECT 1 FROM sqlite_master WHERE name='sync_messages'", null).use { !it.moveToFirst() }
             ChatSyncStore.schema.forEach { db.execSQL(it) }
+            SyncJoinStore.schema.forEach { db.execSQL(it) }
             if (first) db.execSQL(ChatSyncStore.backfill)
             db.execSQL("UPDATE messages SET state='interrupted' WHERE state='streaming'")
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
+    }
+
+    override fun close() = database.close()
+
+    val joins: SyncJoinStore = object : SyncJoinStore() {
+        private val sql = object : Sql {
+            override fun column(sql: String, vararg args: String) =
+                db.rawQuery(sql, args).use { rows -> buildList {
+                    while (rows.moveToNext()) add(rows.getString(0))
+                } }
+
+            override fun execute(sql: String, vararg args: String) {
+                db.execSQL(sql, args)
+                db.rawQuery("SELECT changes()", null).use {
+                    check(it.moveToFirst() && it.getInt(0) == 1) { "Join journal write failed" }
+                }
+            }
+        }
+
+        override suspend fun <T> atomic(block: Sql.() -> T): T = mutate {
+            db.beginTransaction()
+            try {
+                block(sql).also { db.setTransactionSuccessful() }
+            } finally {
+                db.endTransaction()
+            }
+        }
     }
 
     override suspend fun page(after: Long): SyncPage = mutate {

@@ -542,4 +542,6 @@ Show the most actionable issue first for each peer. Keep the last match time, fi
 
 After a disconnect, a fresh status query can authorize one retry of a saved decision. Ignore delayed duplicate receipts. If the PC can verify the original signed proposal and fresh proof but has no binding for its unused invitation, invalidate the invitation before reporting absence. Without that proof, disclose nothing. Missing evidence after commitment blocks automatic recovery.
 
-Next run the same traces against both stores before enabling network traffic. Keep the old link and the paused experiment isolated. Validate the timing defaults, process death, real QR flows and upgrades on devices before release.
+**Storage slice.** The [shared journal tests](../../store-testkit/src/main/kotlin/dev/androidagent/store/testkit/SyncJoinStoreContract.kt) open two SQLite databases per backend. Drop each of the six messages after commit, close and reopen both databases and recover their journals. A lost first prepare requires a fresh scan. The other five cases finish with the saved binding. A failed reservation or activation rolls back both the roster change and the journal step. Removing a member while another admission is pending invalidates the older proposal. Keep that attempt available for explicit repair.
+
+The next adapter must verify peer proofs and bind the signed roster to the saved decision. Keep the old link and the paused experiment isolated. Validate the timing defaults, process death, real QR flows and upgrades on devices before release.

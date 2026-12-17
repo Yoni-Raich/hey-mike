@@ -127,9 +127,9 @@ chat ownership, portable fields, offline merge rules and a proposed
 separate enrollment, connectivity, replication, files and live execution.
 The proposal has no effect on current pairings.
 
-The first implementation is [SyncJoin](../core/src/main/kotlin/dev/androidagent/core/SyncJoin.kt)
-in `:core`. It makes admission decisions for both sides. Neither app calls it
-yet. Each side starts its journal after issuing or checking the invitation.
+[SyncJoin](../core/src/main/kotlin/dev/androidagent/core/SyncJoin.kt)
+in `:core` makes admission decisions for both sides. The new flow has no UI
+or network callers yet. Each side starts its journal after issuing or checking the invitation.
 The adapter must verify the signed proposal and fresh peer proof before
 passing in events. A ticket check is required for the first prepare.
 The store must commit the next journal and requested write together
@@ -137,6 +137,19 @@ against the expected journal, ownership epoch and roster. Release replies
 only after that commit. Resume with a fresh local epoch before accepting
 callbacks. A status reply belongs to exactly one outstanding query.
 Active permits a fresh handshake. It grants no live access.
+
+[SyncJoinStore](../core/src/main/kotlin/dev/androidagent/core/SyncJoinStore.kt)
+owns the shared journal rules. Both session stores expose `joins` and create
+two additive tables in the existing database. The invitation and bound join
+IDs stay unique even after closure. The phone serializes reservations with
+a local roster version starting at one. The journal contains the proposal
+digest, phase, worker epoch, revision, last decision and pending notice flag.
+Keep signing keys, tickets, credentials and the signed roster outside it.
+An accepted decision updates both tables in one transaction when needed.
+The adapter must use the worker's original entry for `apply`. A null result
+requires discarding the stale operation. Call `recover` once on process
+takeover before dispatching new work. Recheck the returned entry and rights
+before sending. Keep pending removal notices until a verified receipt.
 
 Android stores sessions in `:workspace`. Windows uses `:store-jvm`.
 Both implement shared storage contracts. Windows UI talks to `MikeNode`

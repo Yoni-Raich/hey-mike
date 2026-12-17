@@ -1,5 +1,23 @@
 # Progress
 
+## 17 December 2026 · Atomic join storage
+
+- [SyncJoinStore](core/src/main/kotlin/dev/androidagent/core/SyncJoinStore.kt)
+  saves the journal, local roster version and reservation in SQLite. A
+  matching entry is required to advance. Closure and pending notices
+  survive reopen. Neither app sends new protocol messages yet.
+- JDK 17. Focused join tests on both stores passed. After adding rollback
+  on activation and removal during admission, ran
+  `gradlew.bat :core:test :store-jvm:test :workspace:testDebugUnitTest :core:animalsnifferMain --no-daemon`.
+  JUnit XML showed 1,404 passed, zero failures and 15 skips in ChosenId,
+  native file and POSIX script tests. All seven shared cases passed on
+  SQLite JDBC and again on Robolectric API 35 with native SQLite.
+- Tests reopened two databases per backend at all six delivery boundaries
+  and injected SQL failures during reservation and activation. They did
+  not kill an OS process or pair a real phone with Windows. Signed proofs,
+  device keys, network and UI wiring remain outside this step. Eight
+  paused Kotlin edits were present during testing and excluded from the commit.
+
 ## 17 December 2026 · Shared join reducer
 
 - [SyncJoin](core/src/main/kotlin/dev/androidagent/core/SyncJoin.kt) models

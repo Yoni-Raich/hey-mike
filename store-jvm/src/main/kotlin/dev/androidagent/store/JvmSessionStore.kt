@@ -21,6 +21,7 @@
 package dev.androidagent.store
 
 import dev.androidagent.core.ChatSyncStore
+import dev.androidagent.core.SyncJoinStore
 import dev.androidagent.core.SyncPage
 import dev.androidagent.core.SharedMessage
 import dev.androidagent.core.ChatMessage
@@ -108,6 +109,7 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable, 
             transaction {
                 val first = query("SELECT 1 FROM sqlite_master WHERE name='sync_messages'") { !it.next() }
                 ChatSyncStore.schema.forEach { exec(it) }
+                SyncJoinStore.schema.forEach { exec(it) }
                 if (first) exec(ChatSyncStore.backfill)
             }
             rootPaths = listOf(root.canonicalFile.toPath(), root.toPath().toRealPath()).distinct()
@@ -120,6 +122,22 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable, 
             runCatching { fileLock.release() }
             runCatching { lockChannel.close() }
             throw t
+        }
+    }
+
+    val joins: SyncJoinStore = object : SyncJoinStore() {
+        private val sql = object : Sql {
+            override fun column(sql: String, vararg args: String) = query(sql, *args) { rows ->
+                buildList { while (rows.next()) add(rows.getString(1)) }
+            }
+
+            override fun execute(sql: String, vararg args: String) {
+                check(exec(sql, *args) == 1) { "Join journal write failed" }
+            }
+        }
+
+        override suspend fun <T> atomic(block: Sql.() -> T): T = mutate {
+            transaction { block(sql) }
         }
     }
 

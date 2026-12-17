@@ -20,10 +20,10 @@ pairing and a signed phone upgrade on the exact release candidate.
 Use the [source map](design/FULL_SYNC_MAP.md) for current behavior and the
 [full sync proposal](design/FULL_SYNC.md) for ownership, shared records,
 conflicts and the proposed wire protocol. [Part 4](design/FULL_SYNC.md#part-4-state-machines)
-defines the state machines. The shared join reducer has JVM tests.
-Next, define an atomic journal contract and run the same crash and retry
-tests against both stores. Keep the two-way library experiment paused
-and the current link unchanged.
+defines the state machines. Both stores now have an atomic join journal.
+Next, bind the signed proposal and peer identity to the journal, with
+tests for wrong keys, replay and recovery before enabling the new link.
+Keep the two-way library experiment paused and the current link unchanged.
 
 ## Connected devices · 15 December 2026
 

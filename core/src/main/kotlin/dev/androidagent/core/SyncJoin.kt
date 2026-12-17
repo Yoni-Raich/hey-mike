@@ -7,6 +7,7 @@
 
 package dev.androidagent.core
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.util.UUID
 
@@ -46,23 +47,33 @@ object SyncJoin {
     /** The adapter correlates status replies with a fresh local query before delivery. */
     data class Reply(override val binding: Binding, val receipt: Receipt, val status: Boolean = false) : Message
 
-    data class Step<S>(
+    data class Step<out S>(
         val next: S,
         val write: Write = Write.NONE,
         val send: Message? = null,
     )
 
+    @Serializable
+    sealed interface State {
+        val binding: Binding?
+        val epoch: Long
+        val invitationId: String
+    }
+
     enum class PhonePhase { CHECKING, PREPARED, COMMITTED, ACTIVATING, ACTIVE, CLOSED }
 
     /** Created on verified scan. Epoch is a local callback token, never supplied by the peer. */
     @Serializable
+    @SerialName("phone")
     data class Phone(
-        val binding: Binding,
+        override val binding: Binding,
         val phase: PhonePhase = PhonePhase.CHECKING,
-        val epoch: Long = 0,
+        override val epoch: Long = 0,
         val needsRepair: Boolean = false,
         val awaitingStatus: Boolean = false,
-    ) {
+    ) : State {
+        override val invitationId: String get() = binding.invitationId
+
         init {
             require(epoch >= 0)
             require(!needsRepair || phase in pending)
@@ -142,13 +153,14 @@ object SyncJoin {
 
     /** Created when Windows issues the QR. Only the first prepare can bind this invitation. */
     @Serializable
+    @SerialName("desktop")
     data class Desktop(
-        val invitationId: String,
+        override val invitationId: String,
         val expiresAtMs: Long,
         val phase: DesktopPhase = DesktopPhase.OFFERED,
-        val binding: Binding? = null,
-        val epoch: Long = 0,
-    ) {
+        override val binding: Binding? = null,
+        override val epoch: Long = 0,
+    ) : State {
         init {
             require(UUID.fromString(invitationId).toString() == invitationId)
             require(expiresAtMs > 0 && epoch >= 0)
