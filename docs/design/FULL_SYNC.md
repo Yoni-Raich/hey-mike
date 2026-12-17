@@ -538,4 +538,8 @@ Show the most actionable issue first for each peer. Keep the last match time, fi
 | A user sends once, loses the receipt and reopens on another screen. | Query the same host. One acceptance at most. Never start another run from history. |
 | Two approval answers race Stop, then a delayed Stop arrives during another run. | At most one answer recorded. No new tool after the gate closes. The new run is untouched. |
 
-**First implementation slice.** Start with shared reducer tests using fake clocks, two journals and an effect recorder. Deliver each reply twice, drop it, restart either side, and replace a worker before its callback. Assert durable records and effects as well as labels. Then run the same traces against both stores before enabling network traffic. Keep the old link and the paused experiment isolated. Validate the timing defaults, process death, real QR flows and upgrades on devices before release.
+**First implementation slice.** [SyncJoin](../../core/src/main/kotlin/dev/androidagent/core/SyncJoin.kt) and its [JVM tests](../../core/src/test/kotlin/dev/androidagent/core/SyncJoinTest.kt) cover enrollment decisions only. The tests use a fake clock, two in-memory journals and a record of requested writes. The JSON snapshots simulate restart and are local test data. The network format remains separate.
+
+After a disconnect, a fresh status query can authorize one retry of a saved decision. Ignore delayed duplicate receipts. If the PC can verify the original signed proposal and fresh proof but has no binding for its unused invitation, invalidate the invitation before reporting absence. Without that proof, disclose nothing. Missing evidence after commitment blocks automatic recovery.
+
+Next run the same traces against both stores before enabling network traffic. Keep the old link and the paused experiment isolated. Validate the timing defaults, process death, real QR flows and upgrades on devices before release.

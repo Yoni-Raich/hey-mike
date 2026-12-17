@@ -1,5 +1,20 @@
 # Progress
 
+## 17 December 2026 · Shared join reducer
+
+- [SyncJoin](core/src/main/kotlin/dev/androidagent/core/SyncJoin.kt) models
+  phone and PC enrollment, cancellation, ticket expiry, status recovery
+  and stale worker callbacks. It is isolated from the installed pairing flow.
+- JDK 17. The focused `:core:test --tests dev.androidagent.core.SyncJoinTest`
+  passed. After adding duplicate status and missing prepare cases,
+  `gradlew.bat :core:test :core:animalsnifferMain --no-daemon` passed.
+  JUnit XML showed 1,233 tests including ten join tests, no skips or failures.
+  The loss test covers six message positions and four restart combinations.
+- Tests use in-memory journals and JSON round trips. Eight paused Kotlin
+  edits remained in the checkout during testing, outside this commit.
+  Real transactions, signature checks, transport, QR and device behavior
+  remain untested. No application wiring or install.
+
 ## 17 December 2026 · Full sync state machines
 
 - [Part 4](docs/design/FULL_SYNC.md#part-4-state-machines) defines five

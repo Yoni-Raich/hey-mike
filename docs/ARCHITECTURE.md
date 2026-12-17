@@ -127,6 +127,17 @@ chat ownership, portable fields, offline merge rules and a proposed
 separate enrollment, connectivity, replication, files and live execution.
 The proposal has no effect on current pairings.
 
+The first implementation is [SyncJoin](../core/src/main/kotlin/dev/androidagent/core/SyncJoin.kt)
+in `:core`. It makes admission decisions for both sides. Neither app calls it
+yet. Each side starts its journal after issuing or checking the invitation.
+The adapter must verify the signed proposal and fresh peer proof before
+passing in events. A ticket check is required for the first prepare.
+The store must commit the next journal and requested write together
+against the expected journal, ownership epoch and roster. Release replies
+only after that commit. Resume with a fresh local epoch before accepting
+callbacks. A status reply belongs to exactly one outstanding query.
+Active permits a fresh handshake. It grants no live access.
+
 Android stores sessions in `:workspace`. Windows uses `:store-jvm`.
 Both implement shared storage contracts. Windows UI talks to `MikeNode`
 through `:node-contract`. The app wires the real node, runtime and store.
