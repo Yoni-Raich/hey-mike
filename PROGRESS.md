@@ -1,5 +1,15 @@
 # Progress
 
+## 17 December 2026 · Full sync inventory
+
+- [Source map](docs/design/FULL_SYNC_MAP.md) at `1cda49c7`. Traced pairing,
+  history, project and pin views, live control and data kept on each device.
+- Python and in-memory SQLite 3.45.3 reproduced 15 observations with each
+  store as sender. Equal timestamps can give different message order.
+  Imported messages can travel through a third store. Deletion stays local.
+- SQL checks used synthetic data. No Kotlin build, device run, account use
+  or protocol change. The local two-way library experiment remains paused.
+
 ## 17 December 2026 · Phone library on Windows
 
 - Added an optional view of phone project groups and pins in the desktop

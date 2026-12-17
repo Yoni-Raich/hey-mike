@@ -15,7 +15,13 @@ a desktop permission to control the phone.
 See [the record](../PROGRESS.md) for checks and remaining gaps. Verify live
 pairing and a signed phone upgrade on the exact release candidate.
 
-## Current priority · 15 December 2026
+## Current priority · 17 December 2026
+
+Start with the [full sync source map](design/FULL_SYNC_MAP.md). Define who
+shares a library and who owns each chat before adding more sync fields.
+Keep the two-way library experiment paused during this design work.
+
+## Connected devices · 15 December 2026
 
 Follow the [connected devices and engines plan](design/CONNECTED_NODES.md).
 Start with the standalone checks and Antigravity diagnosis. Then prove one
