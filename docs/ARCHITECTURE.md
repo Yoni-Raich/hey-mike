@@ -129,9 +129,12 @@ The proposal has no effect on current pairings.
 
 [SyncJoin](../core/src/main/kotlin/dev/androidagent/core/SyncJoin.kt)
 in `:core` makes admission decisions for both sides. The new flow has no UI
-or network callers yet. Each side starts its journal after issuing or checking the invitation.
-The adapter must verify the signed proposal and fresh peer proof before
-passing in events. A ticket check is required for the first prepare.
+or network callers yet. The adapter must build its own expected proposal
+from local consent, the pinned exchange and the trusted roster.
+[JoinIdentity](../core/src/main/kotlin/dev/androidagent/core/JoinIdentity.kt)
+checks the phone, PC and roster signatures against that proposal.
+The store checks fresh peer proofs before each incoming decision and
+checks the ticket for the first prepare.
 The store must commit the next journal and requested write together
 against the expected journal, ownership epoch and roster. Release replies
 only after that commit. Resume with a fresh local epoch before accepting
@@ -142,12 +145,13 @@ Active permits a fresh handshake. It grants no live access.
 owns the shared journal rules. Both session stores expose `joins` and create
 two additive tables in the existing database. The invitation and bound join
 IDs stay unique even after closure. The phone serializes reservations with
-a local roster version starting at one. The journal contains the proposal
-digest, phase, worker epoch, revision, last decision and pending notice flag.
-Keep signing keys, tickets, credentials and the signed roster outside it.
+a local roster version starting at one. The journal holds the signed proposal,
+public keys, receiver challenge, phase, worker epoch, revision, last decision
+and pending notice flag. Windows keeps only a hash of the unused ticket.
+Keep private keys, tickets, credentials and the full roster outside it.
 An accepted decision updates both tables in one transaction when needed.
 The adapter must use the worker's original entry for `apply`. A null result
-requires discarding the stale operation. Call `recover` once on process
+requires dropping the event. Call `recover` once on process
 takeover before dispatching new work. Recheck the returned entry and rights
 before sending. Keep pending removal notices until a verified receipt.
 

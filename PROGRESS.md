@@ -1,5 +1,26 @@
 # Progress
 
+## 17 December 2026 · Signed join decisions
+
+- [JoinIdentity](core/src/main/kotlin/dev/androidagent/core/JoinIdentity.kt)
+  checks the phone, PC and roster signatures over the same proposal.
+  Both stores check the receiver challenge before applying a peer event.
+  The PC saves only the ticket hash until first use or expiry. A damaged
+  saved signature blocks recovery. Earlier unsigned test rows have no
+  upgrade path. No app has used the new flow for pairing.
+- On Windows the first combined run crashed in the native SQLite finalizer.
+  A retry reported invalid window pointers in the legacy SQLite shadow
+  for all nine join tests. Set the workspace tests to native SQLite
+  throughout. The suite passed twice after this change.
+- JDK 17. Ran `gradlew.bat :checkModuleMap :core:test :store-jvm:test :workspace:testDebugUnitTest :core:animalsnifferMain --no-daemon`
+  and repeated with `--rerun` on all three test tasks. JUnit XML showed
+  1,413 passed, zero failures and 15 skips in ChosenId, native file and
+  POSIX script tests. All 33 join tests passed, including nine cases
+  on each of SQLite JDBC and Robolectric API 35.
+- Used generated keys and isolated stores. Platform key protection, roster
+  history, pinned TLS, QR and a real phone to Windows exchange remain open.
+  No package, installation or change to the existing sync link.
+
 ## 17 December 2026 · Atomic join storage
 
 - [SyncJoinStore](core/src/main/kotlin/dev/androidagent/core/SyncJoinStore.kt)

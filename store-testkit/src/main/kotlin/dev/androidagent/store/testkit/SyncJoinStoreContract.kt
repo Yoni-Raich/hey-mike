@@ -7,19 +7,21 @@
 
 package dev.androidagent.store.testkit
 
+import dev.androidagent.core.JoinIdentity
 import dev.androidagent.core.SyncJoin
 import dev.androidagent.core.SyncJoin.Desktop
 import dev.androidagent.core.SyncJoin.Phone
 import dev.androidagent.core.SyncJoinStore
 import dev.androidagent.core.SyncJoinStore.Entry
 import dev.androidagent.core.SyncJoinStore.Event
-import dev.androidagent.core.SyncJoinStore.Result
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
+import java.security.KeyPairGenerator
+import java.security.spec.ECGenParameterSpec
 import java.util.UUID
 
 /** Two independent SQLite stores per test. Drop a message after the sender commits. */
@@ -34,10 +36,41 @@ abstract class SyncJoinStoreContract {
     }
 
     private fun id() = UUID.randomUUID().toString()
-    private fun key(version: Long = 1) = SyncJoin.Binding(id(), id(), "d".repeat(64), version)
+    private val generator = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }
+    private val mobileKey = generator.generateKeyPair()
+    private val desktopKey = generator.generateKeyPair()
+    private val rosterKey = generator.generateKeyPair()
+    private val proposals = mutableMapOf<String, JoinIdentity.Signed>()
+    private val ticket = JoinIdentity.fresh()
+
+    private fun member(key: java.security.PublicKey) = JoinIdentity.Member(id(), id(), id(), JoinIdentity.publicKey(key))
+
+    private fun key(version: Long = 1, joinId: String = id()): SyncJoin.Binding {
+        val p = JoinIdentity.Proposal(id(), joinId, id(), id(), member(mobileKey.public), member(desktopKey.public),
+            JoinIdentity.publicKey(rosterKey.public), version, JoinIdentity.fresh(), 1, JoinIdentity.fresh(),
+            JoinIdentity.fresh(), JoinIdentity.fresh(), JoinIdentity.fresh())
+        proposals[p.invitation] = JoinIdentity.Signed(p, p.sign(JoinIdentity.Role.PHONE, mobileKey.private),
+            p.sign(JoinIdentity.Role.PC, desktopKey.private), p.sign(JoinIdentity.Role.ROSTER, rosterKey.private))
+        return p.binding()
+    }
+
+    private suspend fun SyncJoinStore.scan(key: SyncJoin.Binding): Entry {
+        val signed = proposals.getValue(key.invitationId)
+        return scan(signed.proposal, signed)
+    }
+
+    private suspend fun SyncJoinStore.offer(id: String, expires: Long): Entry {
+        val signed = proposals.getValue(id)
+        return offer(signed.proposal, signed, expires, ticket)
+    }
+
     private suspend fun SyncJoinStore.advance(row: Entry, event: Event) = checkNotNull(apply(row, event))
-    private fun incoming(request: SyncJoin.Request, now: Long = 10) =
-        Event.Incoming(request, now, ticketVerified = request.command == SyncJoin.Command.PREPARE)
+    private fun incoming(row: Entry, request: SyncJoin.Request, now: Long = 10) =
+        Event.Incoming(request, JoinIdentity.signMessage(request, row.challenge, row.signed.proposal, mobileKey.private),
+            now, if (row.ticketHash != null && request.command == SyncJoin.Command.PREPARE) ticket else null)
+
+    private fun response(row: Entry, reply: SyncJoin.Reply) = Event.Response(reply,
+        JoinIdentity.signMessage(reply, row.challenge, row.signed.proposal, desktopKey.private))
 
     @Test fun restartBothDatabasesAtEachDeliveryBoundary() = runBlocking {
         var phone = open("phone")
@@ -49,8 +82,8 @@ abstract class SyncJoinStoreContract {
             var mobile = phone.advance(phone.scan(key), Event.Consent)
             var now = 10L
             suspend fun deliver(message: SyncJoin.Message): SyncJoin.Message? = when (message) {
-                is SyncJoin.Request -> pc.advance(desktop, incoming(message, now)).also { desktop = it.entry }.send
-                is SyncJoin.Reply -> phone.advance(mobile.entry, Event.Response(message)).also { mobile = it }.send
+                is SyncJoin.Request -> pc.advance(desktop, incoming(desktop, message, now)).also { desktop = it.entry }.send
+                is SyncJoin.Reply -> phone.advance(mobile.entry, response(mobile.entry, message)).also { mobile = it }.send
             }
             var msg = mobile.send
             repeat(cut) { msg = deliver(checkNotNull(msg)) }
@@ -69,8 +102,8 @@ abstract class SyncJoinStoreContract {
             now = 200L
             assertEquals(SyncJoin.Request(key, SyncJoin.Command.STATUS), mobile.send)
             when (lost) {
-                is SyncJoin.Request -> assertNull(pc.apply(priorPc, incoming(lost, now)))
-                is SyncJoin.Reply -> assertNull(phone.apply(prior, Event.Response(lost)))
+                is SyncJoin.Request -> assertNull(pc.apply(priorPc, incoming(priorPc, lost, now)))
+                is SyncJoin.Reply -> assertNull(phone.apply(prior, response(prior, lost)))
             }
             msg = mobile.send
             repeat(8) { msg = msg?.let { deliver(it) } }
@@ -86,8 +119,9 @@ abstract class SyncJoinStoreContract {
                 assertEquals(SyncJoin.DesktopPhase.ACTIVE, w.phase)
                 assertEquals(key, w.binding)
                 assertEquals(key.rosterVersion + 1, phone.roster().version)
-                val duplicate = pc.advance(desktop, incoming(SyncJoin.Request(key, SyncJoin.Command.ACTIVATE)))
-                assertEquals(desktop, duplicate.entry)
+                val duplicate = pc.advance(desktop, incoming(desktop, SyncJoin.Request(key, SyncJoin.Command.ACTIVATE)))
+                assertEquals(desktop.state, duplicate.entry.state)
+                assertNotEquals(desktop.challenge, duplicate.entry.challenge)
                 assertEquals(SyncJoin.Reply(key, SyncJoin.Receipt.ACTIVE), duplicate.send)
             }
             assertNull(phone.roster().reservedBy)
@@ -127,12 +161,12 @@ abstract class SyncJoinStoreContract {
         val first = key()
         var row = store.advance(store.scan(first), Event.Consent).entry
         for (receipt in listOf(SyncJoin.Receipt.PREPARED, SyncJoin.Receipt.COMMITTED, SyncJoin.Receipt.ACTIVE)) {
-            row = store.advance(row, Event.Response(SyncJoin.Reply(first, receipt))).entry
+            row = store.advance(row, response(row, SyncJoin.Reply(first, receipt))).entry
         }
         val second = key(store.roster().version)
         val pending = store.advance(store.scan(second), Event.Consent).entry
         store.advance(row, Event.Close)
-        assertNull(store.apply(pending, Event.Response(SyncJoin.Reply(second, SyncJoin.Receipt.PREPARED))))
+        assertNull(store.apply(pending, response(pending, SyncJoin.Reply(second, SyncJoin.Receipt.PREPARED))))
         close("phone")
         val reopened = open("phone")
         val repair = reopened.recover().single { it.entry.state.invitationId == second.invitationId }
@@ -148,11 +182,11 @@ abstract class SyncJoinStoreContract {
         val key = key()
         var row = store.advance(store.scan(key), Event.Consent).entry
         for (receipt in listOf(SyncJoin.Receipt.PREPARED, SyncJoin.Receipt.COMMITTED)) {
-            row = store.advance(row, Event.Response(SyncJoin.Reply(key, receipt))).entry
+            row = store.advance(row, response(row, SyncJoin.Reply(key, receipt))).entry
         }
         execute("phone", """CREATE TRIGGER fail_activation BEFORE UPDATE ON sync_join_v2
             BEGIN SELECT RAISE(ABORT,'injected activation failure'); END""")
-        val reply = Event.Response(SyncJoin.Reply(key, SyncJoin.Receipt.ACTIVE))
+        val reply = response(row, SyncJoin.Reply(key, SyncJoin.Receipt.ACTIVE))
         val error = runCatching { store.apply(row, reply) }.exceptionOrNull()
         assertTrue(error.toString(), error?.message?.contains("injected activation failure") == true)
         close("phone")
@@ -162,7 +196,7 @@ abstract class SyncJoinStoreContract {
         execute("phone", "DROP TRIGGER fail_activation")
         val retry = reopened.recover().single()
         assertEquals(SyncJoin.Request(key, SyncJoin.Command.STATUS), retry.send)
-        val active = reopened.advance(retry.entry, Event.Response(reply.reply.copy(status = true)))
+        val active = reopened.advance(retry.entry, response(retry.entry, reply.reply.copy(status = true)))
         assertEquals(SyncJoin.Write.ENABLE_HANDSHAKE, active.entry.lastWrite)
         assertEquals(SyncJoinStore.Roster(2), reopened.roster())
         assertNull(reopened.apply(row, reply))
@@ -172,21 +206,62 @@ abstract class SyncJoinStoreContract {
         val store = open("phone")
         val key = key()
         val prepared = store.advance(store.scan(key), Event.Consent)
-        val committed = store.advance(prepared.entry, Event.Response(SyncJoin.Reply(key, SyncJoin.Receipt.PREPARED)))
+        val committed = store.advance(prepared.entry, response(prepared.entry, SyncJoin.Reply(key, SyncJoin.Receipt.PREPARED)))
         val closed = store.advance(committed.entry, Event.Close).entry
         assertEquals(SyncJoin.Write.REMOVE_MEMBER, closed.lastWrite)
         assertTrue(closed.noticePending)
         close("phone")
         val reopened = open("phone")
-        assertEquals(Result(closed, null), reopened.recover().single())
+        val recovered = reopened.recover().single().entry
+        assertEquals(closed.state, recovered.state)
+        assertNotEquals(closed.challenge, recovered.challenge)
         assertEquals(SyncJoinStore.Roster(2), reopened.roster())
-        assertNull(reopened.apply(committed.entry, Event.Response(SyncJoin.Reply(key, SyncJoin.Receipt.COMMITTED))))
+        assertNull(reopened.apply(committed.entry, response(committed.entry, SyncJoin.Reply(key, SyncJoin.Receipt.COMMITTED))))
         assertTrue(runCatching { reopened.scan(key) }.isFailure)
-        assertTrue(runCatching { reopened.scan(key.copy(invitationId = id())) }.isFailure)
+        assertTrue(runCatching { reopened.scan(key(joinId = key.joinId)) }.isFailure)
         assertNull(reopened.apply(reopened.scan(key()), Event.Consent))
-        assertFalse(reopened.advance(closed, Event.NoticeDelivered).entry.noticePending)
-        assertNull(reopened.apply(closed, Event.NoticeDelivered))
+        val notice = Event.NoticeDelivered(JoinIdentity.signNoticeReceipt(recovered, desktopKey.private))
+        assertNull(reopened.apply(recovered, Event.NoticeDelivered(JoinIdentity.signNoticeReceipt(closed, desktopKey.private))))
+        assertFalse(reopened.advance(recovered, notice).entry.noticePending)
+        assertNull(reopened.apply(recovered, notice))
         assertTrue(reopened.recover().none { it.entry.state.invitationId == key.invitationId })
+    }
+
+    @Test fun damagedSavedSignatureBlocksConsentAndRecovery() = runBlocking {
+        val store = open("phone")
+        val row = store.scan(key())
+        // Base64 test data, generated locally. Keep the JSON and the public keys intact.
+        execute("phone", "UPDATE sync_join_v2 SET journal=replace(journal,'${row.signed.pc}','bad')")
+        val damaged = checkNotNull(store.read(row.state.invitationId))
+        assertEquals("bad", damaged.signed.pc)
+        assertNull(store.apply(damaged, Event.Consent))
+        close("phone")
+        val reopened = open("phone")
+        assertTrue(runCatching { reopened.recover() }.exceptionOrNull() is IllegalStateException)
+        assertEquals(SyncJoinStore.Roster(1), reopened.roster())
+        assertEquals(damaged, reopened.read(row.state.invitationId))
+    }
+
+    @Test fun onlyOneValidPrepareCanConsumeTheInvitation() = runBlocking {
+        val store = open("pc")
+        val key = key()
+        val signed = proposals.getValue(key.invitationId)
+        assertTrue(runCatching { store.offer(signed.proposal.copy(scopeVersion = 2), signed, 100, ticket) }.isFailure)
+        assertNull(store.read(key.invitationId))
+        val entry = store.offer(key.invitationId, 100)
+        val msg = SyncJoin.Request(key, SyncJoin.Command.PREPARE)
+        val good = incoming(entry, msg)
+        assertNull(store.apply(entry, Event.Incoming(msg, good.proof, 5, JoinIdentity.fresh())))
+        assertNull(store.apply(entry, Event.Incoming(msg, good.proof, 5)))
+        val wrong = JoinIdentity.signMessage(msg, entry.challenge, signed.proposal, desktopKey.private)
+        assertNull(store.apply(entry, Event.Incoming(msg, wrong, 5, ticket)))
+        assertEquals(entry, store.read(key.invitationId))
+        assertFalse(entry.toString().contains(ticket))
+        val results = List(2) { async { store.apply(entry, good) } }.awaitAll()
+        val winner = results.filterNotNull().single().entry
+        assertEquals(winner, store.read(key.invitationId))
+        assertNull(winner.ticketHash)
+        assertNull(store.apply(winner, good))
     }
 
     @Test fun ticketBindingSurvivesExpiryAndRefusesAnotherJoin() = runBlocking {
@@ -194,16 +269,21 @@ abstract class SyncJoinStoreContract {
         val key = key()
         val offered = store.offer(key.invitationId, 100)
         val request = SyncJoin.Request(key, SyncJoin.Command.PREPARE)
-        val bound = store.advance(offered, incoming(request)).entry
+        val first = incoming(offered, request)
+        val bound = store.advance(offered, first).entry
+        assertNull(bound.ticketHash)
+        assertNull(store.apply(bound, first))
         assertEquals(SyncJoin.Write.CONSUME_TICKET, bound.lastWrite)
         assertNull(store.apply(offered, Event.Expire(101)))
         close("pc")
         val reopened = open("pc")
         val recovered = reopened.recover().single().entry
         val other = request.copy(binding = key.copy(joinId = id()))
-        assertEquals(Result(recovered, null), reopened.advance(recovered, incoming(other, 101)))
-        val duplicate = reopened.advance(recovered, Event.Incoming(request, 101))
-        assertEquals(recovered, duplicate.entry)
+        assertNull(reopened.apply(recovered, Event.Incoming(other, first.proof, 101)))
+        assertNull(reopened.apply(recovered, first))
+        val duplicate = reopened.advance(recovered, incoming(recovered, request, 101))
+        assertEquals(recovered.state, duplicate.entry.state)
+        assertNotEquals(recovered.challenge, duplicate.entry.challenge)
         assertEquals(SyncJoin.Reply(key, SyncJoin.Receipt.PREPARED), duplicate.send)
         assertTrue(runCatching { reopened.offer(key.invitationId, 200) }.isFailure)
     }

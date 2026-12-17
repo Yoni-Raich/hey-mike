@@ -18,7 +18,7 @@ import kotlinx.serialization.json.Json
 
 /**
  * One profile per database. The coordinator serializes admissions for its one library.
- * Only the reducer can advance a row. Network proofs and protected keys stay with the adapter.
+ * Only verified peer events reach the reducer. Private keys stay with the adapter.
  */
 abstract class SyncJoinStore {
     companion object {
@@ -49,11 +49,19 @@ abstract class SyncJoinStore {
     @Serializable
     data class Entry(
         val state: State,
+        val signed: JoinIdentity.Signed,
+        val challenge: String,
+        val ticketHash: String? = null,
         val revision: Long = 1,
         val lastWrite: Write = Write.NONE,
         val noticePending: Boolean = false,
     ) {
-        init { require(revision > 0) }
+        init {
+            require(revision > 0)
+            require(state.invitationId == signed.proposal.invitation)
+            require(state.binding == null || state.binding == signed.proposal.binding())
+            require((ticketHash != null) == (state is Desktop && state.phase == SyncJoin.DesktopPhase.OFFERED))
+        }
     }
 
     /** Send only while [entry] is still current, using the verified connection for this attempt. */
@@ -63,22 +71,32 @@ abstract class SyncJoinStore {
         data object Consent : Event
         data object Close : Event
         data object Reconnect : Event
-        data object NoticeDelivered : Event
+        class NoticeDelivered(val proof: String) : Event
         data class Expire(val nowMs: Long) : Event
-        data class Response(val reply: SyncJoin.Reply) : Event
-        data class Incoming(val request: SyncJoin.Request, val nowMs: Long, val ticketVerified: Boolean = false) : Event
+        class Response(val reply: SyncJoin.Reply, val proof: String) : Event
+        // No generated toString containing the ticket. The adapter supplies the local time.
+        class Incoming(val request: SyncJoin.Request, val proof: String, val nowMs: Long, val ticket: String? = null) : Event
     }
 
     suspend fun roster(): Roster = atomic { readRoster() }
     suspend fun read(invitation: String): Entry? = atomic { find(invitation) }
 
-    suspend fun scan(binding: SyncJoin.Binding): Entry = create(Phone(binding))
-    suspend fun offer(invitation: String, expiresAtMs: Long): Entry = create(Desktop(invitation, expiresAtMs))
+    /** expected must come from local consent, the pinned exchange and the trusted roster. */
+    suspend fun scan(expected: JoinIdentity.Proposal, signed: JoinIdentity.Signed): Entry {
+        require(signed.verify(expected)) { "Invalid join proof" }
+        return create(Entry(Phone(expected.binding()), signed, JoinIdentity.fresh()))
+    }
 
-    private suspend fun create(state: State) = atomic {
-        val entry = Entry(state)
-        execute("INSERT INTO sync_join_v2(invitation,join_id,journal) VALUES(?,NULLIF(?,''),?)",
-            state.invitationId, state.binding?.joinId.orEmpty(), Json.encodeToString(entry))
+    /** Register the locally issued invitation after both proofs, before accepting PREPARE. */
+    suspend fun offer(expected: JoinIdentity.Proposal, signed: JoinIdentity.Signed, expiresAtMs: Long, ticket: String): Entry {
+        require(signed.verify(expected)) { "Invalid join proof" }
+        return create(Entry(Desktop(expected.invitation, expiresAtMs), signed, JoinIdentity.fresh(),
+            JoinIdentity.ticketHash(ticket)))
+    }
+
+    private suspend fun create(entry: Entry) = atomic {
+        execute("INSERT INTO sync_join_v2(invitation,join_id,journal) VALUES(?,?,?)",
+            entry.state.invitationId, entry.signed.proposal.join, Json.encodeToString(entry))
         entry
     }
 
@@ -90,6 +108,7 @@ abstract class SyncJoinStore {
         val roster = readRoster()
         column("SELECT journal FROM sync_join_v2 ORDER BY invitation").mapNotNull { json ->
             val entry = Json.decodeFromString<Entry>(json)
+            check(entry.signed.verify(entry.signed.proposal)) { "Invalid saved join proof" }
             val step = when (val state = entry.state) {
                 is Phone -> if (state.phase in pending && !roster.owns(state)) {
                     // Another PC was removed. The old proposal can no longer authorize admission.
@@ -99,44 +118,63 @@ abstract class SyncJoinStore {
             }
             if (step.next == entry.state && !entry.noticePending && (entry.state as? Phone)?.needsRepair != true)
                 null
-            else save(entry, step)
+            else save(entry, step, rotate = entry.noticePending)
         }
     }
 
     /** Use the entry captured by the worker. A null result fences stale or competing work. */
-    suspend fun apply(expected: Entry, event: Event): Result? = atomic {
-        val entry = find(expected.state.invitationId) ?: return@atomic null
-        if (entry != expected) return@atomic null
-        if (event == Event.NoticeDelivered) {
-            if (!entry.noticePending) return@atomic null
-            return@atomic update(entry.copy(revision = entry.revision + 1, noticePending = false), null)
+    suspend fun apply(expected: Entry, event: Event): Result? {
+        // Verify outside the write lock. The full entry comparison below fences concurrent use.
+        val proposal = expected.signed.proposal
+        if (!expected.signed.verify(proposal)) return null
+        val verified = when (event) {
+            is Event.NoticeDelivered -> JoinIdentity.verifyNotice(expected, event.proof)
+            is Event.Response -> JoinIdentity.verifyMessage(event.reply, expected.challenge, proposal, event.proof)
+            is Event.Incoming -> JoinIdentity.verifyMessage(event.request, expected.challenge, proposal, event.proof)
+            else -> true
+        }
+        if (!verified) return null
+        return atomic { advance(expected, event) }
+    }
+
+    private fun Sql.advance(expected: Entry, event: Event): Result? {
+        val entry = find(expected.state.invitationId) ?: return null
+        if (entry != expected) return null
+        if (event is Event.NoticeDelivered) {
+            if (!entry.noticePending) return null
+            return update(entry.copy(revision = entry.revision + 1, noticePending = false, challenge = JoinIdentity.fresh()), null)
         }
         val step = when (val state = entry.state) {
             is Phone -> {
                 val roster = readRoster()
                 if (event != Event.Close && state.phase in pending && !roster.owns(state))
-                    return@atomic null
+                    return null
                 when (event) {
                     Event.Consent -> {
                         if (roster.reservedBy != null || roster.version != state.binding.rosterVersion)
-                            return@atomic null
+                            return null
                         state.consent(state.epoch, roster.version)
                     }
                     is Event.Response -> state.receive(state.epoch, event.reply)
                     Event.Reconnect -> state.resume()
                     Event.Close -> state.close()
-                    else -> return@atomic null
+                    else -> return null
                 }
             }
             is Desktop -> when (event) {
-                is Event.Incoming -> state.receive(state.epoch, event.request, event.nowMs, event.ticketVerified)
+                is Event.Incoming -> {
+                    val preparing = event.request.command == SyncJoin.Command.PREPARE &&
+                        state.phase == SyncJoin.DesktopPhase.OFFERED
+                    if (preparing && !JoinIdentity.matchesTicket(event.ticket, entry.ticketHash)) return null
+                    state.receive(state.epoch, event.request, event.nowMs, preparing)
+                }
                 is Event.Expire -> state.expire(state.epoch, event.nowMs)
                 Event.Reconnect -> state.resume(restarted = false)
                 Event.Close -> state.close()
-                else -> return@atomic null
+                else -> return null
             }
         }
-        save(entry, step)
+        return save(entry, step, rotate = step.send != null)
     }
 
     private val pending = setOf(SyncJoin.PhonePhase.PREPARED, SyncJoin.PhonePhase.COMMITTED, SyncJoin.PhonePhase.ACTIVATING)
@@ -152,8 +190,8 @@ abstract class SyncJoinStore {
     private fun Sql.readRoster(): Roster =
         Json.decodeFromString(column("SELECT roster FROM sync_join_roster_v2 WHERE id=1").single())
 
-    private fun Sql.save(before: Entry, step: Step<State>): Result {
-        if (before.state == step.next) return Result(before, step.send)
+    private fun Sql.save(before: Entry, step: Step<State>, rotate: Boolean = false): Result {
+        if (before.state == step.next && !rotate) return Result(before, step.send)
         if (before.state is Phone) {
             val id = before.state.invitationId
             val roster = readRoster()
@@ -166,15 +204,17 @@ abstract class SyncJoinStore {
             }
             if (next != roster) execute("UPDATE sync_join_roster_v2 SET roster=? WHERE id=1", Json.encodeToString(next))
         }
-        val notice = step.write == Write.LEAVE || step.write == Write.REMOVE_MEMBER ||
+        val notice = before.noticePending || step.write == Write.LEAVE || step.write == Write.REMOVE_MEMBER ||
             step.write == Write.CANCEL_RESERVATION
         val write = if (step.write == Write.NONE) before.lastWrite else step.write
-        return update(Entry(step.next, before.revision + 1, write, notice), step.send)
+        val ticket = before.ticketHash.takeIf { (step.next as? Desktop)?.phase == SyncJoin.DesktopPhase.OFFERED }
+        return update(before.copy(state = step.next, revision = before.revision + 1, challenge = JoinIdentity.fresh(),
+            ticketHash = ticket, lastWrite = write, noticePending = notice), step.send)
     }
 
     private fun Sql.update(entry: Entry, message: SyncJoin.Message?): Result {
-        execute("UPDATE sync_join_v2 SET join_id=NULLIF(?,''), journal=? WHERE invitation=?",
-            entry.state.binding?.joinId.orEmpty(), Json.encodeToString(entry), entry.state.invitationId)
+        execute("UPDATE sync_join_v2 SET journal=? WHERE invitation=?",
+            Json.encodeToString(entry), entry.state.invitationId)
         return Result(entry, message)
     }
 }
