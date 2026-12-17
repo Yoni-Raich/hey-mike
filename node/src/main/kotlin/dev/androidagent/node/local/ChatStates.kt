@@ -133,9 +133,11 @@ internal class ChatStates(private val core: NodeCore) {
     /** `NodeState.chats`. */
     val projector = ChatListProjector(core.scope, built.map { it.facts }.onEach { projectorSaw = it })
 
+    val phoneLibrary = MutableStateFlow(dev.androidagent.core.PhoneLibrary())
+
     private val nodeSources: List<StateFlow<*>> = listOf(
         projector.chats, built, core.engineIntents.engines, core.engineIntents.accounts, core.settings.state, core.otherIntents.memory,
-        platform.updater.state, platform.pairedNodes,
+        platform.updater.state, platform.pairedNodes, phoneLibrary,
     )
 
     private val nodeState = MutableStateFlow(NodeState(phase = NodePhase.STARTING))
@@ -370,7 +372,7 @@ internal class ChatStates(private val core: NodeCore) {
         @Suppress("UNCHECKED_CAST") val pairedNodes = values[7] as List<PairedNode>
         return NodeState(
             phase = NodePhase.READY,
-            chats = chats,
+            chats = withLibrary(chats, values[8] as dev.androidagent.core.PhoneLibrary),
             queue = b.turns.mapNotNull { turn -> b.facts[turn.sessionId]?.let { item(turn, it) } },
             engines = engines,
             codexAccounts = accounts,
@@ -454,5 +456,17 @@ internal class ChatStates(private val core: NodeCore) {
     internal companion object {
         /** Turns [shown] lets the projections take before an answer is given anyway. */
         const val MAX_SHOW_TURNS = 10_000
+    }
+}
+
+internal fun withLibrary(chats: List<ChatSummary>, library: dev.androidagent.core.PhoneLibrary): List<ChatSummary> {
+    if (library.chats.isEmpty()) return chats
+    return chats.map { chat ->
+        val hint = library.chats[chat.id] ?: return@map chat
+        chat.copy(
+            phonePinned = hint.pinned,
+            phoneProjectId = hint.group.ifEmpty { null },
+            phoneProjectName = hint.name.ifEmpty { null },
+        )
     }
 }

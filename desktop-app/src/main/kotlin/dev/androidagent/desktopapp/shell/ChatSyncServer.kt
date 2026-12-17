@@ -4,6 +4,9 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import dev.androidagent.core.ChatSyncStore
 import dev.androidagent.core.NodeProtocol
+import dev.androidagent.core.PhoneLibrary
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.encodeToString
 import dev.androidagent.remote.ChatLink
 import dev.androidagent.remote.NodeEnrollmentServer
 import dev.androidagent.remote.NodeLinkServer
@@ -32,12 +35,26 @@ class ChatSyncServer(
     private val port: Int = ChatLink.port,
     private val liveNodeServer: NodeLinkServer? = null,
     private val onDisconnectPhone: () -> Unit = {},
+    private val showLibrary: (PhoneLibrary) -> Unit = {},
     /** Built with this server's [syncKeyMatches]; null keeps live-control setup off. */
     enrollment: ((syncKeyMatches: (String) -> Boolean) -> NodeEnrollmentServer)? = null,
 ) : AutoCloseable {
     private val enrollmentServer = enrollment?.invoke(::syncKeyMatches)
     private val state = SealedLinkFile(File(folder, "chat-link.bin"), box)
     private val props = Properties().apply { state.read()?.inputStream()?.use(::load) }
+    private var library = runCatching {
+        props.getProperty("library")?.let { Json.decodeFromString<PhoneLibrary>(it).also { value -> value.validate() } }
+    }.getOrNull() ?: PhoneLibrary()
+
+    private fun updateLibrary(next: PhoneLibrary) {
+        if (library == next) return
+        if (next.chats.isEmpty()) props.remove("library")
+        else props.setProperty("library", Json.encodeToString(next))
+        save()
+        library = next
+        showLibrary(next)
+    }
+
     private val identity by lazy {
         props.getProperty("identity")?.let(HeldCertificate.Companion::decode) ?: HeldCertificate.Builder()
             .commonName("Mike Desktop").duration(3650, TimeUnit.DAYS).build().also {
@@ -58,6 +75,7 @@ class ChatSyncServer(
         Thread(task, "Mike chat reconnect").apply { isDaemon = true }
     }
     init {
+        if (paired.value) showLibrary(library)
         if (paired.value) runCatching { listen(props.getProperty("host")) }
         reconnect.scheduleWithFixedDelay({
             synchronized(this) {
@@ -77,7 +95,7 @@ class ChatSyncServer(
         val tls = SSLContext.getInstance("TLSv1.3").apply { init(km.keyManagers, null, null) }
         val socket = tls.serverSocketFactory.createServerSocket(port, 8, InetAddress.getByName(host)) as SSLServerSocket
         socket.enabledProtocols = arrayOf("TLSv1.3")
-        socket.sslParameters = socket.sslParameters.apply { applicationProtocols = arrayOf(ChatLink.editsProtocol) }
+        socket.sslParameters = socket.sslParameters.apply { applicationProtocols = arrayOf(ChatLink.libraryProtocol, ChatLink.editsProtocol) }
         listener = socket
         kotlin.concurrent.thread(isDaemon = true, name = "Mike chat listener") {
             while (!socket.isClosed) {
@@ -107,6 +125,7 @@ class ChatSyncServer(
                 val key = input.readUTF()
                 synchronized(this) {
                     require(ticket.isNotEmpty() && System.nanoTime() < expires && matches(code, ticket) && ChatLink.validToken(key))
+                    updateLibrary(PhoneLibrary())
                     props.setProperty("key", key)
                     props.setProperty("host", peer.localAddress.hostAddress)
                     save()
@@ -121,12 +140,20 @@ class ChatSyncServer(
                 require(authorized())
                 val since = input.readLong().also { require(it >= 0) }
                 val uploaded = ChatLink.receive(input)
+                val supportsLibrary = peer.applicationProtocol == ChatLink.libraryProtocol
+                require(supportsLibrary || uploaded.library == null)
                 val page = runBlocking { require(authorized()); store.merge(uploaded); store.page(since) }
                 require(authorized())
+                uploaded.library?.let { next ->
+                    synchronized(this) {
+                        require(authorized())
+                        updateLibrary(next)
+                    }
+                }
                 // Old phones upload their own TaskDesk rows but reject non-UUIDs on receipt.
                 // Keep the original IDs in the store and advance even past an all-brief page.
                 ChatLink.send(output, page.copy(messages = page.messages.filterNot { it.isLegacyBrief() }),
-                    edits = peer.applicationProtocol == ChatLink.editsProtocol)
+                    edits = supportsLibrary || peer.applicationProtocol == ChatLink.editsProtocol)
             }
         }
     }
@@ -134,7 +161,7 @@ class ChatSyncServer(
 
     /** Drops the phone's sync key and stops listening. Chat history stays. */
     fun forgetPhone() {
-        synchronized(this) { props.remove("key"); save(); this.paired.value = false; ticket = ""; listener?.close(); listener = null }
+        synchronized(this) { props.remove("key"); updateLibrary(PhoneLibrary()); save(); this.paired.value = false; ticket = ""; listener?.close(); listener = null }
     }
 
     /** True only for the sync key of the phone paired with this computer now. */

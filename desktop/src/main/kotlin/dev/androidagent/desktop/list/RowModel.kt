@@ -83,6 +83,7 @@ data class RowModel(
     val folder: String?,
     val folderMissing: Boolean,
     val pinned: Boolean,
+    val phonePinned: Boolean = false,
 )
 
 /**
@@ -172,9 +173,10 @@ fun rowModel(chat: ChatSummary, now: Long, strings: MikeStrings, formats: Format
         bold = chat.unread,
         line = withHelpers,
         trailing = trailing(chat, now, formats),
-        folder = chat.folder?.name,
+        folder = chat.listProjectName,
         folderMissing = chat.folder?.missing == true,
         pinned = chat.pinned,
+        phonePinned = chat.phonePinned,
     )
 }
 

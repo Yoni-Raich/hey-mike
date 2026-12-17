@@ -98,8 +98,11 @@ internal fun rowMenuItems(chat: ChatSummary, state: ChatState?, ui: AppState, ac
 /** The list menu (⋯ in the header, mockup 04-B): Group by project and Show helpers, checked when on; Mark all read. */
 internal fun listMenuItems(chats: List<ChatSummary>, ui: AppState, actions: ListActions, strings: MikeStrings): List<MenuEntry> {
     val s = strings.list
+    val grouped = ui.prefs.groupProjects(chats)
     return listOf(
-        MenuItem(s.groupByProject, onClick = { ui.prefs = ui.prefs.copy(groupByProject = !ui.prefs.groupByProject) }, checked = ui.prefs.groupByProject),
+        MenuItem(s.groupByProject, onClick = {
+            ui.prefs = ui.prefs.copy(groupByProject = !grouped, preferDates = grouped)
+        }, checked = grouped),
         MenuItem(s.showHelpers, onClick = { ui.prefs = ui.prefs.copy(showHelpers = !ui.prefs.showHelpers) }, checked = ui.prefs.showHelpers),
         MenuDivider,
         MenuItem(s.markAllRead, onClick = { actions.markAllRead() }, enabled = chats.any { it.unread }),

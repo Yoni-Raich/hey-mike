@@ -112,7 +112,7 @@ fun ChatList(node: NodeState, client: NodeClient, ui: AppState, env: AppEnvironm
         val view = ui.listView
         val now by rememberNow(env, ticking = node.chats.any { it.inProgress })
         val formats = remember(env.zone) { Formats(env.zone) }
-        val drawn = sections(node.chats, now, env.zone, view.filter, ui.prefs.groupByProject, ui.prefs.showHelpers, ui.list.expandedHelpers)
+        val drawn = sections(node.chats, now, env.zone, view.filter, ui.prefs.groupProjects(node.chats), ui.prefs.showHelpers, ui.list.expandedHelpers)
         val lastPlaces = remember { arrayOf<Map<String, RowPlace>>(emptyMap()) }
         val held = view.hovered ?: ui.list.focusedChatId
         val shown = if (held != null) holdInPlace(drawn, held, lastPlaces[0][held]) else drawn
@@ -182,7 +182,7 @@ fun ListSurfaces(node: NodeState, client: NodeClient, ui: AppState, env: AppEnvi
  * The time sections only cut this order, so any day gives it: it is worked out at the epoch.
  */
 fun listedChats(node: NodeState, ui: AppState): List<ChatSummary> =
-    sections(node.chats, 0L, ZoneOffset.UTC, ui.listView.filter, ui.prefs.groupByProject, showHelpers = false)
+    sections(node.chats, 0L, ZoneOffset.UTC, ui.listView.filter, ui.prefs.groupProjects(node.chats), showHelpers = false)
         .flatMap { section -> section.rows.map { it.chat } }
 
 /** One thing the list's column draws: a section's header or a row. */

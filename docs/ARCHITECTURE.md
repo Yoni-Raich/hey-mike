@@ -148,7 +148,15 @@ Keep process control and credentials out of the UI.
    When a saved pairing first gains support, replay both histories once to
    recover versioned edits acknowledged by an older peer. This cannot infer
    which of two conflicting pre-upgrade copies was edited last.
-6. Foreground sync and Android background jobs share a transfer lock.
+6. Each paired desktop can opt into a view of the phone library through
+   **Projects and pinned chats** in Android Computers. The phone sends a
+   snapshot on connection and on change with ALPN `mike-chat-library/1`.
+   This includes edit support. Older peers keep their existing wire format.
+   A missing snapshot keeps the previous view. An empty one clears it.
+   Windows keeps the view with the sealed pairing and joins by chat ID.
+   Project names and opaque group IDs are display hints only. Local folders
+   and pins stay independent. Only chats in the shared history can appear.
+7. Foreground sync and Android background jobs share a transfer lock.
    A per-desktop switch controls background work, including catch-up on exit.
    Android controls job timing. Revalidate pairing during transfer.
    Removing a link invalidates its work. Already transferred copies can remain.

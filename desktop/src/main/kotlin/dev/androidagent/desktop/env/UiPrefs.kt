@@ -78,6 +78,8 @@ data class UiPrefs(
     val trayNoticeShown: Boolean = false,
     /** The chat list groups chats by project folder. */
     val groupByProject: Boolean = false,
+    /** Remember a manual choice to use dates even when phone projects are shared. */
+    val preferDates: Boolean = false,
     /** The chat list shows helper chats under their parents. */
     val showHelpers: Boolean = false,
     /** Width of the chat list in dp (DESIGN §3.2). */

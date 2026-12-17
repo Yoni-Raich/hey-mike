@@ -43,6 +43,22 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 class DesktopChatSyncTest {
+    @Test fun phoneListSharesLabelsAndLocalChatPinsOnly() {
+        val ids = List(4) { UUID.randomUUID().toString() }
+        val first = RemoteBinding("pc", "C:\\Private\\Work")
+        val bindings = mapOf(ids[0] to first, ids[1] to first, ids[2] to first.copy(computerId = "server"))
+        val pins = setOf("pc:chat-" + ids[0], "this-phone:chat-" + ids[3], "pc:thread-" + ids[2])
+        val library = phoneLibrary(ids, bindings, pins, "peer")
+        library.validate()
+        val rows = ids.map { library.chats.getValue(it) }
+        assertEquals(listOf(true, false, false, true), rows.map { it.pinned })
+        assertEquals("Work", rows[0].name)
+        assertEquals(rows[0].group, rows[1].group)
+        assertNotEquals(rows[0].group, rows[2].group)
+        assertFalse(library.toString().contains("Private"))
+        assertTrue(phoneLibrary(ids, emptyMap(), emptySet(), "peer").chats.isEmpty())
+    }
+
     @get:Rule val tmp = TemporaryFolder()
 
     private val box = object : SecretBox {

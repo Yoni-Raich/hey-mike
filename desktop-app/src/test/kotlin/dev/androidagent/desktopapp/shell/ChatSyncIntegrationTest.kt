@@ -3,6 +3,8 @@ package dev.androidagent.desktopapp.shell
 import dev.androidagent.core.ChatMessage
 import dev.androidagent.core.ChatSyncStore
 import dev.androidagent.core.SyncPage
+import dev.androidagent.core.PhoneLibrary
+import dev.androidagent.core.LibraryHint
 import dev.androidagent.remote.ChatLink
 import dev.androidagent.remote.SecretBox
 import dev.androidagent.store.JvmSessionStore
@@ -30,7 +32,7 @@ class ChatSyncIntegrationTest {
             val message = ChatMessage(UUID.randomUUID().toString(), chat.id, "user", "שלום", 100)
             phone.append(message)
             val sent = phone.page(0)
-            var pin: String
+            var pin = ""
             fun exchange(pin: String, token: String, cursor: Long, upload: SyncPage, modern: Boolean = true): SyncPage =
                 ChatLink.connect(host, pin, offerEdits = modern) { input, output, edits ->
                     assertEquals(modern, edits)
@@ -38,7 +40,15 @@ class ChatSyncIntegrationTest {
                     ChatLink.send(output, upload, edits)
                     ChatLink.receive(input)
                 }
-            ChatSyncServer(credentials, box, desktop).use { server ->
+            val layout = PhoneLibrary(mapOf(chat.id to LibraryHint(true, UUID.randomUUID().toString(), "Work")))
+            var shown = PhoneLibrary()
+            fun share(value: PhoneLibrary) = ChatLink.connectLibrary(host, pin) { input, output, edits, library ->
+                assertTrue(edits && library)
+                output.writeUTF("sync"); output.writeUTF(key); output.writeLong(0)
+                ChatLink.send(output, SyncPage(sent.cursor, emptyList(), value), edits, library)
+                assertNull(ChatLink.receive(input).library)
+            }
+            ChatSyncServer(credentials, box, desktop, showLibrary = { shown = it }).use { server ->
                 val invite = server.invite(host).split(':')
                 pin = invite[3]
                 fun pair() = ChatLink.connect(host, pin) { input, output, _ ->
@@ -53,8 +63,16 @@ class ChatSyncIntegrationTest {
                 exchange(pin, key, 0, sent) // Simulate a reply lost before the phone saves its cursor.
                 phone.merge(exchange(pin, key, 0, sent))
                 assertEquals(listOf(message), desktop.messages(chat.id).first())
+                exchange(pin, key, 0, sent.copy(library = layout))
+                assertTrue(shown.chats.isEmpty())
+                share(layout)
+                assertEquals(layout, shown)
             }
-            ChatSyncServer(credentials, box, desktop).use {
+            shown = PhoneLibrary()
+            ChatSyncServer(credentials, box, desktop, showLibrary = { shown = it }).use {
+                assertEquals(layout, shown)
+                share(PhoneLibrary())
+                assertTrue(shown.chats.isEmpty())
                 val reply = message.copy(id = UUID.randomUUID().toString(), role = "assistant", text = "Same chat", createdAt = 200)
                 desktop.append(reply)
                 val response = exchange(pin, key, 0, sent)

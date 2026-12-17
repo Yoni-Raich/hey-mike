@@ -80,6 +80,15 @@ The app's local CONNECT proxy resolves and tunnels allowlisted OpenAI HTTPS
 destinations. It does not terminate TLS or record request bodies. Diagnostics
 keep only short redacted error tails. No API key is shipped in the APK.
 
+### Projects and pinned chats
+
+In **Computers**, you can share project names and chat pins with each
+paired desktop. This is off by default. The phone sends chat IDs, names
+of project folders, group IDs and pin status. No folder path or file
+access is included. Turning this off clears the view on the next sync.
+If you stop sync while offline, the last view may remain until the desktop
+forgets the phone. Local desktop folders and pins are unchanged.
+
 ### Temporary Codex access
 
 With live control on, choose **Use phone account** in desktop Settings

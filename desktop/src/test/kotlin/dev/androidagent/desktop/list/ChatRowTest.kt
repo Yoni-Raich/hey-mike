@@ -50,6 +50,26 @@ class ChatRowTest {
     private val formats = Formats(zone)
     private val chats = SampleNodes.edgeCases().state.value.chats.associateBy { it.id }
 
+    @Test fun phoneLabelAndPinAppearOnTheDesktopRow() = appTest({ _ ->
+        SampleNodes.busy().apply {
+            setChat(SampleIds.IDLE) { it.copy(summary = it.summary!!.copy(
+                folder = null, phonePinned = true, phoneProjectId = "one", phoneProjectName = "Work",
+            )) }
+        }
+    }) {
+        compose.onNodeWithTag(ListTags.folder(SampleIds.IDLE), useUnmergedTree = true).assertExists()
+        val row = compose.onNodeWithTag(ListTags.chatRow(SampleIds.IDLE)).fetchSemanticsNode()
+        assertTrue("Pinned on phone" in row.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty())
+    }
+
+    @Test fun phonePinIsSeparateFromTheLocalPinButton() {
+        val chat = chat(SampleIds.IDLE).copy(folder = null, pinned = false, phonePinned = true, phoneProjectName = "Work")
+        val model = row(chat)
+        assertTrue(model.phonePinned)
+        assertFalse(model.pinned)
+        assertEquals("Work", model.folder)
+    }
+
     private fun chat(id: String): ChatSummary = chats.getValue(id)
     private fun row(chat: ChatSummary): RowModel = rowModel(chat, now, strings, formats)
     private fun row(id: String): RowModel = row(chat(id))

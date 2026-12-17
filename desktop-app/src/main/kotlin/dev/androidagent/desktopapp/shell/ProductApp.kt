@@ -330,6 +330,7 @@ internal class ProductDeps(
                     liveNodeServer = devices.attach(desktop.node),
                     onDisconnectPhone = devices::dropAllPeers,
                     enrollment = devices::enrollment,
+                    showLibrary = desktop.node::showPhoneLibrary,
                 )
             } catch (failure: Throwable) {
                 runCatching { devices.close() }

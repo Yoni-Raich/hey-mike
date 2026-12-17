@@ -22,11 +22,29 @@ data class SharedMessage(val chat: String, val title: String, val engine: String
     }
 }
 
+/** Display hints only. A group is never a path or a working directory. */
 @Serializable
-data class SyncPage(val cursor: Long, val messages: List<SharedMessage>) {
+data class LibraryHint(val pinned: Boolean = false, val group: String = "", val name: String = "")
+
+@Serializable
+data class PhoneLibrary(val chats: Map<String, LibraryHint> = emptyMap()) {
+    fun validate() {
+        require(chats.size <= 50_000)
+        for ((id, hint) in chats) {
+            require(id.length == 36 && UUID.fromString(id).toString() == id)
+            require(hint.group.isEmpty() == hint.name.isEmpty())
+            require(hint.group.isEmpty() || UUID.fromString(hint.group).toString() == hint.group)
+            require(hint.name.length <= 120 && hint.name.none { it.isISOControl() || it == '/' || it == '\\' })
+        }
+    }
+}
+
+@Serializable
+data class SyncPage(val cursor: Long, val messages: List<SharedMessage>, val library: PhoneLibrary? = null) {
     fun validate() {
         require(cursor >= 0 && messages.size <= ChatSyncStore.PAGE_SIZE)
         messages.forEach { it.validate() }
+        library?.validate()
     }
 }
 

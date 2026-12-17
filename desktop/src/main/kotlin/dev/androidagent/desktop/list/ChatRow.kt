@@ -381,6 +381,10 @@ internal fun ChatRow(
                         )
                     }
                     Spacer(Modifier.weight(SPACER_SHARE))
+                    if (model.phonePinned) {
+                        Icon(MikeIcons.pin, contentDescription = "Pinned on phone", tint = colors.text3,
+                            modifier = Modifier.size(MikeDimens.iconChip).tooltip("Pinned on phone"))
+                    }
                     if (model.folder != null) FolderMark(model, if (model.folderMissing) Modifier else Modifier.weight(1f, fill = false))
                 }
             }

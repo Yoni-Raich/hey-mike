@@ -2,6 +2,12 @@ package dev.androidagent.app
 
 import android.content.Context
 import dev.androidagent.core.ChatSyncStore
+import dev.androidagent.core.PhoneLibrary
+import dev.androidagent.core.LibraryHint
+import dev.androidagent.core.SessionStore
+import dev.androidagent.remote.RemoteBinding
+import dev.androidagent.uilogic.PcChats
+import java.util.UUID
 import dev.androidagent.remote.ChatLink
 import dev.androidagent.remote.RemoteComputer
 import dev.androidagent.remote.RemoteHub
@@ -27,6 +33,7 @@ private data class DesktopPeer(
     // Older pairings have no SSH computer. Only the user can attach one.
     val computerId: String? = null, val sshKey: String? = null, val viaSsh: Boolean = false,
     val background: Boolean = true,
+    val shareLibrary: Boolean = false,
     val edits: Boolean = false,
 )
 
@@ -34,6 +41,7 @@ data class DesktopLinkRow(
     val name: String, val pin: String, val status: String,
     val host: String = "", val computerId: String? = null, val viaSsh: Boolean = false,
     val background: Boolean = true,
+    val shareLibrary: Boolean = false,
 )
 
 /**
@@ -68,7 +76,11 @@ class DesktopChatSync internal constructor(
     constructor(context: Context, store: ChatSyncStore, remote: RemoteHub) : this(
         SealedLinkFile(File(context.noBackupFilesDir, "desktop-links.bin"), KeystoreSecretBox("mike_desktop_links")),
         store, remote, DesktopSyncJobs(context)::reconcile,
-    )
+    ) {
+        val settings = ChatSettings(context.getSharedPreferences("ui", 0))
+        readPins = { settings.pins }
+    }
+    private var readPins: () -> Set<String> = { emptySet() }
     private val lock = Mutex()
     // One owner for all transfers, including the interval while a cancelled socket unwinds.
     private val transfers = Mutex()
@@ -84,7 +96,7 @@ class DesktopChatSync internal constructor(
 
     private fun publish(peers: List<DesktopPeer>) {
         rows.value = peers.map {
-            DesktopLinkRow(it.name, it.pin, statuses[it.pin] ?: "Connecting…", it.host, it.computerId, it.viaSsh, it.background)
+            DesktopLinkRow(it.name, it.pin, statuses[it.pin] ?: "Connecting…", it.host, it.computerId, it.viaSsh, it.background, it.shareLibrary)
         }
     }
 
@@ -118,11 +130,11 @@ class DesktopChatSync internal constructor(
         return (sshKey == null || sshKey == saved.hostKey) && (!viaSsh || host in saved.hosts)
     }
 
-    private suspend fun <T> DesktopPeer.connect(action: (DataInputStream, DataOutputStream, Boolean) -> T): T {
+    private suspend fun <T> DesktopPeer.connect(action: (DataInputStream, DataOutputStream, Boolean, Boolean) -> T): T {
         check(validComputer())
-        if (!viaSsh) return ChatLink.connect(host, pin, action = action)
+        if (!viaSsh) return ChatLink.connectLibrary(host, pin, action = action)
         return checkNotNull(remote).withDesktopSync(checkNotNull(computerId), host, checkNotNull(sshKey)) { port ->
-            ChatLink.connect("127.0.0.1", pin, port, action = action)
+            ChatLink.connectLibrary("127.0.0.1", pin, port, action = action)
         }
     }
 
@@ -138,7 +150,7 @@ class DesktopChatSync internal constructor(
                 require(old == null || old.pin == invite.pin || old.pin == replacePin)
                 val next = DesktopPeer("", invite.host, invite.pin, ChatLink.token()).attach(target, viaSsh)
                 // Keep the working pairing until the replacement has authenticated.
-                val name = next.connect { input, output, _ ->
+                val name = next.connect { input, output, _, _ ->
                     output.writeUTF("pair")
                     output.writeUTF(invite.ticket)
                     output.writeUTF(next.key)
@@ -159,6 +171,14 @@ class DesktopChatSync internal constructor(
             require(computer == null || saved.none { it.pin != pin && it.computerId == computer.id })
             val next = peer.attach(computer, viaSsh)
             save(saved.map { if (it == peer) next else it })
+        }
+    }
+
+    suspend fun setShareLibrary(pin: String, enabled: Boolean) = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val saved = peers()
+            val peer = saved.single { it.pin == pin }
+            save(saved.map { if (it == peer) it.copy(shareLibrary = enabled) else it })
         }
     }
 
@@ -237,18 +257,31 @@ class DesktopChatSync internal constructor(
 
     private suspend fun sync(initial: DesktopPeer, revision: Long, background: Boolean) {
         var peer = initial
+        var lastLibrary: PhoneLibrary? = null
+        var lastScan = 0L
         val context = currentCoroutineContext()
         while (context.isActive && generation.value == revision && inFront != background) {
             var catchingUp = false
             try {
                 val outgoing = store.page(peer.sent)
-                val (incoming, edits) = peer.connect { input, output, edits ->
+                // Send a snapshot on first contact and on change, even with no new messages.
+                // Avoid rebuilding the whole list for every eight messages during catch-up.
+                val now = System.nanoTime()
+                val cached = lastLibrary
+                val layout = if (cached != null && now - lastScan < 2_000_000_000L) cached
+                else if (peer.shareLibrary) phoneLibrary(
+                    (store as? SessionStore)?.sessions?.value.orEmpty().map { it.id },
+                    remote?.store?.state?.value?.bindings.orEmpty(), readPins(), peer.pin,
+                ) else PhoneLibrary()
+                if (layout !== cached) lastScan = now
+                val (incoming, edits) = peer.connect { input, output, edits, supportsLibrary ->
                     context.ensureActive()
                     check(generation.value == revision && peer.validComputer())
                     output.writeUTF("sync")
                     output.writeUTF(peer.key)
                     output.writeLong(peer.received)
-                    ChatLink.send(output, outgoing, edits)
+                    val update = layout.takeUnless { it == lastLibrary }
+                    ChatLink.send(output, outgoing.copy(library = update), edits, supportsLibrary)
                     ChatLink.receive(input) to edits
                 }
                 context.ensureActive()
@@ -256,6 +289,7 @@ class DesktopChatSync internal constructor(
                     val current = peers()
                     if (generation.value != revision || peer !in current || !peer.validComputer()) return
                     store.merge(incoming)
+                    lastLibrary = layout
                     // A legacy transfer could acknowledge a correction without applying it.
                     val replay = edits && !peer.edits && (peer.sent != 0L || peer.received != 0L)
                     catchingUp = replay || outgoing.cursor != peer.sent || incoming.cursor != peer.received
@@ -281,4 +315,31 @@ class DesktopChatSync internal constructor(
             delay(if (catchingUp) 40 else 3000)
         }
     }
+}
+
+internal fun phoneLibrary(
+    ids: List<String>, bindings: Map<String, RemoteBinding>, pins: Set<String>, salt: String,
+): PhoneLibrary {
+    val pinned = pins.mapNotNull { it.substringAfter(":chat-", "").ifEmpty { null } }.toSet()
+    val groups = mutableMapOf<Pair<String, String>, Pair<String, String>>()
+    return PhoneLibrary(buildMap {
+        for (id in ids) {
+            if (runCatching { UUID.fromString(id).toString() }.getOrNull() != id) continue
+            val binding = bindings[id]
+            val pin = id in pinned
+            if (binding == null && !pin) continue
+            val project = binding?.let {
+                val path = PcChats.pathKey(it.cwd)
+                groups.getOrPut(it.computerId to path) {
+                    val name = it.cwd.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\')
+                        .filterNot(Char::isISOControl).trim().take(120)
+                    val group = UUID.nameUUIDFromBytes((salt + ":" + it.computerId + ":" + path).toByteArray()).toString()
+                    group to name
+                }
+            }
+            if (project != null && project.second.isNotEmpty()) put(id, LibraryHint(pin, project.first, project.second))
+            else if (pin) put(id, LibraryHint(pinned = true))
+            if (size >= 50_000) break
+        }
+    })
 }

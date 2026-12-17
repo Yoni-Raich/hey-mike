@@ -40,6 +40,24 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatListProjectorTest {
+    @Test fun phoneHintsNeverWriteLocalPinsOrFolderBindings() {
+        val chat = ChatSummary("a", "Example", "pc", dev.androidagent.node.Engine.CODEX, 1L, 1L)
+        val local = chat.copy(id = "b", pinned = true, pinOrder = 8L)
+        val base = listOf(chat, local)
+        val hints = dev.androidagent.core.PhoneLibrary(mapOf(
+            "a" to dev.androidagent.core.LibraryHint(true, "one", "Work"),
+            "b" to dev.androidagent.core.LibraryHint(false, "two", "Other"),
+        ))
+        val projected = withLibrary(base, hints)
+        assertTrue(projected.first().phonePinned)
+        assertFalse(projected.first().pinned)
+        assertEquals("Work", projected.first().phoneProjectName)
+        assertEquals(null, projected.first().folder)
+        assertTrue(projected.last().pinned)
+        assertEquals(8L, projected.last().pinOrder)
+        assertSame(base, withLibrary(base, dev.androidagent.core.PhoneLibrary()))
+    }
+
     private fun chats(vararg facts: ChatFacts): Map<String, ChatFacts> = facts.associateBy { it.session.id }
 
     /** A projector over [source], and every list it emitted, collected from the start. */

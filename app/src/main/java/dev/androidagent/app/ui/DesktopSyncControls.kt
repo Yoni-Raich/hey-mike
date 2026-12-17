@@ -100,6 +100,15 @@ internal fun DesktopSyncControls(
         Text("Chat sync · $route · ${peer.status}", style = MaterialTheme.typography.bodyMedium)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                Text("Projects and pinned chats", style = MaterialTheme.typography.bodyMedium)
+                Text("Show project names and pinned chats from this phone on this desktop. Folder paths stay private.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(checked = peer.shareLibrary, enabled = !busy,
+                onCheckedChange = { enabled -> change { sync.setShareLibrary(peer.pin, enabled) } })
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
                 Text("Background sync", style = MaterialTheme.typography.bodyMedium)
                 Text("Check for new chats while Mike is closed or the screen is locked. Android may delay updates.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

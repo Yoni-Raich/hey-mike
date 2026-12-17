@@ -1,5 +1,18 @@
 # Progress
 
+## 17 December 2026 · Phone library on Windows
+
+- Added an optional view of phone project groups and pins in the desktop
+  list. Enable **Projects and pinned chats** in Computers on Android.
+  Local folders and pins take priority. Desktop changes stay local.
+- Windows JDK 17 passed `:checkModuleMap`, `:app:lintDevDebug` and 75 tests
+  across DesktopChatSyncTest, ChatListProjectorTest, DesktopShapeTest,
+  desktop.list.*, UiPrefsTest, ChatSyncIntegrationTest and
+  LiveNodeLinkIntegrationTest. The TLS test covers an empty message page,
+  restart, clearing and legacy field omission. Compose checked the chip and pin.
+- Not installed. Check a paired phone and PC with existing history, pin
+  and unpin without sending text, disable sharing and check local pins.
+
 ## 17 December 2026 · Temporary phone account on Windows
 
 - A signed-out desktop can request one live Codex session. The phone

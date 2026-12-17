@@ -107,17 +107,17 @@ internal fun MoreNeedYou(count: Int, modifier: Modifier = Modifier) {
  */
 internal fun projectsMenuItems(chats: List<ChatSummary>, filter: ListFilter, strings: MikeStrings, choose: (ListFilter) -> Unit): List<MenuEntry> {
     val top = chats.filter { it.parentChatId == null }.sortedByDescending { it.lastActivityAt }
-    val folders = top.filter { it.folder != null }.groupBy { it.folder!!.path }
+    val folders = top.filter { it.listProjectKey != null }.groupBy { it.listProjectKey!! }
     val items = folders.map { (path, list) ->
         val project = ListFilter.Project(path)
         MenuItem(
-            list.first().folder!!.name,
+            list.first().listProjectName!!,
             onClick = { choose(project) },
             checked = filter == project,
             note = list.size.toString(),
         )
     }
-    val general = top.count { it.folder == null }
+    val general = top.count { it.listProjectKey == null }
     val generalItem = MenuItem(
         strings.list.generalChats,
         onClick = { choose(ListFilter.Project(null)) },

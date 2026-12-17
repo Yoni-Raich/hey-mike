@@ -145,6 +145,10 @@ data class ChatSummary(
     val needsYou: Boolean = false,
     /** In the "Working" section of the list. The node decides it with [ChatStatus.inProgress]. */
     val inProgress: Boolean = false,
+    /** Phone library display only. Never resolve these as a local path or grant. */
+    val phoneProjectId: String? = null,
+    val phoneProjectName: String? = null,
+    val phonePinned: Boolean = false,
 )
 
 /** A turn waiting in the queue, with what was captured when it was submitted. */
