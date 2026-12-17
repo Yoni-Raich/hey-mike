@@ -217,6 +217,7 @@ internal class EngineIntents(private val core: NodeCore) {
 
     private fun startSignIn(intent: StartSignIn): IntentResult {
         val kind = kindOf(intent.engine) ?: return unsupported(intent)
+        if ((engineOf(kind) as? CodexPair)?.usingPhone == true) return busy(intent, kind)
         if (states.busy(kind)) return busy(intent, kind)
         states.setBusy(kind, true)
         states.update(kind) { it.copy(signIn = SignIn.InProgress()) }
@@ -300,11 +301,12 @@ internal class EngineIntents(private val core: NodeCore) {
         val engine = engineOf(kind)
         core.scope.launch {
             try {
+                val temporary = engine is CodexPair && engine.usingPhone
                 engine.logout()
                 if (kind == EngineKind.CODEX) {
                     states.forgetUsage(kind)
                     // Signing out ends this sign-in for good, so it leaves the saved list.
-                    vault?.let { runCatching { it.state().activeId?.let(it::remove) } }
+                    if (!temporary) vault?.let { runCatching { it.state().activeId?.let(it::remove) } }
                     showAccounts()
                     if (engine is CodexPair) engine.accountChanged()
                 } else {
@@ -328,6 +330,7 @@ internal class EngineIntents(private val core: NodeCore) {
     private suspend fun addAccount(intent: AddCodexAccount): IntentResult {
         val vault = vault ?: return noAccounts(intent)
         if (states.busy(EngineKind.CODEX)) return busy(intent, EngineKind.CODEX)
+        if ((engineOf(EngineKind.CODEX) as? CodexPair)?.usingPhone == true) return busy(intent, EngineKind.CODEX)
         val status = try {
             engineOf(EngineKind.CODEX).account(EngineKind.CODEX)
         } catch (e: CancellationException) {

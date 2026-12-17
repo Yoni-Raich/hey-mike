@@ -77,6 +77,7 @@ class DesktopDeviceLink(
 
     /** Hosts remote chats on [node] and starts answering live links. Call once, after the node is built. */
     fun attach(node: LocalMikeNode): NodeLinkServer {
+        local = node
         check(server == null) { "attached twice" }
         val nodeHost = DesktopNodeHost(::identity, node, grants, RequestLedger(ledgerFile))
         val linkServer = NodeLinkServer(
@@ -105,6 +106,77 @@ class DesktopDeviceLink(
     /** The enrollment handler for the chat-sync listener; [syncKeyMatches] checks the phone's sync key there. */
     fun enrollment(syncKeyMatches: (String) -> Boolean): NodeEnrollmentServer =
         NodeEnrollmentServer(::identity, grants, syncKeyMatches, ask)
+
+    private val requesting = java.util.concurrent.atomic.AtomicBoolean()
+    internal var codex: dev.androidagent.node.local.CodexPair? = null
+    private var local: LocalMikeNode? = null
+
+    suspend fun usePhone(peerId: String): String {
+        val pair = codex ?: return "Codex is unavailable."
+        val node = local ?: return "Desktop is starting."
+        val session = server?.session(peerId) ?: return "Open Mike on your phone."
+        if (session.peerIdentity.kind != PeerDeviceKind.PHONE) return "Select a phone."
+        if ("codex-consent-1" !in session.peerIdentity.capabilities) return "Update Mike on the phone first."
+        if (!requesting.compareAndSet(false, true)) return "A request is already active."
+        val key = java.util.UUID.randomUUID().toString()
+        fun linked() = !session.isClosed && server?.session(peerId) === session &&
+            session.callerAuthorizedOnPeer && session.peerAuthorizedLocally &&
+            grants.liveChannelEnabled() && grants.peer(peerId)?.let { it.liveEnabled && it.confirmed } == true
+        suspend fun request(checkOnly: Boolean): dev.androidagent.core.NodeWireMessage.CodexReply {
+            check(linked())
+            val reply = session.request(
+                dev.androidagent.core.NodeWireMessage.CodexRequest(peerId, key, checkOnly),
+                timeoutMs = if (checkOnly) 5000L else 65000L,
+            ) as dev.androidagent.core.NodeWireMessage.CodexReply
+            check(linked() && reply.allowed)
+            return reply
+        }
+        suspend fun refresh() {
+            node.perform(dev.androidagent.node.RefreshAccount(java.util.UUID.randomUUID().toString(), dev.androidagent.node.Engine.CODEX))
+        }
+        try {
+            val reply = request(false)
+            check(reply.access.isNotBlank() && reply.account.isNotBlank())
+            val tokens = dev.androidagent.enginecodex.ExternalChatgptTokens(reply.access, reply.account, reply.plan)
+            pair.usePhone(key) {
+                request(true)
+                tokens
+            }
+            scope.launch {
+                try {
+                    while (pair.usingPhone && linked()) {
+                        delay(3000)
+                        if (pair.usingPhone) request(true)
+                    }
+                } catch (_: Exception) {
+                    // Lost link, account change or expired consent.
+                } finally {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                        try {
+                            pair.releasePhone(key)
+                            runCatching {
+                                session.send(dev.androidagent.core.NodeWireMessage.CodexRequest(peerId, key, checkOnly = true, end = true))
+                            }
+                            refresh()
+                        } finally {
+                            requesting.set(false)
+                        }
+                    }
+                }
+            }
+            refresh()
+            node.perform(dev.androidagent.node.RefreshModels(java.util.UUID.randomUUID().toString()))
+            return ""
+        } catch (_: Exception) {
+            if (!pair.usingPhone) {
+                requesting.set(false)
+                runCatching {
+                    session.send(dev.androidagent.core.NodeWireMessage.CodexRequest(peerId, key, checkOnly = true, end = true))
+                }
+            }
+            return "Phone access was declined or unavailable. Check the connection and try again."
+        }
+    }
 
     fun setLive(peerId: String, enabled: Boolean) {
         if (grants.peer(peerId) != null) grants.setPeerLiveEnabled(peerId, enabled)

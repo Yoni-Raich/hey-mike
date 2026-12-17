@@ -321,6 +321,7 @@ internal class ProductDeps(
                 throw failure
             }
             started.set(desktop)
+            devices.codex = desktop.desktop.platform.engines[dev.androidagent.core.EngineKind.CODEX]?.engine as? dev.androidagent.node.local.CodexPair
             val link = try {
                 ChatSyncServer(
                     folders.desktop,
@@ -446,6 +447,7 @@ class ProductSession internal constructor(
             env.manageChatSync = running.manageChatSync
             env.pairedPhone = running.pairedPhone
             running.deviceLink?.let { devices ->
+                env.usePhoneCodex = devices::usePhone
                 env.toggleLiveLink = devices::setLive
                 env.unpairPeer = devices::unpair
                 env.stopRemoteWork = devices::stopRemoteWork

@@ -45,6 +45,11 @@ internal fun DesktopSyncControls(
     var selection by remember { mutableStateOf<SyncSelection?>(null) }
     var stopping by remember { mutableStateOf<DesktopLinkRow?>(null) }
     val link = app.graph.nodeLink
+    val sharingCodex by app.graph.phoneAccess.sharing.collectAsState()
+    sharingCodex?.let { name ->
+        Text("Sharing Codex with $name")
+        TextButton(onClick = { app.graph.phoneAccess.stop() }) { Text("Stop sharing Codex") }
+    }
     val linkRecords by link.records.collectAsState()
     val linkStates by link.states.collectAsState()
     var sharing by remember { mutableStateOf<SharePrompt?>(null) }

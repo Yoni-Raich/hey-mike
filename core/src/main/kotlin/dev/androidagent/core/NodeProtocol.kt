@@ -78,6 +78,14 @@ data class NodeActiveWorkWire(
 /** Narrow versioned message set for `mike-node/1`. */
 @Serializable
 sealed interface NodeWireMessage {
+    @Serializable @SerialName("codexRequest")
+    data class CodexRequest(val target: String, val lease: String, val checkOnly: Boolean, val end: Boolean = false) : NodeWireMessage
+
+    @Serializable @SerialName("codexReply")
+    data class CodexReply(val allowed: Boolean, val access: String = "", val account: String = "", val plan: String? = null) : NodeWireMessage {
+        override fun toString() = "CodexReply(redacted)"
+    }
+
     // ---- Handshake & link control ----
 
     @Serializable

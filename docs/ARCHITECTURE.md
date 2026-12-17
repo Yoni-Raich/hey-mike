@@ -100,6 +100,15 @@ and Settings. The phone QR contains the fixed public page URL only. The
 user enters the code and chooses an account in the browser. This gives
 Windows its own session. It does not grant access to a paired phone's vault.
 
+An alternative for a signed-out desktop is **Use phone account**. A phone
+advertising `codex-consent-1` can approve one request on the authenticated
+live link. The phone checks its saved peer, foreground, lock and account
+state before sending an access token to the desktop chat engine. The
+grant is bound to that link and request ID. Checks before chat use and
+every three seconds return status only. A denied check or lost link ends
+the chat process. The desktop account engine and vault stay separate.
+There is no automatic renewal or fallback to another account.
+
 Windows uses English labels, menus, dialogs and tray text regardless of the
 system language. Keep the shell left to right. The language of the interface
 does not control the direction of chat text, titles or file names. Keep

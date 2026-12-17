@@ -122,6 +122,24 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.BLACK))
         setContent {
             val state by model.ui.collectAsStateWithLifecycle()
+            val access by model.graph.phoneAccess.prompt.collectAsStateWithLifecycle()
+            access?.let { request ->
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { request.answer.complete(false) },
+                    title = { androidx.compose.material3.Text("Allow Codex on this computer?") },
+                    text = { androidx.compose.material3.Text(
+                        "${request.name} wants to use ${request.account} for up to 15 minutes. " +
+                        "Only allow a trusted computer. It will receive an access token and can use your quota. " +
+                        "Leaving Mike stops sharing. A copied token may still work until it expires."
+                    ) },
+                    confirmButton = { androidx.compose.material3.TextButton(
+                        onClick = { request.answer.complete(true) }
+                    ) { androidx.compose.material3.Text("Allow once") } },
+                    dismissButton = { androidx.compose.material3.TextButton(
+                        onClick = { request.answer.complete(false) }
+                    ) { androidx.compose.material3.Text("Deny") } },
+                )
+            }
             // The visible activity uses a window flag only. The background
             // foreground service owns the screen wake lock while active, so
             // the user's display timeout and system settings are never written.
@@ -241,6 +259,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         model.graph.overlay.setAppForeground(false)
         model.graph.appInFront.value = false
+        model.graph.phoneAccess.stop()
         model.graph.desktopChatSync.foreground(false)
         model.graph.nodeLink.foreground(false)
         super.onStop()

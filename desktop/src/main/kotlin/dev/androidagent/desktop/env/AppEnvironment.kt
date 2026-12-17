@@ -51,6 +51,7 @@ class AppEnvironment(
     @Volatile var pairedPhone: kotlinx.coroutines.flow.StateFlow<Boolean>? = null
     @Volatile var toggleLiveLink: ((peerId: String, enabled: Boolean) -> Unit)? = null
     @Volatile var reconnectPeer: ((peerId: String) -> Unit)? = null
+    @Volatile var usePhoneCodex: (suspend (String) -> String)? = null
     @Volatile var changeAccess: ((peerId: String) -> Unit)? = null
     @Volatile var unpairPeer: ((peerId: String) -> Unit)? = null
     @Volatile var stopRemoteWork: ((peerId: String) -> Unit)? = null

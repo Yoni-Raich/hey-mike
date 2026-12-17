@@ -51,6 +51,23 @@ import org.junit.Test
 
 class EnginesPageTest {
     @Test
+    fun `phone sign in requires a user click and targets only the paired phone`() = appTest(busy) {
+        val requests = mutableListOf<String>()
+        env.usePhoneCodex = { requests.add(it); "Denied" }
+        node.setState { state -> state.copy(
+            nodes = listOf(PairedNode("mobile", "Mobile", NodeKind.PHONE, reachable = true, liveEnabled = true)),
+            engines = state.engines.map {
+                if (it.kind == Engine.CODEX) it.copy(signIn = SignIn.SignedOut) else it
+            },
+        ) }
+        openSettings(SettingsTab.ENGINES)
+        assertTrue(requests.isEmpty())
+        click("codex:usePhone")
+        advance(0)
+        assertEquals(listOf("mobile"), requests)
+    }
+
+    @Test
     fun `Codex settings show the official page and copy only the requested code`() = appTest(busy) {
         val url = "https://auth.openai.com/codex/device"
         fun pending(page: String?) {

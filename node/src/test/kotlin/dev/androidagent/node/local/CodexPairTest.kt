@@ -70,6 +70,34 @@ class CodexPairTest {
         )
     }
 
+    @Test
+    fun `phone access is checked every time and never signs out the local vault`() = runTest {
+        val p = Pair(this)
+        p.account.fake.signedIn = false
+        var approved = true
+        val tokens = ExternalChatgptTokens("sample", "test")
+        p.pair.usePhone("one") { check(approved); tokens }
+        p.pair.connect()
+        assertTrue(p.pair.account().signedIn)
+        assertEquals(listOf(tokens), p.supplied)
+        assertTrue(p.signIns.isEmpty())
+        p.pair.releasePhone("old")
+        assertTrue(p.pair.usingPhone)
+        approved = false
+        assertTrue(runCatching { p.pair.connect() }.isFailure)
+        p.pair.logout()
+        assertEquals(0, p.account.logouts)
+        assertTrue(!p.pair.account().signedIn)
+    }
+
+    @Test
+    fun `phone access cannot replace a local sign in`() = runTest {
+        val p = Pair(this)
+        p.account.fake.signedIn = true
+        assertTrue(runCatching { p.pair.usePhone("one") { error("unused") } }.isFailure)
+        assertTrue(!p.pair.usingPhone)
+    }
+
     private fun folder(): File = File(temp.root, "תיקייה של צ'אט").also { it.mkdirs() }
 
     @Test

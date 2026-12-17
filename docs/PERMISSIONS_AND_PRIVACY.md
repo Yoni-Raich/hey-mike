@@ -80,6 +80,19 @@ The app's local CONNECT proxy resolves and tunnels allowlisted OpenAI HTTPS
 destinations. It does not terminate TLS or record request bodies. Diagnostics
 keep only short redacted error tails. No API key is shipped in the APK.
 
+### Temporary Codex access
+
+With live control on, choose **Use phone account** in desktop Settings
+and approve **Allow once** on the unlocked phone within one minute.
+Only approve a computer you trust. It receives the current access token,
+account ID and plan over the encrypted link and can use your quota.
+Mike keeps this access in memory and sends no refresh token.
+
+Keep Mike open on the phone. Use **Stop sharing Codex** there or sign out
+on the desktop to end access. Mike checks for changes every few seconds
+and limits sharing to 15 minutes. This limit does not revoke the provider's
+token. A copy could still work until the provider expires it.
+
 ## What is stored locally
 
 Sessions, messages, generated images, screenshots, configuration, runtime files,

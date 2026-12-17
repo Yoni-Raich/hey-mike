@@ -1,5 +1,17 @@
 # Progress
 
+## 17 December 2026 · Temporary phone account on Windows
+
+- A signed-out desktop can request one live Codex session. The phone
+  asks before sharing and stops on background, disconnect or manual stop.
+- Windows JDK 17 passed `:checkModuleMap :engine-codex:test :node:test
+  :app:lintDevDebug` and scoped Gradle tests for PhoneCodexAccessTest,
+  PhoneNodeLinkTest, EnginesPageTest, DesktopDeviceLinkTest, ProductStartTest
+  and NodeLinkTransportTest. The loopback test uses fake tokens and checks
+  denial, cancellation, account changes, redaction and status-only replies.
+- Still needs a paired Android and Windows run with a real account, including
+  a chat, loss of connectivity, expiry and a restart. No install or release.
+
 ## 17 December 2026 · Desktop Codex sign-in
 
 - Added copy and browser actions in Settings and a URL-only phone QR

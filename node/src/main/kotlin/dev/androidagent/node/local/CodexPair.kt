@@ -94,6 +94,26 @@ class CodexPair(
     private val lock = Mutex()
     private val accountLock = Mutex()
 
+    private class Borrowed(val id: String, val current: suspend () -> ExternalChatgptTokens)
+    @Volatile private var borrowed: Borrowed? = null
+    val usingPhone get() = borrowed != null
+
+    suspend fun usePhone(id: String, current: suspend () -> ExternalChatgptTokens) = lock.withLock {
+        accountLock.withLock {
+            account.connect()
+            check(!account.account().signedIn && borrowed == null)
+            chat.close()
+            borrowed = Borrowed(id, current)
+        }
+    }
+
+    suspend fun releasePhone(id: String) = lock.withLock {
+        if (borrowed?.id == id) {
+            borrowed = null
+            chat.close()
+        }
+    }
+
     override val events: Flow<EngineEvent> = merge(
         account.events.filter { it is EngineEvent.AccountChanged || (it is EngineEvent.UsageChanged && it.threadId.isNullOrBlank()) },
         chat.events.filter { it !is EngineEvent.AccountChanged },
@@ -112,6 +132,7 @@ class CodexPair(
      */
     suspend fun swapAccount(swap: () -> Unit) {
         lock.withLock {
+            check(!usingPhone)
             try {
                 chat.close()
             } finally {
@@ -138,6 +159,12 @@ class CodexPair(
     private suspend fun ready(): Boolean = lock.withLock { readyLocked() }
 
     private suspend fun readyLocked(): Boolean {
+        borrowed?.let { lease ->
+            val tokens = lease.current()
+            supply(tokens) { error("Reconnect the phone to renew Codex access.") }
+            chat.connect()
+            return true
+        }
         val tokens = accountLock.withLock {
             account.connect()
             if (!account.account().signedIn) return false
@@ -156,10 +183,16 @@ class CodexPair(
         return chat
     }
 
-    override suspend fun account(): AccountStatus = accountLock.withLock { account.account() }
-    override suspend fun refreshUsage() = accountLock.withLock { account.refreshUsage() }
-    override suspend fun login(): AccountStatus = accountLock.withLock { account.login() }
-    override suspend fun logout() = accountLock.withLock { account.logout() }
+    override suspend fun account(): AccountStatus = accountLock.withLock { if (usingPhone) AccountStatus(true, "Phone (temporary)") else account.account() }
+    override suspend fun refreshUsage() = accountLock.withLock { if (!usingPhone) account.refreshUsage() }
+    override suspend fun login(): AccountStatus = accountLock.withLock {
+        check(!usingPhone)
+        account.login()
+    }
+    override suspend fun logout() {
+        val lease = borrowed
+        if (lease != null) releasePhone(lease.id) else accountLock.withLock { account.logout() }
+    }
     override suspend fun completeLogin(code: String): AccountStatus = accountLock.withLock { account.completeLogin(code) }
 
     override fun setLongContext(enabled: Boolean) = chat.setLongContext(enabled)
@@ -218,6 +251,7 @@ class CodexPair(
      * the stuck call fails as its engine ends.
      */
     override suspend fun close() {
+        borrowed = null
         val locked = withTimeoutOrNull(closeLockWaitMillis) { lock.lock() } != null
         try {
             try {

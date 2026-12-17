@@ -744,7 +744,12 @@ class CodexEngine(
     override suspend fun close() {
         // Wake a blocked relay writer before waiting for an in-flight connect.
         withContext(Dispatchers.IO) { process?.destroy() }
-        connectLock.withLock { closeConnectionLocked() }
+        connectLock.withLock {
+            closeConnectionLocked()
+            externalAuth = null
+            lastExternalAuth = null
+            externalRefresh = null
+        }
     }
 
     private suspend fun closeConnectionLocked(cancelReader: Boolean = true, failure: String? = null) {

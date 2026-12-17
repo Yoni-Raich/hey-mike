@@ -599,6 +599,28 @@ class AgentGraph(private val app: Application) {
         // One phone may pair with several computers; each computer limits itself to one phone.
         DeviceIdentity.of(app),
     )
+    internal val phoneAccess = PhoneCodexAccess(
+        name = { checkNotNull(nodeGrants.peer(it.peerIdentity.deviceId)).displayName },
+        allowed = { live ->
+            val id = live.peerIdentity.deviceId
+            appInFront.value && app.getSystemService(android.app.KeyguardManager::class.java)?.isDeviceLocked == false &&
+                live.peerAuthorizedLocally && !live.isClosed &&
+                live.peerIdentity.kind == dev.androidagent.core.PeerDeviceKind.DESKTOP &&
+                nodeGrants.liveChannelEnabled() && nodeGrants.peer(id)?.let {
+                    it.confirmed && it.liveEnabled
+                } == true && currentLink(id) === live
+        },
+        read = {
+            accountFiles.withLock {
+                val active = checkNotNull(accounts.state().active)
+                val tokens = dev.androidagent.remote.PhoneAccountTokens(
+                    phoneEngine, java.io.File(runtime.codexHomeDirectory, "auth.json")
+                ).current()
+                active to tokens
+            }
+        },
+    )
+    private fun currentLink(id: String): dev.androidagent.remote.NodeMuxSession? = nodeLink.session(id)
     internal val nodeLink = PhoneNodeLink(
         grants = nodeGrants,
         identity = ::nodeIdentity,
@@ -615,6 +637,8 @@ class AgentGraph(private val app: Application) {
             )
         },
         forgetSync = desktopChatSync::forget,
+        onMessage = phoneAccess::handle,
+        onSessionClosed = phoneAccess::disconnected,
     )
 
     /** How this phone names itself to its paired computer. */
@@ -624,6 +648,7 @@ class AgentGraph(private val app: Application) {
             android.provider.Settings.Global.getString(app.contentResolver, android.provider.Settings.Global.DEVICE_NAME)
         }.getOrNull()?.takeIf { it.isNotBlank() }?.take(60) ?: "Mobile",
         kind = dev.androidagent.core.PeerDeviceKind.PHONE,
+        capabilities = setOf("codex-consent-1"),
         appVersion = BuildConfig.VERSION_NAME,
     )
     /** The chat the app shows, so a question for it is not also sent as a notification. */
