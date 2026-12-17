@@ -1,5 +1,16 @@
 # Progress
 
+## 17 December 2026 · Shared data and conflict rules
+
+- Part 2 of the [full sync proposal](docs/design/FULL_SYNC.md) defines
+  portable fields, local data, merge rules and examples for both stores.
+- A temporary Python model checked 24 scenarios in 5,698 delivery orders
+  with duplicates and reverse replay. Two more checks covered a missing
+  dependency and conflicting contents for one change ID. The model used
+  synthetic data and a subset of the rules, including stale draft clears,
+  pins, concurrent edits, deletion visibility and manual unread.
+- Design only. No Kotlin, network, storage, migration or device tests.
+
 ## 17 December 2026 · Full sync identity proposal
 
 - [Design only](docs/design/FULL_SYNC.md). Covers private libraries, a
