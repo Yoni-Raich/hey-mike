@@ -16,7 +16,7 @@ def summary(values):
 
 
 def frame_stats(text):
-    durations, misses, skipped_flags = [], 0, {}
+    durations, deadlines, misses, skipped_flags = [], 0, 0, {}
     # Each Android window has its own profile block and header. Do not assume column order.
     for block in text.split('---PROFILEDATA---')[1::2]:
         rows = csv.DictReader(io.StringIO(block.strip()))
@@ -31,17 +31,21 @@ def frame_stats(text):
                 elapsed = (end-start)/1e6
                 durations.append(elapsed)
                 deadline = int(row.get('FrameDeadline') or 0)
-                if deadline > start and end > deadline: misses += 1
+                if start < deadline < 2**63-1:
+                    deadlines += 1
+                    if end > deadline: misses += 1
             except (ValueError, KeyError, TypeError): continue
-    return {**summary(durations), 'deadlineMisses': misses if durations else None,
+    return {**summary(durations), 'deadlineSamples': deadlines, 'deadlineMisses': misses if deadlines else None,
             'availability': 'available' if durations else 'unavailable', 'skippedFlags': skipped_flags,
             'limits': 'Frame pipeline duration. It is not tap-to-visible-content or model latency. Android retains a bounded recent frame buffer.'}
 
 
 def gfx_summary(text):
     """Keep Android's reported counters separate from parsed frame samples."""
-    rendered = re.search(r'Total frames rendered:\s*(\d+)', text)
-    janky = re.search(r'Janky frames:\s*(\d+)', text)
+    # A window can report old totals from before the process counter reset.
+    process = re.split(r'(?m)^\s*Window:', text, maxsplit=1)[0]
+    rendered = re.search(r'Total frames rendered:\s*(\d+)', process)
+    janky = re.search(r'Janky frames:\s*(\d+)', process)
     return {'renderedFrames': int(rendered[1]) if rendered else None,
             'jankyFrames': int(janky[1]) if janky else None,
             'limits': 'Counters reported by Android for this reset interval. They are not tap latency or a percentile of parsed rows.'}

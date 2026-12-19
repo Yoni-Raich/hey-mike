@@ -1,6 +1,7 @@
 """Warmed drawer input-to-next-draw evidence. Use only an idle debug QA phone."""
 import argparse
 import json
+import re
 from pathlib import Path
 import time
 from runner import Runner
@@ -69,11 +70,12 @@ def main():
     log = ''.join(opening_logs)
     (root/'input-draw.txt').write_text(log, encoding='utf-8')
     (root/'close-draw.txt').write_text(''.join(closing_logs), encoding='utf-8')
+    pooled = frame_stats('\n'.join(raw_runs))
     result = {'inputToDraw': input_draw(log), 'frameRuns': pipeline,
               'closeInputToDraw': input_draw(''.join(closing_logs)),
-              'pooledFrames': frame_stats('\n'.join(raw_runs)),
+              'pooledFrames': pooled,
               'frameSamples': sum(run['samples'] for run in pipeline),
-              'deadlineMisses': sum(run['deadlineMisses'] or 0 for run in pipeline) if any(run['samples'] for run in pipeline) else None,
+              'deadlineMisses': pooled['deadlineMisses'],
               'systemCounters': system_counters,
               'frameMedianAcrossRuns': summary([run['medianMs'] for run in pipeline if run['samples']]),
               'limits': 'Each frame buffer is reset and retained separately. Closing frames are excluded. Frame-run medians are not a pooled frame percentile.'}
