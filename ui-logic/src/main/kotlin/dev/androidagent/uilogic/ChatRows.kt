@@ -245,6 +245,28 @@ data class ChatRunView(
 fun chatListRows(messages: List<ChatMessage>, view: ChatRunView): List<ChatRow> =
     chatRows(messages.filterNot(::isEmptyStreamingReply), view.ownRun)
 
+/**
+ * Keep one chat's finished turns while its last reply streams. A user prompt
+ * breaks both activity groups and copy ranges. Only the last turn can be live.
+ * Check the whole prefix so edits, deletes and sync replays invalidate it.
+ */
+class ChatRowCache {
+    private var history = emptyList<ChatMessage>()
+    private var rows = emptyList<ChatRow>()
+
+    fun project(messages: List<ChatMessage>, view: ChatRunView): List<ChatRow> {
+        val split = messages.indexOfLast { it.role.equals("user", true) }.coerceAtLeast(0)
+        val previous = messages.subList(0, split)
+        if (previous != history) {
+            // Avoid retaining the old streaming reply via a sublist.
+            history = previous.toList()
+            rows = chatRows(history.filterNot(::isEmptyStreamingReply), running = false)
+        }
+        if (split == 0) return chatListRows(messages, view)
+        return rows + chatListRows(messages.subList(split, messages.size), view)
+    }
+}
+
 private fun isEmptyStreamingReply(message: ChatMessage): Boolean =
     message.role.equals("assistant", true) && message.text.isBlank() && message.state.equals("streaming", true)
 

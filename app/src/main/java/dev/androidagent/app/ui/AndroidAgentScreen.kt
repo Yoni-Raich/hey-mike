@@ -177,7 +177,7 @@ import dev.androidagent.uilogic.ActionsRow
 import dev.androidagent.uilogic.MessageRow
 import dev.androidagent.uilogic.RemoteActivityRow
 import dev.androidagent.uilogic.SUGGEST_WORKFLOWS_PROMPT
-import dev.androidagent.uilogic.chatListRows
+import dev.androidagent.uilogic.ChatRowCache
 import dev.androidagent.uilogic.endsRtl
 import dev.androidagent.uilogic.expiredPanelNote
 import dev.androidagent.uilogic.expiredReceiptRtl
@@ -740,11 +740,9 @@ private fun AgentChatContent(
         }
     }
 
-    // Folding the rows walks every message; most state changes (the run's
-    // phase, usage, a panel's tap) leave the messages alone, so a long chat
-    // is not walked again for each of them.
     val view = chatRunView(state)
-    val rows = remember(state.messages, view.ownRun) { chatListRows(state.messages, view) }
+    val rowCache = remember(state.activeSessionId) { ChatRowCache() }
+    val rows = remember(rowCache, state.messages, view.ownRun) { rowCache.project(state.messages, view) }
 
     Box(modifier = modifier) {
     LazyColumn(
@@ -807,7 +805,7 @@ private fun AgentChatContent(
             val running = view.busy
             val computerLabel = state.activeSessionId?.let(state.remoteBindings::get)
                 ?.let { binding -> state.computers.firstOrNull { it.id == binding.computerId }?.label }
-            items(rows, key = { it.key }) { row ->
+            items(rows, key = { it.key }, contentType = { it.javaClass }) { row ->
                 when (row) {
                     is MessageRow -> {
                         val child = state.childAgents.firstOrNull { it.id == row.message.id }
@@ -864,7 +862,8 @@ private fun AgentChatContent(
         }
     }
     // In a corner, on the side the text ends, so it stays off the column being read: a Hebrew reply starts at the right.
-    val textEndsRtl = state.messages.lastOrNull()?.text?.let(::endsRtl) == true
+    val lastText = state.messages.lastOrNull()?.text
+    val textEndsRtl = remember(lastText) { lastText?.let(::endsRtl) == true }
     androidx.compose.animation.AnimatedVisibility(
         visible = !followLatest && farFromEnd,
         modifier = Modifier
