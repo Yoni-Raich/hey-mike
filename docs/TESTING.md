@@ -202,11 +202,16 @@ Keep the phone unlocked. Use the safe install steps below. Run this test
 on the measurement commit first and then on the candidate.
 
 ```powershell
+$since = (adb -s <serial> shell date +%s).Trim() + ".000"
 adb -s <serial> shell am instrument -w -e class dev.androidagent.app.ui.ChatFramesTest dev.androidagent.app.dev.test/androidx.test.runner.AndroidJUnitRunner
-adb -s <serial> logcat -d -s MikeChatFrames:I | Select-Object -Last 2
+adb -s <serial> logcat -d -T $since -s MikeChatFrames:I
 ```
 
-Match the two fresh log entries to the run. Repeat three times and compare
+Match each summary to the phase lines that follow it. Each line reports
+median/p95 in ms for frames that met or missed the deadline. A group
+with no frames has no line. Delay means time waiting for the UI thread.
+Animation includes frame callbacks, which can also run Compose work.
+Phase times can overlap, so do not add them. Repeat three times and compare
 the median of each case. The test opens a synthetic chat with 1,000 turns.
 It scrolls eight viewports in three seconds or follows 60 reply updates
 about 50 ms apart. A missing reply, no scroll or lost frame reports fails

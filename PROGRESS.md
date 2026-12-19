@@ -1,5 +1,22 @@
 # Progress
 
+## 19 December 2026 - Scroll phase profile
+
+- Built isolated QA 1307 from 35422ce6 plus phase reporting only, using
+  :app:assembleDevDebug and :app:assembleDevDebugAndroidTest with debugging
+  off. Verified both installed hashes. Redmi 12, battery 28 C, speed
+  compilation. Ran ChatFramesTest#scrollHistory alone via am instrument.
+  One warmup (35.33 window FPS), then three passes with zero lost reports.
+  Counted each process once because adjacent logcat windows overlapped.
+- Window FPS 59.29, 57.65, 58.96. Late frames 38/180, 38/175, 40/179.
+  Median p95 frame time 57.10 ms. This is a different run order from the
+  paired tests below. No production code changed. Do not infer a speedup.
+- Median of per-run phase medians in ms (on time vs late). Animation
+  callbacks 4.89 vs 21.96, delay 1.65 vs 11.52, draw 1.46 vs 4.65,
+  GPU 1.98 vs 1.86. Inspect UI thread work during scroll callbacks next.
+  FrameMetrics cannot isolate row composition or Markdown within them.
+- Removed both QA packages. Verified Dev 1241, kid mode, VPN and lock.
+
 ## 19 December 2026 · Android chat frames
 
 - Based on `origin/dev` at `40041145`. Compare the [frame cases](docs/TESTING.md#android-chat-frame-checks)

@@ -30,7 +30,8 @@ class ChatFramesTest {
     @Test fun scrollHistory() = measure(streaming = false)
     @Test fun followReply() = measure(streaming = true)
 
-    private data class Frame(val vsync: Long, val duration: Long, val deadline: Long, val dropped: Int)
+    private data class Frame(val vsync: Long, val duration: Long, val deadline: Long, val dropped: Int,
+        val phases: LongArray)
 
     private fun measure(streaming: Boolean) {
         val history = (0 until 1000).flatMap { i ->
@@ -46,9 +47,20 @@ class ChatFramesTest {
         var progressed = false
         val frames = mutableListOf<Frame>()
         val thread = HandlerThread("ChatFrames").apply { start() }
+        val phases = linkedMapOf(
+            "delay" to FrameMetrics.UNKNOWN_DELAY_DURATION,
+            "animation" to FrameMetrics.ANIMATION_DURATION,
+            "layout" to FrameMetrics.LAYOUT_MEASURE_DURATION,
+            "draw" to FrameMetrics.DRAW_DURATION,
+            "sync" to FrameMetrics.SYNC_DURATION,
+            "issue" to FrameMetrics.COMMAND_ISSUE_DURATION,
+            "gpu" to FrameMetrics.GPU_DURATION,
+        )
+        val ids = phases.values.toIntArray()
         val listener = Window.OnFrameMetricsAvailableListener { _, metrics, dropped ->
             val frame = Frame(metrics.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP),
-                metrics.getMetric(FrameMetrics.TOTAL_DURATION), metrics.getMetric(FrameMetrics.DEADLINE), dropped)
+                metrics.getMetric(FrameMetrics.TOTAL_DURATION), metrics.getMetric(FrameMetrics.DEADLINE), dropped,
+                LongArray(ids.size) { metrics.getMetric(ids[it]) })
             synchronized(frames) { frames.add(frame) }
         }
         try {
@@ -98,6 +110,18 @@ class ChatFramesTest {
         val lost = sample.sumOf { it.dropped }
         Log.i("MikeChatFrames", "streaming=$streaming frames=${sample.size} p95Ms=$p95 missed=$missed " +
             "lostReports=$lost windowFramesPerSecond=${sample.size * 1e9 / (end - start)}")
+        // Phase times can overlap. Compare each phase on late and on-time frames separately.
+        for ((late, group) in sample.groupBy { it.duration > it.deadline }) {
+            val times = phases.keys.mapIndexed { index, name ->
+                val values = group.map { it.phases[index] }.filter { it >= 0 }.sorted()
+                if (values.isEmpty()) "$name=unknown" else {
+                    val median = values[(values.size - 1) / 2] / 1e6
+                    val tail = values[ceil(values.size * .95).toInt() - 1] / 1e6
+                    "$name=$median/$tail"
+                }
+            }
+            Log.i("MikeChatFrames", "late=$late frames=${group.size} median/p95Ms ${times.joinToString(" ")}")
+        }
         assertTrue("Incomplete frame reports", lost == 0)
     }
 }
