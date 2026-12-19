@@ -194,6 +194,30 @@ CI runs `:app:lintDevDebug` and it is expected to pass. Do not claim that
 project-wide lint is green because scoped tests or `:voice:lintDebug` pass;
 run `:app:lintDevDebug` itself.
 
+## Android chat frame checks
+
+Use an idle QA phone on Android 12 or newer, with animations on. Use the
+same screen refresh setting, power mode and build type for both revisions.
+Keep the phone unlocked. Use the safe install steps below. Run this test
+on the measurement commit first and then on the candidate.
+
+```powershell
+adb -s <serial> shell am instrument -w -e class dev.androidagent.app.ui.ChatFramesTest dev.androidagent.app.dev.test/androidx.test.runner.AndroidJUnitRunner
+adb -s <serial> logcat -d -s MikeChatFrames:I | Select-Object -Last 2
+```
+
+Match the two fresh log entries to the run. Repeat three times and compare
+the median of each case. The test opens a synthetic chat with 1,000 turns.
+It scrolls eight viewports in three seconds or follows 60 reply updates
+about 50 ms apart. A missing reply, no scroll or lost frame reports fails
+the test. Compare p95 frame time and the share of frames over Android's
+deadline. Aim for under 1% late frames. Investigate a rise in either metric.
+
+Window frames per second count app rendering during the measured interval.
+They include any running animation. They do not measure physical display
+presentation, input latency or model speed. Check the actual app on the
+target phone before claiming 60 or 120 FPS.
+
 ## Protecting a configured phone
 
 Do not run `connectedDevDebugAndroidTest` against a phone whose app data matters.
