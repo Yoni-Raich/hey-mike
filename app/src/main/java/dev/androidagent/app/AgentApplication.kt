@@ -672,7 +672,8 @@ class AgentGraph(private val app: Application) {
     /** A switch made outside Settings finished, with the new live account's id; the screen reads it again. */
     val accountSwitched = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 4)
     /** The live voice conversation, shared by the chat screen and the assistant panel. */
-    val voiceConversation = VoiceConversation(scope, sessions, engine, voice, tools, { runCoordinator }, userMemory = userMemory::voiceMemoryText)
+    val voiceConversation = VoiceConversation(scope, sessions, engine, voice, tools, { runCoordinator }, userMemory = userMemory::voiceMemoryText,
+        experiment = { VoiceExperiment.model(app) to VoiceExperiment.camera(app) })
     init {
         scope.launch {
             A11yServiceHandle.service.collect { overlay.refreshWindowHost() }

@@ -1285,6 +1285,7 @@ private fun ColumnScope.MicrophoneSettings(state: AgentUiState, actions: AgentUi
             spinnerColor = MaterialTheme.colorScheme.onPrimary,
         )
     }
+    VoiceExperimentSettings()
 }
 
 @Composable

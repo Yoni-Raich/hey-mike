@@ -26,12 +26,16 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeout
 import org.webrtc.AudioTrack
 import org.webrtc.DataChannel
+import org.webrtc.DefaultVideoDecoderFactory
+import org.webrtc.DefaultVideoEncoderFactory
+import org.webrtc.EglBase
 import org.webrtc.IceCandidate
 import org.webrtc.MediaConstraints
 import org.webrtc.MediaStream
 import org.webrtc.PeerConnection
 import org.webrtc.PeerConnectionFactory
 import org.webrtc.RtpReceiver
+import org.webrtc.RtpTransceiver
 import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
 import org.webrtc.audio.AudioDeviceModule
@@ -54,6 +58,11 @@ interface RealtimeMediaSession {
     fun setPlaybackSuppressed(suppressed: Boolean)
     /** Microphone and playback loudness while audio runs; `null` stops reporting. */
     fun setLevelListener(listener: VoiceLevelListener?)
+    /**
+     * Experiment: what happened to the camera track, for the chat note.
+     * Null when this session was opened without a camera.
+     */
+    fun videoStatus(): String? = null
     fun close()
 }
 
@@ -64,7 +73,11 @@ interface RealtimeMediaSession {
  * playback. The controller still owns permission, foreground-service state,
  * audio focus, and the session stop boundary.
  */
-internal class WebRtcRealtimeAudioSession(context: Context) : RealtimeMediaSession {
+internal class WebRtcRealtimeAudioSession(
+    context: Context,
+    /** Experiment (exp/gpt-live-1-2): also offer the back camera as a send-only video track. */
+    private val camera: Boolean = false,
+) : RealtimeMediaSession {
     private val app = context.applicationContext
     private val closed = AtomicBoolean(false)
     private val iceGathered = CompletableDeferred<Unit>()
@@ -81,6 +94,8 @@ internal class WebRtcRealtimeAudioSession(context: Context) : RealtimeMediaSessi
     private val localAudioTrack: AudioTrack
     private val dataChannel: DataChannel
     private val peer: PeerConnection
+    private val video: CameraFeed?
+    @Volatile private var videoAnswer: RealtimeVideoAnswer? = null
 
     init {
         initializeWebRtc(app)
@@ -90,8 +105,15 @@ internal class WebRtcRealtimeAudioSession(context: Context) : RealtimeMediaSessi
             .setSamplesReadyCallback { samples -> reportLevel(VoiceLevelSource.INPUT, samples) }
             .setPlaybackSamplesReadyCallback { samples -> reportLevel(VoiceLevelSource.OUTPUT, samples) }
             .createAudioDeviceModule()
+        val egl = if (camera) EglBase.create() else null
         factory = PeerConnectionFactory.builder()
             .setAudioDeviceModule(audioDeviceModule)
+            .also { builder ->
+                if (egl != null) {
+                    builder.setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext, true, true))
+                    builder.setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext))
+                }
+            }
             .createPeerConnectionFactory()
         audioSource = factory.createAudioSource(MediaConstraints())
         localAudioTrack = factory.createAudioTrack("codex-local-audio", audioSource)
@@ -104,6 +126,14 @@ internal class WebRtcRealtimeAudioSession(context: Context) : RealtimeMediaSessi
         }
         checkNotNull(peer.addTrack(localAudioTrack, listOf("codex-audio"))) {
             "WebRTC could not add the microphone track."
+        }
+        video = egl?.let { context -> runCatching { CameraFeed.open(app, factory, context) }.getOrElse { context.release(); null } }
+        video?.track?.let { track ->
+            // Send-only: the service never sends us video.
+            peer.addTransceiver(
+                track,
+                RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_ONLY, listOf("codex-video")),
+            )
         }
         dataChannel = checkNotNull(peer.createDataChannel("oai-events", DataChannel.Init())) {
             "WebRTC could not create the realtime events channel."
@@ -176,6 +206,7 @@ internal class WebRtcRealtimeAudioSession(context: Context) : RealtimeMediaSessi
                 }
             }, SessionDescription(SessionDescription.Type.ANSWER, sdp))
         }
+        if (camera) videoAnswer = RealtimeVideoAnswer.of(sdp)
     }
 
     override suspend fun awaitConnected() {
@@ -191,6 +222,8 @@ internal class WebRtcRealtimeAudioSession(context: Context) : RealtimeMediaSessi
         // ADM replaces muted microphone samples with zeros. Keep the live track
         // running: disabling it also stalls speakable backend updates until unmute.
         localAudioTrack.setEnabled(true)
+        // The camera turns on only once the call is live, and only if the service takes video.
+        if (videoAnswer == RealtimeVideoAnswer.ACCEPTED) video?.start()
     }
 
     override fun stopAudio() {
@@ -199,6 +232,7 @@ internal class WebRtcRealtimeAudioSession(context: Context) : RealtimeMediaSessi
         audioDeviceModule.setMicrophoneMute(true)
         audioDeviceModule.setSpeakerMute(true)
         localAudioTrack.setEnabled(false)
+        video?.stop()
     }
 
     override fun setMicrophoneMuted(muted: Boolean) {
@@ -218,6 +252,13 @@ internal class WebRtcRealtimeAudioSession(context: Context) : RealtimeMediaSessi
         if (!closed.get() && audioStarted) audioDeviceModule.setSpeakerMute(suppressed)
     }
 
+    override fun videoStatus(): String? {
+        if (!camera) return null
+        val feed = video ?: return "camera: this phone has no camera WebRTC can open"
+        val answer = videoAnswer?.note ?: "no answer yet"
+        return "camera offered; $answer; ${feed.status}"
+    }
+
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         levelListener = null
@@ -228,8 +269,10 @@ internal class WebRtcRealtimeAudioSession(context: Context) : RealtimeMediaSessi
         runCatching { audioDeviceModule.setSpeakerMute(true) }
         runCatching { dataChannel.close() }
         runCatching { localAudioTrack.setEnabled(false) }
+        runCatching { video?.stop() }
         runCatching { peer.close() }
         runCatching { peer.dispose() }
+        runCatching { video?.dispose() }
         runCatching { localAudioTrack.dispose() }
         runCatching { audioSource.dispose() }
         runCatching { audioDeviceModule.release() }

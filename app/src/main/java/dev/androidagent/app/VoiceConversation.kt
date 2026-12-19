@@ -69,6 +69,8 @@ class VoiceConversation(
     private val tools: DeviceToolGateway,
     private val coordinator: () -> AgentRuns,
     private val userMemory: () -> String? = { null },
+    /** Experiment (exp/gpt-live-1-2): voice model override and camera, from dev Settings. */
+    private val experiment: () -> Pair<String?, Boolean> = { null to false },
 ) {
     private val mutableSessionId = MutableStateFlow<String?>(null)
     private val mutableTranscript = MutableStateFlow(VoiceTranscript())
@@ -158,21 +160,41 @@ class VoiceConversation(
             try {
                 // Realtime selects its own compatible voice model. The normal Codex
                 // model remains a thread setting and is not forced into this RPC.
-                voice.start(threadId, bluetoothHeadphonesOnly = automation?.bluetoothHeadphonesOnly == true,
-                    outputConditions = automation?.outputConditions.orEmpty(),
-                    beforeAudio = {
-                        addContext("You are talking in a Mike chat. You can manage ordinary child chats with session_agents: " +
-                            "start with a title, exact task and stable requestId; list/status to check; message with a stable messageId " +
-                            "to steer or continue the same child; cancel to stop its subtree; open to show its chat while this voice call continues. " +
-                            "Each child can choose engine, model, reasoningEffort, computer and project. Use session_agents options to get " +
-                            "the target's real model IDs and supported levels, and computers status to discover projects. Never guess model IDs from speech. " +
-                            "Only delegate authorized work. Never replay unknown outcomes or approve a child yourself. " +
-                            "When the user asks you to remember or forget a lasting personal fact, call user_memory (never store secrets).")
-                        userMemory()?.trim()?.takeIf { it.isNotEmpty() }?.let {
-                            addContext(dev.androidagent.core.UserMemoryStore.VOICE_GUIDANCE, it)
-                        }
-                        initialContext?.let { addContext(it.guidance, it.quoted) }
-                    })
+                // Only the dev-build voice experiment names a realtime model.
+                val startVoice: suspend (String?, Boolean) -> Unit = { voiceModel, camera ->
+                    voice.start(threadId, voiceModel, bluetoothHeadphonesOnly = automation?.bluetoothHeadphonesOnly == true,
+                        outputConditions = automation?.outputConditions.orEmpty(),
+                        beforeAudio = {
+                            addContext("You are talking in a Mike chat. You can manage ordinary child chats with session_agents: " +
+                                "start with a title, exact task and stable requestId; list/status to check; message with a stable messageId " +
+                                "to steer or continue the same child; cancel to stop its subtree; open to show its chat while this voice call continues. " +
+                                "Each child can choose engine, model, reasoningEffort, computer and project. Use session_agents options to get " +
+                                "the target's real model IDs and supported levels, and computers status to discover projects. Never guess model IDs from speech. " +
+                                "Only delegate authorized work. Never replay unknown outcomes or approve a child yourself. " +
+                                "When the user asks you to remember or forget a lasting personal fact, call user_memory (never store secrets).")
+                            userMemory()?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                                addContext(dev.androidagent.core.UserMemoryStore.VOICE_GUIDANCE, it)
+                            }
+                            initialContext?.let { addContext(it.guidance, it.quoted) }
+                        }, camera = camera)
+                }
+                val (voiceModel, camera) = experiment()
+                try {
+                    startVoice(voiceModel, camera)
+                } catch (refused: Exception) {
+                    if (refused is CancellationException || voiceModel == null) throw refused
+                    experimentNote(sessionId, "Voice experiment: $voiceModel did not start (${refused.message}). Trying the Codex default.")
+                    startVoice(null, camera)
+                }
+                if (voiceModel != null || camera) {
+                    val modelNote = voiceModel?.let { "requested $it" } ?: "Codex default model"
+                    experimentNote(sessionId, "Voice experiment: $modelNote" + (voice.videoStatus()?.let { "; $it" } ?: "") + ".")
+                    if (camera) scope.launch {
+                        // The first frame takes a moment; report the camera once more.
+                        delay(5_000)
+                        voice.videoStatus()?.let { experimentNote(sessionId, "Voice experiment after 5 s: $it.") }
+                    }
+                }
                 voiceStarted = true
             } catch (failure: Throwable) {
                 coordinator().endVoice()
@@ -195,6 +217,11 @@ class VoiceConversation(
             clear()
             throw failure
         }
+    }
+
+    /** A visible line in the chat for the voice experiment; never sent as speech. */
+    private suspend fun experimentNote(sessionId: String, text: String) {
+        sessions.append(ChatMessage(UUID.randomUUID().toString(), sessionId, "system", text, System.currentTimeMillis()))
     }
 
     /** Add a rule's context, then speak its opening without waiting for microphone input. */
