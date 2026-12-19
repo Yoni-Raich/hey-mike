@@ -20,6 +20,7 @@
 
 package dev.androidagent.app.ui
 
+import android.content.Context
 import android.view.View
 import android.widget.TextView
 import androidx.compose.foundation.layout.*
@@ -45,9 +46,6 @@ import io.noties.markwon.movement.MovementMethodPlugin
 import io.noties.markwon.ext.tables.TablePlugin
 import io.noties.markwon.ext.tables.TableAwareMovementMethod
 import io.noties.markwon.ext.strikethrough.StrikethroughPlugin
-import io.noties.markwon.syntax.Prism4jThemeDarkula
-import io.noties.markwon.syntax.SyntaxHighlightPlugin
-import io.noties.prism4j.Prism4j
 import dev.androidagent.uilogic.bindNumbersToLabels
 import dev.androidagent.uilogic.keepListsTogether
 
@@ -75,13 +73,26 @@ internal fun AssistantText(message: ChatMessage, textColor: Color, onLongPress: 
     }
 }
 
+// Share the parser and syntax grammars across rows on the UI thread. Spans
+// (especially tables) belong to one TextView and stay local to each row.
+private val LocalChatMarkdown = staticCompositionLocalOf<Lazy<Markwon>?> { null }
+
 @Composable
-internal fun MarkdownMessage(value: String, textColor: Color, onLongPress: (() -> Unit)? = null) {
+internal fun ProvideChatMarkdown(content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalChatMarkdown provides rememberMarkdown(), content = content)
+}
+
+@Composable
+private fun rememberMarkdown(): Lazy<Markwon> {
     val context = LocalContext.current
     val accent = MaterialTheme.colorScheme.secondary.toArgb()
-    val fontSize = MaterialTheme.typography.bodyLarge.fontSize.value
-    val renderer = remember(context, accent) {
-        val density = context.resources.displayMetrics.density
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
+    return remember(context, accent, density) {
+        lazy { chatMarkdown(context, accent, density) }
+    }
+}
+
+internal fun chatMarkdown(context: Context, accent: Int, density: Float): Markwon =
         Markwon.builder(context)
             .usePlugin(TablePlugin.create { table ->
                 table.tableBorderColor(MarkdownBorder)
@@ -120,7 +131,11 @@ internal fun MarkdownMessage(value: String, textColor: Color, onLongPress: (() -
                     }
                 }
             }).build()
-    }
+
+@Composable
+internal fun MarkdownMessage(value: String, textColor: Color, onLongPress: (() -> Unit)? = null) {
+    val fontSize = MaterialTheme.typography.bodyLarge.fontSize.value
+    val renderer = (LocalChatMarkdown.current ?: rememberMarkdown()).value
     val rendered = remember(renderer, value) { renderer.toMarkdown(keepListsTogether(bindNumbersToLabels(value))) }
     AndroidView(
         modifier = Modifier.fillMaxWidth().semantics { text = AnnotatedString(rendered.toString()) },
@@ -138,7 +153,10 @@ internal fun MarkdownMessage(value: String, textColor: Color, onLongPress: (() -
         update = { view ->
             view.setTextColor(textColor.toArgb())
             view.setOnLongClickListener(onLongPress?.let { press -> View.OnLongClickListener { press(); true } })
-            if (view.tag != value) { renderer.setParsedMarkdown(view, rendered); view.tag = value }
+            if (view.tag !== rendered) {
+                renderer.setParsedMarkdown(view, rendered)
+                view.tag = rendered
+            }
         },
     )
 }
