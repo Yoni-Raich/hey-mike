@@ -218,6 +218,25 @@ They include any running animation. They do not measure physical display
 presentation, input latency or model speed. Check the actual app on the
 target phone before claiming 60 or 120 FPS.
 
+For an isolated comparison, give the QA app a separate application ID.
+Check the test APK targets it. Keep that ID for both builds. The Redmi
+12 run used a temporary Gradle override to set the dev suffix to
+`.dev.fps` and `debuggable = false` on the debug build type. After each
+install, run `adb -s <serial> shell cmd package compile -m speed -f <id>`
+for each QA package. Run a warmup pair before the three measured pairs.
+Keep debuggable samples separate.
+
+If HyperOS rejects the background activity start (result 102), bring
+the test window to the foreground while the runner waits. Check the
+exported component in the debug manifest first.
+
+```powershell
+adb -s <serial> shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n <qa-id>/androidx.activity.ComponentActivity
+```
+
+On a shared test device, arrange a timed return to its original mode
+before starting. Verify the lock and network policy after the run.
+
 ## Protecting a configured phone
 
 Do not run `connectedDevDebugAndroidTest` against a phone whose app data matters.

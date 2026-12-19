@@ -16,9 +16,24 @@
   Full versus cached median row preparation took 1.2662 vs 0.0240 ms
   in the focused test and 0.9187 vs 0.0198 ms in the suite. All rows
   matched. These times exclude Android layout, drawing and the engine.
-- Dev Debug 1301 built locally. No install, device frame test, visual
-  check or live chat measurement. The attached Xiaomi had 1241.
-  Check scroll, live replies and chat switching before claiming an FPS gain.
+- Redmi 12, Android 15, 90 Hz, power saver off, animations at 1x.
+  Ran both [frame cases](docs/TESTING.md#android-chat-frame-checks)
+  on `18a47494` then `f427a9f7` (same app code as `728e889f`).
+  The first debuggable baseline failed the scroll metrics check. Excluded
+  those runs and built both revisions with debugging off. Used isolated
+  QA builds 1305 and 1306 and verified the installed APK hashes over USB.
+  The original Dev app stayed at 1241. Removed both QA packages after use.
+- Each version passed one warmup and three measured pairs with no lost
+  reports. Battery temperature was 29 C then 30–31 C. Medians follow.
+
+| Case | Window FPS before / after | p95 ms before / after | Late frames before / after |
+| --- | --- | --- | --- |
+| Scroll | 35.32 / 37.62 | 101.19 / 98.50 | 48.15% / 47.41% |
+| Follow reply | 39.01 / 46.02 | 86.72 / 58.80 | 46.56% / 38.82% |
+
+The synthetic chat still falls short of 60 FPS. Profile scrolling first.
+Live engines, chat switching, physical presentation and the Nothing phone
+remain untested. The regular Dev Debug app and test APK also rebuilt.
 
 ## 15 December 2026 · Coordinator components
 
