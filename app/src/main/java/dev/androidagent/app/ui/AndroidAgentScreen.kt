@@ -458,13 +458,15 @@ fun AndroidAgentScreen(
             ) { padding ->
                 Column(Modifier.fillMaxSize().padding(padding)) {
                 Box(Modifier.voiceStage(voiceMode.topBar)) { ParentChatBanner(state, actions) }
-                AgentChatContent(
-                    state = state,
-                    actions = actions,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .voiceStage(voiceMode.chat, lift = (-32).dp, scaleFrom = 0.97f, blur = 10.dp),
-                )
+                ProvideChatMarkdown {
+                    AgentChatContent(
+                        state = state,
+                        actions = actions,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .voiceStage(voiceMode.chat, lift = (-32).dp, scaleFrom = 0.97f, blur = 10.dp),
+                    )
+                }
                 }
             }
             VoiceModeLayer(motion = voiceMode, state = state, actions = actions, voiceLevel = voiceLevel)

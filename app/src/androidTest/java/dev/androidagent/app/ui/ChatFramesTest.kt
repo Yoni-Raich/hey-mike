@@ -60,7 +60,7 @@ class ChatFramesTest {
                         var state by remember { mutableStateOf(base) }
                         val actions = remember { AgentUiActions() }
                         AndroidAgentTheme {
-                            AgentChatContent(state, actions, listState = list)
+                            ProvideChatMarkdown { AgentChatContent(state, actions, listState = list) }
                         }
                         LaunchedEffect(Unit) {
                             delay(1500)
