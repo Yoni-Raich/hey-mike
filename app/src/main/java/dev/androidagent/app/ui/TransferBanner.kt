@@ -51,6 +51,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import dev.androidagent.core.FileTransfer
 import kotlinx.coroutines.delay
@@ -166,9 +167,6 @@ private fun TransferCard(transfer: FileTransfer) {
 /** Where from and where to, with a dot travelling along the arrow while it moves. */
 @Composable
 private fun Route(from: String, to: String, done: Boolean, failed: Boolean) {
-    val travel by rememberInfiniteTransition(label = "route").animateFloat(
-        0f, 1f, infiniteRepeatable(tween(900), RepeatMode.Restart), label = "route-dot",
-    )
     Box(Modifier.size(width = 64.dp, height = 36.dp).background(Color(0xFF26241F), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
         when {
             done -> Icon(Icons.Outlined.Check, null, tint = TransferDone, modifier = Modifier.size(20.dp))
@@ -176,7 +174,11 @@ private fun Route(from: String, to: String, done: Boolean, failed: Boolean) {
             else -> Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(placeIcon(from), null, Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Box(Modifier.width(22.dp).height(15.dp), contentAlignment = Alignment.CenterStart) {
-                    Box(Modifier.offset(x = (travel * 16).dp).size(5.dp).background(TransferInk, RoundedCornerShape(3.dp)))
+                    val travel by rememberInfiniteTransition(label = "route").animateFloat(
+                        0f, 1f, infiniteRepeatable(tween(900), RepeatMode.Restart), label = "route-dot",
+                    )
+                    Box(Modifier.offset { IntOffset((travel * 16).dp.roundToPx(), 0) }
+                        .size(5.dp).background(TransferInk, RoundedCornerShape(3.dp)))
                 }
                 Icon(placeIcon(to), null, Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurface)
             }
