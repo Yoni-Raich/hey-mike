@@ -1,5 +1,24 @@
 # Progress
 
+## 19 December 2026 · GPT-Live-1.2 voice experiment (exp/gpt-live-1-2)
+
+- Codex 0.177.3, 0.179.0 and 0.180.0-alpha.8 default WebRTC (v3) voice to
+  `gpt-live-1.1-codex` and have no video support. `thread/realtime/start`
+  accepts a `model`, and the app-server forwards the SDP offer unchanged.
+- Dev Settings > Microphone can now request `gpt-live-1.2-codex` or
+  `gpt-live-1.2` and offer the back camera (640x480, send-only). Each call
+  writes a system line into the chat with the model requested, the model
+  the service names on `oai-events` and the SDP answer's video verdict.
+  Attempts run in this order: the requested model, the Codex default, then
+  audio only. Prod has no CAMERA permission and no setting.
+- JDK 21. `:voice:testDebugUnitTest` (RealtimeVideoAnswerTest 5/5),
+  `:app:assembleDevDebug` and `:app:lintDevDebug` passed on `origin/dev`
+  and on `feat/connected-nodes` (`exp/gpt-live-1-2-nodes`, likely the
+  base of the phone's 1302). APK 1303 copied to the chat phone, not installed.
+- Untested: a real call, whether the backend accepts either model ID or
+  the video track, and whether v3 sends session events on `oai-events`.
+  The camera works only while Mike is on screen.
+
 ## 17 December 2026 · Signed join decisions
 
 - [JoinIdentity](core/src/main/kotlin/dev/androidagent/core/JoinIdentity.kt)
