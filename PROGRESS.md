@@ -1,5 +1,25 @@
 # Progress
 
+## 19 December 2026 · Android chat frames
+
+- Based on `origin/dev` at `40041145`. Compare the [frame cases](docs/TESTING.md#android-chat-frame-checks)
+  at `18a47494` and `728e889f`. The latter reuses finished turns and
+  Markdown setup and reads progress animation values later in each frame.
+- Windows, JDK 17. Ran `gradlew.bat :ui-logic:test :ui-logic:animalsnifferMain :app:testDevDebugUnitTest :app:compileDevDebugAndroidTestKotlin :checkModuleMap --continue --no-daemon`.
+  Passed 92 UI logic and 141 app tests with zero skips. After the animation
+  change, `:app:assembleDevDebug :app:lintDevDebug :app:compileDevDebugAndroidTestKotlin :app:testDevDebugUnitTest`
+  passed with 0 lint errors and 92 warnings. An earlier runtime download
+  timed out. The license and CA bundle from the local 0.18.0 package
+  matched both pinned hashes. All five tests in
+  `python -m unittest tools.e2e_validation.test_latency` passed.
+- JVM replay of 4,002 messages with 20 warmups and 100 measured updates.
+  Full versus cached median row preparation took 1.2662 vs 0.0240 ms
+  in the focused test and 0.9187 vs 0.0198 ms in the suite. All rows
+  matched. These times exclude Android layout, drawing and the engine.
+- Dev Debug 1301 built locally. No install, device frame test, visual
+  check or live chat measurement. The attached Xiaomi had 1241.
+  Check scroll, live replies and chat switching before claiming an FPS gain.
+
 ## 15 December 2026 · Coordinator components
 
 - Based on #189 at `1c26ecf0`. Split streamed messages, approval ownership
