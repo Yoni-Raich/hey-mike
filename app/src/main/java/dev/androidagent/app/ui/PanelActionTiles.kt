@@ -389,16 +389,15 @@ private fun ActionTile(
 internal fun RunningRing(color: Color, spin: Boolean, size: Dp = 48.dp) {
     val angle = if (spin) {
         val turn = rememberInfiniteTransition(label = "ring")
-        val value by turn.animateFloat(
+        turn.animateFloat(
             initialValue = 0f, targetValue = 360f,
             animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing)),
             label = "angle",
         )
-        value
-    } else 0f
+    } else null
     Canvas(Modifier.size(size)) {
         drawArc(
-            color = color, startAngle = angle - 90f, sweepAngle = 270f, useCenter = false,
+            color = color, startAngle = (angle?.value ?: 0f) - 90f, sweepAngle = 270f, useCenter = false,
             style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round),
         )
     }
