@@ -66,7 +66,7 @@ internal fun VoiceExperimentSettings() {
         Text("Voice experiment (dev)", style = MaterialTheme.typography.titleSmall)
         Text(
             "Ask the voice service for a newer model and share the back camera. " +
-                "If a model does not start, Mike falls back to the Codex default. " +
+                "If a call does not start, Mike tries the Codex default, then audio only. " +
                 "Each call writes the result into the chat.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

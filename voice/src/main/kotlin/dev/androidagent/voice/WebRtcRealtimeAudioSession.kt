@@ -59,10 +59,10 @@ interface RealtimeMediaSession {
     /** Microphone and playback loudness while audio runs; `null` stops reporting. */
     fun setLevelListener(listener: VoiceLevelListener?)
     /**
-     * Experiment: what happened to the camera track, for the chat note.
-     * Null when this session was opened without a camera.
+     * Experiment: what the service reported and what happened to the camera
+     * track, for the chat note. Null when there is nothing to report.
      */
-    fun videoStatus(): String? = null
+    fun experimentStatus(): String? = null
     fun close()
 }
 
@@ -96,6 +96,7 @@ internal class WebRtcRealtimeAudioSession(
     private val peer: PeerConnection
     private val video: CameraFeed?
     @Volatile private var videoAnswer: RealtimeVideoAnswer? = null
+    private val probe = ServiceEventProbe()
 
     init {
         initializeWebRtc(app)
@@ -138,6 +139,16 @@ internal class WebRtcRealtimeAudioSession(
         dataChannel = checkNotNull(peer.createDataChannel("oai-events", DataChannel.Init())) {
             "WebRTC could not create the realtime events channel."
         }
+        // Experiment: read what the service says about its session. Nothing else uses this channel here.
+        dataChannel.registerObserver(object : DataChannel.Observer {
+            override fun onBufferedAmountChange(previousAmount: Long) = Unit
+            override fun onStateChange() = Unit
+            override fun onMessage(buffer: DataChannel.Buffer) {
+                if (buffer.binary) return
+                val bytes = ByteArray(buffer.data.remaining()).also { buffer.data.get(it) }
+                probe.record(String(bytes, Charsets.UTF_8))
+            }
+        })
     }
 
     override suspend fun createOffer(): String {
@@ -252,11 +263,13 @@ internal class WebRtcRealtimeAudioSession(
         if (!closed.get() && audioStarted) audioDeviceModule.setSpeakerMute(suppressed)
     }
 
-    override fun videoStatus(): String? {
-        if (!camera) return null
-        val feed = video ?: return "camera: this phone has no camera WebRTC can open"
+    override fun experimentStatus(): String {
+        val service = probe.summary()
+        if (!camera) return service
+        val feed = video ?: return "$service; camera: WebRTC could not open one"
+        if (feed.track == null) return "$service; camera not offered: ${feed.status}"
         val answer = videoAnswer?.note ?: "no answer yet"
-        return "camera offered; $answer; ${feed.status}"
+        return "$service; camera offered, $answer; ${feed.status}"
     }
 
     override fun close() {
@@ -267,6 +280,7 @@ internal class WebRtcRealtimeAudioSession(
         iceGathered.cancel()
         runCatching { audioDeviceModule.setMicrophoneMute(true) }
         runCatching { audioDeviceModule.setSpeakerMute(true) }
+        runCatching { dataChannel.unregisterObserver() }
         runCatching { dataChannel.close() }
         runCatching { localAudioTrack.setEnabled(false) }
         runCatching { video?.stop() }

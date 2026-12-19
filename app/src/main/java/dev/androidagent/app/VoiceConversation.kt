@@ -178,21 +178,34 @@ class VoiceConversation(
                             initialContext?.let { addContext(it.guidance, it.quoted) }
                         }, camera = camera)
                 }
-                val (voiceModel, camera) = experiment()
-                try {
-                    startVoice(voiceModel, camera)
-                } catch (refused: Exception) {
-                    if (refused is CancellationException || voiceModel == null) throw refused
-                    experimentNote(sessionId, "Voice experiment: $voiceModel did not start (${refused.message}). Trying the Codex default.")
-                    startVoice(null, camera)
+                val (wantedModel, wantedCamera) = experiment()
+                // Experiment fallbacks: the requested model, then the Codex default, then
+                // audio only, so a refused camera is not blamed on the model.
+                val attempts = listOfNotNull(
+                    wantedModel to wantedCamera,
+                    (null to wantedCamera).takeIf { wantedModel != null },
+                    (null to false).takeIf { wantedCamera },
+                )
+                var used = attempts.first()
+                for ((index, attempt) in attempts.withIndex()) {
+                    try {
+                        startVoice(attempt.first, attempt.second)
+                        used = attempt
+                        break
+                    } catch (refused: Exception) {
+                        if (refused is CancellationException || index == attempts.lastIndex) throw refused
+                        val tried = (attempt.first ?: "Codex default") + if (attempt.second) " with camera" else ""
+                        experimentNote(sessionId, "Voice experiment: $tried did not start (${refused.message}). Trying the next option.")
+                    }
                 }
-                if (voiceModel != null || camera) {
-                    val modelNote = voiceModel?.let { "requested $it" } ?: "Codex default model"
-                    experimentNote(sessionId, "Voice experiment: $modelNote" + (voice.videoStatus()?.let { "; $it" } ?: "") + ".")
-                    if (camera) scope.launch {
-                        // The first frame takes a moment; report the camera once more.
+                if (wantedModel != null || wantedCamera) {
+                    val (voiceModel, camera) = used
+                    val setup = (voiceModel?.let { "requested $it" } ?: "Codex default model") + if (camera) ", camera on" else ", camera off"
+                    experimentNote(sessionId, "Voice experiment: $setup; " + (voice.experimentStatus() ?: "no status") + ".")
+                    scope.launch {
+                        // Service events and the first camera frame take a moment.
                         delay(5_000)
-                        voice.videoStatus()?.let { experimentNote(sessionId, "Voice experiment after 5 s: $it.") }
+                        voice.experimentStatus()?.let { experimentNote(sessionId, "Voice experiment after 5 s: $it.") }
                     }
                 }
                 voiceStarted = true

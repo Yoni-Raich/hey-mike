@@ -269,8 +269,8 @@ class AndroidRealtimeVoiceController(
         }
     }
 
-    /** Experiment: what happened to the offered camera in the live call, or null. */
-    fun videoStatus(): String? = webRtcSession?.videoStatus()
+    /** Experiment: what the service reported and what happened to the camera, or null. */
+    fun experimentStatus(): String? = webRtcSession?.experimentStatus()
 
     suspend fun stop() {
         val threadId = lifecycle.withLock {
