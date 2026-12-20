@@ -1,5 +1,6 @@
 package dev.androidagent.app.ui
 
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -51,7 +51,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import dev.androidagent.core.FileTransfer
 import kotlinx.coroutines.delay
@@ -177,7 +176,8 @@ private fun Route(from: String, to: String, done: Boolean, failed: Boolean) {
                     val travel by rememberInfiniteTransition(label = "route").animateFloat(
                         0f, 1f, infiniteRepeatable(tween(900), RepeatMode.Restart), label = "route-dot",
                     )
-                    Box(Modifier.offset { IntOffset((travel * 16).dp.roundToPx(), 0) }
+                    // Moved in its layer, not by placement, so each frame redraws only the dot.
+                    Box(Modifier.graphicsLayer { translationX = (travel * 16).dp.toPx() }
                         .size(5.dp).background(TransferInk, RoundedCornerShape(3.dp)))
                 }
                 Icon(placeIcon(to), null, Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurface)

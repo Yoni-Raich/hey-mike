@@ -20,6 +20,7 @@
 
 package dev.androidagent.app.ui
 
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
@@ -154,7 +155,9 @@ internal fun AgentOrb(
         }
     }
 
-    Canvas(modifier) {
+    // Its own layer: a running orb redraws every frame, and without a layer each frame re-recorded the
+    // whole chat screen around it (measured on a Nothing A059, ~9 ms of UI thread per frame).
+    Canvas(modifier.graphicsLayer()) {
         frame.longValue
         val size = min(size.width, size.height)
         val center = Offset(this.size.width / 2f, this.size.height / 2f)
