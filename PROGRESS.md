@@ -15,9 +15,18 @@
   `:app:assembleDevDebug` and `:app:lintDevDebug` passed on `origin/dev`
   and on `feat/connected-nodes` (`exp/gpt-live-1-2-nodes`, likely the
   base of the phone's 1302). APK 1303 copied to the chat phone, not installed.
-- Untested: a real call, whether the backend accepts either model ID or
-  the video track, and whether v3 sends session events on `oai-events`.
-  The camera works only while Mike is on screen.
+- Phone test 1303, 2026-12-19/20 (ChatGPT sign-in): `gpt-live-1.2-codex`
+  started with no fallback. `oai-events` carried `session.started`,
+  `session.context.appended`, `turn.*` and transcript events but no model
+  name. With the camera on, the SDP answer accepted video and the camera
+  reached "sending frames", yet the model said it could not see and
+  called itself ChatGPT. So the transport takes video but the model on the
+  Codex path does not use it, and the requested model is not confirmed.
+- OpenAI's GPT-Live docs enable video with a send-only H.264 track on
+  `POST /v1/live/sessions`, model `gpt-live-1.2`, with a project API key.
+  No document says video works through ChatGPT or Codex sign-in.
+- Untested: whether a made-up model ID also starts (would show the backend
+  ignores `model`). The camera works only while Mike is on screen.
 
 ## 17 December 2026 · Signed join decisions
 
