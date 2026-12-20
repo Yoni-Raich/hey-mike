@@ -395,7 +395,8 @@ internal fun RunningRing(color: Color, spin: Boolean, size: Dp = 48.dp) {
             label = "angle",
         )
     } else null
-    Canvas(Modifier.size(size)) {
+    // Its own layer, so the spinning ring redraws only itself.
+    Canvas(Modifier.size(size).graphicsLayer()) {
         drawArc(
             color = color, startAngle = (angle?.value ?: 0f) - 90f, sweepAngle = 270f, useCenter = false,
             style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round),

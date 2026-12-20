@@ -20,6 +20,7 @@
 
 package dev.androidagent.app.ui
 
+import androidx.compose.ui.graphics.graphicsLayer
 import android.provider.Settings
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -133,6 +134,8 @@ fun AgentPulse(
     Box(
         modifier
             .defaultMinSize(minWidth = 24.dp, minHeight = 24.dp)
+            // Its own layer, so a moving pulse redraws only itself, not the screen around it.
+            .graphicsLayer()
             .drawWithCache {
                 val geometry = pulseGeometry(size, 26.dp.toPx())
                 onDrawBehind { drawPulse(geometry, clock, color, intensity, openness, motion) }
