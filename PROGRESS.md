@@ -1,5 +1,28 @@
 # Progress
 
+## 20 December 2026 · Chat navigation frames on the Nothing A059
+
+- Measured on builds of `exp/gpt-live-1-2-nodes` with these perf commits
+  added, so the phone kept the experiment it already ran. Same check each
+  time: a 30 s Perfetto trace and `dumpsys gfxinfo` while the person
+  switched chats and opened Settings during an active run (120 Hz panel).
+- 1304 (Debug): about 60 frames a second the whole time a run was active,
+  main thread busy ~690 ms of each second, View traversal 9.2 ms a frame.
+  The running orb redrew without its own layer, so each frame re-recorded
+  the whole chat screen. Jank 3.7%, p99 53 ms.
+- 1305 (Debug, orb, pulse, ring and transfer dot in their own layers):
+  traversal 4.4 ms, idle seconds during a run at 114-120 fps with no late
+  frame. Opening a screen still took 60-120 ms frames; jank 5.6%, p99
+  89 ms, with about three times more navigation than the first run.
+- 1306 (same code, dev Release, not debuggable, signed with the same
+  debug key): main thread 100-330 ms busy a second, traversal 1.6 ms,
+  worst navigation frames mostly 18-35 ms (one 73 ms), semantics updates
+  up to 7.8 ms instead of 20 ms. Jank 2.0%, p90 14 ms, p99 34 ms.
+- Gaps: runs were done by hand, so the amount of navigation differs; the
+  first release run had little JIT warm-up. No baseline profile or R8 yet.
+  A release build changes how Android treats native libraries; Codex and
+  Claude on the phone were not re-checked beyond this chat running.
+
 ## 19 December 2026 - Scroll phase profile
 
 - Built isolated QA 1307 from 35422ce6 plus phase reporting only, using
