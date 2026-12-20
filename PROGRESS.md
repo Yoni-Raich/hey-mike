@@ -1,5 +1,80 @@
 # Progress
 
+## 20 December 2026 · Chat navigation frames on the Nothing A059
+
+- Measured on builds of `exp/gpt-live-1-2-nodes` with these perf commits
+  added, so the phone kept the experiment it already ran. Same check each
+  time: a 30 s Perfetto trace and `dumpsys gfxinfo` while the person
+  switched chats and opened Settings during an active run (120 Hz panel).
+- 1304 (Debug): about 60 frames a second the whole time a run was active,
+  main thread busy ~690 ms of each second, View traversal 9.2 ms a frame.
+  The running orb redrew without its own layer, so each frame re-recorded
+  the whole chat screen. Jank 3.7%, p99 53 ms.
+- 1305 (Debug, orb, pulse, ring and transfer dot in their own layers):
+  traversal 4.4 ms, idle seconds during a run at 114-120 fps with no late
+  frame. Opening a screen still took 60-120 ms frames; jank 5.6%, p99
+  89 ms, with about three times more navigation than the first run.
+- 1306 (same code, dev Release, not debuggable, signed with the same
+  debug key): main thread 100-330 ms busy a second, traversal 1.6 ms,
+  worst navigation frames mostly 18-35 ms (one 73 ms), semantics updates
+  up to 7.8 ms instead of 20 ms. Jank 2.0%, p90 14 ms, p99 34 ms.
+- Gaps: runs were done by hand, so the amount of navigation differs; the
+  first release run had little JIT warm-up. No baseline profile or R8 yet.
+  A release build changes how Android treats native libraries; Codex and
+  Claude on the phone were not re-checked beyond this chat running.
+
+## 19 December 2026 - Scroll phase profile
+
+- Built isolated QA 1307 from 35422ce6 plus phase reporting only, using
+  :app:assembleDevDebug and :app:assembleDevDebugAndroidTest with debugging
+  off. Verified both installed hashes. Redmi 12, battery 28 C, speed
+  compilation. Ran ChatFramesTest#scrollHistory alone via am instrument.
+  One warmup (35.33 window FPS), then three passes with zero lost reports.
+  Counted each process once because adjacent logcat windows overlapped.
+- Window FPS 59.29, 57.65, 58.96. Late frames 38/180, 38/175, 40/179.
+  Median p95 frame time 57.10 ms. This is a different run order from the
+  paired tests below. No production code changed. Do not infer a speedup.
+- Median of per-run phase medians in ms (on time vs late). Animation
+  callbacks 4.89 vs 21.96, delay 1.65 vs 11.52, draw 1.46 vs 4.65,
+  GPU 1.98 vs 1.86. Inspect UI thread work during scroll callbacks next.
+  FrameMetrics cannot isolate row composition or Markdown within them.
+- Removed both QA packages. Verified Dev 1241, kid mode, VPN and lock.
+
+## 19 December 2026 · Android chat frames
+
+- Based on `origin/dev` at `40041145`. Compare the [frame cases](docs/TESTING.md#android-chat-frame-checks)
+  at `18a47494` and `728e889f`. The latter reuses finished turns and
+  Markdown setup and reads progress animation values later in each frame.
+- Windows, JDK 17. Ran `gradlew.bat :ui-logic:test :ui-logic:animalsnifferMain :app:testDevDebugUnitTest :app:compileDevDebugAndroidTestKotlin :checkModuleMap --continue --no-daemon`.
+  Passed 92 UI logic and 141 app tests with zero skips. After the animation
+  change, `:app:assembleDevDebug :app:lintDevDebug :app:compileDevDebugAndroidTestKotlin :app:testDevDebugUnitTest`
+  passed with 0 lint errors and 92 warnings. An earlier runtime download
+  timed out. The license and CA bundle from the local 0.18.0 package
+  matched both pinned hashes. All five tests in
+  `python -m unittest tools.e2e_validation.test_latency` passed.
+- JVM replay of 4,002 messages with 20 warmups and 100 measured updates.
+  Full versus cached median row preparation took 1.2662 vs 0.0240 ms
+  in the focused test and 0.9187 vs 0.0198 ms in the suite. All rows
+  matched. These times exclude Android layout, drawing and the engine.
+- Redmi 12, Android 15, 90 Hz, power saver off, animations at 1x.
+  Ran both [frame cases](docs/TESTING.md#android-chat-frame-checks)
+  on `18a47494` then `f427a9f7` (same app code as `728e889f`).
+  The first debuggable baseline failed the scroll metrics check. Excluded
+  those runs and built both revisions with debugging off. Used isolated
+  QA builds 1305 and 1306 and verified the installed APK hashes over USB.
+  The original Dev app stayed at 1241. Removed both QA packages after use.
+- Each version passed one warmup and three measured pairs with no lost
+  reports. Battery temperature was 29 C then 30–31 C. Medians follow.
+
+| Case | Window FPS before / after | p95 ms before / after | Late frames before / after |
+| --- | --- | --- | --- |
+| Scroll | 35.32 / 37.62 | 101.19 / 98.50 | 48.15% / 47.41% |
+| Follow reply | 39.01 / 46.02 | 86.72 / 58.80 | 46.56% / 38.82% |
+
+The synthetic chat still falls short of 60 FPS. Profile scrolling first.
+Live engines, chat switching, physical presentation and the Nothing phone
+remain untested. The regular Dev Debug app and test APK also rebuilt.
+
 ## 15 December 2026 · Coordinator components
 
 - Based on #189 at `1c26ecf0`. Split streamed messages, approval ownership

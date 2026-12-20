@@ -2,6 +2,21 @@ import unittest
 from tools.e2e_validation.latency import frame_stats, input_draw, summary, gfx_summary
 
 class LatencyTests(unittest.TestCase):
+    def test_window_history_cannot_fill_missing_process_counters(self):
+        text='Total frames rendered: 0\nWindow: Main\nTotal frames rendered: 101\nJanky frames: 68'
+        self.assertEqual(gfx_summary(text)['renderedFrames'], 0)
+        self.assertIsNone(gfx_summary(text)['jankyFrames'])
+
+    def test_no_deadline_is_not_a_successful_frame(self):
+        text='---PROFILEDATA---\nFlags,IntendedVsync,FrameCompleted,FrameDeadline\n0,10,20,0\n0,20,30,unknown\n---PROFILEDATA---'
+        result=frame_stats(text)
+        self.assertEqual(result['samples'], 2)
+        self.assertEqual(result['deadlineSamples'], 0)
+        self.assertIsNone(result['deadlineMisses'])
+        pooled=frame_stats(text+'\n'+text.replace('30,unknown', '30,25'))
+        self.assertEqual(pooled['deadlineSamples'], 1)
+        self.assertEqual(pooled['deadlineMisses'], 1)
+
     def test_unknown_oem_flags_do_not_become_zero_jank(self):
         text='Total frames rendered: 20\nJanky frames: 3 (15%)\n---PROFILEDATA---\nFlags,IntendedVsync,FrameCompleted\n32,10000000,30000000\n---PROFILEDATA---'
         result=frame_stats(text)

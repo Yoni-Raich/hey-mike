@@ -109,6 +109,20 @@ Developer skills live in `.agents/skills/`. Phone skills ship from
 storage at startup. Use engine discovery for the skill list. Keep credentials,
 runtime downloads and generated artifacts outside Git.
 
+## Android chat rendering
+
+The screen keeps one `ChatRowCache` from `:ui-logic` for the open chat.
+A user prompt ends both a group of actions and the previous reply's copy
+range. Reuse rows before the last prompt only if every earlier message
+still matches. Rebuild the current turn on each text or run change.
+The cache still compares the prefix and copies row references. It does
+not store chat history on disk.
+
+The chat creates its Markdown renderer on first use. Rows share it on
+the UI thread. Each view owns its own rendered spans and listeners.
+Read animated values at draw or placement time when the layout is fixed.
+See [chat frame checks](TESTING.md#android-chat-frame-checks).
+
 ## Windows interface
 
 Windows uses English labels, menus, dialogs and tray text regardless of the

@@ -25,6 +25,14 @@ pairing and a signed phone upgrade on the exact release candidate.
 | 4 | Reduce the size of the Android run and screen code in small changes. | Each extraction has a test for the old behavior and a clear caller. No engine JSON reaches the UI. |
 | 5 | Prepare a release only after the owner chooses the channel. | The [release checks](RELEASES.md) pass on the exact packages. Record gaps before tagging. |
 
+## Android chat performance
+
+Measure this work separately from sync. Use the [same two chat cases](TESTING.md#android-chat-frame-checks)
+before and after changes. Check scrolling on a 120 Hz screen and aim for
+60 FPS during active reply animation on a 60 Hz screen. Record missed
+deadlines separately. Test switching chats and live streaming on the
+actual app before reporting user-visible improvements.
+
 ## Run and screen refactors
 
 - PR #187 split Android chat settings, saved accounts, updates and computer

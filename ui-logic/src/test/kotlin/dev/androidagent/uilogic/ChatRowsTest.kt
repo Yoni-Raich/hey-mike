@@ -23,11 +23,78 @@ package dev.androidagent.uilogic
 import dev.androidagent.core.ChatMessage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChatRowsTest {
     private fun message(id: String, role: String, text: String = id) = ChatMessage(id, "s", role, text, 0L)
+
+    @Test fun streamingReusesFinishedTurnsButRefreshesAllBlocksOfTheCurrentReply() {
+        val cache = ChatRowCache()
+        val live = ChatRunView(true, true, true)
+        val start = listOf(message("u", "user"), message("a", "assistant"), message("t", "tool"),
+            message("b", "assistant"), message("u2", "USER"), message("c", "assistant"),
+            message("r", "remote_activity"))
+        val before = cache.project(start, live)
+        val stream = message("d", "assistant", " more ").copy(state = "streaming")
+        val after = cache.project(start + stream, live)
+        assertEquals(chatListRows(start + stream, live), after)
+        for (index in 0..3) assertSame(before[index], after[index])
+        assertEquals("c\n\nmore", (after[5] as MessageRow).copyText)
+        assertEquals("c", (before[5] as MessageRow).copyText)
+        assertTrue((before.last() as RemoteActivityRow).live)
+    }
+
+    @Test fun cachedRowsMatchFullFoldAcrossSyncEditsRunChangesAndRemovedTurns() {
+        val cache = ChatRowCache()
+        val only = message("a", "assistant")
+        val hidden = message("empty", "assistant", " ").copy(state = "streaming")
+        val prompt = message("u", "user")
+        val first = listOf(only, hidden, message("t", "tool"), prompt)
+        val second = first + listOf(message("b", "assistant"), message("r", "remote_activity"), hidden.copy(id = "end"))
+        val edited = second.toMutableList()
+        val views = listOf(ChatRunView(true, true, false), ChatRunView(true, false, false),
+            ChatRunView(false, false, false))
+        fun check(items: List<ChatMessage>) {
+            for (view in views) assertEquals(chatListRows(items, view), cache.project(items, view))
+        }
+        check(first)
+        check(second)
+        check(edited + message("next", "user"))
+        check(edited)
+        edited[0] = only.copy(text = "corrected")
+        check(edited)
+        check(edited.drop(2))
+        check(listOf(only, hidden))
+        check(emptyList())
+        check(second.map { it.copy(sessionId = "other") })
+    }
+
+    // Compare the two paths in the same JVM. Timing is diagnostic only.
+    @Test fun longChatReplay() {
+        val history = (0 until 1000).flatMap { i ->
+            listOf(message("u$i", "user"), message("a$i", "assistant", "first block ".repeat(20)),
+                message("t$i", "tool"), message("b$i", "assistant", "second block ".repeat(20)))
+        } + message("last", "user")
+        val live = ChatRunView(true, true, true)
+        val cache = ChatRowCache()
+        val full = mutableListOf<Long>()
+        val cached = mutableListOf<Long>()
+        repeat(120) { i ->
+            val input = history + message("reply", "assistant", "word ".repeat(i + 1)).copy(state = "streaming")
+            fun timed(samples: MutableList<Long>, fold: () -> List<ChatRow>): List<ChatRow> {
+                val start = System.nanoTime()
+                val result = fold()
+                if (i >= 20) samples += System.nanoTime() - start
+                return result
+            }
+            fun original() = timed(full) { chatListRows(input, live) }
+            fun incremental() = timed(cached) { cache.project(input, live) }
+            if (i % 2 == 0) assertEquals(original(), incremental()) else assertEquals(incremental(), original())
+        }
+        println("Median row preparation (ns): full=${full.sorted()[49]}, cached=${cached.sorted()[49]}")
+    }
 
     @Test fun backToBackToolMessagesFoldIntoOneRow() {
         val rows = chatRows(
