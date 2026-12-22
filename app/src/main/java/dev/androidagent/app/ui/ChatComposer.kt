@@ -217,6 +217,9 @@ internal fun AgentComposer(
     // The same answer that draws the chat's Working line.
     val active = chatRunView(state).statusLine
     LaunchedEffect(active) { if (!active) chosenDelivery = Delivery.STEER }
+    val waiting = !active && state.limits.stop?.let {
+        it.sessionId == state.activeSessionId && it.phase != LimitPhase.STOPPED
+    } == true
     val supportsSteer = state.activeEngine.capabilities.supportsSteer
     val steerBlocked = !supportsSteer || state.attachments.isNotEmpty() || state.runState.phase == RunPhase.STARTING
     val delivery = deliveryOf(chosenDelivery, state.attachments.isNotEmpty(), state.runState.phase == RunPhase.STARTING, supportsSteer)
@@ -230,14 +233,17 @@ internal fun AgentComposer(
     val compacting = state.activeSessionId in state.compacting
     val canSend = state.activeSessionId != null && hasDraft && !loading && !stopping && !voiceStopping && !compacting
     // A queued message waits for the run, so it can be left while the run stops.
-    val canQueue = state.activeSessionId != null && hasDraft && !loading && !voiceStopping && !compacting
+    val queueDuringSync = waiting && !state.isLoadingMessages &&
+        state.activeSessionId !in state.pcChatLoading && state.activeSessionId !in state.pcDesktopOpening
+    val canQueue = state.activeSessionId != null && hasDraft && (!loading || queueDuringSync) &&
+        !voiceStopping && !compacting
     val action = composerAction(
         active = active,
         hasDraft = hasDraft,
         runActive = state.runState.active,
         voiceActive = voiceActive,
         voiceAllowed = !state.voiceState.active && ChatEngines.hasVoice(state.activeEngine, codexSignedIn = state.accountStatus?.signedIn == true),
-    ).let { if (it == ComposerAction.STEER && delivery == Delivery.QUEUE) ComposerAction.QUEUE else it }
+    ).let { if ((waiting && hasDraft) || (it == ComposerAction.STEER && delivery == Delivery.QUEUE)) ComposerAction.QUEUE else it }
     val runCommand: (ComposerCommand) -> Unit = { command ->
         updateDraft("")
         when (command) {
@@ -294,6 +300,7 @@ internal fun AgentComposer(
                 updateDraft("")
                 skill = null
                 when {
+                    waiting -> actions.onQueue(message, files)
                     !active -> actions.onSend(message, files)
                     delivery == Delivery.QUEUE -> actions.onQueue(message, files)
                     else -> actions.onSteer(message)
@@ -374,16 +381,18 @@ internal fun AgentComposer(
                         placeholder = when {
                             renaming -> "New name for this chat"
                             skill != null -> "Add details…"
+                            waiting -> "Queue after this task…"
                             active -> "Add an instruction…"
                             else -> "Message, or type / for skills"
                         },
                         interaction = interaction,
                     )
-                    AnimatedVisibility(visible = active && hasDraft && !renaming) {
+                    AnimatedVisibility(visible = (active || waiting) && hasDraft && !renaming) {
                         DeliveryChoice(
-                            delivery = delivery,
-                            steerEnabled = !steerBlocked && !stopping,
+                            delivery = if (waiting) Delivery.QUEUE else delivery,
+                            steerEnabled = !waiting && !steerBlocked && !stopping,
                             note = when {
+                                waiting -> "Queued after the current task finishes"
                                 state.attachments.isNotEmpty() -> "Files go in a turn of their own"
                                 delivery == Delivery.QUEUE -> "Runs after this turn"
                                 else -> "Joins this turn"
@@ -392,7 +401,7 @@ internal fun AgentComposer(
                         )
                     }
                 }
-                if (action == ComposerAction.STEER || action == ComposerAction.QUEUE) {
+                if (!waiting && (action == ComposerAction.STEER || action == ComposerAction.QUEUE)) {
                     ComposerButton(ComposerAction.STOP, enabled = !stopping, onClick = actions.onStop, outlined = true)
                 }
                 ComposerButton(
@@ -704,6 +713,7 @@ private fun DeliveryChoice(delivery: Delivery, steerEnabled: Boolean, note: Stri
 
 /** "Opus 4.7 · High · 2 pictures": what a queued message will run with. */
 internal fun queuedTurnDetail(state: AgentUiState, turn: dev.androidagent.core.QueuedTurn): String = buildList {
+    if (turn.afterLimit) add("After this task finishes")
     turn.model?.let { add(displayModelName(state, it) ?: shortModelName(it)) }
     turn.effort?.let { add(effortLabel(it)) }
     if (turn.planMode) add("Plan")

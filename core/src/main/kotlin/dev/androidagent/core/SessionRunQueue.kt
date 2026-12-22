@@ -62,6 +62,8 @@ data class QueuedTurn(
     val validUntil: Long? = null,
     /** App-supplied child context must never masquerade as the user's words or answer a gate. */
     val agentContext: Boolean = false,
+    /** A follow-up must stay behind the interrupted task across retries and restarts. */
+    val afterLimit: Boolean = false,
     /** Recovery work loses permission after Stop or a restart; it must not be replayed. */
     val requiresLiveGuard: Boolean = false,
     @kotlinx.serialization.Transient val dispatchGuard: (() -> Boolean)? = null,
@@ -96,6 +98,7 @@ class SessionRunQueue(
     private val onExpired: (QueuedTurn) -> Unit = {},
     /** Hold chats one by one instead of pausing the whole queue when a saved queue is loaded. */
     private val holdPerChat: Boolean = false,
+    private val lastRun: (String) -> RunState? = { null },
 ) {
     private val lock = Mutex()
     private val pending = MutableStateFlow<List<QueuedTurn>>(emptyList())
@@ -150,7 +153,10 @@ class SessionRunQueue(
                 coordinator.steer(request.sessionId, request.prompt)
                 return
             }
-            check(pending.value.size < MAX_QUEUED) { "The queue is full. Cancel a queued task first." }
+            // Leave room for the continuation even when all slots are waiting on it.
+            val sameChat = pending.value.filter { it.sessionId == request.sessionId }
+            val unblocks = sameChat.isNotEmpty() && sameChat.all { it.afterLimit } && !request.afterLimit
+            check(unblocks || pending.value.size < MAX_QUEUED) { "The queue is full. Cancel a queued task first." }
             submittedNow += request.id
             save(pending.value + request)
         }
@@ -371,8 +377,19 @@ class SessionRunQueue(
             // While paused, only turns submitted since the pause may start. A
             // chat still running keeps its next turn until that run ends; a
             // held chat keeps all of its turns.
+            // Read the runner directly. The recovery observer can lag behind the free slot.
+            // Save the hold across a second limit, a failed retry or a restart.
+            val ready = fresh.map { turn ->
+                if (!turn.afterLimit) return@map turn
+                val result = lastRun(turn.sessionId)
+                if (result?.outcome == RunOutcome.COMPLETED && result.limit == null) {
+                    turn.copy(afterLimit = false)
+                } else turn
+            }
+            if (ready != fresh) save(ready)
             val held = holdState.value
-            val next = fresh.firstOrNull { turn ->
+            val next = ready.firstOrNull { turn ->
+                !turn.afterLimit &&
                 turn.sessionId !in refused && turn.sessionId !in held && (!pausedState.value || turn.id in submittedNow) &&
                     coordinator.phaseOf(turn.sessionId) == null
             } ?: return@withLock
