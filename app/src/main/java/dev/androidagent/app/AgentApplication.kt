@@ -689,6 +689,7 @@ class AgentGraph(private val app: Application) {
             scope,
             coordinator,
             sessions,
+            lastRun = runCoordinator::outcomeOf,
             // A turn a rule queued has a moment; a turn a person sent does not
             // expire. Dropping a stale one is reported, never silent.
             onExpired = { turn ->

@@ -1013,9 +1013,12 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     fun enqueue(text: String, attachments: List<PendingAttachment>) {
         val id = current.value ?: return
         val seenPauses = graph.queue.pauses
+        val afterLimit = graph.limitRecovery.stops.value[id]?.let {
+            it.phase != dev.androidagent.core.LimitPhase.STOPPED
+        } == true
         val blocked = when {
             id in mutable.value.compacting -> "Wait for compaction to finish before queuing a message."
-            id in mutable.value.pcSyncing || id in mutable.value.pcDesktopOpening ->
+            (!afterLimit && id in mutable.value.pcSyncing) || id in mutable.value.pcDesktopOpening ->
                 "Wait for the computer history or Desktop handoff to finish before queuing."
             graph.voice.state.value.active && id == graph.voiceConversation.sessionId.value -> "End voice before queuing a message."
             else -> null
@@ -1023,10 +1026,10 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         if (blocked != null) { restoreDraft(id, text); error(blocked); return }
         val draft = draftTurn(id, text, attachments) ?: run { restoreDraft(id, text); return }
         task {
-            if (!computerChatFree(draft)) return@task
+            if (!afterLimit && !computerChatFree(draft)) return@task
             val turn = prepareTurn(draft) ?: run { restoreDraft(id, text); return@task }
             try {
-                graph.queue.enqueue(turn, seenPauses)
+                graph.queue.enqueue(turn.copy(afterLimit = afterLimit), seenPauses)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {

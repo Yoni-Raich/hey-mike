@@ -1,5 +1,13 @@
 # Progress
 
+## 22 December 2026 · Queue messages during a usage limit wait
+
+- Android queues follow-ups during a scheduled wait, including PC history sync.
+  They wait for a successful turn in the same chat and keep their order.
+- Passed `:core:test --tests "*SessionRunQueue*" --tests "*UsageLimitRecovery*"`
+  (63 tests), `:app:compileDevDebugKotlin -x :app:prepareCodexRuntime` and
+  `git diff --check`. No APK, phone test or live provider retry.
+
 ## 15 December 2026 · Coordinator components
 
 - Based on #189 at `1c26ecf0`. Split streamed messages, approval ownership
