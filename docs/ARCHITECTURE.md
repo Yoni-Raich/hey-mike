@@ -54,6 +54,10 @@ Each coordinator has three helpers in `:core` that share its run lifetime.
 The screen renders app events. Engine adapters translate provider messages.
 
 - Steering changes the current task. Queued input starts after it ends.
+  On Android, a follow-up queued during limit recovery carries a saved
+  `afterLimit` flag. The queue lets the continuation through and clears
+  the flag only on a successful result in that chat. Cancelling the timer
+  leaves the messages waiting. Restart and Stop still require queue resume.
   Keep a draft separate from both. Match late events to the correct turn.
 - The engine belongs to the turn. Keep a separate native thread per engine.
   Switching engines must preserve visible history without sharing provider
