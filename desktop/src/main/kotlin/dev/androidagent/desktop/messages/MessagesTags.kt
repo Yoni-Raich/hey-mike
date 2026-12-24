@@ -36,7 +36,7 @@ object MessagesTags {
     /** The scrolling area of the pane at [paneIndex]; the lazy list with the scroll actions is inside it. */
     fun scroller(paneIndex: Int): String = "messages:scroller:$paneIndex"
 
-    /** One row of the list, by its `Row.key`: a message's id, `group:<first step>`, `thinking`, `failed`, … */
+    /** One row of the list, by its `Row.key`: a message's id, `group:<first step>`, `running`, `failed`, … */
     fun row(key: String): String = "messages:row:$key"
 
     /** The user bubble of [messageId]. */
@@ -61,14 +61,14 @@ object MessagesTags {
     fun group(groupId: String): String = "messages:group:$groupId"
     fun groupHeader(groupId: String): String = "messages:groupHeader:$groupId"
 
-    /** One step of a group: a `TOOL` message, by its id. */
+    /** `N earlier steps`, over the newest steps of a live group. */
+    fun earlier(groupId: String): String = "messages:earlier:$groupId"
+
+    /** One step of a group, by its message's id. */
     fun step(messageId: String): String = "messages:step:$messageId"
 
-    /** The `Running …` line of a live run. */
+    /** The run line: what a live run does now. */
     const val running = "messages:running"
-
-    /** The `Thinking…` line. */
-    const val thinking = "messages:thinking"
 
     /** The error block of a failed turn, its buttons, and the unfolded failure text. */
     const val turnFailed = "messages:turnFailed"

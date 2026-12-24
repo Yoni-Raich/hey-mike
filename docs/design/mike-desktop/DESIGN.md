@@ -260,7 +260,7 @@ windows, reset times, refresh, switch account; phone `ChatTopBar` status sheet,
 - Failed turn: an error block under the last reply: `failed-bg` fill, radius
   12, title `This turn failed`, the reason in plain words, the raw error behind
   "Details", buttons `Retry` and `Copy details`.
-- Run line (bottom of the column while running): mini orb 16 + what happens
+- Run line (bottom of the column while running): mini orb 24 + what happens
   now (`Running ./gradlew :core:test --rerun-tasks`) + elapsed. This is the
   phone's `RunStatusLine`.
 - Jump to latest: a round 36 button at the bottom end of the column when the

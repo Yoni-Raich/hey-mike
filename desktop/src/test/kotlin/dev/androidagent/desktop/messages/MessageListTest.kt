@@ -204,7 +204,7 @@ class MessageListTest {
         compose.onNodeWithTag(MessagesTags.row("${SampleIds.EDGE_ROLES}-m5")).assertIsDisplayed()
         assertFalse(exists(MessagesTags.retry))
         assertFalse(exists(MessagesTags.turnFailed))
-        assertFalse(exists(MessagesTags.thinking))
+        assertFalse(exists(MessagesTags.running))
     }
 
     private fun AppTest.open(chatId: String) {

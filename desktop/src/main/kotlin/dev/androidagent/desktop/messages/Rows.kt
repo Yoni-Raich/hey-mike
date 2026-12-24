@@ -28,6 +28,12 @@ import dev.androidagent.node.MessageState
 import dev.androidagent.node.RunResult
 import dev.androidagent.node.RunStage
 import dev.androidagent.node.RunView
+import dev.androidagent.uilogic.ActivityHeader
+import dev.androidagent.uilogic.ActivityKind
+import dev.androidagent.uilogic.ActivityStep
+import dev.androidagent.uilogic.StepState
+import dev.androidagent.uilogic.activityHeader
+import dev.androidagent.uilogic.activityStep
 
 /**
  * What one message is drawn as. Roles and states are strings (a newer node may send others):
@@ -55,7 +61,7 @@ enum class MessageKind {
     /** A NOTE or SYSTEM message: a quiet line, centred between two rules. */
     NOTE,
 
-    /** A REMOTE_ACTIVITY or SUBAGENT message: a quiet line led by the role's name. */
+    /** A SUBAGENT message: a quiet line led by the role's name. */
     ROLE_LINE,
 
     /** A role or a state this build does not know: the text, plain. */
@@ -72,22 +78,20 @@ sealed interface Row {
     }
 
     /**
-     * The `TOOL` messages between two other rows (DESIGN §4.2): one group, known by the id of its
-     * first step. [live] when it is the last of the messages and the run is live; [running] is
-     * the text of the step that runs now (the run's tool, else its status), when there is one.
+     * The steps between two other rows (DESIGN §4.2): one group, known by the id of its first step.
+     * Engine steps (`REMOTE_ACTIVITY`) and Mike's own tools (`TOOL`) never share a group, as on the
+     * phone. [live] when it is the last of the messages and the run is live.
      */
-    data class Activity(val id: String, val steps: List<ChatMessageView>, val live: Boolean, val running: String? = null) : Row {
+    data class Activity(val id: String, val steps: List<ChatMessageView>, val live: Boolean) : Row {
         override val key: String get() = "group:$id"
     }
 
-    /** What runs now, when the run is on a tool and no group ends the chat to hold the line. */
-    data class Running(val text: String) : Row {
+    /**
+     * The run line, under the last message for as long as the run goes and nothing waits for the
+     * user (the phone's `RunStatusLine`). [streaming]: the reply is being written right above it.
+     */
+    data class Running(val stage: RunStage, val status: String, val tool: String?, val startedAt: Long?, val streaming: Boolean) : Row {
         override val key: String get() = "running"
-    }
-
-    /** `Thinking…`: the run thinks and nothing streams yet. */
-    data object Thinking : Row {
-        override val key: String get() = "thinking"
     }
 
     /**
@@ -113,9 +117,33 @@ sealed interface Row {
 /** How many steps a live group shows (DESIGN §4.2: the newest four). */
 const val LIVE_STEPS = 4
 
+/** Whether [message] is a step: something an engine or one of Mike's tools did, not something said. */
+fun isStep(message: ChatMessageView): Boolean = message.role == MessageRole.TOOL || message.role == MessageRole.REMOTE_ACTIVITY
+
 /**
- * The rows of [chat], pure: messages in order, each run of `TOOL` messages folded into one
- * [Row.Activity], then what the run adds at the end: the running line, the thinking line, the
+ * [message] as a step. An engine's step is worded by the rules the phone uses; the text of one of
+ * Mike's own tools is already a sentence, its first line the label. [live]: its run still goes.
+ */
+fun stepOf(message: ChatMessageView, live: Boolean): ActivityStep {
+    if (message.role == MessageRole.REMOTE_ACTIVITY) return activityStep(message.id, message.text, message.state, live)
+    val state = when (message.state) {
+        MessageState.STREAMING -> if (live) StepState.RUNNING else StepState.STOPPED
+        MessageState.FAILED, MessageState.ERROR, MessageState.INTERRUPTED -> StepState.FAILED
+        else -> StepState.DONE
+    }
+    val lines = message.text.trim().lines()
+    return ActivityStep(message.id, ActivityKind.TOOL, lines.first().trim(), lines.drop(1).joinToString("\n").trim(), state)
+}
+
+/** The header of [row]: what an engine did, counted as on the phone; null for Mike's own tools, which are only counted. */
+fun headerOf(row: Row.Activity): ActivityHeader? {
+    if (row.steps.first().role != MessageRole.REMOTE_ACTIVITY) return null
+    return activityHeader(row.steps.map { stepOf(it, row.live) }, where = null, live = row.live)
+}
+
+/**
+ * The rows of [chat], pure: messages in order, each run of steps of one role folded into one
+ * [Row.Activity], then what the run adds at the end: the run line while it goes, and after it the
  * error block, the uncertain block or the stopped note.
  */
 fun messageRows(chat: ChatState): List<Row> {
@@ -128,7 +156,8 @@ fun messageRows(chat: ChatState): List<Row> {
         steps = mutableListOf()
     }
     for (message in chat.messages) {
-        if (message.role == MessageRole.TOOL) {
+        if (isStep(message)) {
+            if (steps.isNotEmpty() && steps.first().role != message.role) closeGroup()
             steps += message
         } else {
             closeGroup()
@@ -137,16 +166,14 @@ fun messageRows(chat: ChatState): List<Row> {
     }
     closeGroup()
 
-    val waitsOnUser = run.approval != null || run.question != null || run.panel != null
-    val runningText = runningText(run).takeIf { !waitsOnUser }
     val last = rows.lastOrNull()
-    if (run.active && last is Row.Activity) {
-        rows[rows.lastIndex] = last.copy(live = true, running = runningText)
-    } else if (run.active && runningText != null) {
-        rows += Row.Running(runningText)
+    if (run.active && last is Row.Activity) rows[rows.lastIndex] = last.copy(live = true)
+    val waitsOnUser = run.approval != null || run.question != null || run.panel != null || run.stopConfirmed == false
+    // A stage this build does not know is live, but what it does cannot be said.
+    if (run.active && !waitsOnUser && run.stage != RunStage.UNKNOWN) {
+        val streaming = (last as? Row.Message)?.kind == MessageKind.STREAMING
+        rows += Row.Running(run.stage, run.status, run.tool, run.startedAt, streaming)
     }
-    val streaming = (rows.lastOrNull() as? Row.Message)?.kind == MessageKind.STREAMING
-    if (run.stage == RunStage.THINKING && !waitsOnUser && !streaming) rows += Row.Thinking
 
     if (!run.active) {
         when (run.result) {
@@ -174,7 +201,7 @@ fun kindOf(message: ChatMessageView): MessageKind {
             else -> MessageKind.REPLY
         }
         MessageRole.SYSTEM, MessageRole.NOTE -> if (failed) MessageKind.FAILED else MessageKind.NOTE
-        MessageRole.REMOTE_ACTIVITY, MessageRole.SUBAGENT -> if (failed) MessageKind.FAILED else MessageKind.ROLE_LINE
+        MessageRole.SUBAGENT -> if (failed) MessageKind.FAILED else MessageKind.ROLE_LINE
         else -> MessageKind.PLAIN
     }
 }
@@ -183,12 +210,6 @@ private val KNOWN_STATES = setOf(
     MessageState.COMPLETE, MessageState.STREAMING, MessageState.INTERRUPTED, MessageState.ERROR,
     MessageState.FAILED, MessageState.EXPIRED, MessageState.EXPIRED_AFTER_TAPS,
 )
-
-/** The step that runs now: the run's tool, else its status, while the run is on a tool. */
-private fun runningText(run: RunView): String? {
-    if (!run.active || (run.stage != RunStage.TOOL && run.stage != RunStage.CONTROLLING)) return null
-    return run.tool?.takeIf { it.isNotBlank() } ?: run.status.takeIf { it.isNotBlank() }
-}
 
 private fun failureText(run: RunView): String = run.failure?.takeIf { it.isNotBlank() } ?: run.status
 

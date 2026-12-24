@@ -70,6 +70,30 @@ class ActivityGroupTest {
         compose.onNodeWithTag(MessagesTags.groupHeader("s1")).assertTextContains("6 steps")
         assertEquals(listOf(false, false, true, true, true, true), (1..6).map { exists(MessagesTags.step("s$it")) })
         compose.onNodeWithTag(MessagesTags.running).assertIsDisplayed().assertTextContains("npm test", substring = true)
+        compose.onNodeWithTag(MessagesTags.earlier("s1")).assertTextContains("2 earlier steps")
+
+        // Opened, it shows them all and counts none.
+        compose.onNodeWithTag(MessagesTags.groupHeader("s1")).performClick()
+        advance(0)
+        assertEquals(6, (1..6).count { exists(MessagesTags.step("s$it")) })
+        assertFalse(exists(MessagesTags.earlier("s1")))
+    }
+
+    @Test
+    fun `an engine's steps read as on the phone`() = appTest({ SampleNodes.busy() }) {
+        fun engine(id: String, text: String) = ChatMessageView(id, MessageRole.REMOTE_ACTIVITY, text, SampleNodes.NOW, state = "completed")
+        node.setChat(chatId) {
+            it.copy(
+                messages = listOf(user(1), engine("s1", "Command execution\n\nnpm test\nExit code: 0"), engine("s2", "Command execution\n\nnpm run lint")),
+                run = RunView(stage = RunStage.THINKING, runId = "r", status = "Running a command", startedAt = SampleNodes.NOW),
+            )
+        }
+        ui.openChat(chatId)
+        advance(0)
+        advance(0)
+        compose.onNodeWithTag(MessagesTags.groupHeader("s1")).assertTextContains("Working", substring = true)
+        compose.onNodeWithTag(MessagesTags.step("s1")).assertTextContains("npm test", substring = true)
+        compose.onNodeWithTag(MessagesTags.running).assertTextContains("Running a command")
     }
 
     @Test
@@ -98,6 +122,8 @@ class ActivityGroupTest {
         ui.side.tab = SideTab.FILES
         compose.onNodeWithTag(MessagesTags.groupHeader("s1")).performClick()
         advance(0)
+        // The group grows as it opens; a step can be clicked once it is inside.
+        advance(400)
         compose.onNodeWithTag(MessagesTags.step("s2")).performClick()
         advance(0)
         assertEquals("s2", ui.side.selectedStep)
