@@ -162,6 +162,18 @@ class NodeEngineRouterTest {
     }
 
     @Test
+    fun `every engine's steps are marked to be kept in the chat`() = runTest {
+        val router = router()
+        val seen = mutableListOf<EngineEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { router.events.collect { seen += it } }
+        codex.emit(EngineEvent.ItemActivity("i1", "Command execution", "npm test", "streaming", "x", "1"))
+        claude.emit(EngineEvent.ItemActivity("i2", "Read file", "a.txt", "complete", "y", "2"))
+        val steps = seen.filterIsInstance<EngineEvent.ItemActivity>()
+        assertEquals(setOf("i1", "i2"), steps.map { it.itemId }.toSet())
+        assertTrue(steps.all { it.remote })
+    }
+
+    @Test
     fun `a failure with no thread reaches only the threads of its own engine`() = runTest {
         val router = router()
         val seen = mutableListOf<EngineEvent>()

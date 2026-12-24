@@ -404,8 +404,11 @@ class FakeAgentEngine(val kind: EngineKind, private val scope: CoroutineScope) :
                     delay(step.millis)
                 }
                 is ScriptedRun.Step.Activity -> {
-                    say(turn, EngineEvent.ItemActivity(itemId(), step.text, "", "completed", thread, id))
+                    // As the engines report it: a step that takes time says so when it starts, and again when it ends.
+                    val item = itemId()
+                    if (step.millis > 0) say(turn, EngineEvent.ItemActivity(item, step.text, "", "streaming", thread, id))
                     delay(step.millis)
+                    say(turn, EngineEvent.ItemActivity(item, step.text, "", "completed", thread, id))
                 }
                 is ScriptedRun.Step.Approval -> {
                     val requestId = requestId()

@@ -223,6 +223,8 @@ internal class NodeEngineRouter(
         } else {
             listOf(event)
         }
+        // The coordinator keeps only the steps marked remote. On this computer every engine step belongs in the chat.
+        is EngineEvent.ItemActivity -> listOf(event.copy(remote = true))
         else -> listOf(event)
     }
 
