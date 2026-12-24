@@ -20,15 +20,14 @@
 
 package dev.androidagent.uilogic
 
-import dev.androidagent.core.ChatMessage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-class RemoteActivityTest {
-    // The coordinator stores a Codex item as "title\n\ndetail", state "streaming" | "complete" | "failed".
+class ActivityStepsTest {
+    // The coordinator stores an engine's step as "title\n\ndetail", state "streaming" | "complete" | "failed".
     private fun step(title: String, detail: String = "", state: String = "complete", live: Boolean = false) =
-        activityStep(ChatMessage("m", "s", "remote_activity", "$title\n\n$detail", 0L, state), live)
+        activityStep("m", "$title\n\n$detail", state, live)
 
     @Test fun aCommandSaysWhatRanNotWhichToolRanIt() {
         val done = step("Command execution", "ls -la /media/tv\nExit code: 0")
@@ -87,6 +86,25 @@ class RemoteActivityTest {
         assertEquals("Searched for jellyfin subtitles", step("Web search", "jellyfin subtitles").label)
         assertEquals("Agent work", step("Agent work").label)
         assertEquals("Agent work failed", step("Agent work", state = "failed").label)
+    }
+
+    @Test fun claudeCodesOwnNamesReadLikeCodexOnes() {
+        assertEquals("Ran git status", step("Run command", "git status").label)
+        assertEquals(ActivityKind.COMMAND, step("Run command", "git status").kind)
+        assertEquals("Reading Rows.kt", step("Read file", "src/ui/Rows.kt", "streaming", live = true).label)
+        assertEquals("Could not read Rows.kt", step("Read file", "src\\ui\\Rows.kt", "failed").label)
+        assertEquals("Changed Rows.kt", step("Edit file", "src/ui/Rows.kt").label)
+        assertEquals("Changing Rows.kt", step("Write file", "src/ui/Rows.kt", "streaming", live = true).label)
+        assertEquals("Searched files for **/*.kt", step("Find files", "**/*.kt").label)
+        assertEquals("Searched files for fun main", step("Search files", "fun main").label)
+        assertEquals("Loaded the disk-ledger skill", step("Load skill", "disk-ledger").label)
+        assertEquals("Read a file", step("Read file").label)
+        val steps = listOf(step("Run command", "ls"), step("Read file", "a"), step("Read file", "b"), step("Edit file", "a"), step("Search files", "x"))
+        assertEquals("Worked on Pc · 1 command, 1 file change, 2 files read, 1 search", activityHeader(steps, "Pc", live = false).text)
+    }
+
+    @Test fun anAntigravityStepThatFailedSaysSo() {
+        assertEquals(StepState.FAILED, step("Edit Rows.kt", state = "error").state)
     }
 
     @Test fun theHeaderCountsWhatWasDoneAndWhere() {

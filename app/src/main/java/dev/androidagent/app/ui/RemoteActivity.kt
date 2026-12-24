@@ -38,6 +38,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Computer
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.ExpandMore
@@ -95,6 +96,7 @@ private const val LIVE_STEPS_SHOWN = 4
 private fun ActivityKind.icon(): ImageVector = when (this) {
     ActivityKind.THINKING -> Icons.Outlined.Psychology
     ActivityKind.COMMAND -> Icons.Outlined.Terminal
+    ActivityKind.READ -> Icons.Outlined.Description
     ActivityKind.FILES -> Icons.Outlined.Edit
     ActivityKind.TOOL -> Icons.Outlined.Build
     ActivityKind.SEARCH -> Icons.Outlined.Search
