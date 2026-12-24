@@ -51,6 +51,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -696,12 +697,12 @@ private data class ChatScrollSnapshot(
 )
 
 @Composable
-private fun AgentChatContent(
+internal fun AgentChatContent(
     state: AgentUiState,
     actions: AgentUiActions,
     modifier: Modifier = Modifier,
+    listState: LazyListState = rememberLazyListState(),
 ) {
-    val listState = rememberLazyListState()
     var followLatest by remember(state.activeSessionId) { mutableStateOf(true) }
     var automaticScroll by remember(state.activeSessionId) { mutableStateOf(false) }
     val sendMotion = remember(state.activeSessionId) { SendMotion(state.outgoing.map { it.id }) }
