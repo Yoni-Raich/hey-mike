@@ -110,7 +110,7 @@ fun ChatList(node: NodeState, client: NodeClient, ui: AppState, env: AppEnvironm
             return@Column
         }
         val view = ui.listView
-        val now by rememberNow(env, ticking = node.chats.any { it.inProgress })
+        val now by rememberNow(env, ticking = node.chats.any { it.inProgress }, newest = node.chats.maxOfOrNull { it.lastActivityAt })
         val formats = remember(env.zone) { Formats(env.zone) }
         val drawn = sections(node.chats, now, env.zone, view.filter, ui.prefs.groupByProject, ui.prefs.showHelpers, ui.list.expandedHelpers)
         val lastPlaces = remember { arrayOf<Map<String, RowPlace>>(emptyMap()) }
@@ -217,14 +217,18 @@ private fun sectionTitle(key: SectionKey, strings: MikeStrings): String = when (
     SectionKey.General -> strings.list.generalChats
 }
 
-/** The time rows read, from `AppEnvironment.clock`; it moves each second while a run goes (the elapsed times). */
+/**
+ * The time rows read, from `AppEnvironment.clock`. It moves each second while a run goes (the elapsed times) and
+ * each minute otherwise, so "5m" and "Today" stay true in a window left open for days; a chat that changes
+ * ([newest]) reads it again at once.
+ */
 @Composable
-private fun rememberNow(env: AppEnvironment, ticking: Boolean): State<Long> {
+private fun rememberNow(env: AppEnvironment, ticking: Boolean, newest: Long?): State<Long> {
     val now = remember { mutableLongStateOf(env.clock()) }
-    LaunchedEffect(ticking) {
+    LaunchedEffect(ticking, newest) {
         now.longValue = env.clock()
-        while (ticking) {
-            delay(TICK)
+        while (true) {
+            delay(if (ticking) TICK else IDLE_TICK)
             now.longValue = env.clock()
         }
     }
@@ -347,3 +351,4 @@ private fun EmptyList(ui: AppState, actions: ListActions, modifier: Modifier) {
 private fun keys(ui: AppState, command: Command): String = ui.keyMap.chord(command).label
 
 private const val TICK = 1_000L
+private const val IDLE_TICK = 60_000L
