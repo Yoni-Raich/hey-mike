@@ -43,6 +43,7 @@ import dev.androidagent.core.SetupChecklist
 import dev.androidagent.core.SetupRow
 import dev.androidagent.core.SetupSignals
 import dev.androidagent.core.VoiceState
+import dev.androidagent.uilogic.OutgoingMessage
 
 /**
  * A file that is waiting to be sent with the next user message.
@@ -100,6 +101,8 @@ data class AgentUiState(
     val activeSessionId: String? = null,
     val activeSessionTitle: String? = null,
     val messages: List<ChatMessage> = emptyList(),
+    /** Messages sent from here, shown from the tap until, and as, the stored ones. Of any chat. */
+    val outgoing: List<OutgoingMessage> = emptyList(),
     val toolCards: List<ToolStatusCard> = emptyList(),
     val statusCards: List<AgentStatusCard> = emptyList(),
     val attachments: List<PendingAttachment> = emptyList(),

@@ -1,0 +1,78 @@
+/*
+ * Hey Mike - an on-device Android AI agent.
+ * Copyright (C) 2025-2026 Yoni Raich
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ *
+ * This file is part of Hey Mike, which is dual-licensed. You may use it under
+ * the terms of the GNU Affero General Public License, version 3, as published
+ * by the Free Software Foundation, or under a commercial license from the
+ * copyright holder. See LICENSE, LICENSE-COMMERCIAL.md and NOTICE.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License
+ * for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+
+package dev.androidagent.uilogic
+
+import dev.androidagent.core.ChatMessage
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class OutgoingMessagesTest {
+    private fun message(id: String, text: String, role: String = "user", at: Long = 10) = ChatMessage(id, "chat", role, text, at)
+    private fun sent(id: String, text: String, handedOver: Boolean = false) =
+        OutgoingMessage(id, "chat", text, sentAt = 10, handedOver = handedOver)
+
+    @Test fun showsASendUnderTheChatAtOnce() {
+        val shown = withOutgoing(listOf(message("a", "Hi")), listOf(sent("out", "Next")), "chat")
+        assertEquals(listOf("a", "out"), shown.map { it.id })
+        assertEquals("user", shown.last().role)
+    }
+
+    @Test fun keepsASendOutOfOtherChats() {
+        val stored = listOf(message("a", "Hi"))
+        assertEquals(stored, withOutgoing(stored, listOf(sent("out", "Next")), "other"))
+        val outgoing = listOf(sent("out", "Next"))
+        assertEquals(outgoing, settleOutgoing(outgoing, "other", listOf(message("b", "Next"))))
+    }
+
+    @Test fun theStoredCopyTakesTheRowOver() {
+        val stored = listOf(message("a", "Hi"), message("b", "Next"))
+        val settled = settleOutgoing(listOf(sent("out", "Next")), "chat", stored)
+        assertEquals(stored, withOutgoing(stored, settled, "chat"))
+        assertEquals(mapOf("b" to "out"), outgoingKeys(settled))
+        // Later updates of the chat change nothing.
+        assertEquals(settled, settleOutgoing(settled, "chat", stored + message("c", "Next")))
+    }
+
+    @Test fun theSameWordsSentTwiceStayTwoRows() {
+        val outgoing = listOf(sent("one", "yes"), sent("two", "yes"))
+        val old = message("old", "yes", at = 9)
+        val first = settleOutgoing(outgoing, "chat", listOf(old, message("n1", "yes")))
+        assertEquals(listOf("n1", null), first.map { it.messageId })
+        val both = settleOutgoing(first, "chat", listOf(old, message("n1", "yes"), message("n2", "yes")))
+        assertEquals(mapOf("n1" to "one", "n2" to "two"), outgoingKeys(both))
+    }
+
+    @Test fun matchesAPromptThatNamesItsFiles() {
+        val stored = message("b", "Read it\n\nAttached files on this computer:\nC:/a.pdf")
+        assertEquals("b", settleOutgoing(listOf(sent("out", "Read it")), "chat", listOf(stored)).single().messageId)
+        val other = message("b", "Read it all")
+        assertTrue(settleOutgoing(listOf(sent("out", "Read it")), "chat", listOf(other)).single().pending)
+    }
+
+    @Test fun anErrorEndsOnlyASendThatWasHandedOver() {
+        val failed = listOf(message("s", "Run failed", role = "system"))
+        assertTrue(settleOutgoing(listOf(sent("out", "Next", handedOver = true)), "chat", failed).isEmpty())
+        assertEquals(1, settleOutgoing(listOf(sent("out", "Next")), "chat", failed).size)
+        val older = listOf(message("s", "Run failed", role = "system", at = 9))
+        assertEquals(1, settleOutgoing(listOf(sent("out", "Next", handedOver = true)), "chat", older).size)
+    }
+}

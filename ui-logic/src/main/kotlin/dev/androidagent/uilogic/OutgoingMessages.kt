@@ -1,0 +1,81 @@
+/*
+ * Hey Mike - an on-device Android AI agent.
+ * Copyright (C) 2025-2026 Yoni Raich
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ *
+ * This file is part of Hey Mike, which is dual-licensed. You may use it under
+ * the terms of the GNU Affero General Public License, version 3, as published
+ * by the Free Software Foundation, or under a commercial license from the
+ * copyright holder. See LICENSE, LICENSE-COMMERCIAL.md and NOTICE.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License
+ * for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+
+package dev.androidagent.uilogic
+
+import dev.androidagent.core.ChatMessage
+
+/**
+ * A message the user just sent, shown from the tap on. The chat stores it only
+ * once its run starts or the engine takes the steer, and a computer chat first
+ * reads its history over the network, so the stored copy can be seconds away.
+ *
+ * [messageId] is that stored copy once it arrived. The entry then only keeps
+ * the row's key, so the bubble on screen becomes the stored message in place.
+ */
+data class OutgoingMessage(
+    val id: String,
+    val sessionId: String,
+    val text: String,
+    val attachmentPaths: List<String> = emptyList(),
+    val sentAt: Long,
+    /** The chat's run has it now, so an error line from here on is about it. */
+    val handedOver: Boolean = false,
+    val messageId: String? = null,
+) {
+    val pending: Boolean get() = messageId == null
+    internal fun shown() = ChatMessage(id, sessionId, "user", text, sentAt, attachmentPaths = attachmentPaths)
+}
+
+/** What a stored prompt adds after the typed words when files went with it. */
+private const val ATTACHED_FILES = "\n\nAttached files "
+
+/**
+ * [outgoing] after the open chat [sessionId] stored [messages]: each pending
+ * entry is tied to its stored copy, oldest first. One that was handed over and
+ * answered with an error line instead will not be stored, so it goes.
+ */
+fun settleOutgoing(outgoing: List<OutgoingMessage>, sessionId: String, messages: List<ChatMessage>): List<OutgoingMessage> {
+    if (outgoing.none { it.pending && it.sessionId == sessionId }) return outgoing
+    val taken = outgoing.mapNotNullTo(mutableSetOf()) { it.messageId }
+    return outgoing.mapNotNull { sent ->
+        if (!sent.pending || sent.sessionId != sessionId) return@mapNotNull sent
+        val stored = messages.firstOrNull { message ->
+            // The same words from before the tap are another message.
+            message.role.equals("user", true) && message.createdAt >= sent.sentAt && message.id !in taken &&
+                (message.text == sent.text || message.text.startsWith(sent.text + ATTACHED_FILES))
+        }
+        when {
+            stored != null -> { taken += stored.id; sent.copy(messageId = stored.id) }
+            sent.handedOver && messages.any { it.role.equals("system", true) && it.createdAt >= sent.sentAt } -> null
+            else -> sent
+        }
+    }
+}
+
+/** [messages] with the open chat's pending sends under them. */
+fun withOutgoing(messages: List<ChatMessage>, outgoing: List<OutgoingMessage>, sessionId: String?): List<ChatMessage> {
+    val pending = outgoing.filter { it.pending && it.sessionId == sessionId }
+    return if (pending.isEmpty()) messages else messages + pending.map { it.shown() }
+}
+
+/** Stored message id to the row key its bubble has had since the tap. */
+fun outgoingKeys(outgoing: List<OutgoingMessage>): Map<String, String> =
+    outgoing.mapNotNull { sent -> sent.messageId?.let { it to sent.id } }.toMap()

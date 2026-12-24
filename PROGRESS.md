@@ -1,5 +1,23 @@
 # Progress
 
+## 24 December 2026 - A sent message rises into the chat
+
+- A message shows in the chat at the tap on Send, before it is stored. The
+  chat glides to it in one motion, also when the reader was far up. The
+  stored message then takes over the same row. If nothing was submitted, the
+  text and attachments return to the composer.
+- Checked: SendMotionTest (Robolectric, one frame each 16 ms) on a long chat,
+  from far up, a short chat and a first message. The bubble is laid out in
+  view 3 frames after the state change in the long chat and never moves back
+  down. Storing the message does not move the rows.
+- Passed: :checkModuleMap, :ui-logic:test, :ui-logic:animalsnifferMain,
+  :app:testDevDebugUnitTest, :app:lintDevDebug and
+  :app:assembleDevDebugAndroidTest.
+- Gaps: not yet seen on a phone, so no real frame times. The view model's
+  send, steer and take-back paths have no test of their own; only the
+  matching rules do. Voice, gate answers and queued messages show no bubble
+  at the tap.
+
 ## 20 December 2026 · Chat navigation frames on the Nothing A059
 
 - Built from `exp/gpt-live-1-2-nodes` plus the `refactor/chat-fps` perf

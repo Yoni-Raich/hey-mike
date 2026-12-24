@@ -130,6 +130,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -183,7 +184,9 @@ import dev.androidagent.uilogic.expiredPanelNote
 import dev.androidagent.uilogic.expiredReceiptRtl
 import dev.androidagent.uilogic.folderName
 import dev.androidagent.uilogic.offersWorkflowSuggestion
+import dev.androidagent.uilogic.outgoingKeys
 import dev.androidagent.uilogic.summary
+import dev.androidagent.uilogic.withOutgoing
 import dev.androidagent.uilogic.withRtlLines
 import dev.androidagent.uilogic.parseContextUsage
 
@@ -689,6 +692,7 @@ private data class ChatScrollSnapshot(
     val canScrollForward: Boolean,
     val isScrollInProgress: Boolean,
     val followLatest: Boolean,
+    val sentId: String?,
 )
 
 @Composable
@@ -700,6 +704,8 @@ private fun AgentChatContent(
     val listState = rememberLazyListState()
     var followLatest by remember(state.activeSessionId) { mutableStateOf(true) }
     var automaticScroll by remember(state.activeSessionId) { mutableStateOf(false) }
+    val sendMotion = remember(state.activeSessionId) { SendMotion(state.outgoing.map { it.id }) }
+    val sentId by rememberUpdatedState(state.outgoing.lastOrNull { it.sessionId == state.activeSessionId }?.id)
     LaunchedEffect(listState, state.activeSessionId) {
         snapshotFlow { Triple(listState.isScrollInProgress, listState.canScrollForward, automaticScroll) }
             .collect { (scrolling, hasMore, automatic) ->
@@ -721,8 +727,21 @@ private fun AgentChatContent(
                 canScrollForward = listState.canScrollForward,
                 isScrollInProgress = listState.isScrollInProgress,
                 followLatest = followLatest,
+                sentId = sentId,
             )
         }.collect { position ->
+            // A message sent here is always brought into view, also from far up.
+            val sent = sendMotion.isNewSend(position.sentId)
+            if (sent) followLatest = true
+            if (sent || sendMotion.active && position.followLatest && !position.isScrollInProgress && position.canScrollForward) {
+                automaticScroll = true
+                try {
+                    listState.glideToEnd()
+                } finally {
+                    automaticScroll = false
+                }
+                return@collect
+            }
             if (!position.followLatest || position.isScrollInProgress ||
                 !position.canScrollForward || position.totalItemsCount == 0
             ) return@collect
@@ -744,7 +763,13 @@ private fun AgentChatContent(
 
     val view = chatRunView(state)
     val rowCache = remember(state.activeSessionId) { ChatRowCache() }
-    val rows = remember(rowCache, state.messages, view.ownRun) { rowCache.project(state.messages, view) }
+    val messages = remember(state.messages, state.outgoing, state.activeSessionId) {
+        withOutgoing(state.messages, state.outgoing, state.activeSessionId)
+    }
+    val rows = remember(rowCache, messages, view.ownRun) { rowCache.project(messages, view) }
+    // A stored message keeps the row its bubble got at the tap.
+    val sentKeys = remember(state.outgoing) { outgoingKeys(state.outgoing) }
+    val sentIds = remember(state.outgoing) { state.outgoing.mapTo(HashSet()) { it.id } }
 
     Box(modifier = modifier) {
     LazyColumn(
@@ -795,7 +820,7 @@ private fun AgentChatContent(
             item(key = "loading-messages") {
                 LoadingMessagesCard()
             }
-        } else if (state.messages.isEmpty()) {
+        } else if (messages.isEmpty()) {
             item(key = "empty-chat") {
                 EmptyChatCard(state, actions)
             }
@@ -807,11 +832,15 @@ private fun AgentChatContent(
             val running = view.busy
             val computerLabel = state.activeSessionId?.let(state.remoteBindings::get)
                 ?.let { binding -> state.computers.firstOrNull { it.id == binding.computerId }?.label }
-            items(rows, key = { it.key }, contentType = { it.javaClass }) { row ->
+            items(rows, key = { sentKeys[it.key] ?: it.key }, contentType = { it.javaClass }) { row ->
                 when (row) {
                     is MessageRow -> {
                         val child = state.childAgents.firstOrNull { it.id == row.message.id }
+                        val key = sentKeys[row.key] ?: row.key
                         if (child != null) ChildAgentCard(child, actions)
+                        else if (key in sentIds) SentEntrance(key, listState, sendMotion) {
+                            MessageBubble(row.message, row.copyText, row.showCopyAction)
+                        }
                         else MessageBubble(row.message, row.copyText, row.showCopyAction)
                     }
                     is ActionsRow -> DeviceActionsRow(row)
@@ -839,8 +868,8 @@ private fun AgentChatContent(
                         LimitCard(stop, state.limits, actions, Modifier.animateItem())
                     }
                 }
-            if (offersWorkflowSuggestion(state.messages, running)) {
-                item(key = "suggest-workflows-${state.messages.last().id}") {
+            if (offersWorkflowSuggestion(messages, running)) {
+                item(key = "suggest-workflows-${messages.last().id}") {
                     AssistChip(
                         onClick = { actions.onSend(SUGGEST_WORKFLOWS_PROMPT, emptyList()) },
                         label = { Text("Suggest workflows") },
@@ -864,7 +893,7 @@ private fun AgentChatContent(
         }
     }
     // In a corner, on the side the text ends, so it stays off the column being read: a Hebrew reply starts at the right.
-    val lastText = state.messages.lastOrNull()?.text
+    val lastText = messages.lastOrNull()?.text
     val textEndsRtl = remember(lastText) { lastText?.let(::endsRtl) == true }
     androidx.compose.animation.AnimatedVisibility(
         visible = !followLatest && farFromEnd,
