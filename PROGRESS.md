@@ -10,12 +10,16 @@
   from far up, a short chat and a first message. The bubble is laid out in
   view 3 frames after the state change in the long chat and never moves back
   down. Storing the message does not move the rows.
+- The wait for the stored message has no time limit while the chat runs, so a
+  slow run cannot put already sent words back in the composer. A message typed
+  while a run starts or stops now stays in the composer with a note; before,
+  the engine dropped it without a word.
 - Passed: :checkModuleMap, :ui-logic:test, :ui-logic:animalsnifferMain,
   :app:testDevDebugUnitTest, :app:lintDevDebug and
   :app:assembleDevDebugAndroidTest.
 - Gaps: not yet seen on a phone, so no real frame times. The view model's
-  send, steer and take-back paths have no test of their own; only the
-  matching rules do. Voice, gate answers and queued messages show no bubble
+  send, steer and take-back paths have no test of their own; the matching and
+  waiting rules do. Voice, gate answers and queued messages show no bubble
   at the tap.
 
 ## 20 December 2026 · Chat navigation frames on the Nothing A059

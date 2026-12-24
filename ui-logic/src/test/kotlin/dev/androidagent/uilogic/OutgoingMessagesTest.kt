@@ -21,6 +21,7 @@
 package dev.androidagent.uilogic
 
 import dev.androidagent.core.ChatMessage
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -74,5 +75,24 @@ class OutgoingMessagesTest {
         assertEquals(1, settleOutgoing(listOf(sent("out", "Next")), "chat", failed).size)
         val older = listOf(message("s", "Run failed", role = "system", at = 9))
         assertEquals(1, settleOutgoing(listOf(sent("out", "Next", handedOver = true)), "chat", older).size)
+    }
+
+    @Test fun aSlowRunIsWaitedForAsLongAsItRuns() = runBlocking {
+        var checks = 0
+        val end = awaitSent({ checks < 5000 }, { false }, { true }, 8) { checks++ }
+        assertEquals(SentEnd.STORED, end)
+        assertEquals(5000, checks)
+    }
+
+    @Test fun aQueuedSendLeavesTheBubbleToTheQueue() = runBlocking {
+        assertEquals(SentEnd.QUEUED, awaitSent({ true }, { true }, { false }, 8) {})
+    }
+
+    @Test fun theWaitEndsOnceNothingRuns() = runBlocking {
+        var pauses = 0
+        val end = awaitSent({ true }, { false }, { pauses in 3..5 }, 8) { pauses++ }
+        assertEquals(SentEnd.IDLE, end)
+        // Three idle checks, three running ones that reset the count, then nine idle.
+        assertEquals(14, pauses)
     }
 }

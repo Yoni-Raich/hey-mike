@@ -44,6 +44,8 @@ import dev.androidagent.uilogic.ChatEngines
 import dev.androidagent.uilogic.ModelChoice
 import dev.androidagent.uilogic.OutgoingMessage
 import dev.androidagent.uilogic.PcChats
+import dev.androidagent.uilogic.SentEnd
+import dev.androidagent.uilogic.awaitSent
 import dev.androidagent.uilogic.folderName
 import dev.androidagent.uilogic.compactedNote
 import dev.androidagent.uilogic.settleOutgoing
@@ -1045,15 +1047,15 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
      */
     private suspend fun awaitStored(sent: OutgoingMessage, turnId: String? = null) {
         mutable.update { it.copy(outgoing = it.outgoing.map { item -> if (item.id == sent.id) item.copy(handedOver = true) else item }) }
-        var idle = 0
-        for (check in 0 until SENT_CHECKS) {
-            val shown = mutable.value.outgoing.firstOrNull { it.id == sent.id } ?: break
-            if (!shown.pending) return
-            if (turnId != null && graph.queue.turns.value.any { it.id == turnId }) { dropSent(sent); return }
-            idle = if (graph.coordinator.phaseOf(sent.sessionId) == null) idle + 1 else 0
-            if (idle > SENT_IDLE_CHECKS) break
-            delay(SENT_CHECK_MS)
-        }
+        val end = awaitSent(
+            pending = { mutable.value.outgoing.any { it.id == sent.id && it.pending } },
+            queued = { turnId != null && graph.queue.turns.value.any { it.id == turnId } },
+            running = { graph.coordinator.phaseOf(sent.sessionId) != null },
+            idleChecks = SENT_IDLE_CHECKS,
+        ) { delay(SENT_CHECK_MS) }
+        if (end == SentEnd.QUEUED) { dropSent(sent); return }
+        // Stored and tied to its bubble already, unless the bubble left with a chat that was closed.
+        if (mutable.value.outgoing.any { it.id == sent.id && !it.pending }) return
         val stored = withContext(Dispatchers.IO) { graph.sessions.messages(sent.sessionId).first() }
         if (settleOutgoing(listOf(sent), sent.sessionId, stored).any { it.pending }) takeBack(sent)
         else if (current.value != sent.sessionId) dropSent(sent)
@@ -1321,7 +1323,11 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         // The source can be idle while its subagent works. A new instruction
         // needs a source turn (to inspect/cancel it), not a missing coordinator.
         if (graph.coordinator.phaseOf(id) == null) send(text, emptyList())
-        else {
+        else if (graph.coordinator.phaseOf(id).let { it == RunPhase.STARTING || it == RunPhase.STOPPING }) {
+            // The run cannot take words yet, or any more: they would be dropped.
+            restoreDraft(id, text)
+            error("Wait for the current turn to start or stop.")
+        } else {
             val sent = showSent(id, text)
             graph.coordinator.steer(id, text)
             task { awaitStored(sent) }
@@ -2114,9 +2120,8 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
 
 /** A share of more files than this keeps the first ones. */
 private const val MAX_SHARED_FILES = 10
-/** How long a sent bubble waits for its stored message: 60 s in all, 2 s once nothing runs. */
+/** A sent bubble waits for its stored message while its chat runs, and 2 s after. */
 private const val SENT_CHECK_MS = 250L
-private const val SENT_CHECKS = 240
 private const val SENT_IDLE_CHECKS = 8
 private const val CLAUDE_SIGN_IN = "Sign in to Claude"
 

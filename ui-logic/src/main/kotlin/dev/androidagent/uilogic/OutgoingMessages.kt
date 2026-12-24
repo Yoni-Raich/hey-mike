@@ -79,3 +79,30 @@ fun withOutgoing(messages: List<ChatMessage>, outgoing: List<OutgoingMessage>, s
 /** Stored message id to the row key its bubble has had since the tap. */
 fun outgoingKeys(outgoing: List<OutgoingMessage>): Map<String, String> =
     outgoing.mapNotNull { sent -> sent.messageId?.let { it to sent.id } }.toMap()
+
+/** Why the wait for a sent message ended: see [awaitSent]. */
+enum class SentEnd { STORED, QUEUED, IDLE }
+
+/**
+ * Wait for a sent message to be stored. There is no time limit: a run can take
+ * long to reach it, and words returned to the composer while they are still on
+ * the way get sent twice. It ends when the message is no longer [pending], when
+ * it waits in the queue, or once nothing has run for more than [idleChecks]
+ * checks in a row. [pause] waits between two checks.
+ */
+suspend fun awaitSent(
+    pending: () -> Boolean,
+    queued: () -> Boolean,
+    running: () -> Boolean,
+    idleChecks: Int,
+    pause: suspend () -> Unit,
+): SentEnd {
+    var idle = 0
+    while (idle <= idleChecks) {
+        if (!pending()) return SentEnd.STORED
+        if (queued()) return SentEnd.QUEUED
+        idle = if (running()) 0 else idle + 1
+        if (idle <= idleChecks) pause()
+    }
+    return SentEnd.IDLE
+}
