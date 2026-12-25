@@ -162,7 +162,11 @@ fun messageRows(chat: ChatState): List<Row> {
                 rows += Row.TurnFailed(run.runId, problem, retryText(chat))
             }
             RunResult.UNCERTAIN -> rows += Row.Uncertain(listOfNotNull(run.failure, run.status.takeIf { it.isNotBlank() }, run.runId).joinToString("\n"))
-            RunResult.STOPPED -> rows += Row.Stopped
+            RunResult.STOPPED -> {
+                // The run's own "Stopped." says the same with less.
+                if ((rows.lastOrNull() as? Row.Message)?.let { it.kind == MessageKind.INTERRUPTED && it.message.text == "Stopped." } == true) rows.removeAt(rows.lastIndex)
+                rows += Row.Stopped
+            }
             RunResult.COMPLETED, RunResult.UNKNOWN, null -> Unit
         }
     }

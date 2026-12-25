@@ -85,6 +85,19 @@ class AgentCoordinatorTest {
         rig.close()
     }
 
+    @Test fun aRunStoppedBeforeItWroteAnythingSaysSoInTheChat() = runTest {
+        val rig = Rig(this)
+        rig.coordinator.send("one", "Read the screen")
+        runCurrent()
+        rig.coordinator.stop()
+        advanceUntilIdle()
+        assertFalse(rig.coordinator.state.value.active)
+        val last = rig.store.messages.last { it.sessionId == "one" }
+        assertEquals(listOf("assistant", STOPPED_REPLY, "interrupted"), listOf(last.role, last.text, last.state))
+        assertEquals(1, rig.store.messages.count { it.text == STOPPED_REPLY })
+        rig.close()
+    }
+
     @Test fun anotherSessionCannotTakeOverAnActiveDeviceRun() = runTest {
         val rig = Rig(this)
         rig.coordinator.send("one", "First")

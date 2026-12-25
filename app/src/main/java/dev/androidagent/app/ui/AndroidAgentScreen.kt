@@ -1215,7 +1215,7 @@ internal fun MessageBubble(message: ChatMessage, copyText: String? = null, showC
  * what had arrived; without a word under it, half an answer reads as a finished one.
  */
 internal fun isCutOff(message: ChatMessage): Boolean =
-    message.state.equals("interrupted", ignoreCase = true) && message.text.isNotBlank() && message.text != "Stopped."
+    message.state.equals("interrupted", ignoreCase = true) && message.text.isNotBlank() && message.text != dev.androidagent.core.STOPPED_REPLY
 
 /**
  * A chat panel that closed with no answer: its title and one line, collapsed

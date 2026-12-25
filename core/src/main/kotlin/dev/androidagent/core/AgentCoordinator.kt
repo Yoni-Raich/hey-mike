@@ -1133,10 +1133,11 @@ class AgentCoordinator(
                 context.toolsInFlight.forEach { job -> runCatching { withTimeout(2_000) { job.join() } } }
                 val stopConfirmed = engineStop.await()
                 context.flush?.let { job -> runCatching { withTimeout(1_000) { job.join() } } }
-                context.assistantId?.let { id ->
-                    runCatching {
-                        response.save(id, context.text.ifBlank { "Stopped." }, "interrupted")
-                    }
+                val stoppedId = context.assistantId
+                runCatching {
+                    if (stoppedId != null) response.save(stoppedId, context.text.ifBlank { STOPPED_REPLY }, "interrupted")
+                    // Stopped before it wrote a word: without a row the chat ends on the person's message, as if it still ran.
+                    else context.snapshot.sessionId?.let { keep(message(it, "assistant", STOPPED_REPLY).copy(state = "interrupted")) }
                 }
                 runCatching { overlay.setCaptureHidden(false) }
                 var recheck = false

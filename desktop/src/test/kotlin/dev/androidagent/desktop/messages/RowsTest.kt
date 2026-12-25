@@ -76,6 +76,14 @@ class RowsTest {
     }
 
     @Test
+    fun `a stopped run says so once`() {
+        val stored = reply(2).copy(text = "Stopped.", state = MessageState.INTERRUPTED)
+        assertEquals(listOf("m1", Row.Stopped.key), messageRows(chat(user(1), stored, run = RunView(result = RunResult.STOPPED))).map { it.key })
+        // Opened again later, with no result to go by, the stored word stays.
+        assertEquals(listOf("m1", "m2"), messageRows(chat(user(1), stored)).map { it.key })
+    }
+
+    @Test
     fun `each role and each state maps to its row kind`() {
         val roles = messageRows(sample(SampleIds.EDGE_ROLES)).filterIsInstance<Row.Message>().map { it.message.role to it.kind }
         assertEquals(

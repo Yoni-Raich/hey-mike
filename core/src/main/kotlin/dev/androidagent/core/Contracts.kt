@@ -99,6 +99,8 @@ data class ParkedThread(val threadId: String, val seenUntil: Long)
 @Serializable
 /** [ChatMessage.state] of the `system` row that says why a run failed; its text is the raw reason. */
 const val FAILED_RUN = "error"
+/** The reply of a run that was stopped before it wrote anything, with the state `interrupted`. */
+const val STOPPED_REPLY = "Stopped."
 /** [ChatMessage.state] of a `system` row on a step that failed while the run went on: a plain first line, then the raw reason. */
 const val FAILED_STEP = "failed"
 
