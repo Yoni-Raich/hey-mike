@@ -44,13 +44,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 
 /** What the command line of the QA launcher said. */
-internal class QaOptions(val root: File, val signedOut: Boolean, val update: Boolean) {
+internal class QaOptions(val root: File, val signedOut: Boolean, val update: Boolean, val drive: File? = null) {
     companion object {
-        /** `--root <absolute folder>` is required; `--signed-out`, `--update`. IllegalArgumentException says what is wrong. */
+        /** `--root <absolute folder>` is required; `--signed-out`, `--update`, `--drive <file>` ([QaDriver]). IllegalArgumentException says what is wrong. */
         fun parse(args: Array<String>): QaOptions {
             var root: File? = null
             var signedOut = false
             var update = false
+            var drive: File? = null
             var i = 0
             fun value(option: String): String {
                 val next = args.getOrNull(i + 1)
@@ -63,6 +64,7 @@ internal class QaOptions(val root: File, val signedOut: Boolean, val update: Boo
                     "--root" -> root = File(value("--root"))
                     "--signed-out" -> signedOut = true
                     "--update" -> update = true
+                    "--drive" -> drive = File(value("--drive"))
                 }
                 i++
             }
@@ -72,7 +74,7 @@ internal class QaOptions(val root: File, val signedOut: Boolean, val update: Boo
             require(listOf("\\.codex", "\\.claude", "\\heymike").none { it in text }) {
                 "--root must not be a folder of the real Mike, Codex or Claude."
             }
-            return QaOptions(folder, signedOut, update)
+            return QaOptions(folder, signedOut, update, drive)
         }
     }
 }
@@ -89,6 +91,7 @@ fun main(args: Array<String>) {
         System.err.println("QA: " + e.message)
         exitProcess(2)
     }
+    options.drive?.let { QaDriver(it, File(options.root, "drive")).start() }
     val launch = LaunchArgs(root = options.root)
     ProductApp.run(launch, overrides(options))
 }
