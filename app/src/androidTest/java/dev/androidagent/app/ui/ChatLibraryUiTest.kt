@@ -1,5 +1,6 @@
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.AndroidAgentTheme
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.widthIn

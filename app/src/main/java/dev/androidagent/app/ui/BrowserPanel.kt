@@ -20,6 +20,8 @@
 
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.MikeColors
+import dev.androidagent.app.ui.theme.MikeShapes
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -36,7 +38,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Close
@@ -86,10 +87,10 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.androidagent.web.BrowserFrame
 import dev.androidagent.web.BrowserPageState
 
-private val PanelBar = Color(0xFF1C1B19)
-private val AgentInk = Color(0xFF69A7FF)
-private val UserInk = Color(0xFFE8C9A0)
-private val NotSecure = Color(0xFFFFB4A9)
+private val PanelBar = MikeColors.surface
+private val AgentInk = MikeColors.working
+private val UserInk = MikeColors.warm
+private val NotSecure = MikeColors.failed
 
 /** The open chat's own page, never one left over from the chat before. */
 internal fun AgentUiState.activeBrowserPage(): BrowserPageState? =
@@ -127,12 +128,12 @@ internal fun browserSiteLabel(page: BrowserPageState): String {
 internal fun BrowserPageCard(page: BrowserPageState, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val site = browserSiteLabel(page)
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = MikeShapes.bubble,
         color = PanelBar,
         contentColor = MaterialTheme.colorScheme.onSurface,
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(MikeShapes.bubble)
             .clickable(onClickLabel = "Open the page", onClick = onOpen)
             .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
     ) {

@@ -20,6 +20,8 @@
 
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.MikeColors
+import dev.androidagent.app.ui.theme.MikeShapes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,7 +34,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Schedule
@@ -54,7 +55,7 @@ import dev.androidagent.core.AutomationOverview
 import dev.androidagent.core.AutomationSummary
 
 /** On and able to run. The same teal the top bar uses for a live backend. */
-internal val RuleReady = Color(0xFF83D9CA)
+internal val RuleReady = MikeColors.done
 
 /**
  * On, and cannot run.
@@ -62,10 +63,10 @@ internal val RuleReady = Color(0xFF83D9CA)
  * The same amber the status orb uses for a blocked backend, because it is the
  * same kind of fact: something is switched on and the phone will not serve it.
  */
-internal val RuleBlocked = Color(0xFFF6B86A)
+internal val RuleBlocked = MikeColors.needs
 
 /** Off, because the user said so. */
-internal val RuleOff = Color(0xFF8F8F8F)
+internal val RuleOff = MikeColors.text3
 
 /**
  * The amber chip's fill and edge.
@@ -74,8 +75,8 @@ internal val RuleOff = Color(0xFF8F8F8F)
  * for red and nothing for amber, so these are derived the same way: a very dark
  * tint of the signal colour, with an edge one step up.
  */
-private val BlockedContainer = Color(0xFF241E14)
-private val BlockedOutline = Color(0xFF4A3A24)
+private val BlockedContainer = MikeColors.needsBg
+private val BlockedOutline = MikeColors.needs.copy(alpha = 0.3f)
 
 /**
  * The standing rules, above the chats, as a glance.
@@ -96,7 +97,7 @@ internal fun AutomationStrip(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = MikeShapes.bubble,
         color = Color.Transparent,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
         onClick = onOpen,
@@ -172,7 +173,7 @@ private fun RuleChip(rule: AutomationSummary, onClick: () -> Unit) {
     val blocked = rule.status == AutomationSummary.Status.BLOCKED
     val off = rule.status == AutomationSummary.Status.OFF
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = MikeShapes.large,
         color = if (blocked) BlockedContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
         border = if (blocked) BorderStroke(1.dp, BlockedOutline) else null,
         onClick = onClick,
@@ -206,7 +207,7 @@ private fun RuleChip(rule: AutomationSummary, onClick: () -> Unit) {
 @Composable
 private fun MoreChip(hidden: Int, onClick: () -> Unit) {
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = MikeShapes.large,
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
         onClick = onClick,
         modifier = Modifier

@@ -20,6 +20,7 @@
 
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.MikeColors
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
@@ -99,9 +100,9 @@ private fun antigravityQuotaGroup(modelId: String?): String? {
 // the next run will work at all was three taps away. This puts it in the top
 // bar as one ring, and the breakdown one tap behind it.
 
-private val QuotaFree = Color(0xFF22C55E)
-private val QuotaWarn = Color(0xFFF59E0B)
-private val QuotaFull = Color(0xFFEF4444)
+private val QuotaFree = MikeColors.done
+private val QuotaWarn = MikeColors.needs
+private val QuotaFull = MikeColors.failed
 
 /** Green while there is room, amber around half, red as the window fills. */
 fun quotaColor(fraction: Float): Color {

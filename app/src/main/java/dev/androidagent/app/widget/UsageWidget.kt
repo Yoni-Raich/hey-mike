@@ -20,6 +20,7 @@
 
 package dev.androidagent.app.widget
 
+import dev.androidagent.app.ui.theme.MikeColors
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -86,8 +87,8 @@ object UsageWidget {
     private const val ORB_POINTS = 180
     private const val ORB_TILT = 0.38f
 
-    private val Unknown = 0xFF8F8F8F.toInt()
-    private val Live = 0xFF83D9CA.toInt()
+    private val Unknown = MikeColors.text3.toArgb()
+    private val Live = MikeColors.done.toArgb()
 
     /** Redraw every placed widget. Cheap when none is placed. */
     fun refresh(context: Context) {
@@ -212,7 +213,7 @@ object UsageWidget {
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = stroke
         paint.strokeCap = Paint.Cap.ROUND
-        paint.color = 0x24FFFFFF
+        paint.color = MikeColors.primary.copy(alpha = 0.14f).toArgb()
         canvas.drawArc(ring, 0f, 360f, false, paint)
         if (fraction != null && fraction > 0f) {
             paint.color = color

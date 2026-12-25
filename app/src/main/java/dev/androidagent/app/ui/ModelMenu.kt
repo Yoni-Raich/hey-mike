@@ -20,6 +20,9 @@
 
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.MikeColors
+import dev.androidagent.app.ui.theme.MikeShapes
+import dev.androidagent.app.ui.theme.MikeType
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -80,8 +83,8 @@ internal fun offersClaudeSetup(state: AgentUiState): Boolean {
 internal fun claudeSetupComputerId(state: AgentUiState): String? =
     state.activeSessionId?.let(state.remoteBindings::get)?.computerId
 
-private val MenuFill = Color(0xFF2E2E2E)
-private val MenuMuted = Color(0xFF9A9A9A)
+private val MenuFill = MikeColors.raised
+private val MenuMuted = MikeColors.text3
 
 private enum class ModelPage { MAIN, MODELS }
 
@@ -106,7 +109,7 @@ internal fun ModelMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
         modifier = Modifier.width(264.dp),
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+        shape = MikeShapes.bubble,
         containerColor = MenuFill,
     ) {
         Column {
@@ -121,15 +124,15 @@ internal fun ModelMenu(
                             onDismiss()
                         }
                     }
-                    HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = Color(0xFF444444))
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = MikeColors.lineRaised)
                 }
                 DropdownMenuItem(
                     text = {
                         Column {
-                            Text("Model", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                            Text("Model", style = MikeType.bodyLg, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
                             Text(
                                 state.selectedModel?.let { modelTitle(it, model?.displayName) } ?: "Choose a model",
-                                fontSize = 13.sp,
+                                style = MikeType.body,
                                 color = MenuMuted,
                             )
                         }
@@ -147,7 +150,7 @@ internal fun ModelMenu(
                 }
             } else {
                 DropdownMenuItem(
-                    text = { Text("Model", fontSize = 14.sp, color = MenuMuted) },
+                    text = { Text("Model", style = MikeType.body, color = MenuMuted) },
                     leadingIcon = { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = MenuMuted) },
                     onClick = { page = ModelPage.MAIN },
                 )
@@ -173,7 +176,7 @@ internal fun ModelMenu(
                     val computerName = state.computers.firstOrNull { it.id == computerId }?.label ?: "computer"
                     MenuHeader(providerName(EngineKind.CLAUDE))
                     DropdownMenuItem(
-                        text = { Text(if (computerId != null) "Set up on $computerName" else "Set up in Settings", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface) },
+                        text = { Text(if (computerId != null) "Set up on $computerName" else "Set up in Settings", style = MikeType.bodyLg, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface) },
                         trailingIcon = { Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface) },
                         onClick = {
                             onDismiss()
@@ -193,7 +196,7 @@ internal fun PermissionMenu(fullAccess: Boolean, expanded: Boolean, onDismiss: (
         expanded = expanded,
         onDismissRequest = onDismiss,
         modifier = Modifier.width(280.dp),
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+        shape = MikeShapes.bubble,
         containerColor = MenuFill,
     ) {
         Column {
@@ -215,8 +218,8 @@ private fun SwitchRow(label: String, note: String, checked: Boolean, onToggle: (
     DropdownMenuItem(
         text = {
             Column {
-                Text(label, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-                Text(note, fontSize = 13.sp, color = MenuMuted)
+                Text(label, style = MikeType.bodyLg, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                Text(note, style = MikeType.body, color = MenuMuted)
             }
         },
         trailingIcon = { Switch(checked = checked, onCheckedChange = null) },
@@ -230,7 +233,7 @@ private fun SwitchRow(label: String, note: String, checked: Boolean, onToggle: (
 
 @Composable
 private fun MenuHeader(text: String) {
-    Text(text, fontSize = 14.sp, color = MenuMuted, modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp))
+    Text(text, style = MikeType.body, color = MenuMuted, modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp))
 }
 
 @Composable
@@ -238,8 +241,8 @@ private fun ChoiceRow(label: String, selected: Boolean, note: String? = null, la
     DropdownMenuItem(
         text = {
             Column {
-                Text(label, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = labelColor.takeOrElse { MaterialTheme.colorScheme.onSurface })
-                if (!note.isNullOrBlank()) Text(note, fontSize = 12.sp, lineHeight = 16.sp, color = MenuMuted, maxLines = 3)
+                Text(label, style = MikeType.bodyLg, fontWeight = FontWeight.Medium, color = labelColor.takeOrElse { MaterialTheme.colorScheme.onSurface })
+                if (!note.isNullOrBlank()) Text(note, style = MikeType.caption, color = MenuMuted, maxLines = 3)
             }
         },
         trailingIcon = if (selected) {
@@ -256,8 +259,8 @@ private fun ChoiceRow(label: String, selected: Boolean, note: String? = null, la
 @Composable
 private fun NextMessageNote() {
     Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 6.dp)) {
-        Text("For your next message", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-        Text("The running turn keeps its model.", fontSize = 12.sp, lineHeight = 16.sp, color = MenuMuted)
+        Text("For your next message", style = MikeType.body, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+        Text("The running turn keeps its model.", style = MikeType.caption, color = MenuMuted)
     }
-    HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 2.dp), color = Color(0xFF444444))
+    HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 2.dp), color = MikeColors.lineRaised)
 }

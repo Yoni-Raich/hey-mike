@@ -1,5 +1,8 @@
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.MikeColors
+import dev.androidagent.app.ui.theme.MikeShapes
+import dev.androidagent.app.ui.theme.MikeType
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -111,17 +114,17 @@ import dev.androidagent.uilogic.PcProject
 
 // A warm, quiet ground: the list is the content, the chrome recedes. One
 // accent (amber) says "live"; teal only marks a reachable computer.
-internal val LibraryGround = Color(0xFF141413)
-private val LibraryRail = Color(0xFF0F0F0E)
-private val LibraryLine = Color(0xFF232220)
-private val LibraryTile = Color(0xFF1F1E1C)
-private val LibraryRaised = Color(0xFF252422)
-private val LibraryLight = Color(0xFFECEBE6)
-private val LibraryMuted = Color(0xFF8E8C85)
-private val LibraryFaint = Color(0xFF6C6A64)
-private val LibraryAmber = Color(0xFFE8C9A0)
-private val LibraryTeal = Color(0xFF7FC8B6)
-private val LibraryOffline = Color(0xFF55534E)
+internal val LibraryGround = MikeColors.sidebar
+private val LibraryRail = MikeColors.chrome
+private val LibraryLine = MikeColors.line
+private val LibraryTile = MikeColors.hover
+private val LibraryRaised = MikeColors.selected
+private val LibraryLight = MikeColors.primary
+private val LibraryMuted = MikeColors.text3
+private val LibraryFaint = MikeColors.text3
+private val LibraryAmber = MikeColors.warm
+private val LibraryTeal = MikeColors.accent
+private val LibraryOffline = MikeColors.lineStrong
 private const val CHATS_PER_PROJECT = 5
 
 private enum class PinnedTab(val label: String) { PROJECTS("Projects"), CHATS("Chats") }
@@ -231,7 +234,7 @@ internal fun ChatLibraryDrawer(state: AgentUiState, actions: AgentUiActions, clo
                             else -> "Search chats"
                         }) },
                         trailingIcon = if (query.isNotEmpty()) ({ IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, "Clear search") } }) else null,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = MikeShapes.large,
                         colors = TextFieldDefaults.colors(
                             focusedContainerColor = LibraryTile, unfocusedContainerColor = LibraryTile,
                             focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
@@ -408,7 +411,7 @@ private fun DeviceRail(
                     else -> "not connected"
                 }
                 RailButton("${computer.label}, $status", scope == computer.id, dot = dot, label = computer.label, onClick = { onChoose(computer.id) }) {
-                    Text(monogram(computer.label), fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+                    Text(monogram(computer.label), fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold, style = MikeType.titleLg)
                 }
             }
             Surface(
@@ -482,7 +485,7 @@ private fun LibraryHeader(title: String, searching: Boolean, onSearch: () -> Uni
             title,
             fontFamily = FontFamily.Serif,
             fontWeight = FontWeight.Medium,
-            fontSize = 28.sp,
+            style = MikeType.display,
             letterSpacing = (-0.4).sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
@@ -525,7 +528,7 @@ private fun LibraryStatus(state: AgentUiState, scope: String, computer: RemoteCo
 private fun PinnedTabs(selected: PinnedTab, onSelect: (PinnedTab) -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)
-            .clip(RoundedCornerShape(14.dp)).background(LibraryTile).padding(4.dp).selectableGroup(),
+            .clip(MikeShapes.large).background(LibraryTile).padding(4.dp).selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         PinnedTab.entries.forEach { tab ->
@@ -535,7 +538,7 @@ private fun PinnedTabs(selected: PinnedTab, onSelect: (PinnedTab) -> Unit) {
                 onClick = { onSelect(tab) },
                 selectedContentColor = LibraryAmber,
                 unselectedContentColor = LibraryMuted,
-                modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
+                modifier = Modifier.weight(1f).clip(MikeShapes.medium)
                     .background(if (chosen) LibraryRaised else Color.Transparent)
                     .semantics { contentDescription = "Pinned ${tab.label.lowercase()}" },
             ) {
@@ -553,7 +556,7 @@ private fun PinnedTabs(selected: PinnedTab, onSelect: (PinnedTab) -> Unit) {
 private fun NewChatCard(hint: String?, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
+        shape = MikeShapes.large,
         color = LibraryLight,
         contentColor = LibraryGround,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
@@ -561,9 +564,9 @@ private fun NewChatCard(hint: String?, onClick: () -> Unit) {
         Row(Modifier.heightIn(min = 52.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.EditNote, null, Modifier.size(20.dp))
             Spacer(Modifier.width(12.dp))
-            Text("New chat", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+            Text("New chat", fontWeight = FontWeight.SemiBold, style = MikeType.bodyLg)
             Spacer(Modifier.weight(1f))
-            hint?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Color(0xFF5B5953)) }
+            hint?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MikeColors.text3) }
         }
     }
 }
@@ -573,7 +576,7 @@ private fun Caps(text: String, modifier: Modifier = Modifier) {
     Text(
         text.uppercase(),
         fontFamily = FontFamily.Monospace,
-        fontSize = 11.sp,
+        style = MikeType.caption,
         letterSpacing = 1.sp,
         color = LibraryFaint,
         modifier = modifier,
@@ -588,18 +591,18 @@ private fun ProjectHeader(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Box(modifier.fillMaxWidth()) {
-    Surface(color = Color.Transparent, contentColor = LibraryLight, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+    Surface(color = Color.Transparent, contentColor = LibraryLight, shape = MikeShapes.medium, modifier = Modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+            Modifier.fillMaxWidth().clip(MikeShapes.medium)
                 .combinedClickable(onClick = onClick, onLongClick = { menuOpen = true }, onLongClickLabel = "Project actions")
                 .heightIn(min = 48.dp).padding(start = 12.dp, end = 0.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(if (open) Icons.Outlined.ExpandMore else Icons.Outlined.ChevronRight, if (open) "Close $name" else "Open $name", Modifier.size(18.dp), tint = LibraryMuted)
             Spacer(Modifier.width(10.dp))
-            Text(name, style = MaterialTheme.typography.bodyLarge, fontSize = 15.sp, fontWeight = if (open) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(name, style = MikeType.bodyLg, fontWeight = if (open) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (pinned) Icon(Icons.Outlined.PushPin, "Pinned", Modifier.padding(end = 8.dp).size(14.dp), tint = LibraryFaint)
-            Text("$count", fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = LibraryFaint)
+            Text("$count", fontFamily = FontFamily.Monospace, style = MikeType.caption, color = LibraryFaint)
             // A new chat in this project, where the project is named: it was a
             // row of its own under every open project.
             IconButton(onClick = onNewChat, modifier = Modifier.semantics { contentDescription = "New chat in $name" }) {
@@ -616,7 +619,7 @@ private fun ProjectHeader(
 private fun PlaceBadge(computer: RemoteComputer?) {
     Box(Modifier.size(28.dp).background(LibraryTile, CircleShape), contentAlignment = Alignment.Center) {
         if (computer == null) Icon(Icons.Outlined.PhoneAndroid, "This phone", Modifier.size(14.dp), tint = LibraryMuted)
-        else Text(monogram(computer.label), fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+        else Text(monogram(computer.label), fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold, style = MikeType.body,
             modifier = Modifier.semantics { contentDescription = computer.label })
     }
 }
@@ -655,9 +658,9 @@ private fun LibraryChatRow(
     } else {
         var menuOpen by remember { mutableStateOf(false) }
         Box(Modifier.fillMaxWidth()) {
-        Surface(color = Color.Transparent, contentColor = LibraryLight, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+        Surface(color = Color.Transparent, contentColor = LibraryLight, shape = MikeShapes.medium, modifier = Modifier.fillMaxWidth()) {
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                Modifier.fillMaxWidth().clip(MikeShapes.medium)
                     .combinedClickable(
                         onClick = { dismiss(); val thread = (entry as PcChatEntry.OnComputer).thread; actions.onOpenPcThread(computerId!!, thread.id, thread.engine) },
                         onLongClick = { menuOpen = true },
@@ -668,9 +671,9 @@ private fun LibraryChatRow(
             ) {
                 leading?.let { it(); Spacer(Modifier.width(12.dp)) }
                 Column(Modifier.weight(1f)) {
-                    Text(entry.title.ifBlank { "Untitled chat" }, style = MaterialTheme.typography.bodyMedium, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(entry.title.ifBlank { "Untitled chat" }, style = MikeType.bodyLg, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (detail.isNotBlank()) {
-                        Text(detail, style = MaterialTheme.typography.labelSmall, fontSize = 12.sp, color = LibraryMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(detail, style = MikeType.caption, color = LibraryMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 if (pinned) Icon(Icons.Outlined.PushPin, "Pinned", Modifier.size(14.dp), tint = LibraryFaint)
@@ -747,7 +750,7 @@ private fun LazyListScope.projectItems(
 
 @Composable
 private fun QuietLink(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null, onClick: () -> Unit) {
-    Surface(onClick = onClick, color = Color.Transparent, contentColor = LibraryAmber, shape = RoundedCornerShape(12.dp), modifier = modifier.fillMaxWidth()) {
+    Surface(onClick = onClick, color = Color.Transparent, contentColor = LibraryAmber, shape = MikeShapes.medium, modifier = modifier.fillMaxWidth()) {
         Row(Modifier.heightIn(min = 44.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             icon?.let { Icon(it, null, Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)) }
             Text(text, style = MaterialTheme.typography.bodyMedium)
@@ -771,7 +774,7 @@ private fun LibraryEmpty(icon: ImageVector, title: String, detail: String) {
 private fun AddComputerCard(onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
+        shape = MikeShapes.large,
         color = LibraryTile,
         contentColor = LibraryLight,
         border = BorderStroke(1.dp, LibraryLine),
@@ -784,7 +787,7 @@ private fun AddComputerCard(onClick: () -> Unit) {
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("Add a computer", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                Text("Add a computer", fontWeight = FontWeight.SemiBold, style = MikeType.bodyLg)
                 Text("Let Mike work on your computer", style = MaterialTheme.typography.bodySmall, color = LibraryMuted)
             }
             Icon(Icons.Outlined.Add, null, Modifier.size(20.dp), tint = LibraryMuted)
@@ -794,7 +797,7 @@ private fun AddComputerCard(onClick: () -> Unit) {
 
 @Composable
 private fun FooterLink(icon: ImageVector, label: String, modifier: Modifier = Modifier, alert: Boolean = false, onClick: () -> Unit) {
-    Surface(onClick = onClick, color = Color.Transparent, contentColor = LibraryLight, shape = RoundedCornerShape(12.dp), modifier = modifier) {
+    Surface(onClick = onClick, color = Color.Transparent, contentColor = LibraryLight, shape = MikeShapes.medium, modifier = modifier) {
         Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
             Icon(icon, null, Modifier.size(18.dp), tint = LibraryMuted)
             Spacer(Modifier.width(8.dp))

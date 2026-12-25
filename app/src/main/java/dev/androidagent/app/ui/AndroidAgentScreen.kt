@@ -21,6 +21,10 @@
 package dev.androidagent.app.ui
 
 
+import dev.androidagent.app.ui.theme.MikeColors
+import dev.androidagent.app.ui.theme.MikeShapes
+import dev.androidagent.app.ui.theme.MikeType
+import dev.androidagent.app.ui.theme.AndroidAgentTheme
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -55,7 +59,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowUpward
@@ -199,93 +202,8 @@ import dev.androidagent.uilogic.summary
 import dev.androidagent.uilogic.withRtlLines
 import dev.androidagent.uilogic.parseContextUsage
 
-/** Disabled fill and ink for the composer's circular buttons. */
-internal val DisabledFill = Color(0xFF444444)
-internal val DisabledInk = Color(0xFF999999)
-
 /** Longest approval payload shown before it is folded behind "Show all". */
 private const val APPROVAL_DETAIL_LIMIT = 600
-
-private val AgentDarkColors = darkColorScheme(
-    primary = Color(0xFFF4F4F4),
-    onPrimary = Color(0xFF111111),
-    primaryContainer = Color(0xFF252525),
-    onPrimaryContainer = Color(0xFFF4F4F4),
-    secondary = Color(0xFF83D9CA),
-    onSecondary = Color(0xFF003731),
-    secondaryContainer = Color(0xFF174E47),
-    onSecondaryContainer = Color(0xFFA1F2E1),
-    background = Color(0xFF000000),
-    onBackground = Color(0xFFF2F2F2),
-    surface = Color(0xFF202020),
-    onSurface = Color(0xFFF2F2F2),
-    surfaceVariant = Color(0xFF303030),
-    onSurfaceVariant = Color(0xFFAAAAAA),
-    // Sheets, menus, dialogs and the drawer read these. Left unset they fell
-    // back to Material's purple-gray (#1D1B20 and up). Same steps, no hue.
-    surfaceDim = Color(0xFF141414),
-    surfaceBright = Color(0xFF3A3A3A),
-    surfaceContainerLowest = Color(0xFF0F0F0F),
-    surfaceContainerLow = Color(0xFF1A1A1A),
-    surfaceContainer = Color(0xFF1E1E1E),
-    surfaceContainerHigh = Color(0xFF282828),
-    surfaceContainerHighest = Color(0xFF333333),
-    // Snackbars read the inverse roles. Unset, they flashed light gray over
-    // the black chat.
-    inverseSurface = Color(0xFF262626),
-    inverseOnSurface = Color(0xFFF2F2F2),
-    inversePrimary = Color(0xFF83D9CA),
-    // Used by the approval card and the one-time-code box. Without them the
-    // scheme fell through to the Material baseline purple.
-    tertiaryContainer = Color(0xFF1E3A34),
-    onTertiaryContainer = Color(0xFFCDEFE5),
-    outlineVariant = Color(0xFF3A3A3A),
-    error = Color(0xFFFFB4AB),
-    errorContainer = Color(0xFF2B1D1B),
-    onErrorContainer = Color(0xFFFFDAD6),
-)
-
-
-/**
- * Every text style takes its direction from its own words, not from the
- * phone's language. On a Hebrew phone the layout is still mirrored, but an
- * English sentence reads left to right with its "?" at the end, and a Hebrew
- * reply still reads right to left. Unspecified would follow the layout.
- */
-internal fun agentTypography(): androidx.compose.material3.Typography {
-    val base = androidx.compose.material3.Typography().copy(
-        bodyLarge = androidx.compose.ui.text.TextStyle(fontSize = 17.sp, lineHeight = 27.sp),
-        bodyMedium = androidx.compose.ui.text.TextStyle(fontSize = 14.sp, lineHeight = 21.sp),
-        labelLarge = androidx.compose.ui.text.TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
-    )
-    fun androidx.compose.ui.text.TextStyle.byContent() = copy(textDirection = TextDirection.Content)
-    return base.copy(
-        displayLarge = base.displayLarge.byContent(),
-        displayMedium = base.displayMedium.byContent(),
-        displaySmall = base.displaySmall.byContent(),
-        headlineLarge = base.headlineLarge.byContent(),
-        headlineMedium = base.headlineMedium.byContent(),
-        headlineSmall = base.headlineSmall.byContent(),
-        titleLarge = base.titleLarge.byContent(),
-        titleMedium = base.titleMedium.byContent(),
-        titleSmall = base.titleSmall.byContent(),
-        bodyLarge = base.bodyLarge.byContent(),
-        bodyMedium = base.bodyMedium.byContent(),
-        bodySmall = base.bodySmall.byContent(),
-        labelLarge = base.labelLarge.byContent(),
-        labelMedium = base.labelMedium.byContent(),
-        labelSmall = base.labelSmall.byContent(),
-    )
-}
-
-@Composable
-fun AndroidAgentTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = AgentDarkColors,
-        typography = remember { agentTypography() },
-        content = content,
-    )
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -530,7 +448,7 @@ fun AndroidAgentScreen(
     }
 }
 
-private val DrawerRunning = Color(0xFF69A7FF)
+private val DrawerRunning = MikeColors.working
 
 /**
  * One chat in the library. Rename and delete are a long press on any row. The
@@ -559,14 +477,14 @@ internal fun SessionRow(
     var renameOpen by rememberSaveable(session.id) { mutableStateOf(false) }
     var deleteOpen by rememberSaveable(session.id) { mutableStateOf(false) }
     var renameText by rememberSaveable(session.id) { mutableStateOf(session.title) }
-    val shape = RoundedCornerShape(12.dp)
+    val shape = MikeShapes.medium
 
     Box(Modifier.fillMaxWidth()) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = shape,
             // The open chat is lifted, not coloured: colour is kept for "running".
-            color = if (selected) Color(0xFF252422) else Color.Transparent,
+            color = if (selected) MikeColors.selected else Color.Transparent,
             contentColor = MaterialTheme.colorScheme.onSurface,
         ) {
             Row(
@@ -584,7 +502,7 @@ internal fun SessionRow(
             ) {
                 leading?.let { it(); Spacer(Modifier.width(12.dp)) }
                 if (running && leading == null) {
-                    StatusDot(color = Color(0xFFE8C9A0), size = 8.dp, pulsing = true, modifier = Modifier.padding(end = 10.dp))
+                    StatusDot(color = MikeColors.warm, size = 8.dp, pulsing = true, modifier = Modifier.padding(end = 10.dp))
                 }
                 if (onComputer) {
                     Icon(
@@ -599,22 +517,21 @@ internal fun SessionRow(
                         session.title.ifBlank { "Untitled chat" },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontSize = 15.sp,
+                        style = MikeType.bodyLg,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                     )
                     subtitle?.let {
                         Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                            val tint = subtitleColor ?: Color(0xFF8E8C85)
+                            val tint = subtitleColor ?: MikeColors.text3
                             subtitleIcon?.let { icon ->
                                 Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(13.dp))
                                 Spacer(Modifier.width(5.dp))
                             }
-                            Text(it, style = MaterialTheme.typography.labelSmall, fontSize = 12.sp, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(it, style = MikeType.caption, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
-                if (pinned) Icon(Icons.Outlined.PushPin, "Pinned", Modifier.size(14.dp), tint = Color(0xFF6C6A64))
+                if (pinned) Icon(Icons.Outlined.PushPin, "Pinned", Modifier.size(14.dp), tint = MikeColors.text3)
             }
         }
         Box(Modifier.align(Alignment.TopEnd)) {
@@ -946,7 +863,7 @@ internal fun AgentChatContent(
 private fun SetupPrompt(outstanding: Int, onOpenSettings: () -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenSettings),
-        shape = RoundedCornerShape(14.dp),
+        shape = MikeShapes.large,
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.52f),
     ) {
         Row(
@@ -1067,7 +984,7 @@ private fun PcBusyBanner(
     checking: Boolean = false,
 ) {
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = MikeShapes.large,
         color = MaterialTheme.colorScheme.tertiaryContainer,
         contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
         modifier = modifier.fillMaxWidth(),
@@ -1127,14 +1044,14 @@ private fun PcConversationLoading(computer: String) {
         ),
         label = "pc-loading-alpha",
     )
-    val bar = Color(0xFF242427)
+    val bar = MikeColors.surface
     Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         LinearProgressIndicator(
-            modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
+            modifier = Modifier.fillMaxWidth().height(3.dp).clip(MikeShapes.small),
             color = MaterialTheme.colorScheme.secondary,
-            trackColor = Color(0xFF1A2B28),
+            trackColor = MikeColors.line,
         )
-        Surface(shape = RoundedCornerShape(18.dp), color = Color(0xFF1B1B1E), modifier = Modifier.align(Alignment.CenterHorizontally)) {
+        Surface(shape = MikeShapes.bubble, color = MikeColors.surface, modifier = Modifier.align(Alignment.CenterHorizontally)) {
             Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.secondary)
                 Spacer(Modifier.width(10.dp))
@@ -1142,13 +1059,13 @@ private fun PcConversationLoading(computer: String) {
             }
         }
         Column(Modifier.fillMaxWidth().graphicsLayer { alpha = pulse }, verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            Box(Modifier.align(Alignment.End).width(220.dp).height(44.dp).background(bar, RoundedCornerShape(22.dp)))
+            Box(Modifier.align(Alignment.End).width(220.dp).height(44.dp).background(bar, MikeShapes.bubble))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.fillMaxWidth(0.9f).height(12.dp).background(bar, RoundedCornerShape(6.dp)))
-                Box(Modifier.fillMaxWidth(0.8f).height(12.dp).background(bar, RoundedCornerShape(6.dp)))
-                Box(Modifier.fillMaxWidth(0.55f).height(12.dp).background(bar, RoundedCornerShape(6.dp)))
+                Box(Modifier.fillMaxWidth(0.9f).height(12.dp).background(bar, MikeShapes.small))
+                Box(Modifier.fillMaxWidth(0.8f).height(12.dp).background(bar, MikeShapes.small))
+                Box(Modifier.fillMaxWidth(0.55f).height(12.dp).background(bar, MikeShapes.small))
             }
-            Box(Modifier.align(Alignment.End).width(160.dp).height(44.dp).background(bar, RoundedCornerShape(22.dp)))
+            Box(Modifier.align(Alignment.End).width(160.dp).height(44.dp).background(bar, MikeShapes.bubble))
         }
     }
 }
@@ -1157,7 +1074,7 @@ private fun PcConversationLoading(computer: String) {
 private fun LoadingMessagesCard() {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = MikeShapes.large,
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f),
     ) {
         Row(
@@ -1228,12 +1145,7 @@ internal fun MessageBubble(message: ChatMessage, copyText: String? = null, showC
     ) {
         Surface(
             modifier = if (user) Modifier.fillMaxWidth(0.88f).widthIn(max = 520.dp) else Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(
-                topStart = 20.dp,
-                topEnd = 20.dp,
-                bottomStart = 20.dp,
-                bottomEnd = 20.dp,
-            ),
+            shape = MikeShapes.bubble,
             color = bubbleColor,
             tonalElevation = 0.dp,
         ) {
@@ -1317,7 +1229,7 @@ private fun ExpiredPanelReceipt(title: String, note: String) {
     val align = if (rtl) TextAlign.Right else TextAlign.Left
     Surface(
         modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
-        shape = RoundedCornerShape(14.dp),
+        shape = MikeShapes.large,
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
     ) {
         CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
@@ -1365,7 +1277,7 @@ internal fun ApprovalCard(
     val summary = remember(approval) { approval.summary() }
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = MikeShapes.bubble,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
     ) {
         Column(
@@ -1471,7 +1383,7 @@ private fun ErrorBanner(message: String, onRetry: () -> Unit, onDismiss: () -> U
     val clipboard = LocalClipboardManager.current
     Surface(
         Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Assertive },
-        shape = RoundedCornerShape(20.dp),
+        shape = MikeShapes.bubble,
         color = MaterialTheme.colorScheme.errorContainer,
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1520,7 +1432,7 @@ private fun UpdateBanner(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = MikeShapes.bubble,
         color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.88f),
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

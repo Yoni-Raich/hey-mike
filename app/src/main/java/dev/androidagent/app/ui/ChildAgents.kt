@@ -1,5 +1,7 @@
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.MikeColors
+import dev.androidagent.app.ui.theme.MikeShapes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -7,7 +9,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
@@ -82,13 +83,13 @@ data class ChildAgentItem(
 @Composable
 internal fun ChildAgentCard(child: ChildAgentItem, actions: AgentUiActions, modifier: Modifier = Modifier, compact: Boolean = false) {
     val accent = when (child.state) {
-        AgentTaskStatus.FAILED, AgentTaskStatus.UNKNOWN, AgentTaskStatus.WAITING_FOR_USER -> Color(0xFFF6B86A)
-        AgentTaskStatus.COMPLETED -> Color(0xFF83D9CA)
+        AgentTaskStatus.FAILED, AgentTaskStatus.UNKNOWN, AgentTaskStatus.WAITING_FOR_USER -> MikeColors.needs
+        AgentTaskStatus.COMPLETED -> MikeColors.accent
         AgentTaskStatus.CANCELLED -> MaterialTheme.colorScheme.onSurfaceVariant
-        AgentTaskStatus.QUEUED, AgentTaskStatus.STARTING, AgentTaskStatus.RUNNING, AgentTaskStatus.STOPPING -> Color(0xFF69A7FF)
+        AgentTaskStatus.QUEUED, AgentTaskStatus.STARTING, AgentTaskStatus.RUNNING, AgentTaskStatus.STOPPING -> MikeColors.working
     }
-    Surface(modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp),
-        color = Color(0xFF171C20), contentColor = MaterialTheme.colorScheme.onSurface,
+    Surface(modifier = modifier.fillMaxWidth(), shape = MikeShapes.bubble,
+        color = MikeColors.surface, contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(1.dp, accent.copy(alpha = 0.28f))) {
         Column {
             Surface(onClick = { child.sessionId?.let(actions.onSelectSession) }, enabled = child.sessionId != null,
@@ -106,7 +107,7 @@ internal fun ChildAgentCard(child: ChildAgentItem, actions: AgentUiActions, modi
                         maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
                     child.model?.let { model ->
                         Text(listOfNotNull(shortModelName(model), child.reasoningEffort?.let(::effortLabel)).joinToString(" · "),
-                            style = MaterialTheme.typography.labelSmall, color = Color(0xFFB9C9E2),
+                            style = MaterialTheme.typography.labelSmall, color = MikeColors.text2,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -136,12 +137,12 @@ internal fun ChildAgentCard(child: ChildAgentItem, actions: AgentUiActions, modi
 internal fun ParentChatBanner(state: AgentUiState, actions: AgentUiActions) {
     val child = state.sessions.firstOrNull { it.id == state.activeSessionId } ?: return
     val parent = child.parentSessionId?.let { id -> state.sessions.firstOrNull { it.id == id } } ?: return
-    Surface(onClick = { actions.onSelectSession(parent.id) }, color = Color(0xFF142724),
+    Surface(onClick = { actions.onSelectSession(parent.id) }, color = MikeColors.doneBg,
         modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Open parent chat: ${parent.title}" }) {
         Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(Icons.AutoMirrored.Outlined.ArrowBack, null, tint = Color(0xFF83D9CA), modifier = Modifier.size(18.dp))
-            Text("From ${parent.title}", style = MaterialTheme.typography.labelMedium, color = Color(0xFFB9E5DB),
+            Icon(Icons.AutoMirrored.Outlined.ArrowBack, null, tint = MikeColors.accent, modifier = Modifier.size(18.dp))
+            Text("From ${parent.title}", style = MaterialTheme.typography.labelMedium, color = MikeColors.text,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -150,9 +151,9 @@ internal fun ParentChatBanner(state: AgentUiState, actions: AgentUiActions) {
 @Composable
 internal fun VoiceChatBanner(state: AgentUiState, actions: AgentUiActions) {
     val title = state.sessions.firstOrNull { it.id == state.voiceSessionId }?.title ?: "Mike"
-    Surface(color = Color(0xFF122726), modifier = Modifier.fillMaxWidth()) {
+    Surface(color = MikeColors.doneBg, modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(start = 16.dp, end = 8.dp).heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.GraphicEq, null, tint = Color(0xFF83D9CA))
+            Icon(Icons.Outlined.GraphicEq, null, tint = MikeColors.accent)
             Text("Voice · $title", Modifier.weight(1f).padding(horizontal = 10.dp), style = MaterialTheme.typography.labelMedium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             TextButton(onClick = actions.onReturnToVoice) { Text("Return") }
@@ -170,7 +171,7 @@ internal fun ChildAgentsButton(state: AgentUiState, actions: AgentUiActions) {
     if (children.isEmpty()) return
     var open by remember(state.activeSessionId) { mutableStateOf(false) }
     IconButton(onClick = { open = true }) { Icon(Icons.Outlined.AccountTree, "Subagents (${children.size})") }
-    if (open) ModalBottomSheet(onDismissRequest = { open = false }, containerColor = Color(0xFF141A1D)) {
+    if (open) ModalBottomSheet(onDismissRequest = { open = false }, containerColor = MikeColors.surface) {
         Text("Subagents", Modifier.padding(horizontal = 20.dp, vertical = 12.dp), style = MaterialTheme.typography.titleLarge)
         LazyColumn(contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items(children, key = { it.id }) { child -> ChildAgentCard(child,

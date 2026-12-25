@@ -20,6 +20,9 @@
 
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.MikeColors
+import dev.androidagent.app.ui.theme.MikeShapes
+import dev.androidagent.app.ui.theme.MikeType
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
@@ -44,7 +47,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -92,13 +94,13 @@ import dev.androidagent.core.SetupItem
 // required, and Mike does the parts it can while the user watches.
 
 internal val ActionBlue = VoiceButtonBlue
-private val CardFill = Color(0xFF141414)
-private val CardBorder = Color(0xFF2A2A2A)
-private val StepTrack = Color(0xFF262626)
-private val Teal = Color(0xFF83D9CA)
-private val Amber = Color(0xFFF6B86A)
-private val Muted = Color(0xFF8F8F8F)
-private val Body = Color(0xFFB9B9B9)
+private val CardFill = MikeColors.surface
+private val CardBorder = MikeColors.line
+private val StepTrack = MikeColors.raised
+private val Teal = MikeColors.accent
+private val Amber = MikeColors.needs
+private val Muted = MikeColors.text3
+private val Body = MikeColors.text2
 
 internal const val POLICIES_URL = "https://openai.com/policies/"
 
@@ -126,7 +128,7 @@ internal fun OnboardingFlow(state: AgentUiState, actions: AgentUiActions) {
     // the system still leaves the app on a second gesture from Home.
     BackHandler { }
     val animate = animationsEnabled()
-    Surface(modifier = Modifier.fillMaxSize(), color = Color.Black) {
+    Surface(modifier = Modifier.fillMaxSize(), color = MikeColors.canvas) {
         AnimatedContent(
             targetState = step,
             transitionSpec = {
@@ -203,7 +205,7 @@ private fun ColumnScope.ConsentStep(actions: AgentUiActions) {
         ConsentStatements.forEachIndexed { index, (title, body) ->
             val on = checked[index]
             Surface(
-                shape = RoundedCornerShape(18.dp),
+                shape = MikeShapes.bubble,
                 color = CardFill,
                 border = BorderStroke(1.dp, if (on) ActionBlue else CardBorder),
                 modifier = Modifier
@@ -283,7 +285,7 @@ private fun ColumnScope.SignInStep(state: AgentUiState, actions: AgentUiActions)
             account?.userCode?.takeIf { waiting && it.isNotBlank() }?.let { code ->
                 OnboardingCard {
                     Text("If the page asks for a code, enter:", style = MaterialTheme.typography.bodySmall, color = Muted)
-                    Text(code, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp)
+                    Text(code, style = MikeType.titleLg, fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp)
                 }
             }
         }
@@ -445,7 +447,7 @@ private fun HandoverRow(offer: HandoverOffer, onClick: () -> Unit) {
         )
     }
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = MikeShapes.bubble,
         color = CardFill,
         border = BorderStroke(1.dp, CardBorder),
         modifier = Modifier.fillMaxWidth(),
@@ -465,7 +467,7 @@ private fun HandoverRow(offer: HandoverOffer, onClick: () -> Unit) {
 }
 
 /** Blue for text actions on dark fills, where [ActionBlue] is too dark to read. */
-internal val ActionBlueInk = Color(0xFF8AB4F8)
+internal val ActionBlueInk = MikeColors.accent
 
 @Composable
 private fun StepBar(step: OnboardingStep, warn: Boolean = false) {
@@ -478,7 +480,7 @@ private fun StepBar(step: OnboardingStep, warn: Boolean = false) {
                     index + 1 == number -> if (warn) Amber else Teal
                     else -> StepTrack
                 }
-                Box(Modifier.weight(1f).height(4.dp).background(color, RoundedCornerShape(2.dp)))
+                Box(Modifier.weight(1f).height(4.dp).background(color, MikeShapes.small))
             }
         }
         Text(
@@ -533,8 +535,7 @@ private fun RuntimeLine(state: AgentUiState, actions: AgentUiActions) {
 private fun Title(text: String, center: Boolean = false) {
     Text(
         text,
-        fontSize = 30.sp,
-        lineHeight = 36.sp,
+        style = MikeType.display,
         fontWeight = FontWeight.Medium,
         textAlign = if (center) TextAlign.Center else TextAlign.Start,
         modifier = Modifier.semantics { heading() },
@@ -544,7 +545,7 @@ private fun Title(text: String, center: Boolean = false) {
 @Composable
 private fun OnboardingCard(content: @Composable ColumnScope.() -> Unit) {
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = MikeShapes.bubble,
         color = CardFill,
         border = BorderStroke(1.dp, CardBorder),
         modifier = Modifier.fillMaxWidth(),
@@ -554,13 +555,13 @@ private fun OnboardingCard(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun NumberedLine(number: Int, text: String, accent: Color = Color(0xFFF2F2F2)) {
+private fun NumberedLine(number: Int, text: String, accent: Color = MikeColors.text) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
             modifier = Modifier.size(26.dp).background(StepTrack, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Text(number.toString(), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = accent)
+            Text(number.toString(), style = MikeType.body, fontWeight = FontWeight.SemiBold, color = accent)
         }
         Text(text, modifier = Modifier.padding(start = 12.dp))
     }
@@ -571,23 +572,23 @@ internal fun PrimaryButton(label: String, enabled: Boolean = true, onClick: () -
     Button(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(28.dp),
+        shape = MikeShapes.sheet,
         colors = ButtonDefaults.buttonColors(
             containerColor = ActionBlue,
-            contentColor = Color.White,
-            disabledContainerColor = Color(0xFF1F1F1F),
-            disabledContentColor = Color(0xFF6B6B6B),
+            contentColor = MikeColors.text,
+            disabledContainerColor = MikeColors.raised,
+            disabledContentColor = MikeColors.text3,
         ),
         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-    ) { Text(label, fontSize = 17.sp) }
+    ) { Text(label, style = MikeType.bodyLg) }
 }
 
 @Composable
 private fun SecondaryButton(label: String, onClick: () -> Unit) {
     OutlinedButton(
         onClick = onClick,
-        shape = RoundedCornerShape(28.dp),
-        border = BorderStroke(1.dp, Color(0xFF333333)),
+        shape = MikeShapes.sheet,
+        border = BorderStroke(1.dp, MikeColors.lineRaised),
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(top = 8.dp),
-    ) { Text(label, color = Color(0xFFF2F2F2)) }
+    ) { Text(label, color = MikeColors.text) }
 }

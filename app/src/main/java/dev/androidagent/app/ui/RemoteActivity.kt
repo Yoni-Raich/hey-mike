@@ -20,6 +20,8 @@
 
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.MikeShapes
+import dev.androidagent.app.ui.theme.MikeType
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -33,7 +35,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Build
@@ -125,7 +126,7 @@ internal fun RemoteActivityGroup(row: RemoteActivityRow, where: String?) {
         }
     }
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = MikeShapes.large,
         color = Color.Transparent,
         border = BorderStroke(1.dp, GroupBorder),
         modifier = Modifier.fillMaxWidth(),
@@ -169,8 +170,7 @@ internal fun RemoteActivityGroup(row: RemoteActivityRow, where: String?) {
                         Text(
                             if (hidden == 1) "1 earlier step" else "$hidden earlier steps",
                             Modifier.padding(start = 14.dp, bottom = 4.dp),
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
+                            style = MikeType.caption,
                             color = StepInk,
                         )
                     }
@@ -223,8 +223,7 @@ private fun ActivityStepRow(step: ActivityStep) {
             Text(
                 step.label,
                 Modifier.weight(1f),
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
+                style = MikeType.body,
                 color = ink,
                 maxLines = if (open) 4 else 1,
                 overflow = TextOverflow.Ellipsis,

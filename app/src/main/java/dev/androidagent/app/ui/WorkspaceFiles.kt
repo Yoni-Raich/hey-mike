@@ -20,6 +20,9 @@
 
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.MikeColors
+import dev.androidagent.app.ui.theme.MikeShapes
+import dev.androidagent.app.ui.theme.MikeType
 import android.text.format.DateUtils
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -34,7 +37,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.Description
@@ -96,10 +98,10 @@ internal fun workspaceListing(items: List<WorkspaceFileItem>): WorkspaceListing 
     )
 }
 
-private val FilesSheetFill = Color(0xFF1B1B1B)
-private val FilesMuted = Color(0xFF8F8F8F)
-private val AgentTileFill = Color(0xFF262626)
-private val AgentTileInk = Color(0xFFB9B9B9)
+private val FilesSheetFill = MikeColors.surface
+private val FilesMuted = MikeColors.text3
+private val AgentTileFill = MikeColors.raised
+private val AgentTileInk = MikeColors.text2
 
 private fun FileKind.icon(): ImageVector = when (this) {
     FileKind.IMAGE -> Icons.Outlined.Image
@@ -109,15 +111,6 @@ private fun FileKind.icon(): ImageVector = when (this) {
     FileKind.VIDEO -> Icons.Outlined.VideoFile
     FileKind.ARCHIVE -> Icons.Outlined.FolderZip
     FileKind.OTHER -> Icons.Outlined.InsertDriveFile
-}
-
-private fun FileKind.tint(): Color = when (this) {
-    FileKind.IMAGE -> Color(0xFF69A7FF)
-    FileKind.PDF -> Color(0xFFFF8A80)
-    FileKind.TEXT -> Color(0xFF83D9CA)
-    FileKind.AUDIO -> Color(0xFFF2B155)
-    FileKind.VIDEO -> Color(0xFFC8A2FF)
-    FileKind.ARCHIVE, FileKind.OTHER -> AgentTileInk
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -134,8 +127,8 @@ internal fun WorkspaceFilesSheet(state: AgentUiState, actions: AgentUiActions) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Files", fontSize = 20.sp, lineHeight = 28.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-                    Text("Everything in this chat's folder", fontSize = 13.sp, lineHeight = 18.sp, color = FilesMuted)
+                    Text("Files", style = MikeType.titleLg, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                    Text("Everything in this chat's folder", style = MikeType.body, color = FilesMuted)
                 }
                 if (state.isLoadingWorkspace) {
                     CircularProgressIndicator(modifier = Modifier.padding(14.dp).size(20.dp), strokeWidth = 2.dp)
@@ -146,14 +139,13 @@ internal fun WorkspaceFilesSheet(state: AgentUiState, actions: AgentUiActions) {
                 }
             }
             state.workspaceError?.let { message ->
-                Text(message, Modifier.padding(horizontal = 20.dp, vertical = 8.dp), fontSize = 14.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.error)
+                Text(message, Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MikeType.body, color = MaterialTheme.colorScheme.error)
             }
             if (!state.isLoadingWorkspace && state.workspaceError == null && listing.yours.isEmpty()) {
                 Text(
                     "No files yet. What you attach and what the agent saves in this chat shows up here.",
                     Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp,
+                    style = MikeType.body,
                     color = FilesMuted,
                 )
             }
@@ -177,7 +169,6 @@ private fun FileRow(entry: FileEntry, now: Long, actions: AgentUiActions) {
             DateUtils.getRelativeTimeSpanString(it, now, DateUtils.MINUTE_IN_MILLIS).toString()
         },
     ).joinToString(" · ")
-    val tint = entry.kind.tint()
     Row(
         Modifier
             .fillMaxWidth()
@@ -188,15 +179,15 @@ private fun FileRow(entry: FileEntry, now: Long, actions: AgentUiActions) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(
-            Modifier.size(40.dp).background(tint.copy(alpha = 0.14f), RoundedCornerShape(12.dp)),
+            Modifier.size(40.dp).background(AgentTileFill, MikeShapes.medium),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(entry.kind.icon(), contentDescription = null, modifier = Modifier.size(20.dp), tint = tint)
+            Icon(entry.kind.icon(), contentDescription = null, modifier = Modifier.size(20.dp), tint = AgentTileInk)
         }
         Column(Modifier.weight(1f)) {
-            Text(entry.name, fontSize = 15.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(entry.name, style = MikeType.bodyLg, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (details.isNotEmpty()) {
-                Text(details, fontSize = 12.5.sp, lineHeight = 17.sp, color = FilesMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(details, style = MikeType.caption, color = FilesMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         IconButton(onClick = { actions.onShareWorkspaceFile(entry.item) }) {
@@ -216,15 +207,14 @@ private fun AgentFilesToggle(count: Int, open: Boolean, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(Modifier.size(40.dp).background(AgentTileFill, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(40.dp).background(AgentTileFill, MikeShapes.medium), contentAlignment = Alignment.Center) {
             Icon(Icons.Outlined.Folder, contentDescription = null, modifier = Modifier.size(20.dp), tint = AgentTileInk)
         }
         Column(Modifier.weight(1f)) {
-            Text("Agent files · $count", fontSize = 15.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurface)
+            Text("Agent files · $count", style = MikeType.bodyLg, color = MaterialTheme.colorScheme.onSurface)
             Text(
                 "Instructions, app cards and preferences the agent reads",
-                fontSize = 12.5.sp,
-                lineHeight = 17.sp,
+                style = MikeType.caption,
                 color = FilesMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

@@ -135,3 +135,9 @@ androidComponents {
         variant.packaging.resources.excludes.addAll("file-transfer/**", "assets/file-transfer/**")
     }
 }
+
+// ThemeTokensTest reads the design document and the screens as text.
+tasks.withType<Test>().configureEach {
+    inputs.file(rootProject.file("docs/release-1.0/DESIGN.md")).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir("src/main/java").withPathSensitivity(PathSensitivity.RELATIVE)
+}

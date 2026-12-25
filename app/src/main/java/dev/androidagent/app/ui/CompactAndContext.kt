@@ -20,6 +20,9 @@
 
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.MikeColors
+import dev.androidagent.app.ui.theme.MikeShapes
+import dev.androidagent.app.ui.theme.MikeType
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.widthIn
@@ -39,7 +42,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -92,7 +94,7 @@ internal fun CompactingCard(startedAt: Long, modifier: Modifier = Modifier) {
     }
     Surface(
         modifier = modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
-        shape = RoundedCornerShape(16.dp),
+        shape = MikeShapes.large,
         color = MaterialTheme.colorScheme.surfaceVariant,
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
@@ -109,15 +111,14 @@ internal fun CompactingCard(startedAt: Long, modifier: Modifier = Modifier) {
             ) {
                 AgentOrb(Modifier.size(28.dp), phase = RunPhase.THINKING)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Compacting the chat…", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Compacting the chat…", style = MikeType.body, fontWeight = FontWeight.SemiBold)
                     Text(
                         "Summarizing the conversation to free up context",
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
+                        style = MikeType.caption,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Text(elapsedLabel(now - startedAt), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(elapsedLabel(now - startedAt), style = MikeType.body, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -133,7 +134,7 @@ internal fun ContextChip(fill: ContextFill, onClick: () -> Unit, modifier: Modif
     val ink = MaterialTheme.colorScheme.onSurfaceVariant
     val track = MaterialTheme.colorScheme.surfaceVariant
     Row(
-        modifier.heightIn(min = 32.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick)
+        modifier.heightIn(min = 32.dp).clip(MikeShapes.large).clickable(onClick = onClick)
             .padding(horizontal = 6.dp)
             .semantics(mergeDescendants = true) { contentDescription = "${fill.spoken}. Open context details" },
         verticalAlignment = Alignment.CenterVertically,
@@ -148,7 +149,7 @@ internal fun ContextChip(fill: ContextFill, onClick: () -> Unit, modifier: Modif
                 drawArc(quotaColor(fraction), -90f, 360f * fraction, false, Offset(inset, inset), arc, style = Stroke(stroke, cap = StrokeCap.Round))
             }
         }
-        Text(fill.label, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = ink, maxLines = 1)
+        Text(fill.label, style = MikeType.caption, fontWeight = FontWeight.Medium, color = ink, maxLines = 1)
     }
 }
 
@@ -174,31 +175,29 @@ internal fun ContextMenu(
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
                     formatTokens(fill.tokens) + (fill.window?.let { " / ${formatTokens(it)}" } ?: ""),
-                    fontSize = 20.sp,
+                    style = MikeType.titleLg,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
                 )
-                fill.percent?.let { Text("$it% full", fontSize = 13.sp, color = quotaColor(fill.fraction ?: 0f), fontWeight = FontWeight.Medium) }
+                fill.percent?.let { Text("$it% full", style = MikeType.body, color = quotaColor(fill.fraction ?: 0f), fontWeight = FontWeight.Medium) }
             }
             fill.fraction?.let {
                 LinearProgressIndicator(
                     progress = { it },
-                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(MikeShapes.small),
                     color = quotaColor(it),
                     trackColor = MaterialTheme.colorScheme.surfaceVariant,
                 )
             }
             Text(
                 "Every reply reads the whole context again, so a fuller chat spends your usage faster.",
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
+                style = MikeType.caption,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             usage?.takeIf { it.total > 0 }?.let {
                 Text(
                     "Since the chat began: ${formatTokens(it.input)} read · ${formatTokens(it.output)} written · ${formatTokens(it.cachedInput)} from cache",
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
+                    style = MikeType.caption,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -210,7 +209,7 @@ internal fun ContextMenu(
             if (!canCompact) {
                 Text(
                     "Available between replies.",
-                    fontSize = 12.sp,
+                    style = MikeType.caption,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -218,7 +217,7 @@ internal fun ContextMenu(
     }
 }
 
-private val ContextWarm = Color(0xFFF2B155)
+private val ContextWarm = MikeColors.needs
 
 /**
  * `/context` at a glance: the size of the window and how full it is. The parts
@@ -234,19 +233,19 @@ internal fun ContextUsageCard(usage: ContextUsage, modifier: Modifier = Modifier
     }
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = MikeShapes.large,
         color = MaterialTheme.colorScheme.surfaceVariant,
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Context window", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Context window", style = MikeType.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(verticalAlignment = Alignment.Bottom) {
-                Text("${usage.used} / ${usage.window}", fontSize = 24.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                Text("${usage.percent.roundToInt()}% used", fontSize = 14.sp, color = tint, fontWeight = FontWeight.Medium)
+                Text("${usage.used} / ${usage.window}", style = MikeType.titleLg, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text("${usage.percent.roundToInt()}% used", style = MikeType.body, color = tint, fontWeight = FontWeight.Medium)
             }
             LinearProgressIndicator(
                 progress = { (usage.percent / 100.0).toFloat().coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                modifier = Modifier.fillMaxWidth().height(6.dp).clip(MikeShapes.small),
                 color = tint,
                 trackColor = MaterialTheme.colorScheme.surfaceVariant,
             )
@@ -254,7 +253,7 @@ internal fun ContextUsageCard(usage: ContextUsage, modifier: Modifier = Modifier
                 Text(
                     usage.model.orEmpty(),
                     Modifier.weight(1f),
-                    fontSize = 12.sp,
+                    style = MikeType.caption,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                 )
@@ -270,15 +269,15 @@ internal fun ContextUsageCard(usage: ContextUsage, modifier: Modifier = Modifier
                             Text(
                                 category.name,
                                 Modifier.weight(1f),
-                                fontSize = 13.sp,
+                                style = MikeType.body,
                                 color = if (dim) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                             )
-                            Text(category.tokens, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(category.tokens, style = MikeType.body, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(Modifier.width(10.dp))
                             Text(
                                 category.percent?.let { String.format(Locale.ROOT, "%.1f%%", it) }.orEmpty(),
                                 Modifier.width(48.dp),
-                                fontSize = 13.sp,
+                                style = MikeType.body,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }

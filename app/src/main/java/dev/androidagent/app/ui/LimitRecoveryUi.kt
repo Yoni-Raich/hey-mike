@@ -20,6 +20,9 @@
 
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.MikeColors
+import dev.androidagent.app.ui.theme.MikeShapes
+import dev.androidagent.app.ui.theme.MikeType
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,7 +42,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.material.icons.outlined.Close
@@ -101,11 +103,11 @@ import dev.androidagent.uilogic.resetClock
 // and go on by itself, move to an account or provider that has usage, or try
 // again now. The sheet sets the same thing in advance, per chat.
 
-private val LimitAmber = Color(0xFFF2B155)
-private val LimitSheetFill = Color(0xFF1B1B1B)
-private val LimitOptionFill = Color(0xFF252525)
-private val LimitMuted = Color(0xFF8F8F8F)
-private val LimitFree = Color(0xFF22C55E)
+private val LimitAmber = MikeColors.needs
+private val LimitSheetFill = MikeColors.surface
+private val LimitOptionFill = MikeColors.raised
+private val LimitMuted = MikeColors.text3
+private val LimitFree = MikeColors.done
 
 /** Who a target is in one line: `Codex · dana@mail.com`. */
 internal fun LimitOption.title(): String = listOfNotNull(provider, account).joinToString(" · ")
@@ -140,7 +142,7 @@ internal fun LimitCard(stop: LimitStop, limits: ChatLimits, actions: AgentUiActi
     val alternatives = limits.options.filter { it.target.key != stop.target.key && !it.current }
     Surface(
         modifier = modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
-        shape = RoundedCornerShape(16.dp),
+        shape = MikeShapes.large,
         color = MaterialTheme.colorScheme.surfaceVariant,
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
@@ -186,7 +188,7 @@ internal fun LimitCard(stop: LimitStop, limits: ChatLimits, actions: AgentUiActi
                                 waiting -> stop.continueAt?.let { "Continues at ${resetClock(it, now)}" } ?: "Waiting for the reset"
                                 else -> "Usage limit reached"
                             },
-                            fontSize = 14.sp,
+                            style = MikeType.body,
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
@@ -196,8 +198,7 @@ internal fun LimitCard(stop: LimitStop, limits: ChatLimits, actions: AgentUiActi
                                 resetsAt != null -> "${limits.titleOf(stop.target)} · resets at ${resetClock(resetsAt, now)}, in ${limitTimeLeft(resetsAt - now)}"
                                 else -> "${limits.titleOf(stop.target)} · reset time not reported"
                             },
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
+                            style = MikeType.caption,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -208,7 +209,7 @@ internal fun LimitCard(stop: LimitStop, limits: ChatLimits, actions: AgentUiActi
                     }
                 }
                 stop.reason?.takeIf { !waiting && !switching }?.let {
-                    Text(it, fontSize = 12.sp, lineHeight = 16.sp, color = LimitAmber, modifier = Modifier.padding(end = 8.dp))
+                    Text(it, style = MikeType.caption, color = LimitAmber, modifier = Modifier.padding(end = 8.dp))
                 }
                 if (!switching) Column(Modifier.padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (waiting) {
@@ -223,7 +224,7 @@ internal fun LimitCard(stop: LimitStop, limits: ChatLimits, actions: AgentUiActi
                             Text(resetsAt?.let { "Continue at ${resetClock(it + 60_000, now)}" } ?: "Continue when it resets")
                         }
                         if (alternatives.isNotEmpty()) {
-                            Text("Or continue now with", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Or continue now with", style = MikeType.caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 alternatives.forEach { option ->
                                     TargetChip(option, now) { actions.onSwitchAfterLimit(option.target) }
@@ -254,7 +255,7 @@ private fun TargetChip(option: LimitOption, now: Long, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         enabled = ready,
-        shape = RoundedCornerShape(16.dp),
+        shape = MikeShapes.large,
         color = if (ready) MaterialTheme.colorScheme.secondary.copy(alpha = 0.10f) else Color.Transparent,
         border = BorderStroke(1.dp, if (ready) MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f) else LimitMuted.copy(alpha = 0.4f)),
         modifier = Modifier.semantics {
@@ -269,14 +270,14 @@ private fun TargetChip(option: LimitOption, now: Long, onClick: () -> Unit) {
             ProviderDot(option.provider, ready)
             Text(
                 option.title(),
-                fontSize = 12.5.sp,
+                style = MikeType.caption,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.widthIn(max = 200.dp),
                 color = if (ready) MaterialTheme.colorScheme.onSurface else LimitMuted,
             )
-            if (!ready) Text("until ${resetClock(freeAt!!, now)}", fontSize = 11.sp, color = LimitMuted, maxLines = 1)
+            if (!ready) Text("until ${resetClock(freeAt!!, now)}", style = MikeType.caption, color = LimitMuted, maxLines = 1)
         }
     }
 }
@@ -286,7 +287,7 @@ private fun TargetChip(option: LimitOption, now: Long, onClick: () -> Unit) {
 private fun ProviderDot(provider: String, ready: Boolean) {
     val tint = if (ready) LimitFree else LimitMuted
     Box(Modifier.size(18.dp).background(tint.copy(alpha = 0.16f), CircleShape), contentAlignment = Alignment.Center) {
-        Text(provider.take(1), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = tint)
+        Text(provider.take(1), style = MikeType.caption, fontWeight = FontWeight.Bold, color = tint)
     }
 }
 
@@ -298,7 +299,7 @@ internal fun LimitChip(limits: ChatLimits, onClick: () -> Unit) {
     val now = if (waitingUntil != null) rememberNow() else System.currentTimeMillis()
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
+        shape = MikeShapes.large,
         color = teal.copy(alpha = 0.10f),
         border = BorderStroke(1.dp, teal.copy(alpha = 0.45f)),
         modifier = Modifier.semantics {
@@ -312,7 +313,7 @@ internal fun LimitChip(limits: ChatLimits, onClick: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Icon(if (waitingUntil != null) Icons.Outlined.Timer else Icons.Outlined.Autorenew, contentDescription = null, modifier = Modifier.size(16.dp), tint = teal)
-            Text(waitingUntil?.let { resetClock(it, now) } ?: "Auto", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = teal, maxLines = 1)
+            Text(waitingUntil?.let { resetClock(it, now) } ?: "Auto", style = MikeType.caption, fontWeight = FontWeight.Medium, color = teal, maxLines = 1)
         }
     }
 }
@@ -340,26 +341,24 @@ internal fun LimitPlanSheet(limits: ChatLimits, onSave: (LimitPlan) -> Unit, onD
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("When this chat hits a usage limit", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text("When this chat hits a usage limit", style = MikeType.titleLg, fontWeight = FontWeight.SemiBold)
                 Text(
                     "Mike picks the task up where it stopped. Nothing that already ran is run again.",
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
+                    style = MikeType.body,
                     color = LimitMuted,
                 )
             }
             current?.let {
-                Text("Now on ${it.title()}", fontSize = 12.sp, color = LimitMuted)
+                Text("Now on ${it.title()}", style = MikeType.caption, color = LimitMuted)
             }
             SectionLabel("Move to, in this order")
             if (choices.isEmpty()) {
                 Text(
                     "Add another Codex account or set up Claude in Settings to have somewhere to move to.",
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
+                    style = MikeType.body,
                     color = LimitMuted,
                 )
-            } else Surface(shape = RoundedCornerShape(16.dp), color = LimitOptionFill) {
+            } else Surface(shape = MikeShapes.large, color = LimitOptionFill) {
                 Column {
                     ordered.forEachIndexed { index, option ->
                         val key = option.target.key
@@ -378,7 +377,7 @@ internal fun LimitPlanSheet(limits: ChatLimits, onSave: (LimitPlan) -> Unit, onD
                     }
                 }
             }
-            Surface(shape = RoundedCornerShape(16.dp), color = LimitOptionFill) {
+            Surface(shape = MikeShapes.large, color = LimitOptionFill) {
                 Row(
                     Modifier.fillMaxWidth().clickable { waitForReset = !waitForReset }.padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -386,12 +385,11 @@ internal fun LimitPlanSheet(limits: ChatLimits, onSave: (LimitPlan) -> Unit, onD
                 ) {
                     Icon(Icons.Outlined.Timer, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(20.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("Continue when usage resets", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Text("Continue when usage resets", style = MikeType.body, fontWeight = FontWeight.Medium)
                         Text(
                             if (picked.isEmpty()) "Waits for the reset, then goes on by itself, even with the app closed."
                             else "If none of the above has usage, waits for the first reset and goes on by itself.",
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
+                            style = MikeType.caption,
                             color = LimitMuted,
                         )
                     }
@@ -401,8 +399,7 @@ internal fun LimitPlanSheet(limits: ChatLimits, onSave: (LimitPlan) -> Unit, onD
             if (picked.any { key -> choices.firstOrNull { it.target.key == key }?.target?.engine != current?.target?.engine }) {
                 Text(
                     "Moving to another provider tells it what was said in this chat first.",
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
+                    style = MikeType.caption,
                     color = LimitMuted,
                 )
             }
@@ -426,7 +423,7 @@ internal fun LimitPlanSheet(limits: ChatLimits, onSave: (LimitPlan) -> Unit, onD
 
 @Composable
 private fun SectionLabel(text: String) {
-    Text(text, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, color = LimitMuted)
+    Text(text, style = MikeType.body, fontWeight = FontWeight.Medium, color = LimitMuted)
 }
 
 @Composable
@@ -452,13 +449,12 @@ private fun PlanRow(
         )
         Column(Modifier.weight(1f).padding(start = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(option.provider, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Text(option.provider, style = MikeType.body, fontWeight = FontWeight.Medium)
                 order?.let { OrderBadge(it) }
             }
             Text(
                 listOfNotNull(option.account, if (freeAt == null) "has usage" else "out until ${resetClock(freeAt, now)}").joinToString(" · "),
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
+                style = MikeType.caption,
                 color = if (freeAt == null) LimitMuted else LimitAmber,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -475,9 +471,9 @@ private fun PlanRow(
 private fun OrderBadge(order: Int) {
     val teal = MaterialTheme.colorScheme.secondary
     Box(
-        Modifier.clip(RoundedCornerShape(6.dp)).background(teal.copy(alpha = 0.14f)).padding(horizontal = 6.dp, vertical = 1.dp),
+        Modifier.clip(MikeShapes.small).background(teal.copy(alpha = 0.14f)).padding(horizontal = 6.dp, vertical = 1.dp),
     ) {
-        Text(if (order == 1) "1st" else if (order == 2) "2nd" else if (order == 3) "3rd" else "${order}th", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = teal)
+        Text(if (order == 1) "1st" else if (order == 2) "2nd" else if (order == 3) "3rd" else "${order}th", style = MikeType.caption, fontWeight = FontWeight.SemiBold, color = teal)
     }
 }
 

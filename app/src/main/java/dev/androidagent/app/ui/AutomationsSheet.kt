@@ -20,6 +20,8 @@
 
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.MikeColors
+import dev.androidagent.app.ui.theme.MikeShapes
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
@@ -45,7 +47,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowBack
@@ -251,9 +252,9 @@ private fun RuleRow(rule: AutomationSummary, onClick: () -> Unit) {
     val blocked = rule.status == AutomationSummary.Status.BLOCKED
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = if (blocked) Color(0xFF241E14) else MaterialTheme.colorScheme.surface,
-        border = if (blocked) BorderStroke(1.dp, Color(0xFF4A3A24)) else null,
+        shape = MikeShapes.large,
+        color = if (blocked) MikeColors.needsBg else MaterialTheme.colorScheme.surface,
+        border = if (blocked) BorderStroke(1.dp, MikeColors.needs.copy(alpha = 0.3f)) else null,
         onClick = onClick,
     ) {
         Row(
@@ -298,7 +299,7 @@ private fun AttentionBadge(attention: AutomationAttention) {
         AutomationAttention.USER -> "ASKS YOU"
     }
     Surface(
-        shape = RoundedCornerShape(7.dp),
+        shape = MikeShapes.small,
         color = if (attention == AutomationAttention.USER) {
             MaterialTheme.colorScheme.tertiaryContainer
         } else {
@@ -376,7 +377,7 @@ private fun ColumnScope.RuleDetail(
         fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface) {
+    Surface(shape = MikeShapes.large, color = MaterialTheme.colorScheme.surface) {
         Row(
             modifier = Modifier.padding(14.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -395,7 +396,7 @@ private fun ColumnScope.RuleDetail(
 
     if (rule.status == AutomationSummary.Status.BLOCKED) {
         Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = MikeShapes.large,
             color = Color.Transparent,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
@@ -517,7 +518,7 @@ private fun ColumnScope.RuleEditor(rule: AutomationSummary, actions: AgentUiActi
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = MikeShapes.large,
             color = MaterialTheme.colorScheme.surface,
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -760,7 +761,7 @@ private fun ColumnScope.ChainStep(
             Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = accent)
             Text(body, style = MaterialTheme.typography.bodyMedium)
             if (cost != null) {
-                Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                Surface(shape = MikeShapes.small, color = MaterialTheme.colorScheme.surfaceVariant) {
                     Text(
                         cost.uppercase(),
                         style = MaterialTheme.typography.labelSmall,

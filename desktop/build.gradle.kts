@@ -28,6 +28,8 @@ dependencies {
 // The Compose test API is marked experimental at 1.8.2; every UI test uses it.
 tasks.compileTestKotlin { compilerOptions { optIn.add("androidx.compose.ui.test.ExperimentalTestApi") } }
 tasks.test {
+    // ThemeTokensTest reads the design document as text.
+    inputs.file(rootProject.file("docs/release-1.0/DESIGN.md")).withPathSensitivity(PathSensitivity.RELATIVE)
     systemProperty("java.awt.headless", "true")
     maxHeapSize = "2g"
     // One process took over eight minutes. Each takes up to 2 GB, so a small machine keeps one.

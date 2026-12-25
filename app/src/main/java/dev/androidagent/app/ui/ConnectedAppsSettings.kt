@@ -1,11 +1,11 @@
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.MikeShapes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ExpandLess
@@ -122,7 +122,7 @@ import kotlinx.coroutines.withContext
 @Composable private fun NoAppsYet() {
     Card(
         Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = MikeShapes.bubble,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f)),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -154,7 +154,7 @@ import kotlinx.coroutines.withContext
     val on = status.isOn
     Card(
         Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = MikeShapes.bubble,
         colors = CardDefaults.cardColors(
             containerColor = if (on) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
             else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f),
@@ -192,7 +192,7 @@ import kotlinx.coroutines.withContext
             }
             val waiting = status.waiting ?: 0
             if (on && waiting > 0) {
-                Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.tertiaryContainer) {
+                Surface(shape = MikeShapes.medium, color = MaterialTheme.colorScheme.tertiaryContainer) {
                     Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             "$waiting new ${if (waiting == 1) "ability" else "abilities"} from this app, off until you allow",
@@ -227,7 +227,7 @@ private fun abilities(count: Int) = if (count == 1) "1 ability" else "$count abi
     val image = remember(app.packageName) {
         runCatching { context.packageManager.getApplicationIcon(app.packageName).toBitmap(112, 112).asImageBitmap() }.getOrNull()
     }
-    val shape = RoundedCornerShape(12.dp)
+    val shape = MikeShapes.medium
     if (image != null) {
         Image(image, contentDescription = null, modifier = Modifier.size(48.dp).clip(shape))
     } else {

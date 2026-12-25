@@ -20,6 +20,9 @@
 
 package dev.androidagent.app.panels
 
+import dev.androidagent.app.ui.theme.MikeShapes
+import dev.androidagent.app.ui.theme.MikeType
+import dev.androidagent.app.ui.theme.AndroidAgentTheme
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -41,7 +44,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -70,7 +72,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.androidagent.app.AgentApplication
-import dev.androidagent.app.ui.AndroidAgentTheme
+import dev.androidagent.app.ui.theme.AndroidAgentTheme
 import dev.androidagent.core.AgentPanel
 import dev.androidagent.core.PanelApprovalLines
 import dev.androidagent.core.PanelCall
@@ -410,7 +412,7 @@ private fun CallLine(label: String?, words: String, calls: List<PanelCall>, flag
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant, MikeShapes.small)
                         .horizontalScroll(rememberScrollState())
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                 ) {
@@ -418,7 +420,7 @@ private fun CallLine(label: String?, words: String, calls: List<PanelCall>, flag
                         Text(
                             "${call.tool} ${call.arguments}",
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 12.sp,
+                            style = MikeType.caption,
                             softWrap = false,
                             maxLines = 1,
                             overflow = TextOverflow.Visible,

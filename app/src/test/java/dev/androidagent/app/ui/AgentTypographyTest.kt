@@ -23,6 +23,7 @@ package dev.androidagent.app.ui
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.sp
 import org.junit.Assert.assertEquals
+import dev.androidagent.app.ui.theme.agentTypography
 import org.junit.Test
 
 class AgentTypographyTest {

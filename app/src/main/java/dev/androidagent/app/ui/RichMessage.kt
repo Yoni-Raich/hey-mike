@@ -20,6 +20,7 @@
 
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.MikeColors
 import android.content.Context
 import android.text.SpannableStringBuilder
 import android.util.LruCache
@@ -223,8 +224,8 @@ internal fun MarkdownMessage(value: String, textColor: Color, onLongPress: (() -
 }
 
 // Markdown surfaces, matched to the dark chat palette in ChatComposer.
-private const val MarkdownSurface = 0xFF1B1B1B.toInt()
-private const val MarkdownBorder = 0xFF333333.toInt()
-private const val MarkdownInlineCode = 0xFF2A2A2A.toInt()
-private const val MarkdownCodeBlock = 0xFF0C0C0C.toInt()
-private const val MarkdownCodeInk = 0xFFE6E6E6.toInt()
+private val MarkdownSurface = MikeColors.surface.toArgb()
+private val MarkdownBorder = MikeColors.lineRaised.toArgb()
+private val MarkdownInlineCode = MikeColors.raised.toArgb()
+private val MarkdownCodeBlock = MikeColors.sunken.toArgb()
+private val MarkdownCodeInk = MikeColors.text.toArgb()

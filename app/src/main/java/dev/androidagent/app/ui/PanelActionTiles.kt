@@ -20,6 +20,7 @@
 
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.MikeType
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
@@ -186,9 +187,8 @@ internal fun PanelCallCaption(caption: String, color: Color, modifier: Modifier 
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     Text(
         caption,
-        style = MaterialTheme.typography.labelSmall.copy(
+        style = MikeType.caption.copy(
             fontFamily = FontFamily.Monospace,
-            fontSize = 11.sp,
             textDirection = TextDirection.Ltr,
             textAlign = if (rtl) TextAlign.Right else TextAlign.Left,
         ),
@@ -358,16 +358,16 @@ private fun ActionTile(
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 action.label,
-                style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp), fontWeight = FontWeight.Medium,
+                style = MikeType.title,
                 color = if (failed) scheme.onErrorContainer else text, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
-            Text(word, style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp), color = if (failed) scheme.error else quiet)
+            Text(word, style = MikeType.body, color = if (failed) scheme.error else quiet)
             if (action.detail.isNotBlank()) {
                 Text(action.detail, style = MaterialTheme.typography.bodySmall, color = quiet, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             if (failed && state.message.isNotBlank()) {
                 Text(
-                    state.message, style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                    state.message, style = MikeType.caption,
                     color = scheme.onErrorContainer, maxLines = 3, overflow = TextOverflow.Ellipsis,
                 )
             }

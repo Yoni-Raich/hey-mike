@@ -20,6 +20,8 @@
 
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.MikeType
+import dev.androidagent.app.ui.theme.MikeShapes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.animateColorAsState
@@ -209,7 +211,7 @@ internal fun AgentPanelCard(
         modifier = modifier,
     ) {
         Surface(
-            shape = RoundedCornerShape(28.dp),
+            shape = MikeShapes.sheet,
             color = MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.onSurface,
             shadowElevation = 8.dp,
@@ -290,7 +292,7 @@ private fun PanelHeader(title: String, live: Boolean, onClose: () -> Unit) {
                 Spacer(Modifier.width(8.dp))
                 Text(
                     if (live) "Live controls" else "Mike needs you",
-                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
+                    style = MikeType.labelSm,
                     fontWeight = FontWeight.Medium,
                     color = scheme.secondary,
                 )
@@ -298,7 +300,7 @@ private fun PanelHeader(title: String, live: Boolean, onClose: () -> Unit) {
             // It holds up the run, so a screen reader hears it at once, as for a question.
             Text(
                 title,
-                style = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp, lineHeight = 28.sp),
+                style = MikeType.titleLg,
                 fontWeight = FontWeight.Medium,
                 color = scheme.onSurface,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
@@ -321,7 +323,7 @@ private fun PanelText(block: PanelBlock.Text) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(MikeShapes.large)
             .background(ink.copy(alpha = 0.10f))
             .padding(12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -338,7 +340,7 @@ private fun PanelStatusGroup(rows: List<PanelBlock.Status>) {
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(MikeShapes.large)
             .background(panelInsetColor()),
     ) {
         rows.forEachIndexed { index, block ->
@@ -398,7 +400,7 @@ internal fun panelSwitchColors() = MaterialTheme.colorScheme.run {
 private fun FieldLabel(label: String, required: Boolean) {
     Text(
         if (required) "$label *" else label,
-        style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+        style = MikeType.label,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 4.dp, bottom = 6.dp),
     )
@@ -427,7 +429,7 @@ private fun PanelField(block: PanelBlock.Field, value: String, last: Boolean, on
             placeholder = block.placeholder.takeIf { it.isNotBlank() }?.let { { Text(it) } },
             singleLine = !multiline,
             minLines = if (multiline) 3 else 1,
-            shape = RoundedCornerShape(14.dp),
+            shape = MikeShapes.large,
             colors = panelFieldColors(),
             visualTransformation = if (secret && !reveal) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(
@@ -469,7 +471,7 @@ private fun PanelToggle(block: PanelBlock.Toggle, on: Boolean, onChange: (Boolea
         Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(MikeShapes.large)
             .toggleable(value = on, role = Role.Switch, onValueChange = onChange)
             .padding(horizontal = 4.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -633,7 +635,7 @@ private fun PanelControlBlock(control: PanelControl, state: AgentUiState, action
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(MikeShapes.bubble)
             .background(scheme.surfaceVariant.copy(alpha = 0.38f))
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -667,7 +669,7 @@ private fun ColumnScope.AddComputerForm(state: AgentUiState, actions: AgentUiAct
 
     saved?.let { name ->
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(scheme.secondary.copy(alpha = 0.12f)).padding(12.dp),
+            Modifier.fillMaxWidth().clip(MikeShapes.large).background(scheme.secondary.copy(alpha = 0.12f)).padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = scheme.secondary, modifier = Modifier.size(20.dp))
@@ -685,7 +687,7 @@ private fun ColumnScope.AddComputerForm(state: AgentUiState, actions: AgentUiAct
                 onValueChange = onChange,
                 placeholder = hint.takeIf { it.isNotBlank() }?.let { { Text(it) } },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = MikeShapes.large,
                 colors = panelFieldColors(),
                 keyboardOptions = KeyboardOptions(keyboardType = kind, imeAction = if (last) ImeAction.Done else ImeAction.Next, autoCorrectEnabled = false),
                 keyboardActions = next,
@@ -704,7 +706,7 @@ private fun ColumnScope.AddComputerForm(state: AgentUiState, actions: AgentUiAct
             value = password,
             onValueChange = { password = it },
             singleLine = true,
-            shape = RoundedCornerShape(14.dp),
+            shape = MikeShapes.large,
             colors = panelFieldColors(),
             visualTransformation = if (reveal) VisualTransformation.None else PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
@@ -726,7 +728,7 @@ private fun ColumnScope.AddComputerForm(state: AgentUiState, actions: AgentUiAct
             focus.clearFocus()
         },
         enabled = ready,
-        shape = RoundedCornerShape(24.dp),
+        shape = MikeShapes.sheet,
         colors = primaryPillColors(),
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
     ) { Text("Save computer", fontWeight = FontWeight.Medium) }
@@ -758,12 +760,12 @@ private fun PanelButtons(buttons: List<PanelButton>, missing: List<String>, onTa
             ButtonStyle.PRIMARY -> 3
         }
     }
-    val pill = RoundedCornerShape(24.dp)
+    val pill = MikeShapes.sheet
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (blocked) {
             Text(
                 panelMissingHint(missing),
-                style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
+                style = MikeType.labelSm,
                 color = scheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
             )

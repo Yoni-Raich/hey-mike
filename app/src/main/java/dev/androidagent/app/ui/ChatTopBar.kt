@@ -20,6 +20,9 @@
 
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.MikeColors
+import dev.androidagent.app.ui.theme.MikeShapes
+import dev.androidagent.app.ui.theme.MikeType
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -36,7 +39,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.PhoneAndroid
@@ -154,14 +156,14 @@ internal fun adbFix(status: AdbStatus): AdbFix? = when {
     else -> AdbFix.SET_UP
 }
 
-private val ReadyTeal = Color(0xFF83D9CA)
-private val WorkingBlue = Color(0xFF69A7FF)
-private val BlockedAmber = Color(0xFFF6B86A)
-private val RingTrack = Color(0xFF262626)
-private val StatusSheetFill = Color(0xFF1B1B1B)
-private val StatusMuted = Color(0xFF8F8F8F)
-private val BackendTile = Color(0xFF262626)
-private val BackendTileInk = Color(0xFFE6E6E6)
+private val ReadyTeal = MikeColors.done
+private val WorkingBlue = MikeColors.working
+private val BlockedAmber = MikeColors.needs
+private val RingTrack = MikeColors.raised
+private val StatusSheetFill = MikeColors.surface
+private val StatusMuted = MikeColors.text3
+private val BackendTile = MikeColors.raised
+private val BackendTileInk = MikeColors.text
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -176,7 +178,7 @@ internal fun ChatTopBar(state: AgentUiState, actions: AgentUiActions, onOpenDraw
                     title,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
+                    style = MikeType.title,
                 )
                 // Which machine this chat acts on, so a command is never sent
                 // to the computer by someone who thought it was the phone.
@@ -190,7 +192,7 @@ internal fun ChatTopBar(state: AgentUiState, actions: AgentUiActions, onOpenDraw
                     Text(
                         providerName(state.activeEngine),
                         maxLines = 1,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+                        style = MikeType.caption,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -218,7 +220,7 @@ internal fun ChatTopBar(state: AgentUiState, actions: AgentUiActions, onOpenDraw
 @Composable
 private fun RemotePlace(computer: String, folder: String?) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp)
+    val style = MikeType.caption
     val where = listOfNotNull(computer, folder).joinToString(" · ")
     Row(
         Modifier.semantics(mergeDescendants = true) { contentDescription = "Works on $where, and can also use this phone" },
@@ -343,7 +345,7 @@ private fun StatusSheet(state: AgentUiState, actions: AgentUiActions, onDismiss:
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 StatusDot(color = dot, size = 10.dp, pulsing = control.state == ControlState.WORKING)
-                Text(control.sentence(), fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                Text(control.sentence(), style = MikeType.bodyLg, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
             }
             StatusLabel("Phone control")
             Column {
@@ -391,8 +393,7 @@ private fun StatusSheet(state: AgentUiState, actions: AgentUiActions, onDismiss:
                         EngineKind.ANTIGRAVITY -> "Antigravity quota is not available for this computer yet. Tap Refresh usage to check."
                         EngineKind.CODEX -> "Account quota is not available for this account yet."
                     },
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
+                    style = MikeType.body,
                     color = StatusMuted,
                 )
             }
@@ -407,8 +408,7 @@ private fun StatusSheet(state: AgentUiState, actions: AgentUiActions, onDismiss:
             if (state.activeEngine in setOf(EngineKind.CLAUDE, EngineKind.ANTIGRAVITY) && windows.isNotEmpty() && readAt != null) {
                 Text(
                     AccountUsageOverview.readText(readAt, System.currentTimeMillis()),
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
+                    style = MikeType.caption,
                     color = StatusMuted,
                 )
             }
@@ -432,7 +432,7 @@ private fun StatusSheet(state: AgentUiState, actions: AgentUiActions, onDismiss:
 private fun StatusLabel(text: String) {
     // Sentence case, like the settings headings. Tracked capitals here and
     // sentence case there read as two different apps.
-    Text(text, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, color = StatusMuted, modifier = Modifier.semantics { heading() })
+    Text(text, style = MikeType.body, fontWeight = FontWeight.Medium, color = StatusMuted, modifier = Modifier.semantics { heading() })
 }
 
 @Composable
@@ -450,21 +450,21 @@ private fun BackendRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(Modifier.size(36.dp).background(BackendTile, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(36.dp).background(BackendTile, MikeShapes.medium), contentAlignment = Alignment.Center) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = BackendTileInk)
         }
         Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 15.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurface)
-            Text(note, fontSize = 12.5.sp, lineHeight = 17.sp, color = StatusMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MikeType.bodyLg, color = MaterialTheme.colorScheme.onSurface)
+            Text(note, style = MikeType.caption, color = StatusMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         when {
             on -> Icon(Icons.Outlined.Check, contentDescription = "$title is on", tint = ReadyTeal)
             busy -> CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-            else -> Surface(onClick = onFix, shape = RoundedCornerShape(17.dp), color = Color(0xFFF2F2F2)) {
+            else -> Surface(onClick = onFix, shape = MikeShapes.bubble, color = MikeColors.text) {
                 Text(
                     fixLabel,
-                    color = Color(0xFF111111),
-                    fontSize = 13.sp,
+                    color = MikeColors.onPrimary,
+                    style = MikeType.body,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.heightIn(min = 34.dp).padding(horizontal = 14.dp, vertical = 8.dp),
                 )
@@ -476,12 +476,12 @@ private fun BackendRow(
 @Composable
 private fun LinkRow(icon: ImageVector, text: String, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick),
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(MikeShapes.medium).clickable(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = Color(0xFFAAAAAA))
-        Text(text, Modifier.weight(1f), fontSize = 15.sp, color = BackendTileInk)
-        Icon(Icons.Outlined.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color(0xFF6B6B6B))
+        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = MikeColors.text2)
+        Text(text, Modifier.weight(1f), style = MikeType.bodyLg, color = BackendTileInk)
+        Icon(Icons.Outlined.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp), tint = MikeColors.text3)
     }
 }

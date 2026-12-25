@@ -1,5 +1,7 @@
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.MikeColors
+import dev.androidagent.app.ui.theme.MikeShapes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,7 +11,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.VerifiedUser
@@ -31,9 +32,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 // Shared drawer surfaces and connection recovery cards.
-internal val DrawerSurface = Color(0xFF161618)
-internal val DrawerMuted = Color(0xFF9A9A9E)
-private val PcReady = Color(0xFF83D9CA)
+internal val DrawerSurface = MikeColors.sidebar
+internal val DrawerMuted = MikeColors.text3
+private val PcReady = MikeColors.accent
 
 @Composable
 internal fun DrawerSectionLabel(text: String, modifier: Modifier = Modifier) {
@@ -55,7 +56,7 @@ internal fun PcProblemCard(
     onSecondary: () -> Unit = {},
 ) {
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = MikeShapes.large,
         color = MaterialTheme.colorScheme.errorContainer,
         modifier = modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
@@ -77,7 +78,7 @@ internal fun PcProblemCard(
                 }
                 Button(
                     onClick = onPrimary,
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = Color(0xFF561E19)),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MikeColors.failedBg),
                 ) { Text(primary) }
             }
         }
@@ -92,7 +93,7 @@ internal fun QuietRow(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    Surface(onClick = onClick, shape = RoundedCornerShape(24.dp), color = Color.Transparent, modifier = modifier.fillMaxWidth()) {
+    Surface(onClick = onClick, shape = MikeShapes.sheet, color = Color.Transparent, modifier = modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = if (indent) 44.dp else 16.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -120,7 +121,7 @@ internal fun TailscaleApprovalCard(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = MikeShapes.large,
         color = MaterialTheme.colorScheme.tertiaryContainer,
         contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
         modifier = modifier.fillMaxWidth(),
@@ -145,7 +146,7 @@ internal fun TailscaleApprovalCard(
                 if (url != null) {
                     Button(
                         onClick = { onOpen(url) },
-                        colors = ButtonDefaults.buttonColors(containerColor = PcReady, contentColor = Color(0xFF003731)),
+                        colors = ButtonDefaults.buttonColors(containerColor = PcReady, contentColor = MikeColors.onAccent),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     ) {
                         Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))

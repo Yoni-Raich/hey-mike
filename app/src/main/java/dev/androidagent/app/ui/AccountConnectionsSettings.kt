@@ -1,6 +1,7 @@
 /* Copyright (C) 2025-2026 Yoni Raich. SPDX-License-Identifier: AGPL-3.0-only */
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.MikeShapes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -75,7 +75,7 @@ import kotlinx.coroutines.withContext
         for (provider in listOf(EngineKind.CODEX, EngineKind.CLAUDE)) {
             val accounts = state.accounts.filter { it.engine == provider }
             val title = if (provider == EngineKind.CODEX) "ChatGPT · Codex" else "Claude Code"
-            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp),
+            Card(Modifier.fillMaxWidth(), shape = MikeShapes.bubble,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f))) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {

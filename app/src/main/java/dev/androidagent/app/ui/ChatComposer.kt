@@ -20,6 +20,9 @@
 
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.MikeColors
+import dev.androidagent.app.ui.theme.MikeShapes
+import dev.androidagent.app.ui.theme.MikeType
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -57,7 +60,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -167,14 +169,14 @@ import dev.androidagent.uilogic.withSkill
 // the black behind it (WCAG 1.4.11); the old #383838 measured 1.8. The chips
 // under it carry no outline: a label and a chevron mark them, and only a chip
 // that reports a state (Full access, Plan, a limit plan) is tinted.
-private val FieldBorder = Color(0xFF5C5C5C)
-private val FieldBorderFocused = Color(0xFF9A9A9A)
-private val ChipInk = Color(0xFFCFCFCF)
-internal val FullAccessInk = Color(0xFFF2B34C)
-private val SheetFill = Color(0xFF1B1B1B)
-private val OptionFill = Color(0xFF252525)
-private val AttachmentFill = Color(0xFF2A2A2A)
-private val MutedInk = Color(0xFF8F8F8F)
+private val FieldBorder = MikeColors.lineStrong
+private val FieldBorderFocused = MikeColors.lineFocus
+private val ChipInk = MikeColors.text2
+internal val FullAccessInk = MikeColors.full
+private val SheetFill = MikeColors.surface
+private val OptionFill = MikeColors.raised
+private val AttachmentFill = MikeColors.line
+private val MutedInk = MikeColors.text3
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -350,7 +352,7 @@ internal fun AgentComposer(
         val interaction = remember { MutableInteractionSource() }
         val focused by interaction.collectIsFocusedAsState()
         val border by animateColorAsState(if (focused) FieldBorderFocused else FieldBorder, tween(200), label = "composer-border")
-        Surface(shape = RoundedCornerShape(26.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, border)) {
+        Surface(shape = MikeShapes.sheet, color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, border)) {
             Row(Modifier.padding(4.dp), verticalAlignment = Alignment.Bottom) {
                 // While the chat runs, files go with a queued message.
                 AttachMenu(
@@ -493,9 +495,8 @@ private fun MessageField(
     placeholder: String,
     interaction: MutableInteractionSource,
 ) {
-    val style = MaterialTheme.typography.bodyLarge.copy(
+    val style = MikeType.bodyLg.copy(
         color = MaterialTheme.colorScheme.onSurface,
-        lineHeight = 24.sp,
         // Each line takes its own direction, as in the chat; RtlLines makes
         // any line with a Hebrew letter read right to left.
         textDirection = TextDirection.Content,
@@ -576,18 +577,18 @@ private fun ComposerButton(
     val fill by animateColorAsState(
         when {
             outlined -> Color.Transparent
-            !enabled -> DisabledFill
+            !enabled -> MikeColors.lineRaised
             voice -> VoiceButtonBlue
-            else -> Color.White
+            else -> MikeColors.primary
         },
         tween(220),
         label = "composer-button-fill",
     )
     val ink by animateColorAsState(
         when {
-            !enabled -> DisabledInk
-            outlined || voice -> Color.White
-            else -> Color.Black
+            !enabled -> MikeColors.text3
+            outlined || voice -> MikeColors.primary
+            else -> MikeColors.onPrimary
         },
         tween(220),
         label = "composer-button-ink",
@@ -605,7 +606,7 @@ private fun ComposerButton(
         modifier = modifier
             .size(48.dp)
             .padding(4.dp)
-            .then(if (outlined) Modifier.border(1.dp, if (enabled) FieldBorderFocused else DisabledFill, CircleShape) else Modifier)
+            .then(if (outlined) Modifier.border(1.dp, if (enabled) FieldBorderFocused else MikeColors.lineRaised, CircleShape) else Modifier)
             .background(fill, CircleShape)
             .semantics { contentDescription = description },
     ) {
@@ -658,8 +659,7 @@ internal fun RunStatusLine(runState: RunState, modifier: Modifier = Modifier) {
         Text(
             runStatusText(runState),
             Modifier.weight(1f),
-            fontSize = 13.sp,
-            lineHeight = 18.sp,
+            style = MikeType.body,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -692,19 +692,18 @@ private fun DeliveryChoice(delivery: Delivery, steerEnabled: Boolean, note: Stri
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // The field is narrow beside Stop and Send: the note gives way, the action does not.
-        Text(note, Modifier.weight(1f, fill = false), fontSize = 12.sp, lineHeight = 16.sp, color = MutedInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(note, Modifier.weight(1f, fill = false), style = MikeType.caption, color = MutedInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
         switchTo?.let { other ->
-            Text(" · ", fontSize = 12.sp, lineHeight = 16.sp, color = MutedInk)
+            Text(" · ", style = MikeType.caption, color = MutedInk)
             Text(
                 if (other == Delivery.QUEUE) "Queue instead" else "Steer instead",
                 Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(MikeShapes.small)
                     .clickable(role = Role.Button) { onChoose(other) }
                     .heightIn(min = 32.dp)
                     .wrapContentHeight(Alignment.CenterVertically)
                     .padding(horizontal = 4.dp),
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
+                style = MikeType.caption,
                 fontWeight = FontWeight.Medium,
                 color = ChipInk,
                 maxLines = 1,
@@ -757,14 +756,13 @@ private fun QueuedTurns(state: AgentUiState, actions: AgentUiActions) {
             Text(
                 heading.title,
                 Modifier.weight(1f).semantics { heading() },
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
+                style = MikeType.body,
                 fontWeight = FontWeight.Medium,
                 color = if (heading.held) SkillsAccent else MutedInk,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (heading.held) TextButton(onClick = actions.onResumeQueue) { Text("Resume queue", fontSize = 13.sp, color = ChipInk) }
+            if (heading.held) TextButton(onClick = actions.onResumeQueue) { Text("Resume queue", style = MikeType.body, color = ChipInk) }
         }
         if (here.isNotEmpty()) {
             Column(Modifier.heightIn(max = 176.dp).verticalScroll(rememberScrollState())) {
@@ -776,7 +774,7 @@ private fun QueuedTurns(state: AgentUiState, actions: AgentUiActions) {
                 Text(
                     others,
                     Modifier.padding(top = 2.dp, bottom = 2.dp),
-                    fontSize = 12.sp,
+                    style = MikeType.caption,
                     color = TagInk,
                 )
             }
@@ -787,18 +785,17 @@ private fun QueuedTurns(state: AgentUiState, actions: AgentUiActions) {
 @Composable
 private fun QueuedTurnRow(position: Int, turn: dev.androidagent.core.QueuedTurn, detail: String, onCancel: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("$position", Modifier.width(16.dp), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MutedInk)
+        Text("$position", Modifier.width(16.dp), style = MikeType.body, fontWeight = FontWeight.Medium, color = MutedInk)
         Column(Modifier.weight(1f).padding(start = 6.dp, end = 4.dp)) {
             Text(
                 (turn.displayPrompt ?: turn.prompt).lineSequence().firstOrNull { it.isNotBlank() }.orEmpty(),
-                fontSize = 14.sp,
-                lineHeight = 19.sp,
+                style = MikeType.body,
                 color = ChipInk,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             if (detail.isNotEmpty()) {
-                Text(detail, fontSize = 12.sp, lineHeight = 16.sp, color = MutedInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(detail, style = MikeType.caption, color = MutedInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         IconButton(onClick = onCancel, modifier = Modifier.size(48.dp)) {
@@ -807,13 +804,13 @@ private fun QueuedTurnRow(position: Int, turn: dev.androidagent.core.QueuedTurn,
     }
 }
 
-private val MenuBorder = Color(0xFF2E2E2E)
-private val TileInk = Color(0xFFE6E6E6)
-private val TagInk = Color(0xFF6B6B6B)
-private val NoteRule = Color(0xFF262626)
-private val SkillsAccent = Color(0xFFF2B155)
-private val PlanBorder = Color(0xFF2F5F57)
-private val SkillFallback = Color(0xFFB9B9B9)
+private val MenuBorder = MikeColors.line
+private val TileInk = MikeColors.text
+private val TagInk = MikeColors.text3
+private val NoteRule = MikeColors.raised
+private val SkillsAccent = MikeColors.needs
+private val PlanBorder = MikeColors.accent.copy(alpha = 0.4f)
+private val SkillFallback = MikeColors.text2
 
 private fun AgentSkill.brand(): Color = brandArgb(brandColor)?.let(::Color) ?: SkillFallback
 
@@ -833,7 +830,7 @@ private fun SlashMenu(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Skills and commands list" },
-        shape = RoundedCornerShape(20.dp),
+        shape = MikeShapes.bubble,
         color = SheetFill,
         border = BorderStroke(1.dp, MenuBorder),
         shadowElevation = 8.dp,
@@ -900,7 +897,7 @@ private fun LazyListScope.menuItems(
         }
     }
     if (skills.isEmpty() && commands.isEmpty() && engineCommands.isEmpty()) {
-        item(key = "empty") { Text(empty, Modifier.padding(16.dp), fontSize = 14.sp, lineHeight = 20.sp, color = MutedInk) }
+        item(key = "empty") { Text(empty, Modifier.padding(16.dp), style = MikeType.body, color = MutedInk) }
     }
 }
 
@@ -909,8 +906,7 @@ private fun MenuLabel(text: String) {
     // Sentence case, the same heading as the app's sheets.
     Text(
         text,
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
+        style = MikeType.body,
         fontWeight = FontWeight.Medium,
         color = MutedInk,
         modifier = Modifier
@@ -951,18 +947,17 @@ private fun MenuRow(
                         append(title.substring(hit.last + 1))
                     }
                 },
-                fontSize = 15.sp,
-                lineHeight = 20.sp,
+                style = MikeType.bodyLg,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             if (description.isNotBlank()) {
-                Text(description, fontSize = 12.5.sp, lineHeight = 17.sp, color = MutedInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(description, style = MikeType.caption, color = MutedInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         // An engine's argument hint can be a whole line of options; it must not squeeze the name.
-        if (tag.isNotEmpty()) Text(tag, Modifier.widthIn(max = 110.dp), fontSize = 12.sp, lineHeight = 16.sp, color = TagInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (tag.isNotEmpty()) Text(tag, Modifier.widthIn(max = 110.dp), style = MikeType.caption, color = TagInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -978,7 +973,7 @@ internal fun SkillsFailed(onReload: () -> Unit) = Row(
     Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
     verticalAlignment = Alignment.CenterVertically,
 ) {
-    Text("Some skills or commands could not be loaded.", Modifier.weight(1f), fontSize = 13.sp, lineHeight = 18.sp, color = MutedInk)
+    Text("Some skills or commands could not be loaded.", Modifier.weight(1f), style = MikeType.body, color = MutedInk)
     TextButton(onClick = onReload) { Text("Try again") }
 }
 
@@ -1018,8 +1013,7 @@ private fun SkillsSheet(
                     if (loading) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                     Text(
                         if (loading) "Loading skills…" else "No skills in this chat yet. Skills you add for this chat's agent show up here.",
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp,
+                        style = MikeType.body,
                         color = MutedInk,
                     )
                 }
@@ -1045,8 +1039,8 @@ private fun SkillsSheet(
 
 @Composable
 private fun SearchField(value: String, onValueChange: (String) -> Unit, modifier: Modifier) {
-    val style = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp)
-    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(23.dp), color = OptionFill) {
+    val style = MikeType.bodyLg.copy(color = MaterialTheme.colorScheme.onSurface)
+    Surface(modifier.fillMaxWidth(), shape = MikeShapes.sheet, color = OptionFill) {
         Row(
             Modifier.heightIn(min = 46.dp).padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1073,11 +1067,11 @@ private fun SearchField(value: String, onValueChange: (String) -> Unit, modifier
 
 @Composable
 private fun SkillsChip(enabled: Boolean, onClick: () -> Unit) {
-    val ink = if (enabled) ChipInk else DisabledInk
+    val ink = if (enabled) ChipInk else MikeColors.text3
     Surface(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(16.dp),
+        shape = MikeShapes.large,
         color = Color.Transparent,
         modifier = Modifier.semantics { contentDescription = "Skills and commands" },
     ) {
@@ -1087,8 +1081,8 @@ private fun SkillsChip(enabled: Boolean, onClick: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             // Amber in this row means Full access; Skills at rest stays neutral.
-            Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp), tint = if (enabled) ChipInk else DisabledInk)
-            Text("Skills", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = ink, maxLines = 1)
+            Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp), tint = if (enabled) ChipInk else MikeColors.text3)
+            Text("Skills", style = MikeType.caption, fontWeight = FontWeight.Medium, color = ink, maxLines = 1)
         }
     }
 }
@@ -1098,7 +1092,7 @@ private fun PlanChip(onClick: () -> Unit) {
     val teal = MaterialTheme.colorScheme.secondary
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
+        shape = MikeShapes.large,
         color = teal.copy(alpha = 0.10f),
         border = BorderStroke(1.dp, PlanBorder),
         modifier = Modifier.semantics { contentDescription = "Turn plan mode off" },
@@ -1109,7 +1103,7 @@ private fun PlanChip(onClick: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Icon(Icons.Outlined.Checklist, contentDescription = null, modifier = Modifier.size(16.dp), tint = teal)
-            Text("Plan", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = teal, maxLines = 1)
+            Text("Plan", style = MikeType.caption, fontWeight = FontWeight.Medium, color = teal, maxLines = 1)
             Icon(Icons.Outlined.Close, contentDescription = null, modifier = Modifier.size(12.dp), tint = teal)
         }
     }
@@ -1128,7 +1122,7 @@ private fun RenameChip(onCancel: () -> Unit) {
 
 @Composable
 private fun TokenChip(label: String, ink: Color, fill: Color, icon: ImageVector, removeLabel: String, onRemove: () -> Unit) {
-    Surface(shape = RoundedCornerShape(10.dp), color = fill) {
+    Surface(shape = MikeShapes.medium, color = fill) {
         Row(
             Modifier.heightIn(min = 32.dp).padding(start = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1137,7 +1131,7 @@ private fun TokenChip(label: String, ink: Color, fill: Color, icon: ImageVector,
             Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp), tint = ink)
             Text(
                 label,
-                fontSize = 13.sp,
+                style = MikeType.body,
                 fontWeight = FontWeight.Medium,
                 color = ink,
                 maxLines = 1,
@@ -1162,8 +1156,7 @@ internal fun CommandNote(text: String) {
         HorizontalDivider(Modifier.weight(1f), color = NoteRule)
         Text(
             text,
-            fontSize = 13.sp,
-            lineHeight = 18.sp,
+            style = MikeType.body,
             color = MutedInk,
             textAlign = TextAlign.Center,
             modifier = Modifier.widthIn(max = 300.dp),
@@ -1200,7 +1193,7 @@ private fun AttachMenu(enabled: Boolean, onPhoto: () -> Unit, onCamera: () -> Un
             Text(
                 "Add context",
                 Modifier.padding(start = 4.dp).semantics { heading() },
-                fontSize = 18.sp,
+                style = MikeType.titleLg,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
             )
@@ -1218,7 +1211,7 @@ private fun AttachTile(label: String, icon: androidx.compose.ui.graphics.vector.
     // A round icon and its name, as in the system share sheet; no outlined box.
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
+        shape = MikeShapes.bubble,
         color = Color.Transparent,
         modifier = modifier.heightIn(min = 104.dp),
     ) {
@@ -1230,14 +1223,14 @@ private fun AttachTile(label: String, icon: androidx.compose.ui.graphics.vector.
             Box(Modifier.size(60.dp).background(OptionFill, CircleShape), contentAlignment = Alignment.Center) {
                 Icon(icon, contentDescription = null, modifier = Modifier.size(26.dp), tint = ChipInk)
             }
-            Text(label, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+            Text(label, style = MikeType.bodyLg, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
         }
     }
 }
 
 @Composable
 private fun AttachmentChip(name: String, onRemove: () -> Unit) {
-    Surface(shape = RoundedCornerShape(12.dp), color = AttachmentFill) {
+    Surface(shape = MikeShapes.medium, color = AttachmentFill) {
         Row(
             Modifier.heightIn(min = 36.dp).padding(start = 12.dp, end = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1246,7 +1239,7 @@ private fun AttachmentChip(name: String, onRemove: () -> Unit) {
             Icon(Icons.Outlined.AttachFile, contentDescription = null, modifier = Modifier.size(16.dp), tint = ChipInk)
             Text(
                 name,
-                fontSize = 13.sp,
+                style = MikeType.body,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1262,11 +1255,11 @@ private fun AttachmentChip(name: String, onRemove: () -> Unit) {
 /** What Mike may do without asking, in this chat. Amber while it is everything. */
 @Composable
 private fun PermissionChip(fullAccess: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    val ink = if (!enabled) DisabledInk else if (fullAccess) FullAccessInk else ChipInk
+    val ink = if (!enabled) MikeColors.text3 else if (fullAccess) FullAccessInk else ChipInk
     Surface(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(16.dp),
+        shape = MikeShapes.large,
         color = if (fullAccess && enabled) FullAccessInk.copy(alpha = 0.12f) else Color.Transparent,
         border = if (fullAccess && enabled) BorderStroke(1.dp, FullAccessInk.copy(alpha = 0.7f)) else null,
         modifier = Modifier.semantics {
@@ -1284,7 +1277,7 @@ private fun PermissionChip(fullAccess: Boolean, enabled: Boolean, onClick: () ->
             )
             Text(
                 if (fullAccess) "Full access" else "Ask",
-                fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = ink, maxLines = 1,
+                style = MikeType.caption, fontWeight = FontWeight.Medium, color = ink, maxLines = 1,
             )
             Icon(Icons.Outlined.ExpandMore, contentDescription = null, modifier = Modifier.size(16.dp), tint = ink)
         }
@@ -1293,7 +1286,7 @@ private fun PermissionChip(fullAccess: Boolean, enabled: Boolean, onClick: () ->
 
 @Composable
 private fun ModelChip(state: AgentUiState, enabled: Boolean, next: Boolean = false, onClick: () -> Unit) {
-    val ink = if (enabled) ChipInk else DisabledInk
+    val ink = if (enabled) ChipInk else MikeColors.text3
     // "6 Luna Extra High": the model in bold, then the level it will run at.
     // "Next" in front when it was changed during the run, for the message after it.
     val effort = effectiveEffort(
@@ -1311,7 +1304,7 @@ private fun ModelChip(state: AgentUiState, enabled: Boolean, next: Boolean = fal
     Surface(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(16.dp),
+        shape = MikeShapes.large,
         color = Color.Transparent,
         modifier = Modifier.semantics { contentDescription = "Choose model and reasoning" },
     ) {
@@ -1322,7 +1315,7 @@ private fun ModelChip(state: AgentUiState, enabled: Boolean, next: Boolean = fal
         ) {
             Text(
                 label,
-                fontSize = 12.5.sp,
+                style = MikeType.caption,
                 fontWeight = FontWeight.Medium,
                 color = ink,
                 maxLines = 1,

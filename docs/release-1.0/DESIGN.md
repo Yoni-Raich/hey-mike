@@ -48,9 +48,9 @@ one on the phone.
 | canvas | 000000 | Chat ground, settings ground |
 | chrome | 0F0F0E | Computer rail |
 | sidebar | 141413 | Drawer |
-| surface | 202020 | Cards, dock |
+| surface | 202020 | Cards, sheets, dock |
 | field | 202020 | Composer, inputs |
-| raised | 2B2B2B | Menus, sheets, dialogs |
+| raised | 2B2B2B | Menus, dialogs, a card on a sheet |
 | sunken | 161616 | Code, output |
 | bubble | 252525 | The person's message |
 | hover | 1F1E1C | Tiles in the drawer |
