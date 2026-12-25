@@ -145,10 +145,10 @@ internal fun ColumnScope.ClaudeCard(claude: ClaudeUiState, actions: AgentUiActio
 
     Text("Claude Code ${claude.version ?: "not installed"}", style = MaterialTheme.typography.titleSmall)
 
-    Text(CLAUDE_NOTICE, style = MaterialTheme.typography.bodySmall, color = muted)
+    Text(CLAUDE_NOTICE, style = MaterialTheme.typography.bodyMedium, color = muted)
     Text("After setup, Claude updates automatically on an unmetered connection while Mike is open.",
-        style = MaterialTheme.typography.bodySmall, color = muted)
-    claude.install.updateMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = muted) }
+        style = MaterialTheme.typography.bodyMedium, color = muted)
+    claude.install.updateMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = muted) }
     when (claudeStage(claude)) {
         ClaudeStage.UNSUPPORTED -> Text(
             "Not available on this device. Claude needs a 64-bit ARM phone.",
@@ -171,7 +171,7 @@ internal fun ColumnScope.ClaudeCard(claude: ClaudeUiState, actions: AgentUiActio
             }
             Text(
                 if (claude.install.phase == ClaudeInstallPhase.VERIFYING) "Checking the download" else claudeProgressText(claude.install),
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodyMedium,
                 color = muted,
             )
             OutlinedButton(onClick = actions.onCancelClaudeDownload, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
@@ -225,7 +225,7 @@ internal fun ColumnScope.ClaudeCard(claude: ClaudeUiState, actions: AgentUiActio
     Text(
         "In Claude chats, what Mike sees and what you type goes to Anthropic to answer you, and is covered by " +
             "Anthropic's policies. Your sign-in stays on this phone. Voice runs on ChatGPT (Codex), also in a Claude chat.",
-        style = MaterialTheme.typography.bodySmall,
+        style = MaterialTheme.typography.bodyMedium,
         color = muted,
     )
     TextButton(onClick = { uriHandler.openUri(ANTHROPIC_PRIVACY_URL) }) { Text("Read Anthropic's privacy policy") }

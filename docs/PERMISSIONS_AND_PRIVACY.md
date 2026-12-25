@@ -7,7 +7,7 @@ Android grants and Mike's action approvals are separate.
 
 ## Optional Jev requests
 
-In Settings > Jev, save your own TypeSafe API key and switch Jev on.
+In Settings > Connections > Jev, save your own TypeSafe API key and switch Jev on.
 Saving or replacing a key leaves Jev off. Test key sends one sample equation
 after confirmation, even when off. TypeSafe may charge for each request.
 

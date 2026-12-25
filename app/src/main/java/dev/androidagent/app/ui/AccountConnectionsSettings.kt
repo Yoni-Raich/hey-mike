@@ -67,7 +67,7 @@ import kotlinx.coroutines.withContext
         Text("Give Mike access to Gmail and other apps already connected to your ChatGPT or Claude account.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text("You choose each connection. Only reading is allowed; sending messages or changing data stays blocked.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedButton(onClick = onRefresh, enabled = state.loading.isEmpty()) { Text("Refresh connections") }
             TextButton(onClick = onOpenAccounts) { Text("Accounts") }
@@ -82,15 +82,15 @@ import kotlinx.coroutines.withContext
                         Text(title, style = MaterialTheme.typography.titleMedium)
                         if (provider in state.loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     }
-                    if (provider == EngineKind.CLAUDE) Text("For Claude chats on this phone.", style = MaterialTheme.typography.bodySmall,
+                    if (provider == EngineKind.CLAUDE) Text("For Claude chats on this phone.", style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     when {
                         provider in state.errors -> Text("Could not load connections. Check your sign-in in Accounts, then refresh.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                        accounts.isEmpty() && provider in state.loading -> Text("Checking your account connections…", style = MaterialTheme.typography.bodySmall)
-                        accounts.isEmpty() && provider !in state.checked -> Text("Not checked yet.", style = MaterialTheme.typography.bodySmall)
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                        accounts.isEmpty() && provider in state.loading -> Text("Checking your account connections…", style = MaterialTheme.typography.bodyMedium)
+                        accounts.isEmpty() && provider !in state.checked -> Text("Not checked yet.", style = MaterialTheme.typography.bodyMedium)
                         accounts.isEmpty() -> Text("No connections found. Sign in under Accounts and connect apps in ${if (provider == EngineKind.CODEX) "ChatGPT" else "Claude"}, then refresh.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     for (account in accounts) {
                         val checked = account.id in state.enabled
@@ -105,7 +105,7 @@ import kotlinx.coroutines.withContext
                                     account.readTools.isEmpty() -> "No read-only abilities available"
                                     checked -> "On · ${account.readTools.size} read-only abilities"
                                     else -> "Off · ${account.readTools.size} read-only abilities"
-                                }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Switch(checked = checked, onCheckedChange = null, enabled = available || checked)
                         }
@@ -114,6 +114,6 @@ import kotlinx.coroutines.withContext
             }
         }
         Text("Turning a connection off also stops phone Claude chats that still have its account tools open.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

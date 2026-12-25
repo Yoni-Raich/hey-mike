@@ -20,7 +20,7 @@ answer would make costly.
 
 ## Key
 
-Only the user can add their own key and enable Jev under Settings > Jev.
+Only the user can add their own key and enable Jev under Settings > Connections > Jev.
 Never ask for a key in chat or read a key file. When disabled, stop.
 Requests send the supplied data to TypeSafe and can use paid credits.
 

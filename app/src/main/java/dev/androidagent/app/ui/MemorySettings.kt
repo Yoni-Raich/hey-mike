@@ -198,7 +198,7 @@ internal fun MemorySettingsPage(
                         Text("Remember about me", style = MaterialTheme.typography.titleMedium)
                         Text(
                             if (snapshot.config.enabled) "Included at the start of new chats and voice" else "Paused · nothing is sent to chats",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -225,7 +225,7 @@ internal fun MemorySettingsPage(
                 statusNote?.let { note ->
                     Text(
                         note,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.secondary,
                     )
                 }
@@ -260,7 +260,7 @@ internal fun MemorySettingsPage(
                         Text("Learn from chats nightly", style = MaterialTheme.typography.titleMedium)
                         Text(
                             "One short background turn reads new chats (skipping automations and subagents) without cluttering your chat list.",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -297,7 +297,7 @@ internal fun MemorySettingsPage(
                 if (lastSummary != null) {
                     Text(
                         lastSummary,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = if (snapshot.config.lastRunOk == false) MaterialTheme.colorScheme.error
                         else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -306,7 +306,7 @@ internal fun MemorySettingsPage(
                 if (nextRunAtMillis != null && snapshot.config.enabled && snapshot.config.autoLearn) {
                     Text(
                         "Next automatic update: ${formatTimestamp(nextRunAtMillis)}",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -314,7 +314,7 @@ internal fun MemorySettingsPage(
                 if (snapshot.config.enabled && snapshot.config.autoLearn && !exactAlarms) {
                     Text(
                         "Alarms & reminders is off, so Android may delay the nightly run under Doze.",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     TextButton(onClick = onOpenExactAlarmSettings) { Text("Allow exact alarms") }
@@ -398,7 +398,7 @@ private fun BackupRow(backup: MemoryBackup, onRestore: () -> Unit) {
             if (backup.preview.isNotEmpty()) {
                 Text(
                     backup.preview,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                 )

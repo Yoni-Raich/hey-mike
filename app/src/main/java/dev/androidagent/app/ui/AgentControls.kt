@@ -63,6 +63,10 @@ import dev.androidagent.core.SetupState
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlinx.coroutines.delay
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.semantics.heading
+import dev.androidagent.app.ui.theme.MikeType
 
 /** One fade out and back, and the time between two steps of it. */
 private const val PULSE_MS = 1_800f
@@ -147,6 +151,19 @@ fun RowScope.LoadingButtonContent(
     Text(if (loading) loadingLabel else label, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
+/** The one header of a page that fills the screen: the way back, the title, and at most a few actions. */
+@Composable
+internal fun PageHeader(title: String, back: String, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = back) }
+        Text(title, Modifier.weight(1f).padding(start = 4.dp).semantics { heading() }, style = MikeType.titleLg)
+        actions()
+    }
+}
+
 /** One line of the settings hub: marker, what it is, where it stands, and a way in. */
 @Composable
 fun SettingsHubRow(
@@ -192,7 +209,7 @@ fun SettingsHubRow(
                 }
                 Text(
                     summary,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = if (state == SetupState.BLOCKED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,

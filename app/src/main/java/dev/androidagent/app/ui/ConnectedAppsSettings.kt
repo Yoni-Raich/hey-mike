@@ -272,15 +272,15 @@ private fun abilities(count: Int) = if (count == 1) "1 ability" else "$count abi
                         modifier = Modifier.semantics { contentDescription = "Allow " + cap.title + " in " + app.label },
                     )
                 }
-                Text(cap.description, style = MaterialTheme.typography.bodySmall)
+                Text(cap.description, style = MaterialTheme.typography.bodyMedium)
                 if (on && saved == null) {
-                    Text("New or changed since you last looked. Off until you turn it on.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                    Text("New or changed since you last looked. Off until you turn it on.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.tertiary)
                 }
                 if (on && cap.access == Access.WRITE && saved?.enabled == true) {
                     Row(Modifier.toggleable(value = saved.askFirst, role = Role.Checkbox, onValueChange = { controller.capability(app, cap, ask = it) }),
                         verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = saved.askFirst, onCheckedChange = null)
-                        Text("Ask me before this change", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodySmall)
+                        Text("Ask me before this change", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
                 if (developer) DeveloperTry(app, cap, on) { arguments ->
@@ -294,7 +294,7 @@ private fun abilities(count: Int) = if (count == 1) "1 ability" else "$count abi
             recent.forEach {
                 Text(
                     DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it.time)) + " · " + it.capability + " · " + it.outcome,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium,
                 )
             }
         }
@@ -319,7 +319,7 @@ private fun abilities(count: Int) = if (count == 1) "1 ability" else "$count abi
         running = true
         scope.launch { try { output = run(input) } finally { running = false } }
     }) { Text(if (running) "Running…" else "Try ability") }
-    if (output.isNotBlank()) Text(output, style = MaterialTheme.typography.bodySmall)
+    if (output.isNotBlank()) Text(output, style = MaterialTheme.typography.bodyMedium)
 }
 
 private fun accessLabel(access: Access) = when (access) {
@@ -364,13 +364,13 @@ private fun accessLabel(access: Access) = when (access) {
                     for (cap in group) {
                         Column {
                             Text(cap.title + if (willBeOn[cap.name] == false) " (stays off)" else "", style = MaterialTheme.typography.bodyMedium)
-                            Text(cap.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3)
+                            Text(cap.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3)
                         }
                     }
                 }
                 Text(
                     "You can turn this off at any time. Changes Mike makes show up in the chat.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         },

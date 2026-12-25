@@ -57,7 +57,7 @@ import kotlinx.coroutines.withContext
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("Use Jev", style = MaterialTheme.typography.titleMedium)
-            Text(status.label, style = MaterialTheme.typography.bodySmall)
+            Text(status.label, style = MaterialTheme.typography.bodyMedium)
         }
         Switch(checked = status == JevStatus.ON, enabled = saved && !busy,
             onCheckedChange = { on ->
@@ -69,7 +69,7 @@ import kotlinx.coroutines.withContext
     Text("Jev helps Mike choose answers and repeat actions. When on, Mike can send task data to TypeSafe. Screen and browser loops ask first and send the text they read. Your account may be charged.",
         style = MaterialTheme.typography.bodyMedium)
     Text("Your key is encrypted on this device. Saving a key leaves Jev off.",
-        style = MaterialTheme.typography.bodySmall)
+        style = MaterialTheme.typography.bodyMedium)
     OutlinedButton(enabled = !busy, onClick = { dialog = "save" }) {
         Text(if (status == JevStatus.EMPTY) "Add API key" else "Replace API key")
     }

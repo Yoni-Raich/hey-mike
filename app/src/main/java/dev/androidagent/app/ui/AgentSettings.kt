@@ -21,7 +21,6 @@
 package dev.androidagent.app.ui
 
 import dev.androidagent.app.ui.theme.MikeShapes
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.tween
@@ -38,7 +37,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -52,53 +50,40 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Assistant
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.DataUsage
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Key
-import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Login
 import androidx.compose.material.icons.outlined.Logout
-import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.MicNone
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.PictureInPictureAlt
 import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Update
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -117,6 +102,10 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import dev.androidagent.app.ui.theme.MikeColors
+import dev.androidagent.app.ui.theme.MikeType
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -136,154 +125,65 @@ import dev.androidagent.core.SetupState
 import dev.androidagent.core.UsageSummary
 import kotlin.math.roundToInt
 import dev.androidagent.uilogic.contextFill
-import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.foundation.layout.statusBarsPadding
 
 // Settings are two levels: a hub that answers "what still needs doing", and one
 // page per thing. The old single scroll mixed one-time setup with everyday
 // configuration, so nothing said whether the phone was ready.
 
-private enum class SettingsRoute {
-    RUNTIME, ACCOUNT, SCREEN_CONTROL, FLOATING_CONTROL, WIRELESS_ADB,
-    NOTIFICATIONS, INSTALL_UPDATES, MICROPHONE,
-    MODEL, USAGE, UPDATES, SEND_APPROVALS, ASSISTANT, AUTOMATIONS,
-    MEMORY, PRIVACY, CONNECTED_APPS, ACCOUNT_CONNECTIONS, JEV, PROBLEMS,
-}
-
-private fun SetupItem.route(): SettingsRoute = when (this) {
-    SetupItem.RUNTIME -> SettingsRoute.RUNTIME
-    SetupItem.ACCOUNT -> SettingsRoute.ACCOUNT
-    SetupItem.SCREEN_CONTROL -> SettingsRoute.SCREEN_CONTROL
-    SetupItem.FLOATING_CONTROL -> SettingsRoute.FLOATING_CONTROL
-    SetupItem.WIRELESS_ADB -> SettingsRoute.WIRELESS_ADB
-    SetupItem.NOTIFICATIONS -> SettingsRoute.NOTIFICATIONS
-    SetupItem.INSTALL_UPDATES -> SettingsRoute.INSTALL_UPDATES
-    SetupItem.MICROPHONE -> SettingsRoute.MICROPHONE
-}
-
-private fun SettingsRoute.title(): String = when (this) {
-    SettingsRoute.RUNTIME -> "Local runtime"
-    SettingsRoute.ACCOUNT -> "Accounts"
-    SettingsRoute.SCREEN_CONTROL -> "See and tap the screen"
-    SettingsRoute.FLOATING_CONTROL -> "Floating Stop button"
-    SettingsRoute.WIRELESS_ADB -> "Run commands and install apps"
-    SettingsRoute.NOTIFICATIONS -> "Show progress"
-    SettingsRoute.INSTALL_UPDATES -> "Install app updates"
-    SettingsRoute.MICROPHONE -> "Hear you"
-    SettingsRoute.MODEL -> "Model"
-    SettingsRoute.USAGE -> "Usage"
-    SettingsRoute.UPDATES -> "App updates"
-    SettingsRoute.PROBLEMS -> "Problems"
-    SettingsRoute.SEND_APPROVALS -> "Ask before sending"
-    SettingsRoute.ASSISTANT -> "Power button assistant"
-    SettingsRoute.AUTOMATIONS -> "Standing rules"
-    SettingsRoute.MEMORY -> "Memory"
-    SettingsRoute.PRIVACY -> "Privacy and consent"
-    SettingsRoute.CONNECTED_APPS -> "Connected apps"
-    SettingsRoute.JEV -> "Jev"
-    SettingsRoute.ACCOUNT_CONNECTIONS -> "Account connections"
-}
-
-private fun SettingsRoute.icon(): ImageVector = when (this) {
-    SettingsRoute.RUNTIME -> Icons.Outlined.Memory
-    SettingsRoute.ACCOUNT -> Icons.Outlined.Key
-    SettingsRoute.SCREEN_CONTROL -> Icons.Outlined.Visibility
-    SettingsRoute.FLOATING_CONTROL -> Icons.Outlined.PictureInPictureAlt
-    SettingsRoute.WIRELESS_ADB -> Icons.Outlined.Wifi
-    SettingsRoute.NOTIFICATIONS -> Icons.Outlined.NotificationsNone
-    SettingsRoute.INSTALL_UPDATES -> Icons.Outlined.Download
-    SettingsRoute.MICROPHONE -> Icons.Outlined.MicNone
-    SettingsRoute.MODEL -> Icons.Outlined.Tune
-    SettingsRoute.USAGE -> Icons.Outlined.DataUsage
-    SettingsRoute.UPDATES -> Icons.Outlined.Update
-    SettingsRoute.PROBLEMS -> Icons.Outlined.ErrorOutline
-    SettingsRoute.SEND_APPROVALS -> Icons.Outlined.Key
-    SettingsRoute.ASSISTANT -> Icons.Outlined.Assistant
-    SettingsRoute.AUTOMATIONS -> Icons.Outlined.Schedule
-    SettingsRoute.MEMORY -> Icons.Outlined.Psychology
-    SettingsRoute.PRIVACY -> Icons.Outlined.Shield
-    SettingsRoute.CONNECTED_APPS -> Icons.Outlined.Key
-    SettingsRoute.JEV -> Icons.Outlined.Bolt
-    SettingsRoute.ACCOUNT_CONNECTIONS -> Icons.Outlined.Key
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
+/** A full page over the chat: its own window, so nothing of the chat shows or answers behind it. */
 @Composable
 internal fun AgentSettingsSheet(state: AgentUiState, actions: AgentUiActions) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     // The hub keeps its place while a page is open; each page starts at its top.
     val hubScroll = rememberScrollState()
     // Stored as a name rather than the enum so rememberSaveable needs no Saver.
     var routeName by rememberSaveable { mutableStateOf<String?>(null) }
-    val route = routeName?.let { name -> runCatching { SettingsRoute.valueOf(name) }.getOrNull() }
+    val route = routeName?.let { name -> SettingsRoute.entries.firstOrNull { it.name == name } }
+    fun open(next: SettingsRoute?) { routeName = next?.name }
+    fun back() = if (route == null) actions.onCloseSettings() else open(route.parent)
 
     // Read outside the transition spec: that lambda is not composable.
     val animate = animationsEnabled()
 
-    ModalBottomSheet(
-        onDismissRequest = actions.onCloseSettings,
-        sheetState = sheetState,
-        // The sheet hosts its content in its own window with its own back
-        // dispatcher, which swallowed a nested BackHandler and closed the whole
-        // sheet from a detail page. Taking back over here is the only way to
-        // make it walk detail then hub. Verified on device.
-        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
-        // The whole window: a shorter sheet still starts at the top, and the chat's
-        // bottom row shows under it.
-        modifier = Modifier.fillMaxHeight(),
-        // Without this the sheet reads surfaceContainerLow, which the dark
-        // scheme leaves unset, and settings showed Material's purple-gray
-        // instead of the black the chat uses.
-        containerColor = MaterialTheme.colorScheme.background,
+    Dialog(
+        onDismissRequest = ::back,
+        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false, decorFitsSystemWindows = false),
     ) {
-        BackHandler { if (route != null) routeName = null else actions.onCloseSettings() }
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .imePadding()
-                .padding(start = 20.dp, end = 20.dp, top = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { if (route == null) actions.onCloseSettings() else routeName = null }) {
-                    Icon(
-                        Icons.Outlined.ArrowBack,
-                        contentDescription = if (route == null) "Close settings" else "Back to settings",
-                    )
-                }
-                Text(
-                    route?.title() ?: "Settings",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
+        Surface(Modifier.fillMaxSize(), color = MikeColors.canvas, contentColor = MikeColors.text) {
+            Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
+                PageHeader(
+                    title = route?.title ?: "Settings",
+                    back = if (route == null) "Close settings" else "Back",
+                    onBack = ::back,
                 )
-            }
-
-            AnimatedContent(
-                targetState = route,
-                transitionSpec = {
-                    if (!animate) {
-                        fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                    } else if (targetState == null) {
-                        (slideInHorizontally { -it / 4 } + fadeIn()) togetherWith (slideOutHorizontally { it / 4 } + fadeOut())
-                    } else {
-                        (slideInHorizontally { it / 4 } + fadeIn()) togetherWith (slideOutHorizontally { -it / 4 } + fadeOut())
-                    }.using(SizeTransform(clip = false))
-                },
-                label = "settings-route",
-                // A short page fills the sheet too, so the chat never shows below it.
-                modifier = Modifier.fillMaxWidth().weight(1f),
-            ) { target ->
-                Column(
-                    Modifier
-                        .fillMaxSize()
-                        .verticalScroll(if (target == null) hubScroll else rememberScrollState())
-                        .navigationBarsPadding()
-                        .padding(bottom = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    if (target == null) {
-                        SettingsHub(state) { routeName = it.name }
-                    } else {
-                        SettingsDetail(target, state, actions, onOpenAccounts = { routeName = SettingsRoute.ACCOUNT.name })
+                AnimatedContent(
+                    targetState = route,
+                    transitionSpec = {
+                        if (!animate) {
+                            fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                        } else if (depth(targetState) < depth(initialState)) {
+                            (slideInHorizontally { -it / 4 } + fadeIn()) togetherWith (slideOutHorizontally { it / 4 } + fadeOut())
+                        } else {
+                            (slideInHorizontally { it / 4 } + fadeIn()) togetherWith (slideOutHorizontally { -it / 4 } + fadeOut())
+                        }.using(SizeTransform(clip = false))
+                    },
+                    label = "settings-route",
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                ) { target ->
+                    Column(
+                        Modifier
+                            .fillMaxSize()
+                            .verticalScroll(if (target == null) hubScroll else rememberScrollState())
+                            .navigationBarsPadding()
+                            .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        when (target) {
+                            null -> SettingsHub(state, ::open)
+                            SettingsRoute.PERMISSIONS -> PermissionList(state, ::open)
+                            SettingsRoute.CONNECTIONS -> ConnectionList(::open)
+                            else -> SettingsDetail(target, state, actions, onOpenAccounts = { open(SettingsRoute.ACCOUNT) })
+                        }
                     }
                 }
             }
@@ -291,30 +191,91 @@ internal fun AgentSettingsSheet(state: AgentUiState, actions: AgentUiActions) {
     }
 }
 
+private fun depth(route: SettingsRoute?): Int = when {
+    route == null -> 0
+    route.parent == null -> 1
+    else -> 2
+}
+
 @Composable
 private fun SettingsHub(state: AgentUiState, onOpen: (SettingsRoute) -> Unit) {
     val rows = state.setupRows()
-    val ready = SetupChecklist.readyForRuns(rows)
     fun row(item: SetupItem) = rows.first { it.item == item }
 
-    // The orb says at a glance whether Mike can act, the same way the chat's
-    // top bar does. One line, not a card: when all is well it has little to
-    // say, and when something is off it names that thing and opens it.
+    ReadyLine(rows, onOpen)
+
+    // By what a person wants to do. A dot marks only a row that something is
+    // wrong with: on a choice it would teach the eye to skip it.
+    HubGroup("Mike") {
+        val account = row(SetupItem.ACCOUNT)
+        val quota = activeUsagePrimary(
+            state,
+            UsageSummary.windows(state.usageLimits, System.currentTimeMillis() / 1000L),
+        )?.let { window ->
+            // Name the window: "0% of the quota left" read as all of it
+            // gone, while a weekly window could still have most left.
+            window.fraction?.let { used -> "\n${window.label} · ${((1f - used) * 100).roundToInt()}% left" }
+        }.orEmpty()
+        HubRow(SettingsRoute.ACCOUNT, accountsSummary(state) + quota, onOpen, account.state.takeIf { it != SetupState.DONE })
+        HubRow(SettingsRoute.MEMORY, memoryHubSummary(), onOpen)
+        HubRow(SettingsRoute.AUTOMATIONS, state.automations.summary, onOpen)
+        val context = androidx.compose.ui.platform.LocalContext.current
+        SettingsHubRow(
+            icon = Icons.Outlined.PictureInPictureAlt,
+            title = "Saved panels",
+            summary = "Cards and widgets Mike made",
+            onClick = { context.startActivity(dev.androidagent.app.panels.SavedPanelsActivity.intent(context, null)) },
+        )
+    }
+
+    HubGroup("What Mike may do") {
+        val (mark, summary) = permissionsSummary(rows)
+        HubRow(SettingsRoute.PERMISSIONS, summary, onOpen, mark)
+        HubRow(
+            SettingsRoute.PRIVACY,
+            if (state.sendGrants.isEmpty()) "Every message asks first" else "${state.sendGrants.size} always allowed to send",
+            onOpen,
+        )
+        HubRow(SettingsRoute.CONNECTIONS, "Accounts, apps on this phone, Jev", onOpen)
+    }
+
+    HubGroup("The app") {
+        val runtime = row(SetupItem.RUNTIME)
+        HubRow(
+            SettingsRoute.ABOUT,
+            "Version ${dev.androidagent.app.BuildConfig.VERSION_NAME}" + when {
+                runtime.state != SetupState.DONE -> " · engine: ${runtime.summary.lowercase()}"
+                state.updateInfo?.isUpdateAvailable == true -> " · update available"
+                else -> ""
+            },
+            onOpen,
+            runtime.state.takeIf { it != SetupState.DONE },
+        )
+        HubRow(SettingsRoute.PROBLEMS, "What went wrong lately, and a report to share", onOpen)
+    }
+}
+
+/**
+ * The orb says at a glance whether Mike can act, the same way the chat's top
+ * bar does. One line, not a card: when all is well it has little to say, and
+ * when something is off it names that thing and opens it.
+ */
+@Composable
+private fun ReadyLine(rows: List<SetupRow>, onOpen: (SettingsRoute) -> Unit) {
+    val ready = SetupChecklist.readyForRuns(rows)
     val first = rows.firstOrNull { it.importance == SetupImportance.REQUIRED && it.state != SetupState.DONE }
     val more = SetupChecklist.outstanding(rows) - 1
-    val lead = if (ready) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val lead = if (ready) MikeColors.done else MikeColors.failed
     val line = buildAnnotatedString {
         withStyle(SpanStyle(color = lead, fontWeight = FontWeight.Medium)) {
             append(if (ready) "Mike is ready. " else "Mike needs your help. ")
         }
-        withStyle(SpanStyle(color = muted)) {
+        withStyle(SpanStyle(color = MikeColors.text2)) {
             append(
                 when {
-                    ready -> "Everything needed is on."
-                    first == null -> "${SetupChecklist.headline(rows)}."
-                    more > 0 -> "${first.item.route().title()}, and $more more."
-                    else -> "${first.item.route().title()}."
+                    ready || first == null -> "Everything needed is on."
+                    more > 0 -> "${first.item.missing()}, and $more more."
+                    else -> "${first.item.missing()}."
                 },
             )
         }
@@ -326,155 +287,66 @@ private fun SettingsHub(state: AgentUiState, onOpen: (SettingsRoute) -> Unit) {
             .padding(horizontal = 4.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AgentOrb(
-            modifier = Modifier.size(40.dp),
-            phase = RunPhase.IDLE,
-            idleColor = if (ready) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error,
-        )
-        Text(
-            line,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f).padding(start = 14.dp),
-        )
-        if (first != null) {
-            Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = muted)
-        }
+        AgentOrb(modifier = Modifier.size(40.dp), phase = RunPhase.IDLE, idleColor = lead)
+        Text(line, style = MikeType.body, modifier = Modifier.weight(1f).padding(start = 14.dp))
+        if (first != null) Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = MikeColors.text2)
     }
+}
 
-    // Abilities rather than permissions: the user decides what Mike may do,
-    // and the Android grant behind each one is a detail of its page. Screen
-    // control and the floating control are one row because neither works
-    // without the other.
-    HubGroup("What Mike can do") {
+/**
+ * Abilities rather than permissions: the person decides what Mike may do, and
+ * the Android grant behind each one is a detail of its page. Screen control and
+ * the floating control are one row because neither works without the other.
+ */
+@Composable
+private fun PermissionList(state: AgentUiState, onOpen: (SettingsRoute) -> Unit) {
+    val rows = state.setupRows()
+    fun row(item: SetupItem) = rows.first { it.item == item }
+    Explanation("What Mike may do on this phone. Android asks you for each one, and you can take it back at any time.")
+    HubGroup("Needed to act") {
         val screen = combined(row(SetupItem.SCREEN_CONTROL), row(SetupItem.FLOATING_CONTROL))
         AbilityRow(SettingsRoute.SCREEN_CONTROL, screen.first, screen.second, onOpen)
+    }
+    HubGroup("Optional") {
         AbilityRow(SettingsRoute.NOTIFICATIONS, row(SetupItem.NOTIFICATIONS).state, row(SetupItem.NOTIFICATIONS).summary, onOpen)
         val adb = row(SetupItem.WIRELESS_ADB)
         AbilityRow(
             SettingsRoute.WIRELESS_ADB,
             adb.state,
-            if (adb.state == SetupState.PENDING) "Optional · Mike can set it up for you" else adb.summary,
+            if (adb.state == SetupState.PENDING) "Mike can set it up for you" else adb.summary,
             onOpen,
         )
         val access = state.automations.notificationAccess
         AbilityRow(
-            SettingsRoute.AUTOMATIONS,
+            SettingsRoute.RULE_ACCESS,
             if (access) SetupState.DONE else SetupState.PENDING,
             if (access) "Rules can react to messages" else "Asked when a rule needs it",
             onOpen,
-            title = "Read notifications for rules",
         )
         AbilityRow(SettingsRoute.MICROPHONE, row(SetupItem.MICROPHONE).state, row(SetupItem.MICROPHONE).summary, onOpen)
         AbilityRow(SettingsRoute.INSTALL_UPDATES, row(SetupItem.INSTALL_UPDATES).state, row(SetupItem.INSTALL_UPDATES).summary, onOpen)
+        // A choice, not a step: it says how it stands and carries no mark.
+        HubRow(
+            SettingsRoute.ASSISTANT,
+            if (state.isDefaultAssistant) "Hold the power button to talk to Mike" else "Gemini still answers the power button",
+            onOpen,
+        )
     }
+}
 
-    // No dots here on purpose: these are choices, not steps, and marking them
-    // green would teach the eye to skip the markers that do mean something.
-    HubGroup("How Mike works") {
-        SettingsHubRow(
-            icon = SettingsRoute.MEMORY.icon(),
-            title = SettingsRoute.MEMORY.title(),
-            summary = memoryHubSummary(),
-            onClick = { onOpen(SettingsRoute.MEMORY) },
-        )
-        SettingsHubRow(
-            icon = SettingsRoute.ACCOUNT_CONNECTIONS.icon(), title = "Account connections",
-            summary = accountConnectionsHubSummary(),
-            onClick = { onOpen(SettingsRoute.ACCOUNT_CONNECTIONS) },
-        )
-        SettingsHubRow(
-            icon = SettingsRoute.JEV.icon(), title = "Jev",
-            summary = jevSummary(),
-            onClick = { onOpen(SettingsRoute.JEV) },
-        )
-        SettingsHubRow(
-            icon = SettingsRoute.CONNECTED_APPS.icon(), title = "Connected apps",
-            summary = connectedAppsHubSummary(),
-            onClick = { onOpen(SettingsRoute.CONNECTED_APPS) },
-        )
-        SettingsHubRow(
-            icon = SettingsRoute.AUTOMATIONS.icon(),
-            title = "Standing rules",
-            summary = state.automations.summary,
-            onClick = { onOpen(SettingsRoute.AUTOMATIONS) },
-        )
-        SettingsHubRow(
-            icon = SettingsRoute.SEND_APPROVALS.icon(),
-            title = SettingsRoute.SEND_APPROVALS.title(),
-            summary = if (state.sendGrants.isEmpty()) "Every message asks first" else "${state.sendGrants.size} always allowed",
-            onClick = { onOpen(SettingsRoute.SEND_APPROVALS) },
-        )
-        val context = androidx.compose.ui.platform.LocalContext.current
-        SettingsHubRow(
-            icon = Icons.Outlined.PictureInPictureAlt,
-            title = "Saved panels",
-            summary = "Floating cards, notifications and widgets Mike made",
-            onClick = { context.startActivity(dev.androidagent.app.panels.SavedPanelsActivity.intent(context, null)) },
-        )
-        SettingsHubRow(
-            icon = SettingsRoute.ASSISTANT.icon(),
-            title = SettingsRoute.ASSISTANT.title(),
-            summary = if (state.isDefaultAssistant) "Hold the power button to talk to Mike" else "Gemini still answers the power button",
-            onClick = { onOpen(SettingsRoute.ASSISTANT) },
-        )
+@Composable
+private fun ConnectionList(onOpen: (SettingsRoute) -> Unit) {
+    Explanation("What Mike can reach besides the screen. Everything is off until you turn it on.")
+    Column {
+        HubRow(SettingsRoute.ACCOUNT_CONNECTIONS, accountConnectionsHubSummary(), onOpen)
+        HubRow(SettingsRoute.CONNECTED_APPS, connectedAppsHubSummary(), onOpen)
+        HubRow(SettingsRoute.JEV, jevSummary(), onOpen)
     }
+}
 
-    HubGroup("Account and privacy") {
-        val account = row(SetupItem.ACCOUNT)
-        SettingsHubRow(
-            icon = SettingsRoute.ACCOUNT.icon(),
-            title = SettingsRoute.ACCOUNT.title(),
-            summary = accountsSummary(state),
-            state = account.state.takeIf { it != SetupState.DONE },
-            onClick = { onOpen(SettingsRoute.ACCOUNT) },
-        )
-        SettingsHubRow(
-            icon = SettingsRoute.USAGE.icon(),
-            title = SettingsRoute.USAGE.title(),
-            summary = activeUsagePrimary(
-                state,
-                UsageSummary.windows(state.usageLimits, System.currentTimeMillis() / 1000L),
-            )?.let { window ->
-                // Name the window: "0% of the quota left" read as all of it
-                // gone, while a weekly window could still have most left.
-                window.fraction?.let { used ->
-                    val left = ((1f - used) * 100).roundToInt()
-                    val reset = window.resetText?.takeIf { left == 0 }?.let { " · $it" }.orEmpty()
-                    "${window.label} · $left% left$reset"
-                }
-            } ?: "Token usage and account quota",
-            onClick = { onOpen(SettingsRoute.USAGE) },
-        )
-        SettingsHubRow(
-            icon = SettingsRoute.PRIVACY.icon(),
-            title = SettingsRoute.PRIVACY.title(),
-            summary = "What you agreed to · where data goes",
-            onClick = { onOpen(SettingsRoute.PRIVACY) },
-        )
-    }
-
-    HubGroup("Advanced") {
-        val runtime = row(SetupItem.RUNTIME)
-        SettingsHubRow(
-            icon = SettingsRoute.RUNTIME.icon(),
-            title = SettingsRoute.RUNTIME.title(),
-            summary = runtime.summary,
-            state = runtime.state.takeIf { it != SetupState.DONE },
-            onClick = { onOpen(SettingsRoute.RUNTIME) },
-        )
-        SettingsHubRow(
-            icon = SettingsRoute.UPDATES.icon(),
-            title = SettingsRoute.UPDATES.title(),
-            summary = "Version ${dev.androidagent.app.BuildConfig.VERSION_NAME}",
-            onClick = { onOpen(SettingsRoute.UPDATES) },
-        )
-        SettingsHubRow(
-            icon = SettingsRoute.PROBLEMS.icon(),
-            title = SettingsRoute.PROBLEMS.title(),
-            summary = "What went wrong lately, and a report to share",
-            onClick = { onOpen(SettingsRoute.PROBLEMS) },
-        )
-    }
+@Composable
+private fun HubRow(route: SettingsRoute, summary: String, onOpen: (SettingsRoute) -> Unit, state: SetupState? = null) {
+    SettingsHubRow(icon = route.icon, title = route.title, summary = summary, state = state, onClick = { onOpen(route) })
 }
 
 /** Screen control and the floating control as one ability: the worse of the two wins. */
@@ -490,11 +362,10 @@ private fun AbilityRow(
     state: SetupState,
     summary: String,
     onOpen: (SettingsRoute) -> Unit,
-    title: String = route.title(),
 ) {
     SettingsHubRow(
-        icon = route.icon(),
-        title = title,
+        icon = route.icon,
+        title = route.title,
         summary = summary,
         state = state,
         // A done row ends in its chevron only. The summary already says how
@@ -513,7 +384,7 @@ private fun AbilityRow(
 private fun ColumnScope.PrivacySettings(state: AgentUiState, actions: AgentUiActions) {
     val uriHandler = LocalUriHandler.current
     var confirmWithdraw by rememberSaveable { mutableStateOf(false) }
-    Text("Where your data goes", fontWeight = FontWeight.Medium)
+    SectionTitle("Where your data goes")
     Explanation(
         "Hey Mike has no servers of its own. Chats, files and your sign-ins stay on this phone. What Mike sees " +
             "and what you type goes to the AI that answers in that chat, and is covered only by that provider's policies. " +
@@ -527,11 +398,10 @@ private fun ColumnScope.PrivacySettings(state: AgentUiState, actions: AgentUiAct
     TextButton(onClick = { uriHandler.openUri(ANTHROPIC_PRIVACY_URL) }) { Text("Read Anthropic's privacy policy") }
 
     val agreedAt = state.onboarding.consentAt
-    Text(
+    SectionTitle(
         agreedAt?.let {
             "You agreed on " + java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(it))
         } ?: "You have not agreed yet",
-        fontWeight = FontWeight.Medium,
     )
     ConsentStatements.forEach { (title, body) ->
         Row(verticalAlignment = Alignment.Top) {
@@ -543,13 +413,12 @@ private fun ColumnScope.PrivacySettings(state: AgentUiState, actions: AgentUiAct
             )
             Column {
                 Text(title, style = MaterialTheme.typography.bodyMedium)
-                Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
 
-    Spacer(Modifier.height(8.dp))
-    Text("Withdraw consent", fontWeight = FontWeight.Medium)
+    SectionTitle("Withdraw consent")
     Explanation(
         "Mike stops, signs out and opens Accessibility settings so you can turn off screen access, which only " +
             "you can do. Your chats stay on this phone until you delete them.",
@@ -575,32 +444,48 @@ private fun ColumnScope.PrivacySettings(state: AgentUiState, actions: AgentUiAct
     }
 }
 
+/** A page's content, straight on the canvas: its title is the page's, and a card inside is the only card. */
 @Composable
-private fun SettingsDetail(route: SettingsRoute, state: AgentUiState, actions: AgentUiActions, onOpenAccounts: () -> Unit) {
-    SettingsSection(title = route.title(), icon = route.icon()) {
-        when (route) {
-            SettingsRoute.RUNTIME -> RuntimeSettings(state, actions)
-            SettingsRoute.ACCOUNT -> AccountSettings(state, actions)
-            SettingsRoute.SCREEN_CONTROL -> ScreenControlSettings(state, actions)
-            SettingsRoute.FLOATING_CONTROL -> FloatingControlSettings(state, actions)
-            SettingsRoute.WIRELESS_ADB -> WirelessAdbSettings(state, actions)
-            SettingsRoute.NOTIFICATIONS -> NotificationSettings(state, actions)
-            SettingsRoute.INSTALL_UPDATES -> InstallUpdatesSettings(state, actions)
-            SettingsRoute.MICROPHONE -> MicrophoneSettings(state, actions)
-            SettingsRoute.MODEL -> Unit
-            SettingsRoute.USAGE -> UsageSettings(state, actions)
-            SettingsRoute.UPDATES -> UpdateSettings(state, actions)
-            SettingsRoute.PROBLEMS -> ProblemsSettings(actions.onShareText)
-            SettingsRoute.SEND_APPROVALS -> SendApprovalSettings(state, actions)
-            SettingsRoute.ASSISTANT -> AssistantSettings(state, actions)
-            SettingsRoute.AUTOMATIONS -> AutomationSettings(state, actions)
-            SettingsRoute.MEMORY -> MemorySettings(actions.onOpenExactAlarmSettings)
-            SettingsRoute.PRIVACY -> PrivacySettings(state, actions)
-            SettingsRoute.CONNECTED_APPS -> ConnectedAppsSettings()
-            SettingsRoute.JEV -> JevSettings()
-            SettingsRoute.ACCOUNT_CONNECTIONS -> AccountConnectionsSettings(onOpenAccounts)
+private fun ColumnScope.SettingsDetail(route: SettingsRoute, state: AgentUiState, actions: AgentUiActions, onOpenAccounts: () -> Unit) {
+    when (route) {
+        SettingsRoute.ACCOUNT -> {
+            AccountSettings(state, actions)
+            SectionTitle("Usage")
+            UsageSettings(state, actions)
+            Spacer(Modifier.height(8.dp))
+            UsageWindowSettings(state.usageWindows, actions)
         }
+        SettingsRoute.MEMORY -> MemorySettings(actions.onOpenExactAlarmSettings)
+        SettingsRoute.AUTOMATIONS -> AutomationSettings(state, actions)
+        SettingsRoute.SCREEN_CONTROL -> ScreenControlSettings(state, actions)
+        SettingsRoute.FLOATING_CONTROL -> FloatingControlSettings(state, actions)
+        SettingsRoute.NOTIFICATIONS -> NotificationSettings(state, actions)
+        SettingsRoute.WIRELESS_ADB -> WirelessAdbSettings(state, actions)
+        SettingsRoute.RULE_ACCESS -> RuleAccess(state, actions)
+        SettingsRoute.MICROPHONE -> MicrophoneSettings(state, actions)
+        SettingsRoute.INSTALL_UPDATES -> InstallUpdatesSettings(state, actions)
+        SettingsRoute.ASSISTANT -> AssistantSettings(state, actions)
+        SettingsRoute.PRIVACY -> {
+            SectionTitle(SettingsRoute.SEND_APPROVALS.title)
+            SendApprovalSettings(state, actions)
+            PrivacySettings(state, actions)
+        }
+        SettingsRoute.ACCOUNT_CONNECTIONS -> AccountConnectionsSettings(onOpenAccounts)
+        SettingsRoute.CONNECTED_APPS -> ConnectedAppsSettings()
+        SettingsRoute.JEV -> JevSettings()
+        SettingsRoute.ABOUT -> {
+            UpdateSettings(state, actions)
+            RuntimeSettings(state, actions)
+        }
+        SettingsRoute.PROBLEMS -> ProblemsSettings(actions.onShareText)
+        SettingsRoute.PERMISSIONS, SettingsRoute.CONNECTIONS, SettingsRoute.MODEL, SettingsRoute.SEND_APPROVALS -> Unit
     }
+}
+
+/** The name of a part of a page. */
+@Composable
+internal fun SectionTitle(text: String) {
+    Text(text, style = MikeType.title, modifier = Modifier.padding(top = 12.dp).semantics { heading() })
 }
 
 /**
@@ -609,7 +494,7 @@ private fun SettingsDetail(route: SettingsRoute, state: AgentUiState, actions: A
  * control is not a settings page (the panel draws those itself).
  */
 internal fun panelSettingsTitle(control: dev.androidagent.core.PanelControl): Pair<String, ImageVector>? =
-    panelRoute(control)?.let { it.title() to it.icon() }
+    panelRoute(control)?.let { it.title to it.icon }
 
 private fun panelRoute(control: dev.androidagent.core.PanelControl): SettingsRoute? = when (control) {
     dev.androidagent.core.PanelControl.WIRELESS_ADB -> SettingsRoute.WIRELESS_ADB
@@ -669,24 +554,23 @@ private fun ReadinessLine(state: AgentUiState, item: SetupItem) {
 /** Shared with the rules sheet, which explains itself the same way. */
 @Composable
 internal fun Explanation(text: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
 internal fun ColumnScope.RuntimeSettings(state: AgentUiState, actions: AgentUiActions) {
-    Text("Engine versions on this phone", style = MaterialTheme.typography.titleMedium)
+    val ready = state.runtimeStatus.phase == RuntimePhase.READY || state.runtimeStatus.phase == RuntimePhase.RUNNING
+    SectionTitle("Engines on this phone")
     Text("Codex ${state.runtimeStatus.version ?: state.codexUpdate.installed ?: "unknown"}")
     Text("Claude Code ${state.claude.version ?: "not installed"}")
     Explanation(state.codexUpdate.message)
     Explanation("Claude updates automatically on Wi-Fi. Codex on computers updates automatically before a new engine starts. Running tasks keep their current version.")
-    OutlinedButton(onClick = { actions.onCheckForUpdates() }, modifier = Modifier.fillMaxWidth()) { Text("Check Mike app updates") }
-    Spacer(Modifier.height(8.dp))
     StatusLine(
         title = readableRuntimePhase(state.runtimeStatus.phase),
-        detail = state.runtimeStatus.message,
+        // The message of a ready engine names a library file, which says nothing to a person.
+        detail = if (ready) "Codex runs on this phone, from the installed Mike app." else state.runtimeStatus.message,
         color = readinessColor(setupState(state, SetupItem.RUNTIME)),
     )
-    Explanation("Codex runs on this phone. Preparing checks the engine and its tools from the installed Mike app.")
     state.runtimeStatus.progress?.let { progress ->
         LinearProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
     }
@@ -696,18 +580,21 @@ internal fun ColumnScope.RuntimeSettings(state: AgentUiState, actions: AgentUiAc
     state.networkDiagnostic?.let { diagnostic ->
         StatusLine(title = "Network", detail = diagnostic, color = MaterialTheme.colorScheme.error)
     }
-    Button(
-        onClick = actions.onPrepareRuntime,
-        enabled = !state.isPreparingRuntime,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        LoadingButtonContent(
-            loading = state.isPreparingRuntime,
-            icon = Icons.Outlined.PlayArrow,
-            label = if (state.runtimeStatus.phase == RuntimePhase.READY) "Runtime ready" else "Prepare runtime",
-            loadingLabel = "Preparing…",
-            spinnerColor = MaterialTheme.colorScheme.onPrimary,
-        )
+    // The bright button only while there is something to do.
+    if (ready) {
+        OutlinedButton(onClick = actions.onPrepareRuntime, enabled = !state.isPreparingRuntime, modifier = Modifier.fillMaxWidth()) {
+            Text(if (state.isPreparingRuntime) "Checking…" else "Check the engine again")
+        }
+    } else {
+        Button(onClick = actions.onPrepareRuntime, enabled = !state.isPreparingRuntime, modifier = Modifier.fillMaxWidth()) {
+            LoadingButtonContent(
+                loading = state.isPreparingRuntime,
+                icon = Icons.Outlined.PlayArrow,
+                label = "Prepare the engine",
+                loadingLabel = "Preparing…",
+                spinnerColor = MaterialTheme.colorScheme.onPrimary,
+            )
+        }
     }
 }
 
@@ -720,17 +607,13 @@ internal fun accountsSummary(state: AgentUiState): String {
 /** Which account new chats use, then each account: ChatGPT (Codex) and the Claude subscription. */
 @Composable
 private fun ColumnScope.AccountSettings(state: AgentUiState, actions: AgentUiActions) {
-    Text("New chats use", fontWeight = FontWeight.Medium)
+    SectionTitle("New chats use")
     ProviderChoice(state.defaultEngine, actions.onDefaultEngine)
     Explanation("A chat stays on its account until you pick a model of the other one in its model menu. You can do that at any point in a chat.")
-    Spacer(Modifier.height(8.dp))
-    Text(providerName(EngineKind.CODEX), style = MaterialTheme.typography.titleMedium)
+    SectionTitle(providerName(EngineKind.CODEX))
     CodexAccountSettings(state, actions)
-    Spacer(Modifier.height(8.dp))
-    Text(providerName(EngineKind.CLAUDE), style = MaterialTheme.typography.titleMedium)
+    SectionTitle(providerName(EngineKind.CLAUDE))
     ClaudeCard(state.claude, actions)
-    Spacer(Modifier.height(8.dp))
-    UsageWindowSettings(state.usageWindows, actions)
 }
 
 /**
@@ -875,7 +758,7 @@ private fun ColumnScope.ScreenControlSettings(state: AgentUiState, actions: Agen
             "Android is blocking this because the app was installed outside the Play Store. " +
                 "Open App info, tap the three-dot menu, choose \"Allow restricted settings\", " +
                 "then turn it on again in Accessibility.",
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.error,
         )
         TextButton(onClick = actions.onOpenAppInfo, modifier = Modifier.fillMaxWidth()) {
@@ -891,7 +774,7 @@ private fun ColumnScope.ScreenControlSettings(state: AgentUiState, actions: Agen
         )
     }
     Spacer(Modifier.height(8.dp))
-    Text(SettingsRoute.FLOATING_CONTROL.title(), fontWeight = FontWeight.Medium)
+    SectionTitle(SettingsRoute.FLOATING_CONTROL.title)
     FloatingControlSettings(state, actions)
 }
 
@@ -918,6 +801,15 @@ private fun ColumnScope.AutomationSettings(state: AgentUiState, actions: AgentUi
             "a message from someone, when the phone starts charging. Ask Mike to make one, and " +
             "ask it to list or turn off the ones you have.",
     )
+
+    RuleAccess(state, actions)
+}
+
+/** What rules need from Android. On the rules page, and on its own among the permissions. */
+@Composable
+private fun ColumnScope.RuleAccess(state: AgentUiState, actions: AgentUiActions) {
+    val automations = state.automations
+    val overview = automations.overview
 
     // The two permissions are the whole reason this screen exists. A rule that
     // looks on and cannot run is the failure the user would otherwise only
@@ -1235,7 +1127,7 @@ private fun ColumnScope.WirelessAdbSettings(state: AgentUiState, actions: AgentU
                     Text(
                         "${endpoint.host}:${endpoint.port} · ${if (endpoint.pairing) "pairing" else "connect"}",
                         modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodyMedium,
                     )
                     TextButton(onClick = {
                         if (endpoint.pairing) pairPort = endpoint.port.toString() else connectPort = endpoint.port.toString()
@@ -1361,7 +1253,7 @@ private fun ColumnScope.UsageSettings(state: AgentUiState, actions: AgentUiActio
         if (usage == null) "Token usage is not available yet." else
             "${usage.total} tokens · ${usage.input} input · ${usage.output} output · ${usage.cachedInput} cached" +
                 (contextFill(usage)?.let { " · context ${it.label}" } ?: ""),
-        style = MaterialTheme.typography.bodySmall,
+        style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     OutlinedButton(
@@ -1410,7 +1302,7 @@ private fun ColumnScope.UpdateSettings(state: AgentUiState, actions: AgentUiActi
         Button(onClick = actions.onDownloadUpdate, modifier = Modifier.fillMaxWidth()) { Text("Download update") }
     }
     if (!state.permissions.installUnknownApps) {
-        Explanation("Installing an update also needs permission to install apps from this app, under \"Install updates\".")
+        Explanation("Installing an update also needs permission to install apps from this app, under Permissions.")
     }
     OutlinedButton(
         onClick = actions.onCheckForUpdates,
@@ -1430,47 +1322,22 @@ private fun setupState(state: AgentUiState, item: SetupItem): SetupState =
     state.setupRows().firstOrNull { it.item == item }?.state ?: SetupState.PENDING
 
 @Composable
-internal fun SettingsSection(
-    title: String,
-    icon: ImageVector,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MikeShapes.bubble,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f)),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            content = {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                }
-                content()
-            },
-        )
-    }
-}
-
-@Composable
 internal fun StatusLine(title: String, detail: String, color: Color) {
     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        StatusDot(color = color, modifier = Modifier.padding(top = 5.dp))
+        StatusDot(color = color, modifier = Modifier.padding(top = 7.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(title, fontWeight = FontWeight.Medium)
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
 internal fun readableRuntimePhase(phase: RuntimePhase): String = when (phase) {
-    RuntimePhase.MISSING -> "Runtime not ready"
-    RuntimePhase.PREPARING -> "Preparing runtime"
-    RuntimePhase.READY -> "Runtime ready"
-    RuntimePhase.RUNNING -> "Runtime running"
-    RuntimePhase.ERROR -> "Runtime error"
+    RuntimePhase.MISSING -> "Engine not ready"
+    RuntimePhase.PREPARING -> "Preparing the engine"
+    RuntimePhase.READY -> "Engine ready"
+    RuntimePhase.RUNNING -> "Engine running"
+    RuntimePhase.ERROR -> "Engine error"
 }
 
 internal fun readableConnectionPhase(phase: ConnectionPhase): String = when (phase) {
@@ -1487,7 +1354,7 @@ private fun SendApprovalSettings(state: AgentUiState, actions: AgentUiActions) {
     Text(
         "Mike asks before pressing Send in another app. Messages you chose to always allow go without asking. " +
             "Remove one to be asked again.",
-        style = MaterialTheme.typography.bodySmall,
+        style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     if (state.sendGrants.isEmpty()) {
@@ -1498,7 +1365,7 @@ private fun SendApprovalSettings(state: AgentUiState, actions: AgentUiActions) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(grant.recipient ?: "Anyone", style = MaterialTheme.typography.bodyLarge)
-                Text("in ${grant.appLabel}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("in ${grant.appLabel}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             TextButton(onClick = { actions.onRemoveSendGrant(grant) }) { Text("Remove") }
         }
