@@ -40,7 +40,6 @@ import java.net.InetAddress
 import java.security.KeyStore
 import java.security.cert.X509Certificate
 import java.util.Collections
-import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.KeyManagerFactory
@@ -64,31 +63,8 @@ class NodeLinkTransportTest {
         val bToAOut = PipedOutputStream()
         val bToAIn = PipedInputStream(bToAOut, 64 * 1024)
 
-        val received = CopyOnWriteArrayList<NodeWireMessage>()
-        val allReceived = CountDownLatch(6)
-
         val phoneId = PeerIdentity("phone-1", "Mobile", PeerDeviceKind.PHONE, "0.17.0")
         val pcId = PeerIdentity("pc-1", "Pc", PeerDeviceKind.DESKTOP, "0.17.0")
-
-        val receiver = NodeMuxSession(
-            localIdentity = pcId,
-            peerIdentity = phoneId,
-            route = PeerRouteKind.DIRECT,
-            callerAuthorizedOnPeer = true,
-            peerAuthorizedLocally = true,
-            initialPeerGrants = emptySet(),
-            initialPeerAllowedProjects = emptySet(),
-            input = DataInputStream(aToBIn),
-            output = DataOutputStream(bToAOut),
-            closeUnderlying = Closeable {
-                runCatching { aToBIn.close() }
-                runCatching { bToAOut.close() }
-            },
-            onMessage = { _, env ->
-                received += env.message
-                allReceived.countDown()
-            },
-        ).start()
 
         val sender = NodeMuxSession(
             localIdentity = phoneId,
@@ -127,11 +103,17 @@ class NodeLinkTransportTest {
             )
             sender.setWriterPaused(false)
 
-            assertTrue("Expected all 6 frames to arrive", allReceived.await(5, TimeUnit.SECONDS))
-            assertTrue("CONTROL StopRun must arrive before queued DATA frames", received.first() is NodeWireMessage.StopRun)
+            // Read off the wire: a receiving session handles messages side by side,
+            // so the order its handlers run in says nothing about the queue.
+            val wire = DataInputStream(aToBIn)
+            val received = List(6) {
+                val frame = ByteArray(wire.readInt()).also(wire::readFully)
+                NodeProtocol.decodeEnvelope(frame, NodeProtocol.MAX_FRAME_BYTES).message
+            }
+            assertTrue("CONTROL StopRun must leave before queued DATA frames", received.first() is NodeWireMessage.StopRun)
+            assertEquals((0..4).map { "chunk-$it" }, received.drop(1).map { (it as NodeWireMessage.ChatDelta).streamingText })
         } finally {
             sender.close()
-            receiver.close()
         }
     }
 
