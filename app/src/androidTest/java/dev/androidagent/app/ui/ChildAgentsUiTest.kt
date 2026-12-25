@@ -155,7 +155,7 @@ class ChildAgentsUiTest {
                 AndroidAgentTheme { ChildAgentCard(long, AgentUiActions(onSelectSession = { selected += it }, onStopSession = { stopped += it })) }
             }
         }
-        compose.onNodeWithText("Needs you").assertIsDisplayed()
+        compose.onNodeWithText("Needs you", substring = true).assertIsDisplayed()
         compose.onNodeWithContentDescription("Open subagent chat: $title").assertIsDisplayed().performClick()
         compose.onNodeWithContentDescription("Stop subagent: $title").assertIsDisplayed().performClick()
         assertEquals(listOf("child"), selected); assertEquals(listOf("child"), stopped)

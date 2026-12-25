@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -89,7 +90,7 @@ internal fun SubagentsSheet(view: SubagentsView, state: AgentUiState, actions: A
         onDismissRequest = actions.onCloseSubagents,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MikeColors.sidebar,
-    ) { SubagentsPage(view, state, actions) }
+    ) { EnglishPage { SubagentsPage(view, state, actions) } }
 }
 
 @Composable
@@ -98,7 +99,8 @@ internal fun SubagentsPage(view: SubagentsView, state: AgentUiState, actions: Ag
     val shown = if (view.chat == null) state.childAgents else subagentsOf(view.chat, state.childAgents)
     val groups = remember(shown) { subagentGroups(shown) }
     var open by rememberSaveable { mutableStateOf<String?>(null) }
-    Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
+    // One height: rows that change group would otherwise move the whole sheet under a finger.
+    Column(Modifier.fillMaxWidth().fillMaxHeight(0.94f).navigationBarsPadding()) {
         Text("Subagents", Modifier.padding(horizontal = 20.dp).semantics { heading() }, style = MikeType.titleLg, color = MikeColors.text)
         Text(if (shown.isEmpty()) "None yet" else subagentSummary(shown), Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
             style = MikeType.caption, color = MikeColors.text2)
@@ -160,7 +162,7 @@ private fun SubagentRow(child: ChildAgentItem, state: AgentUiState, actions: Age
                 if (child.state == AgentTaskStatus.UNKNOWN && child.repeatable) {
                     Text("Part of the work may be done. Look at its chat before you start it again.", style = MikeType.caption, color = MikeColors.needs)
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     child.sessionId?.let { chat ->
                         FilledTonalButton(onClick = { actions.onCloseSubagents(); actions.onSelectSession(chat) }) {
                             Text(if (child.group == SubagentGroup.NEEDS_YOU) "Answer in its chat" else "Open chat")

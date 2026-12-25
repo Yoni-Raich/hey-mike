@@ -191,7 +191,7 @@ class SessionAgents(
                 task.unsent -> task.at(AgentTaskStatus.FAILED, "Mike was closed before this started. Nothing was sent.")
                 task.sessionId != null && earlier?.covers(task.sessionId) == true -> task.at(AgentTaskStatus.UNKNOWN, CHECKING).copy(checking = true)
                 else -> task.at(AgentTaskStatus.UNKNOWN,
-                    "App restarted. Inspect this chat before sending more work; the previous outcome is unknown.")
+                    "Mike was restarted while this worked. How it ended is not known. Look at its chat before you send more work.")
             }, publish = true)
             task.sessionId?.let { child ->
                 // Restored history is not a new event and cannot restart a parent's work.

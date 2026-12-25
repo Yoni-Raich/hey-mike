@@ -21,6 +21,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -212,14 +215,16 @@ internal fun SubagentText(child: ChildAgentItem, modifier: Modifier = Modifier, 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(child.title, style = MikeType.bodyLg, fontWeight = FontWeight.SemiBold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             child.time(now)?.let { Text(it, style = MikeType.caption, color = MikeColors.text2, maxLines = 1) }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Box(Modifier.size(7.dp).background(accent, CircleShape))
-            Text(child.label, style = MikeType.caption, fontWeight = FontWeight.SemiBold, color = accent, maxLines = 1)
-            Text("· ${child.by}", style = MikeType.caption, color = MikeColors.text2,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            // One text, so a mirrored layout cannot pull the state and the engine apart.
+            Text(buildAnnotatedString {
+                withStyle(SpanStyle(color = accent, fontWeight = FontWeight.SemiBold)) { append(child.label) }
+                append(" · ${child.by}")
+            }, style = MikeType.caption, color = MikeColors.text2, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (lines > 0) child.line(now).takeIf { it.isNotBlank() }?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = MikeColors.text2, maxLines = lines, overflow = TextOverflow.Ellipsis)
