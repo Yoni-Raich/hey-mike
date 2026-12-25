@@ -358,11 +358,18 @@ internal class ProductDeps(
             }
         }
 
+        internal fun sqliteResource(arch: String) = "/org/sqlite/native/Windows/$arch/sqlitejdbc.dll"
+        internal fun jnaResource(arch: String) = "/com/sun/jna/win32-${arch.replace('_', '-')}/jnidispatch.dll"
+
         /** Every native library (JNA, sqlite-jdbc, Skiko) unpacks under `<root>\runtime`, never the shared temp folder. */
         private fun prepareProcess(folders: AppFolders) {
             for ((property, folder) in listOf("jna.tmpdir" to folders.jna, "org.sqlite.tmpdir" to folders.sqlite, "skiko.data.path" to folders.skiko)) {
                 folder.mkdirs()
                 System.setProperty(property, folder.path)
+            }
+            KeptLibrary.windowsArch?.let { arch ->
+                KeptLibrary.of(sqliteResource(arch), folders.sqlite, "sqlitejdbc.dll")?.let { System.setProperty("org.sqlite.lib.path", it.parent) }
+                KeptLibrary.of(jnaResource(arch), folders.jna, "jnidispatch.dll")?.let { System.setProperty("jna.boot.library.path", it.parent) }
             }
             try {
                 UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName())

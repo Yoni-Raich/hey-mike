@@ -215,7 +215,8 @@ class ProductStartTest {
     @Test
     fun `the start-up step unpacks JNA, SQLite and Skiko under Mike's own folder`() {
         val names = listOf("jna.tmpdir", "org.sqlite.tmpdir", "skiko.data.path")
-        val before = names.associateWith { System.getProperty(it) }
+        val kept = listOf("jna.boot.library.path", "org.sqlite.lib.path")
+        val before = (names + kept).associateWith { System.getProperty(it) }
         try {
             val folders = AppFolders(DesktopPaths(root))
             ProductDeps.real(ProductOverrides.None).prepareProcess(folders)
@@ -224,6 +225,10 @@ class ProductStartTest {
             assertEquals(File(runtime, "sqlite").path, File(System.getProperty("org.sqlite.tmpdir")).canonicalPath)
             assertEquals(File(runtime, "skiko").path, File(System.getProperty("skiko.data.path")).canonicalPath)
             for (name in names) assertTrue(name, File(System.getProperty(name)).isDirectory)
+            if (KeptLibrary.windowsArch != null) {
+                assertTrue(File(System.getProperty("jna.boot.library.path"), "jnidispatch.dll").isFile)
+                assertTrue(File(System.getProperty("org.sqlite.lib.path"), "sqlitejdbc.dll").isFile)
+            }
         } finally {
             before.forEach { (name, value) -> if (value == null) System.clearProperty(name) else System.setProperty(name, value) }
         }
