@@ -22,6 +22,8 @@ package dev.androidagent.app
 
 import android.app.Application
 import android.content.Intent
+import dev.androidagent.problems.CrashRecorder
+import dev.androidagent.problems.ProblemLog
 import dev.androidagent.a11y.A11yDeviceTools
 import dev.androidagent.a11y.A11yServiceHandle
 import dev.androidagent.adb.AndroidAdbTransport
@@ -68,6 +70,11 @@ import java.io.File
 import dev.androidagent.uilogic.ChatEngines
 
 class AgentApplication : Application(), AutomationHostOwner {
+    /** The newest crashes, failed runs and sync problems. On this phone only, until the user shares a report. */
+    val problems by lazy {
+        ProblemLog(java.io.File(noBackupFilesDir, "problems"), "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+    }
+
     lateinit var graph: AgentGraph
         private set
 
@@ -80,9 +87,13 @@ class AgentApplication : Application(), AutomationHostOwner {
 
     override fun onCreate() {
         super.onCreate()
+        // First of all, so an error while the app is being built is kept too.
+        CrashRecorder.install(problems)
         // Before the graph, so a channel from an earlier build goes even if building it fails.
         RetiredChannels.retire(this)
         graph = AgentGraph(this)
+        // Off the main thread and after the start: reading the records also warms the redactor for a later crash.
+        graph.scope.launch(Dispatchers.IO) { ExitRecords.collect(this@AgentApplication, problems) }
     }
 }
 
