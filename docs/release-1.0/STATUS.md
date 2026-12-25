@@ -7,11 +7,11 @@ to continue from here. Rules and stages: [PLAN.md](PLAN.md). Work list:
 ## Now
 
 - **State:** running. Started by Yoni on 25 December 2026 (explicit go-ahead). The resume prompt is the start.
-- **Stage:** 0 and 1 are done. Stage 2 is running, in the order of "The ordered list" in [BACKLOG.md](BACKLOG.md).
-- **Test app on the phone:** build `D:/mike-1.0-run/apk/mike-1.0-test-2.apk`, versionCode 1310.
-- **Helpers outside the repository:** `D:/mike-1.0-run/bin/` `states.py` (scripted states), `cases.py` (chat, steer and Stop cases, read from the test database), `tour.py` (taps and pictures), `shot.sh` (one picture, refused when another app or a notification banner is in front).
+- **Stage:** 0, 1 and 2 are done. Stage 3 is running in `D:/mike-1.0-wt/design` (branch `work/1.0-design`), by [DESIGN.md](DESIGN.md). Order: tokens, chat, settings, chat list, large text, desktop, the rest. Exit check: measure again against build 1330.
+- **Test app on the phone:** build `D:/mike-1.0-run/apk/mike-1.0-test-16.apk`, versionCode 1330, the last one with the old look.
+- **Helpers outside the repository:** `D:/mike-1.0-run/bin/` `states.py` (scripted states), `cases.py` (chat, steer and Stop cases, read from the test database), `tour.py` (taps and pictures), `shot.sh` (one picture, refused when another app or a notification banner is in front), `ship.sh` (build and install), `stops.py` and `recover.py` (Stop and recovery, several rounds), `ab.sh` (measure one build), `dbtrace.py` (main-thread database use).
 - **Phone installs:** only with `python D:/mike-1.0-run/bin/install.py <apk>`. The guard hook refuses anything else.
-- **Agents and worktrees opened by the run:** none open.
+- **Agents and worktrees opened by the run:** worktree `D:/mike-1.0-wt/design`. No agent.
 - **Phone:** Yoni's own Nothing A059 is connected, authorised and approved for this plan. Its serial is in `D:\mike-1.0-run\PHONE.txt`. The children's Redmi stays off limits. Work profile (user 11) and Private space (user 10) are not touched.
 
 ## Stage results
@@ -20,8 +20,8 @@ to continue from here. Rules and stages: [PLAN.md](PLAN.md). Work list:
 | --- | --- | --- |
 | 0 Baseline | done | Full baseline 772 s, 5,398 test results, 2 failures, both fixed. Numbers in [PERFORMANCE.md](PERFORMANCE.md), all 67 P0 cases have a status in [E2E_RESULTS.md](E2E_RESULTS.md) (3 PASS, 22 PART, 2 FAIL, 35 BLOCKED, 5 not verified), pictures in [BEFORE_PICTURES.md](BEFORE_PICTURES.md). |
 | 1 Research | done | BACKLOG.md: themes, 13 ideas, feature table, 24 silent failures, component table, 7 child failures, one ordered list. The failures are read from the code. Each gets a failing test when it is fixed. |
-| 2 Stability, errors, performance | doing | P0 and P1 fixed. |
-| 3 Design | not started | |
+| 2 Stability, errors, performance | done | Items 1 to 10 of the ordered list, a test for each. On the phone with the scripted engine: Stop and queue 3 of 3, recovery from offline, sign-in, limit, dead engine, failure and killed process 5 of 5 each. Opening a long chat about 43% shorter, running task from 115% to 34% of a core, cold start 18% shorter (goal 25%, not reached). Numbers in [PERFORMANCE.md](PERFORMANCE.md). |
+| 3 Design | doing | DESIGN.md and the shared tokens. |
 | 4 Subagents | not started | |
 | 5 Desktop parity | not started | |
 | 6 Full sync | not started | |
@@ -42,6 +42,19 @@ to continue from here. Rules and stages: [PLAN.md](PLAN.md). Work list:
 | 25 Dec | Test package is `dev.androidagent.app.v1` with its own empty data | It must stay apart from the installed Mike | Change the suffix in task 0.3 |
 | 25 Dec | Cases that need accessibility, an engine sign-in or a paired computer are BLOCKED | Only a person can do these by hand in "Mike 1.0 Test". With them, 28 more cases could run | Turn on accessibility for the test app and sign it in, then say so in the session |
 | 25 Dec | Notifications are off for the test app only | The prompt covered the app, and it must play no sound | Android settings, Mike 1.0 Test, Notifications |
+| 25 Dec | Opening the assistant no longer pauses the queue. Stop holds only its own chat and children; Resume frees them | Yoni could not see why other chats waited | Revert `380dcad4` |
+| 25 Dec | The error words, the redactor and the problem log live in `:text-rules`; `:core` and `:remote` depend on it | `:desktop` sees no `:core` | Move the package |
+| 25 Dec | A crash is recorded, and the app still ends as before | Going on after an unknown error can damage data | Revert `f17c11de` |
+| 25 Dec | A failed run writes one error row and no sentence of the assistant. "Edit and send again" only fills the composer | A made-up assistant sentence reads like a result; sending twice can act twice | Revert `2eece3ac` |
+| 25 Dec | Usage limits are not listed as problems, and the diagnostics file leaves out all text Mike did not write itself | A limit is normal; library text can quote a chat | Revert `3c49bf73` |
+| 25 Dec | A child message that was certainly not sent can be sent again with the same ID; one with an unknown result is never repeated | It could act twice | Revert `6353a6db` |
+| 25 Dec | A run goes on when a line cannot be saved and ends as a storage problem. A message that cannot be saved is not sent | The user must see that the chat is not complete | Revert `e051d5d7` |
+| 25 Dec | Small orbs and the running dot move at 30 and 15 frames a second | They used most of a core | The rate in `AgentOrb` |
+| 25 Dec | A computer refuses a sync page with a negative length, which older versions treat as a dropped link | Older versions keep working as before | Revert `7abbd14f` |
+| 25 Dec | An "always allow" that cannot be signed holds until Mike closes | The answer given now should still count | Revert `e0b90f13` |
+| 25 Dec | Back closes the open drawer | It left the app | Revert `278249a9` |
+| 25 Dec | Settings go from 17 rows to 9. The Workspace and Model pages go; files and preferences stay | See DESIGN.md | Each removal is its own commit |
+| 25 Dec | File kinds lose their own colours, the icon tells the kind | One accent colour | Tokens |
 
 ## Findings while working
 
@@ -57,3 +70,10 @@ to continue from here. Rules and stages: [PLAN.md](PLAN.md). Work list:
 - A complete release APK of this branch was not built. The release code compiles with the empty script stub.
 - `DesktopNodeTest` passed once after its fix, not under load.
 - What is not verified on the phone is listed per case in E2E_RESULTS.md.
+- Sync between a real phone and a real computer, and every case with a real
+  engine: the test app is not signed in.
+- A native crash and a real hang were not forced.
+- The line for skills that could not be loaded, and the Back test in
+  `androidTest`, were not run on a phone.
+- `PhoneHostAndSharedControlsTest.disconnectDuringStop…` failed once in a
+  parallel run and has passed since. The cause is not known.

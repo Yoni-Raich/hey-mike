@@ -20,8 +20,17 @@ chat pictures.
 Chat states (question, failure, limit, child, interrupted) are in
 `artifacts/release-1.0/e2e/fixed/` and `e2e/states/`.
 
-Not taken: onboarding, voice, floating control, panels, the pages for
-notifications, microphone and installs, and any screen at a large font size.
+Taken later on 25 December, on build 1329, whose look is still the old one:
+
+| Folder | Pictures |
+| --- | --- |
+| `large/` | text at 200%: chat, drawer, settings |
+| `rtl/`, `rtl2/` | right to left layout: chat, drawer, settings, failure, approval |
+| `first/`, `first2/` | first launch: consent, screen access |
+
+Not taken: voice, floating control, panels, and the pages for notifications,
+microphone and installs. They need permissions that only a person can give in
+the test app, or a sign-in.
 
 ## Desktop (`before/desktop/`)
 

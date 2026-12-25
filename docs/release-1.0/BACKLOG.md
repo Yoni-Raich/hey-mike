@@ -7,15 +7,15 @@ check and a stage. States: open, doing, done, blocked, after 1.0.
 
 | # | Item | Module or area | Check | Stage | State |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Merge PR #193 smoother scrolling and PR #192 ADB pairing hint | app, tools | affected tests | 0 | open |
-| 2 | Separate test package `dev.androidagent.app.v1` | app build | package metadata | 0 | open |
-| 3 | Scripted engine on the phone, debug only | app, core | one test per state | 0 | open |
-| 4 | Status for all 67 P0 cases | E2E catalog | E2E_RESULTS.md | 0 | open |
-| 5 | Crash and exit record on Android | app | redaction and crash tests | 2 | open |
-| 6 | One error model for both apps | core, ui-logic | test per category | 2 | open |
-| 7 | Problems page and sync health | app, desktop | canary test | 2 | open |
-| 8 | Silent failures in 977 `runCatching` calls: find those that matter | app and modules | regression tests | 2 | open |
-| 9 | DESIGN.md, tokens in code, phone theme out of `AndroidAgentScreen.kt` | app, desktop | literal colour check | 3 | open |
+| 1 | Merge PR #193 smoother scrolling and PR #192 ADB pairing hint | app, tools | affected tests | 0 | done |
+| 2 | Separate test package `dev.androidagent.app.v1` | app build | package metadata | 0 | done |
+| 3 | Scripted engine on the phone, debug only | app, core | one test per state | 0 | done |
+| 4 | Status for all 67 P0 cases | E2E catalog | E2E_RESULTS.md | 0 | done |
+| 5 | Crash and exit record on Android | app | redaction and crash tests | 2 | done, `8ad48fec` |
+| 6 | One error model for both apps | core, ui-logic | test per category | 2 | done, `f17c11de`, `2eece3ac`, `3c49bf73` |
+| 7 | Problems page and sync health | app, desktop | canary test | 2 | done, `7abbd14f` |
+| 8 | Silent failures in 977 `runCatching` calls: find those that matter | app and modules | regression tests | 2 | done, 23 of 24 (S11 is not in the shipped app) |
+| 9 | DESIGN.md, tokens in code, phone theme out of `AndroidAgentScreen.kt` | app, desktop | literal colour check | 3 | doing |
 | 10 | Component review with the screen matrix | app, desktop | images looked at | 3 | open |
 | 11 | Child agents continue after a disconnect | core, remote, node | AGENT-01, REMOTE-03 to 06 | 4 | open |
 | 12 | One place to see and control all children | app, desktop | scripted flow | 4 | open |
@@ -98,6 +98,15 @@ The search went through every `runCatching` that drops its result in the app,
 core, runtime, remote, engine, workspace and automation modules. The rest are
 clean-up calls (close, cancel, hide), where dropping the error is right. The
 plan asked for 30. These 24 are what was found, and none was added to fill it.
+
+Result of stage 2: all are fixed with a test, except two. S11 is in
+`RemoteNodeClient` with a `syncStore`, which only tests build, so no user can
+meet it. S23 already showed its error.
+
+Found while fixing them: Back with the open drawer left the app (`278249a9`), a
+list was numbered higher at each visit (`c368d2c6`, came in with `a7cdecad`),
+the usage limit card stayed painted over another chat (`39de0293`), and dates
+came in the phone's language (`3162ca84`).
 
 ### 1.3 Is every feature still needed?
 
@@ -188,16 +197,16 @@ the report.
 | Order | Item | Module | Check | Stage |
 | --- | --- | --- | --- | --- |
 | done | Question loop (P0), cut-off reply (P1) | `:app` | `QuestionNoticesTest`, `CutOffReplyTest`, phone | 2.5 |
-| 1 | Stop holds only the chat it was pressed in (P6) | `:app`, `:core` | queue test, CHAT-02 and PAR-04 on the phone | 2.5 |
-| 2 | Damaged file must not delete the rest (S1, S2, S3, S10, S13) | `:app`, `:core`, `:remote` | a test per store with a damaged file | 2.5 |
-| 3 | Crash and exit record (S9) | `:app`, `:core` | redaction, limit, crash in the handler, forced crash on the phone | 2.1 |
-| 4 | One error model, and Problems page | `:core`, `:ui-logic`, `:app`, `:desktop` | a test per category, canary | 2.2, 2.3 |
-| 5 | Children survive a failed save or message (C1, C2, C4, C6, C7) | `:core` | a test per path, five runs | 4.1 |
-| 6 | Rules, places and alarms that fail say so (S4 to S7, S15, S17) | `:app`, `:automations` | tests | 2.5 |
-| 7 | Frame load of the running animation (P8), long chat (P4), start (P5), child refresh (C5) | `:app`, `:core` | `perf_phone.py`, `top -H` | 2.7 |
-| 8 | Settings pages open at the top and cover the chat (P7, P9) | `:app` | UI test, picture | 2.5 |
-| 9 | Sync health per device (S11, S19) | `:app`, `:desktop-app`, `:node` | offline, wrong key, version, recovery | 2.4 |
-| 10 | Limit wait, sign-in, grants and links that fail say so (S8, S12, S14, S16, S18, S20 to S24) | `:app` | tests | 2.5 |
+| 1, done | Stop holds only the chat it was pressed in (P6) | `:app`, `:core` | queue test, CHAT-02 and PAR-04 on the phone. `380dcad4` | 2.5 |
+| 2, done | Damaged file must not delete the rest (S1, S2, S3, S10, S13) | `:app`, `:core`, `:remote` | a test per store with a damaged file. `d018bbf1` | 2.5 |
+| 3, done | Crash and exit record (S9) | `:app`, `:core` | redaction, limit, crash in the handler, forced crash on the phone. `8ad48fec` | 2.1 |
+| 4, done | One error model, and Problems page | `:core`, `:ui-logic`, `:app`, `:desktop` | a test per category, canary. `f17c11de`, `2eece3ac`, `3c49bf73` | 2.2, 2.3 |
+| 5, done | Children survive a failed save or message (C1, C2, C4, C6, C7) | `:core` | a test per path, five runs. `6353a6db` | 4.1 |
+| 6, done | Rules, places and alarms that fail say so (S4 to S7, S15, S17) | `:app`, `:automations` | tests. `b291b5c0` | 2.5 |
+| 7, done | Frame load of the running animation (P8), long chat (P4), start (P5), child refresh (C5) | `:app`, `:core` | `perf_phone.py`, `top -H`. `177a17dd`, `a7cdecad`, `f6d8eebe`, `7b993129`, `41e10dfa` | 2.7 |
+| 8, done | Settings pages open at the top and cover the chat (P7, P9) | `:app` | UI test, picture. `1f71aae4` | 2.5 |
+| 9, done | Sync health per device (S11, S19) | `:app`, `:desktop-app`, `:node` | offline, wrong key, version, recovery. `7abbd14f`, `34bb28c8` | 2.4 |
+| 10, done | Limit wait, sign-in, grants and links that fail say so (S8, S12, S14, S16, S18, S20 to S24) | `:app` | tests. `e0b90f13`, `e051d5d7` | 2.5 |
 | 11 | Mixed Hebrew and English lists, code background (P2), drawer bands (P3) | `:app`, `:text-rules` | picture | 3.2, 3.3 |
 | 12 | Tokens, chat, drawer, settings from 17 rows to 9 | `:app` | screen matrix | 3 |
 | 13 | A child continues after a disconnect (C3), overview, limits | `:core`, `:remote`, `:ui-logic` | AGENT-01, REMOTE-06 | 4 |

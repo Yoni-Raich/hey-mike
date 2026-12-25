@@ -31,6 +31,43 @@ Not measured: `stream` has 5 samples, not 20. The library at the real size
 While a scripted child worked, the app used about 85% of a core on the main
 thread and 22 to 28% on the render thread. At rest it used 0 to 4%.
 
+## Phone, after stage 2 (25 December 2026)
+
+Old and new debug builds were installed in turn on the same warm phone, so
+heat acts on both. Old = the code before stage 2
+(1324, 1326). New = the end of stage 2 (1325, 1327). Each cell is p50 / p95 of
+the longest frame per action, 20 actions (stream: 5).
+
+| Part | Old, 1st | New, 1st | Old, 2nd | New, 2nd | Result |
+| --- | --- | --- | --- | --- | --- |
+| Open the 500 message chat | 128 / 166 | 71 / 108 | 134 / 159 | 77 / 97 | about 43% shorter |
+| Fling | 19 / 30 | 19 / 27 | 19 / 35 | 19 / 30 | no change |
+| Drawer | 36 / 53 | 33 / 61 | 33 / 53 | 38 / 54 | no change |
+| Streamed reply | 56 / 63 | 53 / 80 | 58 / 63 | 59 / 63 | longest frame no change |
+
+- Late frames in a streamed reply: 132 of 594 and 141 of 595 before, 64 of 592
+  and 77 of 592 after: about half.
+- The two "old" columns differ from the baseline table above, which was taken
+  on a cooler phone with other work running. Compare only within one table.
+- Memory (total PSS) before and after 50 chat switches: 326 and 371 MB at the
+  baseline, 216 and 233 MB on 1328. One run each.
+- Running task, 3 runs of 15 s each, percent of one core: main thread 78 to 16,
+  render thread 32 to 13, whole app 115 to 34, frames a second 112 to 29. An
+  idle chat draws nothing.
+- Cold start, debug: 2,054 / 2,210 ms at the baseline, 1,655 / 1,708 on 1319,
+  1,690 / 1,807 on 1321. That is 18 to 19%. **The goal of 25% was not reached.**
+  What is left is one Compose pass of uncompiled debug code.
+- Cold start, release build of the same source: median 545 ms, worst 561, 8
+  samples (996 ms for the first start after the install). There is no release
+  baseline to compare it with.
+- Starting a turn: the longest main-thread step was 156 ms on 1329 and 38 ms on
+  1330. One sampled trace each.
+- Database on the main thread: a trace with a sample every 0.2 ms shows none in
+  a fling of the 500 message chat and none in a streamed reply (1329, 1330). A
+  shorter call can be missed.
+
+Not measured: the library at the real size (1,200 chats).
+
 ## Desktop, before (25 December 2026)
 
 Packaged `Mike.exe` from this branch on an empty root, no build running.
