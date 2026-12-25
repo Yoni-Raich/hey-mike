@@ -634,6 +634,7 @@ class AgentGraph(private val app: Application) {
         DeviceIdentity.of(app),
     )
     internal val phoneAccess = PhoneCodexAccess(
+        onProblem = { app.recordBackgroundError("Codex sharing", it) },
         name = { checkNotNull(nodeGrants.peer(it.peerIdentity.deviceId)).displayName },
         allowed = { live ->
             val id = live.peerIdentity.deviceId

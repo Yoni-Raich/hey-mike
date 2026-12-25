@@ -20,7 +20,10 @@ internal class PhoneCodexAccess(
     private val allowed: (NodeMuxSession) -> Boolean,
     private val read: suspend () -> Pair<SavedAccount, ExternalChatgptTokens>,
     private val name: (NodeMuxSession) -> String = { it.peerIdentity.displayName },
+    private val onProblem: (Throwable) -> Unit = {},
 ) {
+    private companion object { const val ENDED = "Sharing was stopped on the phone." }
+
     class Prompt(val name: String, val account: String) {
         val answer = CompletableDeferred<Boolean>()
     }
@@ -41,18 +44,23 @@ internal class PhoneCodexAccess(
 
     suspend fun handle(link: NodeMuxSession, envelope: NodeWireEnvelope) {
         val req = envelope.message as? CodexRequest ?: return
-        val result = try { decide(link, req) } catch (_: Exception) { null }
-        link.reply(envelope, result ?: CodexReply(false))
+        val result = try { decide(link, req) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+            onProblem(e)
+            no("The phone could not read its Codex sign-in. Open Accounts on the phone and sign in to Codex.")
+        }
+        link.reply(envelope, result)
     }
 
-    private suspend fun decide(link: NodeMuxSession, req: CodexRequest): CodexReply? {
-        if (req.target != link.localIdentity.deviceId || req.lease.length != 36) return null
+    private fun no(reason: String) = CodexReply(false, reason = reason)
+
+    private suspend fun decide(link: NodeMuxSession, req: CodexRequest): CodexReply {
+        if (req.target != link.localIdentity.deviceId || req.lease.length != 36) return no("The request was not meant for this phone.")
         if (req.checkOnly) {
-            val grant = lease.value ?: return null
-            if (grant.link !== link || grant.key != req.lease) return null
+            val grant = lease.value ?: return no(ENDED)
+            if (grant.link !== link || grant.key != req.lease) return no(ENDED)
             if (req.end || !allowed(link)) {
                 stop()
-                return CodexReply(false)
+                return no(ENDED)
             }
             val (user, token) = try { read() } catch (e: Exception) {
                 stop()
@@ -61,23 +69,32 @@ internal class PhoneCodexAccess(
             if (!allowed(link) || user.id != grant.user || token.accountId != grant.account ||
                 System.nanoTime() - grant.started >= 900_000_000_000L) {
                 stop()
-                return null
+                return no("Sharing ended: the time is over or the phone changed its account.")
             }
             return CodexReply(lease.value === grant)
         }
-        if (!allowed(link) || lease.value != null) return null
+        if (!allowed(link)) return no("Open Mike on the unlocked phone, with live control for this computer on.")
+        if (lease.value != null) return no("The phone already shares Codex with a computer.")
         val (user, before) = read()
         val question = Prompt(name(link).filterNot { it.isISOControl() }.take(60), user.label)
-        if (!prompt.compareAndSet(null, question)) return null
+        if (!prompt.compareAndSet(null, question)) return no("The phone is already asking about another request.")
         try {
-            if (withTimeoutOrNull(60_000) { question.answer.await() } != true) return null
+            when (withTimeoutOrNull(60_000) { question.answer.await() }) {
+                true -> Unit
+                false -> return no("The request was declined on the phone.")
+                null -> return no("Nobody answered on the phone within a minute.")
+            }
             val (current, token) = read()
-            if (current.id != user.id || token.accountId != before.accountId || !allowed(link)) return null
-            if (!lease.compareAndSet(null, Lease(link, req.lease, user.id, token.accountId, System.nanoTime()))) return null
+            if (current.id != user.id || token.accountId != before.accountId || !allowed(link)) {
+                return no("The phone changed its account or its access while it asked. Try again.")
+            }
+            if (!lease.compareAndSet(null, Lease(link, req.lease, user.id, token.accountId, System.nanoTime()))) {
+                return no("The phone already shares Codex with a computer.")
+            }
             sharing.value = question.name
             if (prompt.value !== question || !allowed(link)) {
                 stop()
-                return null
+                return no(ENDED)
             }
             return CodexReply(true, token.accessToken, token.accountId, token.planType)
         } finally {

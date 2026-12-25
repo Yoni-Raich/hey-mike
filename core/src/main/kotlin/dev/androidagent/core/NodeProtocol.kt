@@ -82,7 +82,11 @@ sealed interface NodeWireMessage {
     data class CodexRequest(val target: String, val lease: String, val checkOnly: Boolean, val end: Boolean = false) : NodeWireMessage
 
     @Serializable @SerialName("codexReply")
-    data class CodexReply(val allowed: Boolean, val access: String = "", val account: String = "", val plan: String? = null) : NodeWireMessage {
+    data class CodexReply(
+        val allowed: Boolean, val access: String = "", val account: String = "", val plan: String? = null,
+        /** Why not, in words for the user. Empty from an older phone. */
+        val reason: String = "",
+    ) : NodeWireMessage {
         override fun toString() = "CodexReply(redacted)"
     }
 

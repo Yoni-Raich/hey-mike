@@ -26,7 +26,9 @@ class PhoneCodexAccessTest {
     @Test fun consentAndRevocation() = runBlocking {
         val allowed = java.util.concurrent.atomic.AtomicBoolean(false)
         val user = java.util.concurrent.atomic.AtomicReference("one")
-        val access = PhoneCodexAccess({ allowed.get() }, read = {
+        val problems = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+        val access = PhoneCodexAccess({ allowed.get() }, onProblem = { problems += it }, read = {
+            check(user.get() != "broken") { "no sign-in" }
             SavedAccount(user.get(), "Test", 0) to ExternalChatgptTokens("dummy-secret", user.get())
         })
         val phone = PeerIdentity("phone", "Phone", PeerDeviceKind.PHONE, "test")
@@ -49,10 +51,14 @@ class PhoneCodexAccessTest {
                         prompt.answer.complete(yes)
                         pending.await()
                     }
-                    assertFalse(request().allowed)
+                    assertTrue(request().reason.contains("unlocked phone"))
                     allowed.set(true)
                     assertFalse(request(true).allowed)
-                    assertFalse(answer(false).allowed)
+                    assertEquals("The request was declined on the phone.", answer(false).reason)
+                    user.set("broken")
+                    assertTrue(request().reason.contains("sign in to Codex"))
+                    assertEquals("no sign-in", problems.single().message)
+                    user.set("one")
                     assertFalse(answer(true) { access.stop() }.allowed)
                     assertFalse(answer(true) { allowed.set(false) }.allowed)
                     allowed.set(true)

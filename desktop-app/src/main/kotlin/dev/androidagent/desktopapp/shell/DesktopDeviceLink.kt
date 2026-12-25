@@ -107,6 +107,11 @@ class DesktopDeviceLink(
     fun enrollment(syncKeyMatches: (String) -> Boolean): NodeEnrollmentServer =
         NodeEnrollmentServer(::identity, grants, syncKeyMatches, ask)
 
+    /** The phone answered no. [reason] is its own short sentence, null from a phone that gives none. */
+    private class PhoneSaidNo(said: String) : Exception() {
+        val reason = said.filterNot(Char::isISOControl).trim().take(200).ifEmpty { null }
+    }
+
     private val requesting = java.util.concurrent.atomic.AtomicBoolean()
     internal var codex: dev.androidagent.node.local.CodexPair? = null
     private var local: LocalMikeNode? = null
@@ -128,7 +133,8 @@ class DesktopDeviceLink(
                 dev.androidagent.core.NodeWireMessage.CodexRequest(peerId, key, checkOnly),
                 timeoutMs = if (checkOnly) 5000L else 65000L,
             ) as dev.androidagent.core.NodeWireMessage.CodexReply
-            check(linked() && reply.allowed)
+            if (!reply.allowed) throw PhoneSaidNo(reply.reason)
+            check(linked())
             return reply
         }
         suspend fun refresh() {
@@ -167,14 +173,14 @@ class DesktopDeviceLink(
             refresh()
             node.perform(dev.androidagent.node.RefreshModels(java.util.UUID.randomUUID().toString()))
             return ""
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             if (!pair.usingPhone) {
                 requesting.set(false)
                 runCatching {
                     session.send(dev.androidagent.core.NodeWireMessage.CodexRequest(peerId, key, checkOnly = true, end = true))
                 }
             }
-            return "Phone access was declined or unavailable. Check the connection and try again."
+            return (e as? PhoneSaidNo)?.reason ?: "Phone access was declined or unavailable. Check the connection and try again."
         }
     }
 
