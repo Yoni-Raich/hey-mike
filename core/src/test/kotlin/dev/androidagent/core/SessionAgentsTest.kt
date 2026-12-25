@@ -656,6 +656,34 @@ class SessionAgentsTest {
         next.close()
     }
 
+    @Test fun theUserCanAskForTheSameWorkAgainAsANewChild() = runTest {
+        val rig = Rig(this)
+        rig.begin("k1"); runCurrent()
+        val first = rig.task("k1")
+        assertFalse("one at work is not started twice", rig.agents.startAgain(first.id).success)
+        rig.end("k1"); runCurrent()
+        assertTrue(rig.agents.startAgain(first.id).success); runCurrent()
+        val again = rig.agents.tasks.value.last()
+        assertEquals(2, rig.agents.tasks.value.size)
+        assertEquals(first.task to first.title, again.task to again.title)
+        assertNotEquals(first.requestId, again.requestId); assertNotEquals(first.sessionId, again.sessionId)
+        assertEquals("completed", rig.task("k1").status); assertEquals("running", again.status)
+        rig.close()
+    }
+
+    @Test fun aChildKnowsWhenItsTurnBeganAndEnded() = runTest {
+        val rig = Rig(this)
+        rig.begin("k1"); runCurrent()
+        assertNotNull(rig.task("k1").startedAt); assertNull(rig.task("k1").endedAt)
+        rig.end("k1"); runCurrent()
+        assertNotNull(rig.task("k1").endedAt)
+        val left = rig.store.onDisk()
+        rig.close()
+        val next = Rig(this, left); runCurrent()
+        assertNotNull(next.task("k1").endedAt)
+        next.close()
+    }
+
     @Test fun aWaitingChildStartsAfterTheTurnThatAskedForItEnded() = runTest {
         val rig = Rig(this, limits = SessionAgentLimits(perChat = 1, total = 5))
         var turn = true

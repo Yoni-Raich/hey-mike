@@ -644,6 +644,8 @@ data class RunState(
     val stopped: Boolean = false,
     /** Epoch millis, set when the run starts and kept until it ends; null on a state that is not a live run. */
     val startedAt: Long? = null,
+    /** The child chat whose approval, question or panel this state shows; null when it is the chat's own. */
+    val gateFrom: String? = null,
 ) {
     val active: Boolean get() = phase !in setOf(RunPhase.IDLE, RunPhase.ERROR)
 

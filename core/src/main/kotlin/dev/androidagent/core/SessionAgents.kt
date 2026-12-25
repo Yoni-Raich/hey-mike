@@ -48,6 +48,10 @@ data class SessionAgentTask(
     val checking: Boolean = false,
     /** [status] was read from the computer's records; the run this app saw knows less. */
     val verified: Boolean = false,
+    /** When its latest turn began, epoch millis. */
+    val startedAt: Long? = null,
+    /** When that turn ended. Null when this app did not see it end. */
+    val endedAt: Long? = null,
 ) {
     val state: AgentTaskStatus get() = AgentTaskStatus.of(status)
     val terminal: Boolean get() = state.terminal
@@ -434,6 +438,18 @@ class SessionAgents(
         catch (error: Exception) { toolRefusal("session_agent_refused", error.message ?: "Session agent request failed.") }
     }
 
+    /** The user asks for the same work again: a new child with a request of its own. The old one stays as it is. */
+    suspend fun startAgain(id: String): ToolResult {
+        val old = mutable.value.firstOrNull { it.id == id } ?: return toolRefusal("session_agent_refused", "This subagent is no longer listed.")
+        if (old.checking || !old.terminal) return toolRefusal("session_agent_refused", "This subagent may still be working. Stop it first.")
+        return invoke(old.parentSessionId, buildJsonObject {
+            put("mode", "start"); put("requestId", "again-${UUID.randomUUID()}"); put("title", old.title); put("task", old.task)
+            put("engine", old.engine.name.lowercase())
+            old.model?.let { put("model", it) }; old.reasoningEffort?.let { put("reasoningEffort", it) }
+            old.computer?.let { put("computer", it) }; old.project?.let { put("project", it) }
+        }) { true }
+    }
+
     private suspend fun start(origin: String, args: JsonObject, allowed: () -> Boolean): ToolResult {
         val key = args.required("requestId").also { require(it.length <= 200) { "requestId is too long." } }
         val prompt = args.required("task").also { require(it.length <= 64_000) { "Task is too long." } }
@@ -721,9 +737,11 @@ class SessionAgents(
         val before = mutable.value.firstOrNull { it.id == changed.id }
         val ends = changed.terminal && (before?.status != changed.status || before.runId != changed.runId)
         val task = when {
-            !changed.terminal -> if (changed.owed) changed.copy(owed = false) else changed
+            !changed.terminal -> changed.copy(owed = false, endedAt = null,
+                startedAt = if (changed.runId != null && changed.runId != before?.runId) now() else changed.startedAt)
             // Who stopped a child knows it.
-            ends && before != null -> changed.copy(owed = changed.state != AgentTaskStatus.CANCELLED)
+            ends && before != null -> changed.copy(owed = changed.state != AgentTaskStatus.CANCELLED,
+                endedAt = now().takeIf { restored && !changed.verified })
             else -> changed
         }
         sessions.saveAgentTask(task)

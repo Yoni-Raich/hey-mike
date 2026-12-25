@@ -143,7 +143,8 @@ class AgentRuns(
         if (waiting != null && !own.waitingForUser) return own.copy(
             phase = if (own.active) own.phase else RunPhase.THINKING, status = waiting.status,
             approval = waiting.pendingApproval, question = waiting.pendingQuestion, panel = waiting.pendingPanel,
-            panelActions = if (waiting.pendingPanel != null) waiting.panelActions else emptyMap(), delegated = !own.active)
+            panelActions = if (waiting.pendingPanel != null) waiting.panelActions else emptyMap(), delegated = !own.active,
+            gateFrom = waiting.sessionId)
         return if (!own.active && children.isNotEmpty()) own.copy(phase = RunPhase.THINKING, status = children.first().status, delegated = true) else own
     }
 
