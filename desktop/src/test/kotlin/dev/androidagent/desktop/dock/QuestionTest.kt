@@ -22,6 +22,7 @@ package dev.androidagent.desktop.dock
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performMouseInput
@@ -58,6 +59,13 @@ class QuestionTest {
         compose.onNodeWithTag(DockTags.option(3)).performMouseInput { moveTo(center); press(); release(); press(); release() }
         advance(0)
         assertEquals("יוני", answers().single().answer)
+    }
+
+    @Test
+    fun `a screen reader hears each option with its number`() = appTest(busy) {
+        open(SampleIds.QUESTION)
+        compose.onNodeWithTag(DockTags.option(2)).assertContentDescriptionEquals("2. מאי")
+        compose.onNodeWithTag(DockTags.otherAnswer).assertContentDescriptionEquals("O. Other answer…")
     }
 
     @Test

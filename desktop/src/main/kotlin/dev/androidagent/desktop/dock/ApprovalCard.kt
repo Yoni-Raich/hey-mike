@@ -113,7 +113,7 @@ internal fun ApprovalCardView(card: ApprovalCard, dock: DockScope) {
                 if (card.kind != ApprovalKind.COMMAND && card.kind != ApprovalKind.FILE_CHANGE && card.kind != ApprovalKind.NETWORK) {
                     NodeLine(card.title, DockTags.approvalTitle, strong = true)
                 }
-                NodeLine(card.summary, DockTags.approvalSummary)
+                NodeLine(summaryBeside(card), DockTags.approvalSummary)
                 card.command?.let { CommandBlock(it, folded = !dock.pane.showAllCard) { cut -> overflow = cut } }
                 if (card.files.isNotEmpty()) FileList(card.files, folded = !dock.pane.showAllCard)
                 card.workingFolder?.let { LabelledLine(words.inFolder, DockText.exact(it, colors.needs, colors.needsBg), DockTags.approvalFolder, mono = true) }
@@ -258,4 +258,15 @@ private fun LabelledLine(label: String, value: AnnotatedString, tag: String, mon
             modifier = Modifier.weight(1f, fill = false).testTag(tag),
         )
     }
+}
+
+/**
+ * The summary of [card] without the lines the card draws in a place of their own: the command, its folder, one file
+ * and the reason. A line is left out only when its words are exactly those, so nothing goes unseen.
+ */
+internal fun summaryBeside(card: ApprovalCard): String {
+    var text = "\n" + card.summary + "\n"
+    val drawn = listOf("Command" to card.command, "In" to card.workingFolder, "File" to card.files.singleOrNull(), "Why" to card.reason)
+    for ((label, value) in drawn) if (!value.isNullOrBlank()) text = text.replace("\n$label: $value\n", "\n")
+    return text.trim('\n')
 }

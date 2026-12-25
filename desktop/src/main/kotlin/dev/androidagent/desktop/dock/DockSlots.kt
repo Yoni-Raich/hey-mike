@@ -22,6 +22,8 @@
 package dev.androidagent.desktop.dock
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import dev.androidagent.desktop.components.ToastModel
@@ -108,6 +110,8 @@ fun Dock(chat: ChatState, pane: PaneModel, paneIndex: Int, client: NodeClient, u
         hasQueue = items.isNotEmpty(),
         cards = {
             ScrollArea {
+                // Room for a card's focus ring, which is drawn outside it and would be cut at the scroller's edge.
+                Spacer(Modifier.height(MikeDimens.focusRing + MikeDimens.focusGap))
                 // Only while the run has not ended: after Force end the run is over (UNCERTAIN) and its stop stays unconfirmed.
                 if (run.stopConfirmed == false && run.result == null) StopCardView(dock)
                 if (limitStop != null) LimitCardView(limitStop, dock)

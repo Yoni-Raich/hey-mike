@@ -46,6 +46,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -165,6 +167,8 @@ private fun OptionRow(
                 .alpha(if (enabled) 1f else MikeColors.disabledAlpha)
                 .focusRing(shape)
                 .clickable(source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+                // Else a screen reader hears only the number.
+                .semantics { contentDescription = "$mark. $text" }
                 .testTag(tag)
                 .background(if (hovered && enabled) colors.tint else Color.Transparent, shape)
                 .border(MikeDimens.border, colors.line, shape)
