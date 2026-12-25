@@ -60,6 +60,18 @@ class ChatLibraryUiTest {
         screenshot("library-computer")
     }
 
+    @Test fun backClosesTheOpenDrawerAndStaysInTheApp() {
+        val open = mutableListOf<Boolean>()
+        lateinit var back: androidx.activity.OnBackPressedDispatcher
+        compose.setContent {
+            back = checkNotNull(androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
+            AndroidAgentScreen(fixture, AgentUiActions(onDrawerChanged = { open += it }))
+        }
+        compose.onNodeWithText("Plan the week").assertIsDisplayed()
+        compose.runOnUiThread { back.onBackPressed() }
+        compose.waitUntil(5_000) { open.lastOrNull() == false }
+    }
+
     @Test fun aProjectsNewChatGoesToThatProject() {
         var destination: Pair<String, String>? = null
         show(AgentUiActions(onNewChatInProject = { computer, path -> destination = computer to path }))

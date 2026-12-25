@@ -108,6 +108,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
+import androidx.activity.compose.BackHandler
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -332,6 +333,8 @@ fun AndroidAgentScreen(
                 keyboard?.hide()
             }
         }
+        // The drawer does not close on Back by itself: without this, Back leaves the app with the drawer open.
+        BackHandler(enabled = drawerState.targetValue == DrawerValue.Open) { scope.launch { drawerState.close() } }
         val drawerPush = rememberDrawerPush(drawerState)
         val layoutDirection = LocalLayoutDirection.current
 
