@@ -32,6 +32,9 @@ interface MessagesStrings {
     /** The name of the message list, for a screen reader. */
     val messages: String
 
+    /** The name of one message for a screen reader: who wrote it, then its [words]. */
+    fun messageName(mine: Boolean, words: String): String
+
     /** The tag under a user message that joined a running turn (DESIGN §5.2). */
     val steered: String
 
@@ -78,6 +81,7 @@ interface MessagesStrings {
 
 object MessagesStringsEn : MessagesStrings {
     override val messages = "Messages"
+    override fun messageName(mine: Boolean, words: String) = if (mine) "You: $words" else "Mike: $words"
     override val steered = "Steered"
     override val interrupted = "Interrupted"
     override val expired = "Expired, not sent."

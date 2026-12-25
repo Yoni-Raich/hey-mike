@@ -32,12 +32,22 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import dev.androidagent.desktop.attention.Announcer
+import dev.androidagent.desktop.components.LocalTabbing
 import dev.androidagent.desktop.components.OverlayHost
 import dev.androidagent.desktop.components.ToastStack
 import dev.androidagent.desktop.env.AppEnvironment
@@ -81,13 +91,27 @@ fun MikeApp(client: NodeClient, ui: AppState, env: AppEnvironment, mode: ThemeMo
     // Measured outside the zoomed theme, in pixels; the shell turns it into its own dp.
     val regions = remember(client, ui, env) { RegionFocus() }
     // Watched around everything, menus, dialogs and toasts too: while one of them has the focus, it is not lost.
-    BoxWithConstraints(Modifier.fillMaxSize().onFocusChanged { regions.lost = !it.hasFocus }) {
+    val focus = LocalFocusManager.current
+    LaunchedEffect(regions.tabbed, regions.lost) {
+        val way = regions.tabbed ?: return@LaunchedEffect
+        withFrameNanos { }
+        if (regions.lost) focus.moveFocus(way) else repeat(TAB_FRAMES) { withFrameNanos { } }
+        regions.tabbed = null
+    }
+    BoxWithConstraints(
+        Modifier.fillMaxSize().onFocusChanged { regions.lost = !it.hasFocus }.onPreviewKeyEvent {
+            if (it.type == KeyEventType.KeyDown) {
+                regions.tabbed = if (it.key != Key.Tab || it.isCtrlPressed) null else if (it.isShiftPressed) FocusDirection.Previous else FocusDirection.Next
+            }
+            false
+        },
+    ) {
         val windowWidthPx = constraints.maxWidth
         MikeTheme(shownMode, scale = ui.prefs.zoom, reducedMotion = reducedMotion, textScale = textScale) {
             OverlayHost {
                 val router = remember(client, ui, env) { KeyRouter(client, ui, env).also { it.regions = regions } }
                 AppEffects(node, client, ui, env)
-                CompositionLocalProvider(LocalKeyRouter provides router) {
+                CompositionLocalProvider(LocalKeyRouter provides router, LocalTabbing provides { regions.tabbed != null }) {
                     // The side group's keys and effects that work with none of its slots on the screen (B9).
                     if (node.phase == NodePhase.READY) SideEffects(client, ui, env)
                     Box(
@@ -120,6 +144,9 @@ fun MikeApp(client: NodeClient, ui: AppState, env: AppEnvironment, mode: ThemeMo
         }
     }
 }
+
+/** How long after a press of Tab a loss of the focus still counts as Tab's. */
+private const val TAB_FRAMES = 4
 
 /**
  * What the app does beside drawing: the node's requests and refusals ([Requests]); closing what

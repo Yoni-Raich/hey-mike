@@ -629,6 +629,14 @@ class KeyboardRulesTest {
         return generateSequence(node) { it.parent }.mapNotNull { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag) }.toList()
     }
 
+    /** What has the focus says what it is: its own name or words, or those of the parts it is read with. */
+    private fun AppTest.focusNamed(): Boolean {
+        val config = compose.onAllNodes(androidx.compose.ui.test.isFocused()).fetchSemanticsNodes().lastOrNull()?.config ?: return true
+        val properties = androidx.compose.ui.semantics.SemanticsProperties
+        return config.getOrNull(properties.ContentDescription).orEmpty().any { it.isNotBlank() } ||
+            config.getOrNull(properties.Text).orEmpty().any { it.text.isNotBlank() } || config.contains(properties.EditableText)
+    }
+
     private fun regionOf(chain: List<String>): String? = when {
         chain.none { it == ShellTags.pane(0) } -> null
         chain.any { it.startsWith("chips:") } -> "chips"
@@ -637,6 +645,27 @@ class KeyboardRulesTest {
         chain.any { it.startsWith("messages:") } -> "messages"
         chain.any { it.startsWith("pane:") } -> "header"
         else -> "other"
+    }
+
+    @Test
+    fun `Tab goes round the whole window, both ways, and is never kept in the composer`() = appTest(busyNode) {
+        ui.openChat(SampleIds.WORKING)
+        advance(0)
+        for (shift in listOf(false, true)) {
+            val met = mutableSetOf<String>()
+            var bare = false
+            val nameless = mutableSetOf<String>()
+            repeat(120) {
+                chord(Key.Tab, shift = shift)
+                advance(200)
+                if (!focusNamed()) nameless += focusChain().take(3).toString()
+                bare = bare || focusChain().firstOrNull() in listOf(ShellTags.list, ShellTags.pane(0))
+                met += regionOf(focusChain()) ?: if (focusChain().any { it.startsWith("list:") }) "list" else "outside"
+            }
+            assertTrue("shift $shift met only $met", met.containsAll(listOf("list", "header", "messages", "composer", "chips")))
+            assertFalse("a region itself was a stop, with nothing to see", bare)
+            assertEquals("stops with no name for a screen reader", emptySet<String>(), nameless)
+        }
     }
 
     @Test

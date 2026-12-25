@@ -50,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -161,7 +162,7 @@ internal fun Shell(
         }
         val windowFocused = LocalWindowInfo.current.isWindowFocused
         LaunchedEffect(regions.lost, windowFocused) {
-            if (!regions.lost || !windowFocused) return@LaunchedEffect
+            if (!regions.lost || !windowFocused || regions.tabbed != null) return@LaunchedEffect
             // A move from one control to another passes through no focus at all; wait until it has settled.
             repeat(FIELD_FRAMES) { withFrameNanos { } }
             if (regions.pending == null) regions.pending = if (ui.panes.isEmpty()) Region.List else Region.Pane(ui.focusedPane)
@@ -244,6 +245,7 @@ private fun ListRegion(node: NodeState, client: NodeClient, ui: AppState, env: A
             .semantics { contentDescription = label }
             .focusRequester(regions.list)
             .onFocusChanged { if (it.hasFocus) regions.current = Region.List else if (regions.current == Region.List) regions.current = null }
+            .focusProperties { canFocus = regions.tabbed == null }
             .focusable()
             .background(colors.sidebar),
     ) {
@@ -356,6 +358,7 @@ private fun PaneRegion(
                     regions.current = null
                 }
             }
+            .focusProperties { canFocus = regions.tabbed == null }
             .focusable()
             .background(colors.canvas)
             .drawWithContent {
@@ -429,6 +432,7 @@ private fun SideRegion(node: NodeState, client: NodeClient, ui: AppState, env: A
             .semantics { contentDescription = label }
             .focusRequester(regions.side)
             .onFocusChanged { if (it.hasFocus) regions.current = Region.Side else if (regions.current == Region.Side) regions.current = null }
+            .focusProperties { canFocus = regions.tabbed == null }
             .focusable()
             .background(colors.sidebar),
     ) {

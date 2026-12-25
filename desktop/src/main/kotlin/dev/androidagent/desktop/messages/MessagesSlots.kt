@@ -289,6 +289,9 @@ private class Tracker {
     var ids: Set<String> = emptySet()
 }
 
+/** How much of a message its name for a screen reader holds. */
+private const val NAME_MAX = 500
+
 /**
  * One row in the readable column, [gap] below the one above it, with the hover actions of a
  * message on top of its neighbours while they show: when the pointer is over the row, when the
@@ -302,6 +305,8 @@ private fun RowFrame(row: Row, gap: Dp, side: Dp, pane: PaneModel, actions: AppA
     var focused by remember { mutableStateOf(false) }
     val shown = message != null && (hovered || focused || forced == message.id)
     var bubble by remember { mutableIntStateOf(0) }
+    val strings = LocalStrings.current.messages
+    val name = remember(message, strings) { message?.let { strings.messageName(it.role == MessageRole.USER, plainText(it.text).take(NAME_MAX)) }.orEmpty() }
     Box(
         Modifier
             .testTag(MessagesTags.row(row.key))
@@ -313,7 +318,7 @@ private fun RowFrame(row: Row, gap: Dp, side: Dp, pane: PaneModel, actions: AppA
         contentAlignment = Alignment.TopCenter,
     ) {
         Box(Modifier.widthIn(max = MikeDimens.messageColumnMax).fillMaxWidth().padding(horizontal = side)) {
-            Box(if (message != null) Modifier.fillMaxWidth().focusRing(RoundedCornerShape(MikeDimens.radius12)).focusable() else Modifier.fillMaxWidth()) {
+            Box(if (message != null) Modifier.fillMaxWidth().focusRing(RoundedCornerShape(MikeDimens.radius12)).semantics { contentDescription = name }.focusable() else Modifier.fillMaxWidth()) {
                 CompositionLocalProvider(LocalBubbleWidth provides { bubble = it }) { content() }
             }
             if (shown) {

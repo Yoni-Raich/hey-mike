@@ -720,6 +720,11 @@ work only where no text field has focus.
    region; it takes it only from an empty focused composer of the same pane.
 6. After answering a card: the next card of the same chat, else the composer.
 7. After deleting a chat: the next row in the list.
+8. Tab goes round the whole window: the list, then each pane's header,
+   messages, cards, message box and chips, then the side area, then the list
+   again. Every stop is a control with a visible focus.
+9. A control that goes away with the focus (Stop, when the run ends) gives it
+   to the composer.
 
 ---
 

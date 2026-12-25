@@ -21,6 +21,7 @@
 
 package dev.androidagent.desktop.settings
 
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -51,6 +52,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import dev.androidagent.desktop.components.LocalTabbing
 import dev.androidagent.desktop.components.focusRing
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -225,6 +227,7 @@ internal fun SettingsContext.goBack() {
 internal fun SettingsFrame(ctx: SettingsContext, page: SettingsTab, modifier: Modifier = Modifier) {
     val colors = LocalMikeColors.current
     val focus = remember { FocusRequester() }
+    val tabbing = LocalTabbing.current
     LaunchedEffect(Unit) {
         // The window's focus was in the shell, which is gone: take it, so Esc and Tab work here.
         runCatching { focus.requestFocus() }
@@ -245,6 +248,7 @@ internal fun SettingsFrame(ctx: SettingsContext, page: SettingsTab, modifier: Mo
                     false
                 }
             }
+            .focusProperties { canFocus = !tabbing() }
             .focusable(),
     ) {
         val narrow = maxWidth < NARROW_BELOW

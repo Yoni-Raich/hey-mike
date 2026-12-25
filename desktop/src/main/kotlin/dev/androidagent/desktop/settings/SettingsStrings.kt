@@ -292,7 +292,9 @@ object SettingsStringsEn : SettingsStrings {
     override val dark = "Dark"
     override val light = "Light"
     override val textSize = "Text size"
-    override fun textSizeNote(zoomIn: String, zoomOut: String) = "The whole window. $zoomIn and $zoomOut change it too."
+    override fun textSizeNote(zoomIn: String, zoomOut: String) =
+        // With spaces, as on a key's label: "+-" runs together into one sign.
+        "The whole window. ${zoomIn.replace('+', ' ')} and ${zoomOut.replace('+', ' ')} change it too."
     override fun percent(n: Int) = "$n%"
     override val messageSize = "Message text size"
     override val closeButton = "Close button"

@@ -27,6 +27,7 @@ import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
@@ -54,14 +55,19 @@ import java.awt.datatransfer.Transferable
 /** True inside a [SelectableArea]: a text below must not open a selection container of its own. */
 val LocalInSelectableArea: ProvidableCompositionLocal<Boolean> = staticCompositionLocalOf { false }
 
+/** True while Tab moves the focus: what takes it only for the pointer or for F6 is then no stop. */
+val LocalTabbing: ProvidableCompositionLocal<() -> Boolean> = staticCompositionLocalOf { { false } }
+
 /**
  * [content] as one selectable area: a selection runs across all its texts, and Ctrl+C (or the
- * context menu's copy) puts the selected text on the clipboard without direction marks.
+ * context menu's copy) puts the selected text on the clipboard without direction marks. The area has the
+ * focus after a selection with the pointer, for Ctrl+C; Tab goes past it, to the controls in it.
  */
 @Composable
 fun SelectableArea(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val tabbing = LocalTabbing.current
     CleanCopy {
-        SelectionContainer(modifier) {
+        SelectionContainer(modifier.focusProperties { canFocus = !tabbing() }) {
             CompositionLocalProvider(LocalInSelectableArea provides true, content = content)
         }
     }

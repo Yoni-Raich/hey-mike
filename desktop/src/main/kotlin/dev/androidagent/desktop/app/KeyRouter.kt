@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -75,6 +76,13 @@ class RegionFocus {
      * the focus every shortcut is dead; the shell then gives it back to the pane.
      */
     var lost: Boolean by mutableStateOf(false)
+
+    /**
+     * The way Tab or Shift+Tab just went, for a few frames; null otherwise. Tab on the last control leaves nothing with
+     * the focus. That is no lost control: the focus goes on to the first one, else Tab could never leave a pane.
+     * A region itself is a stop for F6 and for opening a chat only: Tab goes past it, to its first control.
+     */
+    var tabbed: FocusDirection? by mutableStateOf(null)
 
     fun pane(index: Int): FocusRequester = panes.getOrPut(index) { FocusRequester() }
 
