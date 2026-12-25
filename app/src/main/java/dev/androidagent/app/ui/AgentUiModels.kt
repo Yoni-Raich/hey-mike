@@ -599,6 +599,8 @@ data class AutomationsStatus(
     val notificationAccess: Boolean = false,
     /** False means a rule that says 19:00 may land an hour later under Doze. */
     val exactAlarms: Boolean = true,
+    /** What keeps rules from running on this phone now, in words. */
+    val troubles: List<String> = emptyList(),
 ) {
     val total: Int get() = overview.summaries.size
 
@@ -606,6 +608,7 @@ data class AutomationsStatus(
     val summary: String
         get() = when {
             total == 0 -> "No rules yet"
+            overview.enabled > 0 && troubles.isNotEmpty() -> "${overview.enabled} on · some may not run"
             overview.blocked > 0 -> "${overview.enabled} on · ${overview.blocked} cannot run on this phone"
             overview.off > 0 -> "${overview.enabled} on · ${overview.off} off"
             else -> "${overview.enabled} on"

@@ -1712,6 +1712,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                         dev.androidagent.automations.AutomationNotificationListener.isEnabled(getApplication())
                     }.getOrDefault(false),
                     exactAlarms = runCatching { host.canFireOnTime() }.getOrDefault(true),
+                    troubles = host.troubles(),
                 ),
             )
         }
@@ -1729,15 +1730,25 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Turn a rule on or off, then re-arm: the alarm set may have changed. */
     fun setRuleEnabled(id: String, enabled: Boolean) {
-        runCatching { graph.automations.setEnabled(id, enabled) }
-        runCatching { graph.automationHost.rearm() }
+        val name = AutomationSummaries.chipName(id)
+        val word = if (enabled) "on" else "off"
+        val failure = try {
+            if (graph.automations.setEnabled(id, enabled) == null) "it no longer exists." else null
+        } catch (error: Exception) { error.message?.takeIf { it.isNotBlank() } ?: "it could not be saved." }
+        val trouble = rearmRules()
+        // The switch shows a change that worked; only what did not work needs words.
+        val said = if (failure != null) "Could not turn $word \"$name\": $failure" else trouble.takeIf { enabled }
+        if (said != null) mutable.update { it.copy(infoMessage = said) }
         refreshAutomations()
     }
+
+    /** Re-arms the rules' alarm. Returns what keeps rules from running now, or null. */
+    private fun rearmRules(): String? = graph.automationHost.run { rearm(); troubles().firstOrNull() }
 
     /** Delete a rule for good, then re-arm: it may have been the next one due. */
     fun deleteRule(id: String) {
         val removed = runCatching { graph.automations.delete(id) }.getOrDefault(false)
-        runCatching { graph.automationHost.rearm() }
+        rearmRules()
         val name = dev.androidagent.core.AutomationSummaries.chipName(id)
         mutable.update {
             it.copy(infoMessage = if (removed) "Deleted \"" + name + "\"" else "Could not delete \"" + name + "\"")
@@ -1763,8 +1774,8 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         if (changes.isEmpty()) return null
         return try {
             graph.automations.update(id, changes)
-            runCatching { graph.automationHost.rearm() }
-            mutable.update { it.copy(infoMessage = "Saved \"" + AutomationSummaries.chipName(id) + "\"") }
+            val trouble = rearmRules()
+            mutable.update { it.copy(infoMessage = "Saved \"" + AutomationSummaries.chipName(id) + "\"" + trouble?.let { line -> ". $line" }.orEmpty()) }
             refreshAutomations()
             null
         } catch (invalid: AutomationFormatException) {
@@ -1780,12 +1791,13 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
      * the list is re-read rather than assumed.
      */
     fun runRule(id: String) {
-        runCatching { graph.automationHost.runNow(id) }
-        val name = dev.androidagent.core.AutomationSummaries.chipName(id)
+        val name = AutomationSummaries.chipName(id)
         mutable.update { it.copy(infoMessage = "Running \"" + name + "\"") }
-        viewModelScope.launch {
-            kotlinx.coroutines.delay(1_500)
-            refreshAutomations()
+        graph.automationHost.runNow(id) { result ->
+            viewModelScope.launch {
+                mutable.update { it.copy(infoMessage = result) }
+                refreshAutomations()
+            }
         }
     }
 

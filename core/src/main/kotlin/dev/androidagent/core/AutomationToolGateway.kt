@@ -78,6 +78,8 @@ class AutomationToolGateway(
      * next unrelated firing or restart to be noticed at all.
      */
     private val onChanged: () -> Unit = {},
+    /** What keeps rules from running on this phone now, in words; read after [onChanged]. */
+    private val troubles: () -> List<String> = { emptyList() },
     /** A fresh Android snapshot; test overrides never change this live source. */
     private val deviceState: () -> Map<String, String> = { emptyMap() },
     private val supportedDeviceStates: () -> Set<String> = { AutomationDeviceStates.values.keys },
@@ -262,6 +264,7 @@ class AutomationToolGateway(
                 put("ok", true)
                 put("rule", rule.id)
                 put("replaced", existing != null)
+                putTroubles()
                 put("summary", rule.outline())
                 put("dormant", !supported)
                 if (!supported) {
@@ -343,6 +346,7 @@ class AutomationToolGateway(
                 put("ok", true)
                 put("rule", updated.id)
                 put("enabled", updated.enabled)
+                putTroubles()
                 put("summary", updated.outline())
             }.toString(),
         )
@@ -397,6 +401,7 @@ class AutomationToolGateway(
                 put("ok", true)
                 put("rule", updated.id)
                 put("changed", JsonArray(changes.keys.sorted().map { JsonPrimitive(it) }))
+                putTroubles()
                 put("before", rule.outline())
                 put("after", updated.outline())
                 put("dormant", !supported)
@@ -517,6 +522,12 @@ class AutomationToolGateway(
                 )
             }.toString(),
         )
+    }
+
+    /** A saved rule that cannot be armed is not live, and only this says so. */
+    private fun kotlinx.serialization.json.JsonObjectBuilder.putTroubles() {
+        val lines = runCatching { troubles() }.getOrDefault(emptyList())
+        if (lines.isNotEmpty()) put("problemsOnThisPhone", JsonArray(lines.map { JsonPrimitive(it) }))
     }
 
     private fun lookup(arguments: JsonObject): AutomationRule? {

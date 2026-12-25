@@ -35,6 +35,7 @@ import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import dev.androidagent.automations.WakeAlarm
 import dev.androidagent.core.AccountUsageBook
 import dev.androidagent.core.CodexAccountVault
 import dev.androidagent.core.EngineKind
@@ -135,7 +136,7 @@ class UsageWindowKeeper(
         val plan = UsageWindowPlanner.plan(targets(), journal.attempts(), now)
         // Something due now still goes through the alarm, so it runs under the service.
         val at = if (plan.due.isNotEmpty()) now + SOON_MS else plan.nextAtMillis
-        if (at == null) UsageWindowAlarm.cancel(app) else UsageWindowAlarm.arm(app, at)
+        if (at == null) UsageWindowAlarm.cancel(app) else UsageWindowAlarm.arm(app, at)?.let { app.recordBackgroundError("usage window alarm", it) }
         publish()
     }
 
@@ -219,21 +220,10 @@ internal object UsageWindowAlarm {
     private const val ACTION_FIRE = "dev.androidagent.app.USAGE_WINDOWS"
     private const val REQUEST_CODE = 0x5557
 
-    fun canScheduleExact(context: Context): Boolean = runCatching {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) true
-        else context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() == true
-    }.getOrDefault(false)
+    fun canScheduleExact(context: Context): Boolean = WakeAlarm.canScheduleExact(context)
 
-    fun arm(context: Context, atMillis: Long) {
-        val manager = context.getSystemService(AlarmManager::class.java) ?: return
-        val pending = pendingIntent(context, create = true) ?: return
-        runCatching {
-            if (canScheduleExact(context)) manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending)
-            else manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending)
-        }.onFailure {
-            runCatching { manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending) }
-        }
-    }
+    /** Returns why no alarm is set, or null. */
+    fun arm(context: Context, atMillis: Long): Throwable? = WakeAlarm.arm(context, atMillis, pendingIntent(context, create = true))
 
     fun cancel(context: Context) {
         val pending = pendingIntent(context, create = false) ?: return

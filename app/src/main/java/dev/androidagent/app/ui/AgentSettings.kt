@@ -921,11 +921,14 @@ private fun ColumnScope.AutomationSettings(state: AgentUiState, actions: AgentUi
         // never disagree about what is wrong.
         detail = overview.line,
         color = when {
-            overview.blocked > 0 -> MaterialTheme.colorScheme.error
+            overview.blocked > 0 || (overview.enabled > 0 && automations.troubles.isNotEmpty()) -> MaterialTheme.colorScheme.error
             overview.enabled > 0 -> MaterialTheme.colorScheme.secondary
             else -> MaterialTheme.colorScheme.onSurfaceVariant
         },
     )
+    if (overview.enabled > 0) automations.troubles.forEach { line ->
+        Text(line, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+    }
     Explanation(
         "A standing rule does something when something happens: every day at 19:00, when you get " +
             "a message from someone, when the phone starts charging. Ask Mike to make one, and " +

@@ -49,6 +49,7 @@ class AutomationToolGatewayTest {
     private val fired = mutableListOf<String>()
 
     private var changes = 0
+    private var troubles = emptyList<String>()
 
     private fun gateway(
         supported: Set<AutomationTriggerKind> = AutomationTriggerKind.entries.toSet(),
@@ -64,6 +65,7 @@ class AutomationToolGatewayTest {
         supportedTriggers = { supported },
         fireNow = if (canFire) ({ id -> fired += id }) else null,
         onChanged = { changes++ },
+        troubles = { troubles },
         deviceState = deviceState,
         supportedDeviceStates = { deviceSignals },
         liveDeviceSnapshot = snapshot,
@@ -84,6 +86,14 @@ class AutomationToolGatewayTest {
     private val headphonesRule = """{"id":"headphones","when":{"type":"notification","package":"*"},
         "if":[{"type":"device_state","state":"bluetooth_headphones","equals":"connected"}],
         "then":[{"type":"voice_call","opening":"New notification"}]}"""
+
+    @Test fun aSavedRuleThatThePhoneCannotArmSaysSo() {
+        val gateway = gateway()
+        assertFalse("problemsOnThisPhone" in create(gateway, dadRule))
+        troubles = listOf(AutomationTroubles.Part.ALARM.line)
+        assertTrue("problemsOnThisPhone" in create(gateway, headphonesRule))
+        assertTrue("problemsOnThisPhone" in call(gateway, """{"mode":"enable","rule":"headphones"}"""))
+    }
 
     @Test fun signalsDiscoversCurrentIdentifiersWithoutChangingOrFiringARule() {
         val device = AutomationConnection("bluetooth_headphones", "AA:BB:CC:DD:EE:01", "My buds", setOf("hfp", "a2dp"))

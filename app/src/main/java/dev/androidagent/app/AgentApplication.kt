@@ -21,6 +21,7 @@
 package dev.androidagent.app
 
 import android.app.Application
+import android.content.Context
 import android.content.Intent
 import dev.androidagent.problems.CrashRecorder
 import dev.androidagent.problems.ProblemLog
@@ -98,6 +99,11 @@ class AgentApplication : Application(), AutomationHostOwner {
         graph.scope.launch(Dispatchers.IO) { ExitRecords.collect(this@AgentApplication, problems) }
         graph.scope.launch(Dispatchers.IO) { graph.keepFailedRuns(RunProblems(problems)) }
     }
+}
+
+/** Keeps a failure of work behind the chats for the Problems page. [part] names it and holds no private text. */
+internal fun Context.recordBackgroundError(part: String, error: Throwable) {
+    (applicationContext as? AgentApplication)?.problems?.recordError(dev.androidagent.problems.ProblemKind.BACKGROUND, part, error)
 }
 
 class AgentGraph(private val app: Application) {
@@ -480,6 +486,7 @@ class AgentGraph(private val app: Application) {
         // A rule the agent writes, edits or deletes changes when the alarm is
         // next due; without this it waited for an unrelated firing to be armed.
         onChanged = { if (::automationHost.isInitialized) automationHost.rearm() },
+        troubles = { if (::automationHost.isInitialized) automationHost.troubles() else emptyList() },
         deviceState = { if (::automationHost.isInitialized) automationHost.readDeviceState() else emptyMap() },
         supportedDeviceStates = { if (::automationHost.isInitialized) automationHost.supportedDeviceStates() else emptySet() },
         liveDeviceSnapshot = { if (::automationHost.isInitialized) automationHost.deviceSnapshot() else dev.androidagent.core.AutomationDeviceSnapshot() },
@@ -746,7 +753,7 @@ class AgentGraph(private val app: Application) {
             runner = { dev.androidagent.core.RunsSessionAgentRunner(runCoordinator) },
             prepareChild = childSetup::prepare, options = childSetup::options,
             openChat = { child -> agentOpenRequests.value = child; bringAppForward() },
-            onError = { (app as AgentApplication).problems.recordError(dev.androidagent.problems.ProblemKind.BACKGROUND, "child chats", it) },
+            onError = { app.recordBackgroundError("child chats", it) },
         )
         dev.androidagent.core.SessionAgentDelivery(scope, sessionAgents.events,
             changes = kotlinx.coroutines.flow.combine(runCoordinator.sessionStates, voice.state, voiceConversation.sessionId) { a, b, c -> Triple(a, b, c) },
@@ -814,10 +821,11 @@ class AgentGraph(private val app: Application) {
             scope = scope,
             agentAvailable = { runCoordinator.available.value },
             places = automationPlaces,
+            onProblem = app::recordBackgroundError,
         )
         // Alarms do not survive a restart, and the rules were only read just
         // now, so the first arming happens here rather than at the first event.
-        runCatching { automationHost.start() }
+        runCatching { automationHost.start() }.onFailure { app.recordBackgroundError("rules", it) }
         runCatching {
             // Claude reads the same skills from its own home.
             WorkspaceSeeder.installDefaultSkills(runtime.homeDirectory, app, claudeHost.homeDirectory, jev.active() != null)

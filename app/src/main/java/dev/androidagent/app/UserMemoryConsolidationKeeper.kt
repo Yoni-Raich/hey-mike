@@ -35,6 +35,7 @@ import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import dev.androidagent.automations.WakeAlarm
 import dev.androidagent.core.CodexAccountVault
 import dev.androidagent.core.ConsolidationOutput
 import dev.androidagent.core.EngineKind
@@ -101,7 +102,7 @@ class UserMemoryConsolidationKeeper(
             return
         }
         val at = maxOf(next, clock() + SOON_MS)
-        MemoryConsolidationAlarm.arm(app, at)
+        MemoryConsolidationAlarm.arm(app, at)?.let { app.recordBackgroundError("memory alarm", it) }
     }
 
     /** Start an immediate consolidation run under [MemoryConsolidationService]. */
@@ -249,21 +250,10 @@ internal object MemoryConsolidationAlarm {
     private const val ACTION_FIRE = "dev.androidagent.app.MEMORY_CONSOLIDATION"
     private const val REQUEST_CODE = 0x4D45
 
-    fun canScheduleExact(context: Context): Boolean = runCatching {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) true
-        else context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() == true
-    }.getOrDefault(false)
+    fun canScheduleExact(context: Context): Boolean = WakeAlarm.canScheduleExact(context)
 
-    fun arm(context: Context, atMillis: Long) {
-        val manager = context.getSystemService(AlarmManager::class.java) ?: return
-        val pending = pendingIntent(context, create = true) ?: return
-        runCatching {
-            if (canScheduleExact(context)) manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending)
-            else manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending)
-        }.onFailure {
-            runCatching { manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending) }
-        }
-    }
+    /** Returns why no alarm is set, or null. */
+    fun arm(context: Context, atMillis: Long): Throwable? = WakeAlarm.arm(context, atMillis, pendingIntent(context, create = true))
 
     fun cancel(context: Context) {
         val pending = pendingIntent(context, create = false) ?: return
