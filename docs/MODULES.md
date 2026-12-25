@@ -74,7 +74,7 @@ adding a test helper module, include it in `testModules` in the root build.
 | `:engine-codex` | Codex protocol, threads and turn events | :core |
 | `:engine-claude` | Claude protocol, threads and turn events | :core |
 | `:mcp-loopback` | Local tool calls between an engine and its host | :core |
-| `:remote` | SSH, remote engine routing, reconnect and chat link transport | :core, :engine-claude, :engine-codex, :mcp-loopback |
+| `:remote` | SSH, remote engine routing, reconnect and chat link transport | :core, :engine-claude, :engine-codex, :mcp-loopback, :text-rules |
 
 ### Android
 

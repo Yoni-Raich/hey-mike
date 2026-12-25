@@ -97,6 +97,10 @@ class LocalSessionStore(context: Context) : SessionStore, ChatSyncStore, AutoClo
         SyncPage(cursor, rows)
     }
 
+    override suspend fun waiting(after: Long): Int = mutate {
+        db.rawQuery(ChatSyncStore.waiting, arrayOf(after.toString())).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+    }
+
     override suspend fun merge(page: SyncPage) = mutate {
         page.validate()
         val changed = mutableSetOf<String>()

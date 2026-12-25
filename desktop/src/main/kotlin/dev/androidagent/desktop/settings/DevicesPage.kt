@@ -34,7 +34,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -55,6 +60,8 @@ import dev.androidagent.node.IntentResult
 import dev.androidagent.node.NodeKind
 import dev.androidagent.node.PairedNode
 import dev.androidagent.node.RenameNode
+import dev.androidagent.problems.SyncHealth
+import kotlinx.coroutines.delay
 
 /**
  * Devices (DESIGN §4.6, mockup 12-C): this computer's name, which other devices will see
@@ -108,11 +115,27 @@ internal fun DevicesPage(ctx: SettingsContext) {
     ctx.env.manageChatSync?.let { manage -> PrimaryButton("Phone chat sync", manage, Modifier) }
     val pairedPhone = ctx.env.pairedPhone?.collectAsState()?.value == true
     if (pairedPhone && ctx.node.nodes.isEmpty()) Text("Paired phone", style = MikeType.body, color = colors.text)
+    if (pairedPhone) ctx.env.syncHealth?.collectAsState()?.value?.let { SyncHealthLines(it) }
     if (ctx.node.nodes.isEmpty() && !pairedPhone) {
         Text(s.noDevices, style = MikeType.body, color = colors.text, modifier = Modifier.testTag(SettingsTags.noDevices))
         Text(s.pairedNote, style = MikeType.note, color = colors.text3, modifier = Modifier.padding(top = MikeDimens.space4))
     }
     for (paired in ctx.node.nodes) PairedDeviceCard(paired, ctx)
+}
+
+/** When chats last synced with the phone, what waits, and for a failure what it is and what to do. */
+@Composable
+internal fun SyncHealthLines(health: SyncHealth, clock: () -> Long = System::currentTimeMillis) {
+    val colors = LocalMikeColors.current
+    var now by remember { mutableStateOf(clock()) }
+    LaunchedEffect(health) { while (true) { now = clock(); delay(60_000) } }
+    Column(Modifier.fillMaxWidth().testTag("settings-sync-health"), verticalArrangement = Arrangement.spacedBy(MikeDimens.space4)) {
+        Text("Chat sync · ${health.summary(now)}", style = MikeType.note, color = colors.text2)
+        health.problem?.let {
+            Text(it.what("your phone").replaceFirstChar(Char::uppercase), style = MikeType.body, color = colors.failed)
+            Text(it.next("your phone"), style = MikeType.note, color = colors.text2)
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

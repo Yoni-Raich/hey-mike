@@ -193,6 +193,10 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable, 
         SyncPage(cursor, rows)
     }
 
+    override suspend fun waiting(after: Long): Int = mutate {
+        query(ChatSyncStore.waiting, after) { r -> if (r.next()) r.getInt(1) else 0 }
+    }
+
     override suspend fun merge(page: SyncPage) = mutate {
         page.validate()
         val changed = mutableSetOf<String>()

@@ -12,6 +12,9 @@ import dev.androidagent.remote.NodeEnrollmentServer
 import dev.androidagent.remote.NodeLinkServer
 import dev.androidagent.remote.SealedLinkFile
 import dev.androidagent.remote.SecretBox
+import dev.androidagent.problems.SyncHealth
+import dev.androidagent.problems.SyncProblem
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
 import okhttp3.tls.HeldCertificate
 import java.awt.image.BufferedImage
@@ -38,6 +41,8 @@ class ChatSyncServer(
     private val showLibrary: (PhoneLibrary) -> Unit = {},
     /** Built with this server's [syncKeyMatches]; null keeps live-control setup off. */
     enrollment: ((syncKeyMatches: (String) -> Boolean) -> NodeEnrollmentServer)? = null,
+    /** Chats that could not be saved or read here, once until sync works again. */
+    private val onProblem: (Throwable) -> Unit = {},
 ) : AutoCloseable {
     private val enrollmentServer = enrollment?.invoke(::syncKeyMatches)
     private val state = SealedLinkFile(File(folder, "chat-link.bin"), box)
@@ -71,6 +76,10 @@ class ChatSyncServer(
     private val workers = java.util.concurrent.ThreadPoolExecutor(0, 8, 10L, TimeUnit.SECONDS,
         java.util.concurrent.SynchronousQueue<Runnable>(), java.util.concurrent.ThreadFactory { r -> Thread(r, "Mike chat sync").apply { isDaemon = true } })
     val paired = kotlinx.coroutines.flow.MutableStateFlow(props.containsKey("key"))
+    /** How sync with the paired phone is doing, for the Devices page. */
+    val health = kotlinx.coroutines.flow.MutableStateFlow(SyncHealth(props.getProperty("syncedAt")?.toLongOrNull() ?: 0L))
+    /** The last place in this computer's chats that the phone confirmed; null until it calls. */
+    @Volatile private var confirmed: Long? = null
     private val reconnect = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { task ->
         Thread(task, "Mike chat reconnect").apply { isDaemon = true }
     }
@@ -81,6 +90,7 @@ class ChatSyncServer(
             synchronized(this) {
                 if (paired.value && listener?.isClosed != false) runCatching { listen(props.getProperty("host")) }
             }
+            runCatching { countWaiting() }
         }, 5, 10, TimeUnit.SECONDS)
     }
 
@@ -105,6 +115,32 @@ class ChatSyncServer(
             }
         }
     }
+    private fun countWaiting() {
+        val after = confirmed ?: return
+        val waiting = runBlocking { store.waiting(after) }
+        health.update { it.copy(waiting = waiting) }
+    }
+
+    private fun synced() {
+        val now = System.currentTimeMillis()
+        health.update { it.succeeded(now, it.waiting) }
+        synchronized(this) {
+            if (now - (props.getProperty("syncedAt")?.toLongOrNull() ?: 0L) !in 0 until 600_000L) {
+                props.setProperty("syncedAt", now.toString())
+                save()
+            }
+        }
+    }
+
+    /** Answers with the reason, then reads what the phone still sends: closing on unread bytes can drop the answer. */
+    private fun refuse(peer: SSLSocket, input: DataInputStream, output: DataOutputStream, problem: SyncProblem) {
+        ChatLink.refuse(output, problem)
+        peer.soTimeout = 2000
+        val rest = ByteArray(8192)
+        var read = 0
+        while (read < 4 * 1024 * 1024) read += input.read(rest).also { if (it < 0) return }
+    }
+
     private fun serve(peer: SSLSocket) {
         peer.soTimeout = 10000
         val input = DataInputStream(peer.inputStream)
@@ -118,7 +154,7 @@ class ChatSyncServer(
             enrollmentServer?.handleConnection(peer, input, output)
             return
         }
-        require(protocol == ChatLink.protocol)
+        if (protocol != ChatLink.protocol) return refuse(peer, input, output, SyncProblem.VERSION)
         when (input.readUTF()) {
             "pair" -> {
                 val code = input.readUTF()
@@ -130,6 +166,9 @@ class ChatSyncServer(
                     props.setProperty("host", peer.localAddress.hostAddress)
                     save()
                     paired.value = true
+                    health.value = SyncHealth()
+                    props.remove("syncedAt")
+                    confirmed = null
                     ticket = ""
                 }
                 output.writeUTF(System.getenv("COMPUTERNAME") ?: "Mike Desktop")
@@ -137,12 +176,20 @@ class ChatSyncServer(
             "sync" -> {
                 val key = input.readUTF()
                 fun authorized() = synchronized(this) { props.getProperty("key")?.let { matches(it, key) } == true }
-                require(authorized())
+                if (!authorized()) return refuse(peer, input, output, SyncProblem.REFUSED)
                 val since = input.readLong().also { require(it >= 0) }
-                val uploaded = ChatLink.receive(input)
+                val uploaded = try { ChatLink.receive(input) } catch (e: IllegalArgumentException) {
+                    health.update { it.copy(problem = SyncProblem.VERSION) }
+                    return refuse(peer, input, output, SyncProblem.VERSION)
+                }
                 val supportsLibrary = peer.applicationProtocol == ChatLink.libraryProtocol
                 require(supportsLibrary || uploaded.library == null)
-                val page = runBlocking { require(authorized()); store.merge(uploaded); store.page(since) }
+                if (!authorized()) return refuse(peer, input, output, SyncProblem.REFUSED)
+                val page = try { runBlocking { store.merge(uploaded); store.page(since) } } catch (e: Exception) {
+                    if (health.value.problem != SyncProblem.SAVE_HERE) onProblem(e)
+                    health.update { it.copy(problem = SyncProblem.SAVE_HERE) }
+                    return refuse(peer, input, output, SyncProblem.SAVE_THERE)
+                }
                 require(authorized())
                 uploaded.library?.let { next ->
                     synchronized(this) {
@@ -154,6 +201,8 @@ class ChatSyncServer(
                 // Keep the original IDs in the store and advance even past an all-brief page.
                 ChatLink.send(output, page.copy(messages = page.messages.filterNot { it.isLegacyBrief() }),
                     edits = supportsLibrary || peer.applicationProtocol == ChatLink.editsProtocol)
+                confirmed = since
+                synced()
             }
         }
     }

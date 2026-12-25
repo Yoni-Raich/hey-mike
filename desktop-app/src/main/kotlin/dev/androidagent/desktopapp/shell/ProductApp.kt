@@ -222,6 +222,7 @@ interface RunningNode {
     val node: MikeNode
     val manageChatSync: (() -> Unit)? get() = null
     val pairedPhone: kotlinx.coroutines.flow.StateFlow<Boolean>? get() = null
+    val syncHealth: kotlinx.coroutines.flow.StateFlow<dev.androidagent.problems.SyncHealth>? get() = null
     /** The live link to the paired phone, or null where the node has none (tests, the fake engines). */
     val deviceLink: DesktopDeviceLink? get() = null
     fun close()
@@ -339,6 +340,7 @@ internal class ProductDeps(
                     onDisconnectPhone = devices::dropAllPeers,
                     enrollment = devices::enrollment,
                     showLibrary = desktop.node::showPhoneLibrary,
+                    onProblem = { folders.problems(version).recordError(dev.androidagent.problems.ProblemKind.SYNC, "chat sync", it) },
                 )
             } catch (failure: Throwable) {
                 runCatching { devices.close() }
@@ -350,6 +352,7 @@ internal class ProductDeps(
                 override val node: MikeNode = desktop.node
                 override val manageChatSync = link::manage
                 override val pairedPhone = link.paired
+                override val syncHealth = link.health
                 override val deviceLink = devices
                 override fun close() { try { link.close(); devices.close() } finally { desktop.close() } }
             }
@@ -455,6 +458,7 @@ class ProductSession internal constructor(
             }
             env.manageChatSync = running.manageChatSync
             env.pairedPhone = running.pairedPhone
+            env.syncHealth = running.syncHealth
             running.deviceLink?.let { devices ->
                 env.usePhoneCodex = devices::usePhone
                 env.toggleLiveLink = devices::setLive

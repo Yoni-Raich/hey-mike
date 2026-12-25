@@ -20,6 +20,8 @@ import dev.androidagent.app.DesktopInvite
 import dev.androidagent.app.DesktopLinkRow
 import dev.androidagent.core.PeerControlRecord
 import dev.androidagent.core.PeerRouteKind
+import dev.androidagent.problems.SyncHealth
+import dev.androidagent.problems.SyncProblem
 import dev.androidagent.remote.RemoteComputer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -98,6 +100,7 @@ internal fun DesktopSyncControls(
     @Composable fun controls(peer: DesktopLinkRow, computer: RemoteComputer?) {
         val route = if (peer.viaSsh) "SSH" else "Direct"
         Text("Chat sync · $route · ${peer.status}", style = MaterialTheme.typography.bodyMedium)
+        SyncHealthLines(peer.name, peer.health)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 12.dp)) {
                 Text("Projects and pinned chats", style = MaterialTheme.typography.bodyMedium)
@@ -257,6 +260,22 @@ internal fun DesktopSyncControls(
             },
             dismissButton = { TextButton(onClick = { unpairing = null }) { Text("Cancel") } },
         )
+    }
+}
+
+/** When sync last worked, what waits, and for a failure what it is and what to do. */
+@Composable
+internal fun SyncHealthLines(name: String, health: SyncHealth) {
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(health) {
+        while (true) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(60_000) }
+    }
+    Text(health.summary(now), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    health.problem?.let { problem ->
+        val off = problem == SyncProblem.OFFLINE
+        Text(problem.what(name), style = MaterialTheme.typography.bodyMedium,
+            color = if (off) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 6.dp))
+        Text(problem.next(name), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

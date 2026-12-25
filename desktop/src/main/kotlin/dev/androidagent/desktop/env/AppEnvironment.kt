@@ -49,6 +49,7 @@ class AppEnvironment(
 ) {
     @Volatile var manageChatSync: (() -> Unit)? = null
     @Volatile var pairedPhone: kotlinx.coroutines.flow.StateFlow<Boolean>? = null
+    @Volatile var syncHealth: kotlinx.coroutines.flow.StateFlow<dev.androidagent.problems.SyncHealth>? = null
     @Volatile var toggleLiveLink: ((peerId: String, enabled: Boolean) -> Unit)? = null
     @Volatile var reconnectPeer: ((peerId: String) -> Unit)? = null
     @Volatile var usePhoneCodex: (suspend (String) -> String)? = null

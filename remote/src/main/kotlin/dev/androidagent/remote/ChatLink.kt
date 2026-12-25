@@ -2,6 +2,9 @@ package dev.androidagent.remote
 
 import dev.androidagent.core.DamagedFiles
 import dev.androidagent.core.SyncPage
+import dev.androidagent.problems.SyncFailure
+import dev.androidagent.problems.SyncProblem
+import java.io.IOException
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -11,6 +14,7 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import java.util.Base64
 import javax.net.ssl.SSLContext
@@ -46,11 +50,35 @@ object ChatLink {
     }
     fun receive(input: DataInputStream): SyncPage {
         val size = input.readInt()
+        refusals[size]?.let { throw SyncFailure(it) }
         require(size in 1..maxFrame)
         val bytes = ByteArray(size)
         input.readFully(bytes)
         return Json.decodeFromString<SyncPage>(bytes.toString(Charsets.UTF_8)).also { it.validate() }
     }
+    /** Sent in place of a page's length. An older peer sees an impossible length and drops the link, as before. */
+    private val refusals = mapOf(-1 to SyncProblem.REFUSED, -2 to SyncProblem.VERSION, -3 to SyncProblem.SAVE_THERE)
+
+    /** Tells the peer why it gets no page: [SyncProblem.REFUSED], [SyncProblem.VERSION] or [SyncProblem.SAVE_THERE]. */
+    fun refuse(output: DataOutputStream, problem: SyncProblem) {
+        output.writeInt(refusals.entries.first { it.value == problem }.key)
+        output.flush()
+    }
+
+    /** What a failed exchange means for the user. */
+    fun problemOf(error: Throwable): SyncProblem {
+        val causes = generateSequence(error) { it.cause }.take(8).toList()
+        return causes.firstNotNullOfOrNull { (it as? SyncFailure)?.problem } ?: when {
+            causes.any { it is CertificateException } -> SyncProblem.IDENTITY
+            // Also a page whose JSON or values this version does not know.
+            causes.any { it is IllegalArgumentException } -> SyncProblem.VERSION
+            // It answered and then closed: an older Mike does this for every refusal, so the reason is unknown.
+            error is java.io.EOFException -> SyncProblem.OTHER
+            causes.any { it is IOException } -> SyncProblem.OFFLINE
+            else -> SyncProblem.OTHER
+        }
+    }
+
     fun <T> connect(host: String, pinned: String, endpointPort: Int = port, offerEdits: Boolean = true,
                     action: (DataInputStream, DataOutputStream, Boolean) -> T): T =
         openPinned(host, pinned, endpointPort, readTimeoutMs = 10000, alpn = if (offerEdits) editsProtocol else null).use { tls ->

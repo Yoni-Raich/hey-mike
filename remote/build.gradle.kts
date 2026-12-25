@@ -7,6 +7,7 @@ dependencies {
     // Android API 30 (minSdk) signature: fail on JDK calls the phone does not have.
     signature("com.toasttab.android:gummy-bears-api-30:0.16.0@signature")
     api(project(":core"))
+    api(project(":text-rules"))
     implementation(project(":mcp-loopback"))
     api(project(":engine-codex"))
     api(project(":engine-claude"))

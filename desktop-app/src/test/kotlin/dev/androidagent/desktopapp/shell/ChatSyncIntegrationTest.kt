@@ -10,6 +10,8 @@ import dev.androidagent.remote.SecretBox
 import dev.androidagent.store.JvmSessionStore
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import dev.androidagent.problems.SyncHealth
+import dev.androidagent.problems.SyncProblem
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -18,6 +20,52 @@ import java.util.UUID
 
 class ChatSyncIntegrationTest {
     @get:Rule val tmp = TemporaryFolder()
+
+    @Test fun aRefusedPhoneLearnsWhyAndTheComputerRemembersItsOwnFailure() = runBlocking {
+        val credentials = tmp.newFolder()
+        val box = object : SecretBox {
+            override fun seal(plain: ByteArray) = plain
+            override fun open(sealed: ByteArray) = sealed
+        }
+        val key = ChatLink.token()
+        JvmSessionStore(tmp.newFolder()).use { desktop ->
+            var full = false
+            val store = object : ChatSyncStore by desktop {
+                override suspend fun merge(page: SyncPage) = if (full) throw java.io.IOException("disk full") else desktop.merge(page)
+            }
+            val chat = desktop.createSession()
+            repeat(3) { desktop.append(ChatMessage(UUID.randomUUID().toString(), chat.id, "user", "text $it", 100L + it)) }
+            val reported = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+            ChatSyncServer(credentials, box, store, onProblem = { reported += it }).use { server ->
+                val invite = server.invite("127.0.0.1").split(':')
+                val pin = invite[3]
+                ChatLink.connect("127.0.0.1", pin) { input, output, _ ->
+                    output.writeUTF("pair"); output.writeUTF(invite[4]); output.writeUTF(key); output.flush(); input.readUTF()
+                }
+                fun sync(token: String = key, body: (java.io.DataOutputStream) -> Unit = { ChatLink.send(it, SyncPage(0, emptyList())) }) =
+                    ChatLink.connect("127.0.0.1", pin) { input, output, _ ->
+                        output.writeUTF("sync"); output.writeUTF(token); output.writeLong(0)
+                        body(output)
+                        ChatLink.receive(input)
+                    }
+                fun refusal(call: () -> Unit) = ChatLink.problemOf(assertThrows(Exception::class.java) { call() })
+                assertEquals(SyncHealth(), server.health.value)
+                assertEquals(SyncProblem.REFUSED, refusal { sync(ChatLink.token()) })
+                assertEquals("a stranger's key says nothing about the paired phone", SyncHealth(), server.health.value)
+                assertEquals(SyncProblem.VERSION, refusal { sync { it.writeInt(7); it.write("{\"a\":1}".toByteArray()); it.flush() } })
+                assertEquals(SyncProblem.VERSION, server.health.value.problem)
+                full = true
+                repeat(2) { assertEquals(SyncProblem.SAVE_THERE, refusal { sync() }) }
+                assertEquals(SyncProblem.SAVE_HERE, server.health.value.problem)
+                assertEquals(listOf("disk full"), reported.map { it.message })
+                full = false
+                assertEquals(3, sync().messages.size)
+                kotlinx.coroutines.withTimeout(5000) { server.health.first { it.problem == null && it.lastSuccess > 0 } }
+                kotlinx.coroutines.withTimeout(15000) { server.health.first { it.waiting == 3 } }
+            }
+            ChatSyncServer(credentials, box, store).use { assertTrue(it.health.value.lastSuccess > 0) }
+        }
+    }
 
     @Test fun realTlsPairsOnceAndResumesWithoutDuplicatingMessages() = runBlocking {
         val credentials = tmp.newFolder()

@@ -51,6 +51,9 @@ data class SyncPage(val cursor: Long, val messages: List<SharedMessage>, val lib
 interface ChatSyncStore {
     suspend fun page(after: Long): SyncPage
     suspend fun merge(page: SyncPage)
+
+    /** How many messages a peer that confirmed up to [after] still has to get. */
+    suspend fun waiting(after: Long): Int = 0
     companion object {
         const val PAGE_SIZE = 8
         private const val eligible = "role IN ('assistant','user') AND state='complete'"
@@ -81,6 +84,7 @@ interface ChatSyncStore {
             COALESCE(t.rev,0),COALESCE(e.rev,0) FROM sync_messages l JOIN messages m ON m.id=l.id
             JOIN sessions s ON s.id=m.session LEFT JOIN sync_titles t ON t.chat=s.id
             LEFT JOIN sync_edits e ON e.id=m.id WHERE l.seq>? AND m.state='complete' ORDER BY l.seq LIMIT 8"""
+        const val waiting = "SELECT COUNT(*) FROM sync_messages l JOIN messages m ON m.id=l.id WHERE l.seq>? AND m.state='complete'"
         // Equal positive revisions converge by SQLite binary text order. Never rewrite a legacy row at revision zero.
         const val edit = """UPDATE messages SET text=? WHERE id=? AND session=? AND role=? AND created=? AND state='complete'
             AND (? > COALESCE((SELECT rev FROM sync_edits WHERE id=messages.id),0)

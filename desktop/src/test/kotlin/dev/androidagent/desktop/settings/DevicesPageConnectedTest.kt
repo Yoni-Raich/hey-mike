@@ -25,6 +25,8 @@ import dev.androidagent.node.PairedNode
 import dev.androidagent.desktop.dock.open
 import dev.androidagent.node.testkit.SampleIds
 import dev.androidagent.node.testkit.SampleNodes
+import dev.androidagent.problems.SyncHealth
+import dev.androidagent.problems.SyncProblem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -40,6 +42,23 @@ import org.junit.Test
  *   near composer and target device on tool approvals.
  */
 class DevicesPageConnectedTest {
+    @Test
+    fun `a paired phone shows its last sync what waits and what to do about a failure`() {
+        val health = kotlinx.coroutines.flow.MutableStateFlow(SyncHealth(System.currentTimeMillis(), waiting = 4, problem = SyncProblem.SAVE_HERE))
+        appTest(node = { SampleNodes.busy() }) {
+            env.pairedPhone = kotlinx.coroutines.flow.MutableStateFlow(true)
+            env.syncHealth = health
+            openSettings(SettingsTab.DEVICES)
+            val shown = textOf("settings-sync-health")
+            assertTrue(shown, shown.contains("Last synced just now · 4 messages wait"))
+            assertTrue(shown, shown.contains(SyncProblem.SAVE_HERE.what("your phone")))
+            assertTrue(shown, shown.contains(SyncProblem.SAVE_HERE.next("your phone")))
+            health.value = SyncHealth(System.currentTimeMillis())
+            advance(100)
+            assertFalse(textOf("settings-sync-health").contains("Free some space"))
+        }
+    }
+
     @Test
     fun `paired device card shows directional grants route offline notice and actions in narrow window`() {
         val toggled = mutableListOf<Pair<String, Boolean>>()

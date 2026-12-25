@@ -29,6 +29,8 @@ import org.apache.sshd.server.auth.password.PasswordAuthenticator
 import org.apache.sshd.server.forward.AcceptAllForwardingFilter
 import org.apache.sshd.server.forward.TcpForwardingFilter
 import org.apache.sshd.server.keyprovider.SimpleGeneratorHostKeyProvider
+import dev.androidagent.problems.SyncHealth
+import dev.androidagent.problems.SyncProblem
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -203,6 +205,64 @@ class DesktopChatSyncTest {
                 } finally { restored.foreground(false) }
             }
         } finally { executor.shutdownNow() }
+    }
+
+    /** One computer that goes from off, through each refusal, back to working. */
+    @Test(timeout = 60000) fun healthNamesEachFailureKeepsWhatWaitsAndClearsAfterRecovery() = runBlocking {
+        val identity = HeldCertificate.Builder().commonName("test").build()
+        val host = "127.0.0.4"
+        val file = SealedLinkFile(File(tmp.root, "health"), box)
+        file.write("""[{"name":"Pc","host":"$host","pin":"${ChatLink.pin(identity.certificate)}","key":"${ChatLink.token()}","sent":8,"received":12}]""".toByteArray())
+        var broken = false
+        val store = object : ChatSyncStore {
+            override suspend fun page(after: Long) = if (broken) error("disk") else SyncPage(after, emptyList())
+            override suspend fun merge(page: SyncPage) = Unit
+            override suspend fun waiting(after: Long) = if (after == 8L) 3 else 0
+        }
+        val reported = mutableListOf<Throwable>()
+        val time = 1_000_000_000_000L
+        val client = DesktopChatSync(file, store, report = { reported += it }, clock = { time })
+        suspend fun health(): SyncHealth { client.background(); return client.computers.value.single().health }
+        /** Answers one call with [reply]; a null [reply] closes without an answer. */
+        suspend fun answered(certificate: HeldCertificate = identity, reply: ((DataOutputStream) -> Unit)?): SyncHealth {
+            val tls = HandshakeCertificates.Builder().heldCertificate(certificate).build().sslContext()
+            val executor = Executors.newSingleThreadExecutor()
+            try {
+                return tls.serverSocketFactory.createServerSocket(ChatLink.port, 2, InetAddress.getByName(host)).use { server ->
+                    server.soTimeout = 10000
+                    val call = executor.submit { runCatching {
+                        server.accept().use { peer ->
+                            peer.soTimeout = 10000
+                            val input = DataInputStream(peer.getInputStream())
+                            repeat(3) { input.readUTF() }
+                            input.readLong(); ChatLink.receive(input)
+                            reply?.invoke(DataOutputStream(peer.getOutputStream()))
+                        }
+                    } }
+                    health().also { call.get(10, TimeUnit.SECONDS) }
+                }
+            } finally { executor.shutdownNow() }
+        }
+
+        assertEquals(SyncHealth(0, 3, SyncProblem.OFFLINE), health())
+        assertTrue("a computer that is off is not an error", reported.isEmpty())
+        assertEquals(SyncProblem.REFUSED, answered { ChatLink.refuse(it, SyncProblem.REFUSED) }.problem)
+        assertEquals(SyncProblem.REFUSED, answered { ChatLink.refuse(it, SyncProblem.REFUSED) }.problem)
+        assertEquals("one report for one outage", 1, reported.size)
+        assertEquals(SyncProblem.VERSION, answered { ChatLink.refuse(it, SyncProblem.VERSION) }.problem)
+        assertEquals(SyncProblem.VERSION, answered { it.writeInt(7); it.write("{\"a\":1}".toByteArray()); it.flush() }.problem)
+        assertEquals(SyncProblem.SAVE_THERE, answered { ChatLink.refuse(it, SyncProblem.SAVE_THERE) }.problem)
+        assertEquals("an older Mike gives no reason", SyncProblem.OTHER, answered(reply = null).problem)
+        assertEquals(SyncProblem.IDENTITY, answered(HeldCertificate.Builder().commonName("other").build()) { }.problem)
+        broken = true
+        assertEquals(SyncProblem.SAVE_HERE, health().problem)
+        broken = false
+        val before = file.read()!!.decodeToString()
+        assertTrue("a failure moves no cursor", before.contains("\"sent\":8,\"received\":12"))
+
+        val good = answered { ChatLink.send(it, SyncPage(12, emptyList())) }
+        assertEquals(SyncHealth(time, 0, null), good)
+        assertEquals("the time survives a restart", time, DesktopChatSync(file, store).let { it.background(); it.computers.value.single().health.lastSuccess })
     }
 
     @Test(timeout = 10000) fun leavingTheAppSchedulesWorkAfterTheForegroundTransferStops() = runBlocking {

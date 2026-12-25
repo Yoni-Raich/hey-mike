@@ -6,6 +6,9 @@ import dev.androidagent.core.PhoneLibrary
 import dev.androidagent.core.LibraryHint
 import dev.androidagent.core.SessionStore
 import dev.androidagent.remote.RemoteBinding
+import dev.androidagent.problems.SyncFailure
+import dev.androidagent.problems.SyncHealth
+import dev.androidagent.problems.SyncProblem
 import dev.androidagent.uilogic.PcChats
 import java.util.UUID
 import dev.androidagent.remote.ChatLink
@@ -35,6 +38,8 @@ private data class DesktopPeer(
     val background: Boolean = true,
     val shareLibrary: Boolean = false,
     val edits: Boolean = false,
+    /** When a sync last succeeded, to about ten minutes: it is written with the cursors and rarely alone. */
+    val syncedAt: Long = 0,
 )
 
 data class DesktopLinkRow(
@@ -42,6 +47,7 @@ data class DesktopLinkRow(
     val host: String = "", val computerId: String? = null, val viaSsh: Boolean = false,
     val background: Boolean = true,
     val shareLibrary: Boolean = false,
+    val health: SyncHealth = SyncHealth(),
 )
 
 /**
@@ -72,10 +78,14 @@ class DesktopChatSync internal constructor(
     private val store: ChatSyncStore,
     private val remote: RemoteHub? = null,
     private val schedule: ((Boolean, Boolean) -> Unit)? = null,
+    /** A failure that is not just a computer that is off, once until sync works again. */
+    private val report: (Throwable) -> Unit = {},
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
     constructor(context: Context, store: ChatSyncStore, remote: RemoteHub) : this(
         SealedLinkFile(File(context.noBackupFilesDir, "desktop-links.bin"), KeystoreSecretBox("mike_desktop_links")),
         store, remote, DesktopSyncJobs(context)::reconcile,
+        report = { (context.applicationContext as? AgentApplication)?.problems?.recordError(dev.androidagent.problems.ProblemKind.SYNC, "chat sync", it) },
     ) {
         val settings = ChatSettings(context.getSharedPreferences("ui", 0))
         readPins = { settings.pins }
@@ -89,6 +99,7 @@ class DesktopChatSync internal constructor(
     private var job: Job? = null
     private val generation = MutableStateFlow(0L)
     private val statuses = mutableMapOf<String, String>()
+    private val health = mutableMapOf<String, SyncHealth>()
     private val rows = MutableStateFlow(listOf<DesktopLinkRow>())
     val computers = rows.asStateFlow()
 
@@ -96,7 +107,8 @@ class DesktopChatSync internal constructor(
 
     private fun publish(peers: List<DesktopPeer>) {
         rows.value = peers.map {
-            DesktopLinkRow(it.name, it.pin, statuses[it.pin] ?: "Connecting…", it.host, it.computerId, it.viaSsh, it.background, it.shareLibrary)
+            DesktopLinkRow(it.name, it.pin, statuses[it.pin] ?: "Connecting…", it.host, it.computerId, it.viaSsh, it.background, it.shareLibrary,
+                health[it.pin] ?: SyncHealth(it.syncedAt))
         }
     }
 
@@ -255,6 +267,13 @@ class DesktopChatSync internal constructor(
         } ?: !inFront
     }
 
+    /** A failure of this phone's own store, told apart from one of the link. */
+    private inline fun <T> own(work: () -> T): T = try { work() } catch (e: CancellationException) { throw e } catch (e: Exception) {
+        throw SyncFailure(SyncProblem.SAVE_HERE, e)
+    }
+
+    private suspend fun waiting(after: Long): Int = try { store.waiting(after) } catch (e: CancellationException) { throw e } catch (_: Exception) { 0 }
+
     private suspend fun sync(initial: DesktopPeer, revision: Long, background: Boolean) {
         var peer = initial
         var lastLibrary: PhoneLibrary? = null
@@ -263,7 +282,7 @@ class DesktopChatSync internal constructor(
         while (context.isActive && generation.value == revision && inFront != background) {
             var catchingUp = false
             try {
-                val outgoing = store.page(peer.sent)
+                val outgoing = own { store.page(peer.sent) }
                 // Send a snapshot on first contact and on change, even with no new messages.
                 // Avoid rebuilding the whole list for every eight messages during catch-up.
                 val now = System.nanoTime()
@@ -288,26 +307,34 @@ class DesktopChatSync internal constructor(
                 lock.withLock {
                     val current = peers()
                     if (generation.value != revision || peer !in current || !peer.validComputer()) return
-                    store.merge(incoming)
+                    own { store.merge(incoming) }
                     lastLibrary = layout
                     // A legacy transfer could acknowledge a correction without applying it.
                     val replay = edits && !peer.edits && (peer.sent != 0L || peer.received != 0L)
                     catchingUp = replay || outgoing.cursor != peer.sent || incoming.cursor != peer.received
                     statuses[peer.pin] = if (outgoing.messages.size == ChatSyncStore.PAGE_SIZE ||
                         incoming.messages.size == ChatSyncStore.PAGE_SIZE) "Syncing…" else "Connected"
-                    if (catchingUp || edits != peer.edits) {
-                        val next = if (replay) peer.copy(sent = 0, received = 0, edits = true)
-                            else peer.copy(sent = outgoing.cursor, received = incoming.cursor, edits = edits)
+                    val at = clock()
+                    val left = if (outgoing.messages.size == ChatSyncStore.PAGE_SIZE) waiting(outgoing.cursor) else 0
+                    health[peer.pin] = (health[peer.pin] ?: SyncHealth(peer.syncedAt)).succeeded(at, left)
+                    if (catchingUp || edits != peer.edits || at - peer.syncedAt !in 0 until KEEP_TIME_MS) {
+                        val next = if (replay) peer.copy(sent = 0, received = 0, edits = true, syncedAt = at)
+                            else peer.copy(sent = outgoing.cursor, received = incoming.cursor, edits = edits, syncedAt = at)
                         save(current.map { if (it == peer) next else it }, restart = false)
                         peer = next
                     } else publish(current)
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 lock.withLock {
                     if (generation.value != revision) return
-                    statuses[peer.pin] = if (!peer.validComputer()) "Check computer identity" else "Disconnected · retrying"
+                    val routed = peer.validComputer()
+                    val problem = if (routed) ChatLink.problemOf(e) else SyncProblem.ROUTE
+                    val before = health[peer.pin] ?: SyncHealth(peer.syncedAt)
+                    if (problem != SyncProblem.OFFLINE && problem != before.problem) report(e)
+                    health[peer.pin] = before.copy(waiting = waiting(peer.sent), problem = problem)
+                    statuses[peer.pin] = if (!routed) "Check computer identity" else "Disconnected · retrying"
                     publish(peers())
                 }
             }
@@ -316,6 +343,8 @@ class DesktopChatSync internal constructor(
         }
     }
 }
+
+private const val KEEP_TIME_MS = 600_000L
 
 internal fun phoneLibrary(
     ids: List<String>, bindings: Map<String, RemoteBinding>, pins: Set<String>, salt: String,
