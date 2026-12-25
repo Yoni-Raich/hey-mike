@@ -1662,6 +1662,50 @@ class AgentCoordinatorTest {
         scope.cancel()
     }
 
+    @Test fun aFullDiskEndsTheRunWithItsReasonAndNeverStopsLaterRuns() = runTest {
+        val rig = Rig(this)
+        rig.coordinator.send("one", "Tap")
+        runCurrent()
+        rig.store.full = true
+        rig.engine.emit(EngineEvent.ToolCall("t", "tap", buildJsonObject { }, "thread", "turn"))
+        runCurrent()
+        assertTrue("the engine still gets its answer", rig.engine.answers.single().success)
+        rig.engine.emit(EngineEvent.TextDelta("Done with it", "thread", "turn"))
+        rig.engine.emit(EngineEvent.TurnFinished("completed", null, "thread", "turn"))
+        advanceTimeBy(5_000); runCurrent()
+        val end = rig.coordinator.outcomes.value.getValue("one")
+        assertEquals(RunPhase.ERROR, end.phase)
+        assertEquals("${AgentCoordinator.NOT_SAVED}: database or disk is full", end.status)
+        assertEquals(dev.androidagent.problems.ProblemKind.STORAGE, dev.androidagent.problems.Problems.ofRun(end.status, "Codex").kind)
+        assertTrue(rig.coordinator.canStart())
+
+        // The turn that failed keeps the engine's reason, and still ends.
+        rig.store.full = false
+        rig.coordinator.send("one", "Again")
+        runCurrent()
+        rig.store.full = true
+        rig.engine.emit(EngineEvent.TurnFinished("failed", "model overloaded", "thread", "turn"))
+        runCurrent()
+        assertEquals("model overloaded", rig.coordinator.outcomes.value.getValue("one").status)
+
+        // A message that cannot be saved is not sent, and says why.
+        val turns = rig.engine.prompts.size
+        rig.coordinator.send("one", "Lost")
+        runCurrent()
+        assertEquals(turns, rig.engine.prompts.size)
+        assertEquals("database or disk is full", rig.coordinator.outcomes.value.getValue("one").status)
+
+        rig.store.full = false
+        rig.coordinator.send("one", "Third")
+        runCurrent()
+        rig.engine.emit(EngineEvent.TextDelta("All good", "thread", "turn"))
+        rig.engine.emit(EngineEvent.TurnFinished("completed", null, "thread", "turn"))
+        advanceTimeBy(5_000); runCurrent()
+        assertEquals(RunPhase.IDLE, rig.coordinator.outcomes.value.getValue("one").phase)
+        assertTrue(rig.store.messages.any { it.text == "All good" && it.state == "complete" })
+        rig.close()
+    }
+
     private class Rig(
         test: TestScope,
         grants: SendGrantStore = InMemorySendGrantStore(),
@@ -1803,12 +1847,13 @@ class AgentCoordinatorTest {
         override suspend fun createSession(engine: EngineKind) = sessions.value.first()
         override suspend fun getSession(id: String) = sessions.value.firstOrNull { it.id == id }
         override fun messages(sessionId: String) = flowOf(messages.filter { it.sessionId == sessionId })
-        override suspend fun append(message: ChatMessage) { messages.add(message) }
+        var full = false
+        override suspend fun append(message: ChatMessage) { if (full) error("database or disk is full"); messages.add(message) }
         override suspend fun appendTrace(sessionId: String, entry: JsonObject) {
             if (entry["type"]?.jsonPrimitive?.content == "approval_auto_allowed") approvalTraceGate?.await()
             traces.add(entry)
         }
-        override suspend fun updateMessage(id: String, text: String, state: String) { val i = messages.indexOfFirst { it.id == id }; if (i >= 0) messages[i] = messages[i].copy(text = text, state = state) }
+        override suspend fun updateMessage(id: String, text: String, state: String) { if (full) error("database or disk is full"); val i = messages.indexOfFirst { it.id == id }; if (i >= 0) messages[i] = messages[i].copy(text = text, state = state) }
         private fun change(sessionId: String, change: (ChatSession) -> ChatSession) {
             sessions.value = sessions.value.map { if (it.id == sessionId) change(it) else it }
         }

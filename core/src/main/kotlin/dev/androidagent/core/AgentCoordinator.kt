@@ -146,7 +146,9 @@ class AgentCoordinator(
     private val epoch = AtomicLong()
     private val lifecycleLock = Any()
     private val toolQueue = RunToolCalls(scope, lifecycleLock, engine::answerTool)
-    private val response = AssistantResponseBuffer(scope, lifecycleLock, epoch::get, sessions::updateMessage, ::speakOnOverlay)
+    private val response = AssistantResponseBuffer(scope, lifecycleLock, epoch::get, ::keepText, ::speakOnOverlay)
+    /** Why the first line of this run that is not in the store could not be saved. Changed only under [lifecycleLock]. */
+    private var unsaved: Exception? = null
     private var runJob: Job? = null
     /** The engine of the chat the current run belongs to, for the words the run shows. */
     @Volatile private var runEngine: EngineKind = EngineKind.CODEX
@@ -202,8 +204,31 @@ class AgentCoordinator(
             // A local stop can invalidate an event while its storage write suspends.
             // Keep collecting for the next run unless the app scope itself ended.
             currentCoroutineContext().ensureActive()
+        } catch (error: Exception) {
+            // The collector serves every chat, so one event must not end it. A run
+            // whose last event failed here would otherwise wait for ever.
+            if (event is EngineEvent.TurnFinished && matches(event) || event is EngineEvent.Failure && matches(event)) {
+                notKept(error)
+                completion?.complete(Unit)
+            } else if (event.ofThisRun()) notKept(error)
         }
     }
+
+    private fun EngineEvent.ofThisRun(): Boolean = threadIdOrNull()?.let(::ownsThread) == true
+
+    /**
+     * Save one line of a run that is under way. A full disk must not take the run, its Stop button or the
+     * app with it: the run goes on, and says at its end that lines are missing. False when it was not saved.
+     */
+    private suspend fun keep(line: ChatMessage): Boolean = kept { sessions.append(line) }
+
+    private suspend fun keepText(id: String, text: String, state: String) { kept { sessions.updateMessage(id, text, state) } }
+
+    private suspend fun kept(save: suspend () -> Unit): Boolean = try { save(); true }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (error: Exception) { notKept(error); false }
+
+    private fun notKept(error: Exception) = synchronized(lifecycleLock) { if (unsaved == null) unsaved = error }
 
     /** Whether events of [threadId] belong to this coordinator's run. */
     internal fun ownsThread(threadId: String): Boolean = synchronized(lifecycleLock) { thread == threadId }
@@ -278,6 +303,7 @@ class AgentCoordinator(
             startup.reset()
             remoteItems.clear()
             overlaySpeech = null
+            unsaved = null
             runWorkspace = null
             screenSticky = false
             runJob = scope.launch { run(token, runCompletion, sessionId, prompt, images, model, reasoningEffort, skill, planMode, engineKind, displayPrompt, agentContext) }
@@ -306,6 +332,7 @@ class AgentCoordinator(
             response.reset()
             startup.reset()
             overlaySpeech = null
+            unsaved = null
             completion = null
             runJob = null
             mutableState.value = RunState(RunPhase.THINKING, sessionId, "Voice ready", runId = UUID.randomUUID().toString(), startedAt = now())
@@ -343,6 +370,7 @@ class AgentCoordinator(
             startup.reset()
             remoteItems.clear()
             overlaySpeech = null
+            unsaved = null
             runWorkspace = sessions.workspace(session.id)
             screenSticky = false
             mutableState.value = RunState(RunPhase.THINKING, session.id, "Working", runId = UUID.randomUUID().toString(), startedAt = now())
@@ -350,7 +378,7 @@ class AgentCoordinator(
         }
         // Before the turn's first words, so the chat shows why it woke.
         runCatching {
-            sessions.append(message(session.id, "note", wake))
+            keep(message(session.id, "note", wake))
             trace(session.id, "engine_wake", buildJsonObject { put("text", wake); put("threadId", threadId); put("turnId", turnId) })
         }
         synchronized(lifecycleLock) {
@@ -618,7 +646,7 @@ class AgentCoordinator(
             throw cancelled
         } catch (error: Exception) {
             if (isCurrent(token)) {
-                sessions.append(failure(sessionId, error.message ?: "Run failed"))
+                keep(failure(sessionId, error.message ?: "Run failed"))
                 synchronized(lifecycleLock) {
                     if (isCurrentLocked(token)) {
                         response.outcome = "error"
@@ -814,7 +842,7 @@ class AgentCoordinator(
                 put("elapsedMs", (nowNanos() - started).coerceAtLeast(0) / 1_000_000)
                 put("source", "panel_action")
             })
-            sessions.append(message(sessionId, "tool", "${call.tool}: ${result.text.take(4_000)}"))
+            keep(message(sessionId, "tool", "${call.tool}: ${result.text.take(4_000)}"))
         }
         val shown = if (ok) "" else panelMessage(result.text)
         synchronized(lifecycleLock) {
@@ -972,15 +1000,14 @@ class AgentCoordinator(
                 if (isCurrentTurn(request.token, request.threadId, request.turnId)) {
                     request.sessionId?.let {
                         val steered = message(it, "user", request.prompt)
-                        sessions.append(steered)
-                        // The message is in the store: report it even if a stop comes now.
-                        withContext(NonCancellable) { reportSteered(it, steered.id) }
+                        // Once it is in the store, report it even if a stop comes now.
+                        if (keep(steered)) withContext(NonCancellable) { reportSteered(it, steered.id) }
                         trace(it, "user", buildJsonObject { put("text", request.prompt); put("source", "steer") })
                     }
                 }
             } catch (error: Exception) {
                 if (error !is CancellationException && isCurrent(request.token)) {
-                    request.sessionId?.let { sessions.append(failure(it, "Your message did not reach the run", error.message)) }
+                    request.sessionId?.let { keep(failure(it, "Your message did not reach the run", error.message)) }
                 }
             }
         }
@@ -1330,7 +1357,7 @@ class AgentCoordinator(
                 }
             } catch (error: Exception) {
                 if (error !is CancellationException && isCurrent(request.token)) {
-                    state.value.sessionId?.let { sessions.append(failure(it, "Your answer did not reach the run", error.message)) }
+                    state.value.sessionId?.let { keep(failure(it, "Your answer did not reach the run", error.message)) }
                 }
             } finally {
                 synchronized(lifecycleLock) {
@@ -1653,11 +1680,11 @@ class AgentCoordinator(
                     }
                 } } catch (cancelled: CancellationException) { throw cancelled }
                 catch (failure: Exception) {
-                    sessions.append(message(sessionId, "system", "Could not show the generated image: ${failure.message}"))
+                    keep(message(sessionId, "system", "Could not show the generated image: ${failure.message}"))
                     return
                 }
                 ensureCurrent(token)
-                sessions.append(message(sessionId, "assistant", "Generated image", listOf(image.absolutePath)))
+                keep(message(sessionId, "assistant", "Generated image", listOf(image.absolutePath)))
                 trace(sessionId, "assistant", buildJsonObject {
                     put("text", "Generated image")
                     put("attachment", image.absolutePath)
@@ -1678,9 +1705,9 @@ class AgentCoordinator(
                 val visible = SecretRedactor.redact("${event.title}\n\n${event.detail.take(4_000)}")
                 if (remoteItems.add(key)) {
                     flushAssistantSegment()
-                    sessions.append(message(sessionId, "remote_activity", visible).copy(id = key, state = event.state))
+                    keep(message(sessionId, "remote_activity", visible).copy(id = key, state = event.state))
                 } else {
-                    sessions.updateMessage(key, visible, event.state)
+                    keepText(key, visible, event.state)
                 }
                 if (event.state == "streaming") synchronized(lifecycleLock) {
                     if (isCurrentTurnLocked(epoch.get(), event.threadId, event.turnId)) {
@@ -1725,7 +1752,7 @@ class AgentCoordinator(
                 }) }
                 if (isVoiceMode()) {
                     if (event.status == "failed") {
-                        state.value.sessionId?.let { sessions.append(failure(it, "The voice task failed", event.error)) }
+                        state.value.sessionId?.let { keep(failure(it, "The voice task failed", event.error)) }
                     }
                     synchronized(lifecycleLock) {
                         if (voiceMode && thread == event.threadId && turn == event.turnId) {
@@ -1752,7 +1779,7 @@ class AgentCoordinator(
                                 limit = (event.limitReached ?: UsageLimitText.recognize(error))?.copy(engine = runEngine),
                             )
                         }
-                        state.value.sessionId?.let { sessions.append(failure(it, error)) }
+                        state.value.sessionId?.let { keep(failure(it, error)) }
                     }
                     "interrupted" -> synchronized(lifecycleLock) {
                         response.outcome = "interrupted"
@@ -1760,7 +1787,7 @@ class AgentCoordinator(
                     }
                     "completed" -> if (event.backgroundTasks.isNotEmpty()) state.value.sessionId?.let { sessionId ->
                         // Said in the chat, so later output is not a surprise.
-                        sessions.append(message(sessionId, "system",
+                        keep(message(sessionId, "system",
                             "${runEngine.label} is still running in the background: ${event.backgroundTasks.joinToString("; ")}. " +
                                 "When it finishes, the follow-up shows here as a new run you can stop."))
                     }
@@ -1768,7 +1795,7 @@ class AgentCoordinator(
                 if (!isVoiceMode()) completion?.complete(Unit)
             }
             is EngineEvent.Failure -> if (matches(event)) {
-                state.value.sessionId?.let { sessions.append(failure(it, event.message)) }
+                state.value.sessionId?.let { keep(failure(it, event.message)) }
                 if (isVoiceMode()) {
                     synchronized(lifecycleLock) {
                         if (voiceMode) {
@@ -1924,7 +1951,7 @@ class AgentCoordinator(
                 })
             }
             if (isCurrentTurn(token, event.threadId.orEmpty(), event.turnId.orEmpty())) {
-                sessions.append(message(sessionId, "tool", "${event.name}: ${result.text.take(4_000)}", attachments = result.attachmentPaths))
+                keep(message(sessionId, "tool", "${event.name}: ${result.text.take(4_000)}", attachments = result.attachmentPaths))
                 if (call.answer(result)) {
                     traceToolTiming(sessionId, event, receivedAt, dispatchStarted, dispatchFinished, resultStarted, waitedNanos)
                 }
@@ -2090,7 +2117,7 @@ class AgentCoordinator(
         val askedAt = nowNanos()
         val reply = try {
             // In the chat as Mike's own words, so the history reads as asked and answered.
-            sessions.append(message(sessionId, "assistant", question.question))
+            keep(message(sessionId, "assistant", question.question))
             withTimeoutOrNull(ChatTools.ASK_TIMEOUT_MS) { pending.reply.await() }
         } finally {
             approvalNanos.addAndGet(nowNanos() - askedAt)
@@ -2112,7 +2139,7 @@ class AgentCoordinator(
                 "The user chose not to answer. Go on without it if you can; otherwise say what you need and end your turn.",
             )
             else -> {
-                sessions.append(message(sessionId, "user", answer))
+                keep(message(sessionId, "user", answer))
                 trace(sessionId, "user", buildJsonObject { put("text", answer); put("source", "ask_reply") })
                 ChatTools.answered(answer)
             }
@@ -2182,7 +2209,7 @@ class AgentCoordinator(
         var titleId: String? = null
         var answer: PanelReply? = null
         val reply = try {
-            titleId = message(sessionId, "assistant", panel.title).also { sessions.append(it) }.id
+            titleId = message(sessionId, "assistant", panel.title).also { keep(it) }.id
             // A tap on an action counts as use: the wait starts over while the user works the panel.
             while (answer == null) {
                 val seen = pending.touched.get()
@@ -2220,7 +2247,7 @@ class AgentCoordinator(
         }
         val said = reply.typed ?: AgentPanels.summary(panel, reply)
         if (said.isNotBlank()) {
-            sessions.append(message(sessionId, "user", said))
+            keep(message(sessionId, "user", said))
             trace(sessionId, "user", buildJsonObject { put("text", said); put("source", "panel_reply") })
         }
         val real = AgentPanels.result(panel, reply, mask = false, log = log)
@@ -2346,7 +2373,7 @@ class AgentCoordinator(
             val session = state.value.sessionId ?: return
             val id = UUID.randomUUID().toString()
             synchronized(lifecycleLock) { response.start(id, itemId) }
-            sessions.append(ChatMessage(id, session, "assistant", "", System.currentTimeMillis(), "streaming"))
+            keep(ChatMessage(id, session, "assistant", "", System.currentTimeMillis(), "streaming"))
         }
         synchronized(lifecycleLock) {
             ensureCurrentLocked(token)
@@ -2433,8 +2460,17 @@ class AgentCoordinator(
                 "interrupted" -> "Stopped. Actions already completed were not undone."
                 else -> "The run ended without a final reply. Check the activity details for the actions that completed."
             }
-            sessions.append(message(sessionId, "assistant", text))
+            keep(message(sessionId, "assistant", text))
             trace(sessionId, "assistant", buildJsonObject { put("text", text); put("phase", final.outcome) })
+        }
+        // Said last: the words above may be the ones that did not fit.
+        val lost = synchronized(lifecycleLock) { unsaved.also { unsaved = null } }
+        if (lost != null && final.outcome != "error" && epoch.get() == token) {
+            val reason = "$NOT_SAVED: ${lost.message ?: lost.javaClass.simpleName}"
+            runCatching { sessions.append(failure(sessionId, reason)) }
+            if (final.outcome != "interrupted") synchronized(lifecycleLock) {
+                if (epoch.get() == token) mutableState.value = state.value.copy(phase = RunPhase.ERROR, status = reason, startedAt = null)
+            }
         }
         val terminalOverlay = synchronized(lifecycleLock) {
             when {
@@ -2639,6 +2675,8 @@ class AgentCoordinator(
     /** Internal rather than private so tests can advance to the real deadline. */
     internal companion object {
         const val LOCAL_APPROVAL_TIMEOUT_MS = 120_000L
+        /** Read by [Problems] as a storage problem. */
+        const val NOT_SAVED = "Mike could not save all of this chat"
         const val STOP_NOT_CONFIRMED = "Stop not confirmed"
         const val STOP_FORCED = "Stopped; what the last step did is not known"
         /** How long [forceStop] waits for the engine to end its process. */

@@ -151,7 +151,7 @@ object Problems {
     /** In order: a limit or a sign-in error often also names a status code or a lost connection. */
     private val RULES: List<Pair<ProblemKind, Regex>> = listOf(
         ProblemKind.LIMIT to Regex("usage limit|usage_limit|rate.?limit|quota (?:exceeded|exhausted)|insufficient_quota|too many requests|\\b429\\b|hit your (?:\\w+ )?limit|out of (?:credits|usage)|credit balance is too low"),
-        ProblemKind.STORAGE to Regex("enospc|no space left|disk (?:is )?full|sqlite_full|database or disk is full|not enough (?:free )?space|read-only file system"),
+        ProblemKind.STORAGE to Regex("enospc|no space left|disk (?:is )?full|sqlite_full|database or disk is full|not enough (?:free )?space|read-only file system|could not save all of this chat"),
         ProblemKind.SIGN_IN to Regex("sign.?in (?:has )?(?:expired|required|again)|not signed in|not logged in|please (?:run /login|log in|sign in)|log ?in (?:again|required|expired)|token (?:has )?expired|invalid_grant|invalid (?:api key|credentials|bearer|authentication)|unauthori[sz]ed|authentication_error|authentication failed|\\b401\\b|refresh token"),
         ProblemKind.MODEL to Regex("model[^.\\n]{0,80}(?:not supported|not found|does not exist|not available|no access|unavailable)|unknown model|invalid model|model_not_found|unsupported model"),
         ProblemKind.ENGINE_MISSING to Regex("not installed|command not found|could not find (?:codex|claude)|(?:codex|claude)[^.\\n]{0,40}(?:not found|is missing)|runtime is not ready|prepare the runtime|no such file or directory"),
