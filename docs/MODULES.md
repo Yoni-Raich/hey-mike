@@ -68,7 +68,7 @@ adding a test helper module, include it in `testModules` in the root build.
 
 | Module | Owns | Direct dependencies |
 | --- | --- | --- |
-| `:core` | Run lifecycle, Stop, approvals, engine events and chat sync contracts | :connect-protocol |
+| `:core` | Run lifecycle, Stop, approvals, engine events and chat sync contracts | :connect-protocol, :text-rules |
 | `:text-rules` | Text both apps share: direction, redaction, and how a problem is told and kept | — |
 | `:ui-logic` | Chat presentation and state mapping shared by both apps | :core, :remote, :text-rules |
 | `:engine-codex` | Codex protocol, threads and turn events | :core |

@@ -137,6 +137,7 @@ import dev.androidagent.core.SetupState
 import dev.androidagent.core.UsageSummary
 import kotlin.math.roundToInt
 import dev.androidagent.uilogic.contextFill
+import androidx.compose.material.icons.outlined.ErrorOutline
 
 // Settings are two levels: a hub that answers "what still needs doing", and one
 // page per thing. The old single scroll mixed one-time setup with everyday
@@ -146,7 +147,7 @@ private enum class SettingsRoute {
     RUNTIME, ACCOUNT, SCREEN_CONTROL, FLOATING_CONTROL, WIRELESS_ADB,
     NOTIFICATIONS, INSTALL_UPDATES, MICROPHONE,
     MODEL, WORKSPACE, USAGE, UPDATES, SEND_APPROVALS, ASSISTANT, AUTOMATIONS,
-    MEMORY, PRIVACY, CONNECTED_APPS, ACCOUNT_CONNECTIONS, JEV,
+    MEMORY, PRIVACY, CONNECTED_APPS, ACCOUNT_CONNECTIONS, JEV, PROBLEMS,
 }
 
 private fun SetupItem.route(): SettingsRoute = when (this) {
@@ -173,6 +174,7 @@ private fun SettingsRoute.title(): String = when (this) {
     SettingsRoute.WORKSPACE -> "Workspace"
     SettingsRoute.USAGE -> "Usage"
     SettingsRoute.UPDATES -> "App updates"
+    SettingsRoute.PROBLEMS -> "Problems"
     SettingsRoute.SEND_APPROVALS -> "Ask before sending"
     SettingsRoute.ASSISTANT -> "Power button assistant"
     SettingsRoute.AUTOMATIONS -> "Standing rules"
@@ -196,6 +198,7 @@ private fun SettingsRoute.icon(): ImageVector = when (this) {
     SettingsRoute.WORKSPACE -> Icons.Outlined.Folder
     SettingsRoute.USAGE -> Icons.Outlined.DataUsage
     SettingsRoute.UPDATES -> Icons.Outlined.Update
+    SettingsRoute.PROBLEMS -> Icons.Outlined.ErrorOutline
     SettingsRoute.SEND_APPROVALS -> Icons.Outlined.Key
     SettingsRoute.ASSISTANT -> Icons.Outlined.Assistant
     SettingsRoute.AUTOMATIONS -> Icons.Outlined.Schedule
@@ -480,6 +483,12 @@ private fun SettingsHub(state: AgentUiState, onOpen: (SettingsRoute) -> Unit) {
             summary = "Version ${dev.androidagent.app.BuildConfig.VERSION_NAME}",
             onClick = { onOpen(SettingsRoute.UPDATES) },
         )
+        SettingsHubRow(
+            icon = SettingsRoute.PROBLEMS.icon(),
+            title = SettingsRoute.PROBLEMS.title(),
+            summary = "What went wrong lately, and a report to share",
+            onClick = { onOpen(SettingsRoute.PROBLEMS) },
+        )
     }
 }
 
@@ -597,6 +606,7 @@ private fun SettingsDetail(route: SettingsRoute, state: AgentUiState, actions: A
             SettingsRoute.WORKSPACE -> WorkspaceSettings(state, actions)
             SettingsRoute.USAGE -> UsageSettings(state, actions)
             SettingsRoute.UPDATES -> UpdateSettings(state, actions)
+            SettingsRoute.PROBLEMS -> ProblemsSettings(actions.onShareText)
             SettingsRoute.SEND_APPROVALS -> SendApprovalSettings(state, actions)
             SettingsRoute.ASSISTANT -> AssistantSettings(state, actions)
             SettingsRoute.AUTOMATIONS -> AutomationSettings(state, actions)

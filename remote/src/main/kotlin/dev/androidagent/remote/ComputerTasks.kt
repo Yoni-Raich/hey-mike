@@ -252,7 +252,9 @@ class ComputerTasks(
                             ended && run?.outcomeUnknown == true -> "Computer connection lost; remote outcome is unknown. No replacement was started."
                             else -> run?.status ?: current.progress
                         },
-                        result = if (ended) history.lastOrNull { it.role == "assistant" }?.text
+                        // Why it failed, not an earlier reply that reads like a result.
+                        result = if (ended) history.lastOrNull { run?.phase == RunPhase.ERROR && it.role == "system" && it.state == FAILED_RUN }?.text
+                            ?: history.lastOrNull { it.role == "assistant" }?.text
                             ?: history.lastOrNull { it.role == "system" }?.text ?: run?.status else current.result)
                     update(next.copy(activity = latest?.text?.take(2000) ?: current.activity))
                     !ended

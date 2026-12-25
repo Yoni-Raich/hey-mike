@@ -310,7 +310,7 @@ class MainActivity : ComponentActivity() {
         onComposerDraftChanged = model::composerDraftChanged,
         onShareText = { text ->
             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-            runCatching { startActivity(Intent.createChooser(send, "Send the setup steps")) }
+            runCatching { startActivity(Intent.createChooser(send, "Share")) }
                 .onFailure { model.error("No app on this phone can share text.") }
         },
         onConnectComputer = { id -> ensureService(); model.connectComputer(id) },
@@ -336,6 +336,7 @@ class MainActivity : ComponentActivity() {
         onAttachPhoto = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
         onTakePhoto = ::takePhoto,
         onRemoveAttachment = model::removeAttachment,
+        onUseAgain = model::useAgain,
         onSend = { text, attachments -> ensureService(); model.send(text, attachments) },
         onSteer = { model.steer(it) },
         onQueue = model::enqueue,

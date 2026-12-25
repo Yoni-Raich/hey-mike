@@ -657,8 +657,12 @@ class AgentRunsTest {
         rig.engine.emit(EngineEvent.Failure("Codex connection ended"))
         runCurrent()
         assertTrue(rig.runs.slots.none { it.state.value.active })
-        assertTrue(rig.store.assistant("one").single().contains("Codex connection ended"))
-        assertTrue(rig.store.assistant("two").single().contains("Codex connection ended"))
+        // Each chat says why, once, in the row of its own failed run.
+        listOf("one", "two").forEach { chat ->
+            assertEquals(listOf("Codex connection ended"),
+                rig.store.messages.filter { it.sessionId == chat && it.role == "system" && it.state == FAILED_RUN }.map { it.text })
+            assertEquals(emptyList<String>(), rig.store.assistant(chat))
+        }
         rig.close()
     }
 

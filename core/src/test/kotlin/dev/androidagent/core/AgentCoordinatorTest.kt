@@ -238,6 +238,9 @@ class AgentCoordinatorTest {
         rig.engine.emit(EngineEvent.TurnFinished("failed", threadId = "thread", turnId = "turn"))
         runCurrent()
         assertTrue(rig.store.messages.any { it.role == "system" && it.text == "Claude could not finish" })
+        // One row says it, marked as the run's failure, and nothing speaks for the engine.
+        assertEquals(listOf(FAILED_RUN), rig.store.messages.filter { it.role == "system" }.map { it.state })
+        assertFalse(rig.store.messages.any { it.role == "assistant" })
         rig.close()
     }
 

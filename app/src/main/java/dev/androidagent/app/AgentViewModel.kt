@@ -946,6 +946,9 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         draftWrites.trySend(id to text)
     }
 
+    /** "Edit and send again" on a failed run: the request goes back into the composer. Nothing is sent. */
+    fun useAgain(id: String, text: String) = restoreDraft(id, text)
+
     /** Put [text] back into [id]'s composer after a send that never left, unless something new was typed since. */
     private fun restoreDraft(id: String, text: String) {
         var restored = false

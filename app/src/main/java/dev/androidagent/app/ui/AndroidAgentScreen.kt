@@ -172,9 +172,17 @@ import dev.androidagent.core.LiveCards
 import dev.androidagent.core.RunPhase
 import dev.androidagent.core.SetupChecklist
 import dev.androidagent.core.UsageSummary
+import dev.androidagent.core.label
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import dev.androidagent.problems.Problems
+import dev.androidagent.problems.Redactor
 import dev.androidagent.uilogic.ActionsRow
+import dev.androidagent.uilogic.bannerText
+import dev.androidagent.uilogic.currentFailure
+import dev.androidagent.uilogic.failedPrompt
+import dev.androidagent.uilogic.isRunFailure
+import dev.androidagent.uilogic.isStepFailure
 import dev.androidagent.uilogic.MessageRow
 import dev.androidagent.uilogic.RemoteActivityRow
 import dev.androidagent.uilogic.SUGGEST_WORKFLOWS_PROMPT
@@ -746,6 +754,7 @@ internal fun AgentChatContent(
     val view = chatRunView(state)
     val rowCache = remember(state.activeSessionId) { ChatRowCache() }
     val rows = remember(rowCache, state.messages, view.ownRun) { rowCache.project(state.messages, view) }
+    val failure = remember(state.messages, view.ownRun) { currentFailure(state.messages, view.ownRun) }
 
     Box(modifier = modifier) {
     LazyColumn(
@@ -813,6 +822,15 @@ internal fun AgentChatContent(
                     is MessageRow -> {
                         val child = state.childAgents.firstOrNull { it.id == row.message.id }
                         if (child != null) ChildAgentCard(child, actions)
+                        else if (row.message.id == failure?.id) {
+                            val again = remember(failure, state.messages) { failedPrompt(state.messages, failure) }
+                            val uncertain = state.runState.outcomeUnknown && state.runState.sessionId == state.activeSessionId
+                            ProblemCard(
+                                remember(failure, uncertain) { Problems.ofRun(failure.text, state.activeEngine.label, uncertain = uncertain) },
+                                key = failure.id,
+                                onUseAgain = again?.let { text -> { actions.onUseAgain(failure.sessionId, text) } },
+                            )
+                        }
                         else MessageBubble(row.message, row.copyText, row.showCopyAction)
                     }
                     is ActionsRow -> DeviceActionsRow(row)
@@ -1129,6 +1147,16 @@ internal fun MessageBubble(message: ChatMessage, copyText: String? = null, showC
         CommandNote(message.text)
         return
     }
+    if (message.isRunFailure) {
+        val problem = remember(message.id) { Problems.ofRun(message.text) }
+        ProblemLine(problem.title, problem.detail, message.id)
+        return
+    }
+    if (message.isStepFailure) {
+        val text = remember(message.id) { Redactor.redact(message.text) }
+        ProblemLine(text.substringBefore('\n'), text.substringAfter('\n', ""), message.id)
+        return
+    }
     if (system) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ActivityDetail(
@@ -1404,6 +1432,7 @@ private fun StatusCard(card: AgentStatusCard) {
 
 @Composable
 private fun ErrorBanner(message: String, onRetry: () -> Unit, onDismiss: () -> Unit) {
+    val shown = remember(message) { bannerText(message) }
     var expanded by rememberSaveable(message) { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     Surface(
@@ -1412,31 +1441,34 @@ private fun ErrorBanner(message: String, onRetry: () -> Unit, onDismiss: () -> U
         color = MaterialTheme.colorScheme.errorContainer,
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            // The message is the headline. A fixed "Something went wrong"
+            // What happened is the headline. A fixed "Something went wrong"
             // above it made every failure look the same.
             Row(verticalAlignment = Alignment.Top) {
                 Icon(Icons.Outlined.ErrorOutline, null, tint = MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(top = 2.dp).size(20.dp))
                 Spacer(Modifier.width(10.dp))
                 SelectionContainer(Modifier.weight(1f)) {
-                    Text(
-                        message,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        maxLines = if (expanded) Int.MAX_VALUE else 3,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(shown.headline, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onErrorContainer)
+                        shown.next?.let {
+                            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
+                        }
+                        if (expanded && shown.detail != null) {
+                            Text(shown.detail.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
+                        }
+                    }
                 }
-                IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                IconButton(onClick = onDismiss) {
                     Icon(Icons.Outlined.Close, "Dismiss error", modifier = Modifier.size(18.dp))
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = onRetry) { Text("Try again") }
-                TextButton(onClick = { clipboard.setText(AnnotatedString(message)) }) { Text("Copy") }
-                if (message.length > 160) {
+                // It sets the engine up again, so it is offered only where that can help.
+                if (shown.canPrepare) TextButton(onClick = onRetry) { Text("Try again") }
+                TextButton(onClick = { clipboard.setText(AnnotatedString(shown.detail ?: shown.headline)) }) { Text("Copy") }
+                if (shown.detail != null) {
                     TextButton(onClick = { expanded = !expanded }) {
-                        Text(if (expanded) "Less" else "More")
+                        Text(if (expanded) "Hide details" else "Details")
                     }
                 }
             }

@@ -20,6 +20,7 @@
 
 package dev.androidagent.core
 
+import dev.androidagent.problems.Problems
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
@@ -617,7 +618,7 @@ class AgentCoordinator(
             throw cancelled
         } catch (error: Exception) {
             if (isCurrent(token)) {
-                sessions.append(message(sessionId, "system", error.message ?: "Run failed"))
+                sessions.append(failure(sessionId, error.message ?: "Run failed"))
                 synchronized(lifecycleLock) {
                     if (isCurrentLocked(token)) {
                         response.outcome = "error"
@@ -979,7 +980,7 @@ class AgentCoordinator(
                 }
             } catch (error: Exception) {
                 if (error !is CancellationException && isCurrent(request.token)) {
-                    request.sessionId?.let { sessions.append(message(it, "system", error.message ?: "Could not send instruction")) }
+                    request.sessionId?.let { sessions.append(failure(it, "Your message did not reach the run", error.message)) }
                 }
             }
         }
@@ -1329,7 +1330,7 @@ class AgentCoordinator(
                 }
             } catch (error: Exception) {
                 if (error !is CancellationException && isCurrent(request.token)) {
-                    state.value.sessionId?.let { sessions.append(message(it, "system", error.message ?: "Approval failed")) }
+                    state.value.sessionId?.let { sessions.append(failure(it, "Your answer did not reach the run", error.message)) }
                 }
             } finally {
                 synchronized(lifecycleLock) {
@@ -1724,7 +1725,7 @@ class AgentCoordinator(
                 }) }
                 if (isVoiceMode()) {
                     if (event.status == "failed") {
-                        state.value.sessionId?.let { sessions.append(message(it, "system", event.error ?: "Voice task failed")) }
+                        state.value.sessionId?.let { sessions.append(failure(it, "The voice task failed", event.error)) }
                     }
                     synchronized(lifecycleLock) {
                         if (voiceMode && thread == event.threadId && turn == event.turnId) {
@@ -1751,7 +1752,7 @@ class AgentCoordinator(
                                 limit = (event.limitReached ?: UsageLimitText.recognize(error))?.copy(engine = runEngine),
                             )
                         }
-                        state.value.sessionId?.let { sessions.append(message(it, "system", error)) }
+                        state.value.sessionId?.let { sessions.append(failure(it, error)) }
                     }
                     "interrupted" -> synchronized(lifecycleLock) {
                         response.outcome = "interrupted"
@@ -1767,7 +1768,7 @@ class AgentCoordinator(
                 if (!isVoiceMode()) completion?.complete(Unit)
             }
             is EngineEvent.Failure -> if (matches(event)) {
-                state.value.sessionId?.let { sessions.append(message(it, "system", event.message)) }
+                state.value.sessionId?.let { sessions.append(failure(it, event.message)) }
                 if (isVoiceMode()) {
                     synchronized(lifecycleLock) {
                         if (voiceMode) {
@@ -2426,9 +2427,9 @@ class AgentCoordinator(
                 response.markTraced(id, final.text)
             }
         }
-        if (final.text.isBlank()) {
+        // A failed run has said so in its own row, with the reason.
+        if (final.text.isBlank() && final.outcome != "error") {
             val text = when (final.outcome) {
-                "error" -> "The task could not finish. ${state.value.status}"
                 "interrupted" -> "Stopped. Actions already completed were not undone."
                 else -> "The run ended without a final reply. Check the activity details for the actions that completed."
             }
@@ -2437,7 +2438,8 @@ class AgentCoordinator(
         }
         val terminalOverlay = synchronized(lifecycleLock) {
             when {
-                state.value.phase == RunPhase.ERROR -> OverlayState(OverlayPhase.ERROR, state.value.status)
+                state.value.phase == RunPhase.ERROR -> OverlayState(OverlayPhase.ERROR,
+                    Problems.ofRun(state.value.status, runEngine.label, uncertain = state.value.outcomeUnknown).title)
                 final.outcome == "interrupted" -> OverlayState(OverlayPhase.DONE, "Interrupted")
                 else -> OverlayState(OverlayPhase.DONE)
             }
@@ -2559,6 +2561,15 @@ class AgentCoordinator(
 
     private fun message(session: String, role: String, text: String, attachments: List<String> = emptyList()) =
         ChatMessage(UUID.randomUUID().toString(), session, role, text, System.currentTimeMillis(), attachmentPaths = attachments)
+
+    /**
+     * The row of a run that failed: the raw reason, marked as an error. The screens turn it into words.
+     */
+    private fun failure(session: String, reason: String) = message(session, "system", reason).copy(state = FAILED_RUN)
+
+    /** Something smaller failed while the run went on: [what] in our words, then the raw [reason]. */
+    private fun failure(session: String, what: String, reason: String?) =
+        message(session, "system", if (reason.isNullOrBlank()) what else "$what\n$reason").copy(state = FAILED_STEP)
 
     private data class SteerRequest(val token: Long, val sessionId: String?, val threadId: String, val turnId: String, val prompt: String)
     /** [answer] is null when the user chose not to answer. */

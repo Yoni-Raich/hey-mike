@@ -381,6 +381,18 @@ class ComputerTasksTest {
         assertEquals("SSH channel lost", manager.find("source", task.id, null)!!.result)
     }
 
+    @Test fun anEarlierReplyIsNotTheResultOfAFailedTask() = runTest {
+        val store = store(); val sessions = Sessions(temp.root); val runner = Runner()
+        val manager = ComputerTasks(store, sessions, backgroundScope, { runner }) { _, _ -> }
+        val task = manager.start("source", "key", computer, "/src", "go", null) { true }
+        runCurrent()
+        sessions.append(ChatMessage("reply", "child-1", "assistant", "I will start with the tests", 1))
+        sessions.append(ChatMessage("failure", "child-1", "system", "SSH channel lost", 2, state = FAILED_RUN))
+        runner.outcomes.value = mapOf("child-1" to RunState(RunPhase.ERROR, "child-1", "SSH channel lost"))
+        runCurrent()
+        assertEquals("SSH channel lost", manager.find("source", task.id, null)!!.result)
+    }
+
     @Test fun unconfirmedComputerInterruptionIsUnknownAndCannotBeReplayed() = runTest {
         val store = store(); val sessions = Sessions(temp.root); val runner = Runner()
         val manager = ComputerTasks(store, sessions, backgroundScope, { runner }) { _, _ -> }

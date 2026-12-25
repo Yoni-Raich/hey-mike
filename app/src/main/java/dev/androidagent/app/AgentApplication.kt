@@ -33,6 +33,8 @@ import dev.androidagent.automations.AutomationHostOwner
 import dev.androidagent.core.AccountUsageBook
 import dev.androidagent.core.AgentCoordinator
 import dev.androidagent.core.AgentRuns
+import dev.androidagent.core.RunProblems
+import dev.androidagent.core.RunPhase
 import dev.androidagent.core.AutomationJournal
 import dev.androidagent.core.AutomationLibrary
 import dev.androidagent.core.AutomationToolGateway
@@ -94,6 +96,7 @@ class AgentApplication : Application(), AutomationHostOwner {
         graph = AgentGraph(this)
         // Off the main thread and after the start: reading the records also warms the redactor for a later crash.
         graph.scope.launch(Dispatchers.IO) { ExitRecords.collect(this@AgentApplication, problems) }
+        graph.scope.launch(Dispatchers.IO) { graph.keepFailedRuns(RunProblems(problems)) }
     }
 }
 
@@ -248,6 +251,16 @@ class AgentGraph(private val app: Application) {
     )
     val adb = AndroidAdbTransport(app)
     private lateinit var runCoordinator: AgentRuns
+
+    /** Every run that ends in an error goes into [problems], for as long as the app lives. */
+    suspend fun keepFailedRuns(problems: RunProblems) {
+        runCoordinator.outcomes.collect { all ->
+            all.forEach { (chat, end) ->
+                if (end.phase == RunPhase.ERROR) problems.ended(end, runCatching { sessions.getSession(chat)?.engine }.getOrNull())
+            }
+        }
+    }
+
     // Declared before the gateways: they take `overlay` as a constructor argument,
     // so it must already be initialised rather than captured through a lambda.
     val overlay = FloatingControlOverlay(

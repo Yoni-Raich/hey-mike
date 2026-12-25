@@ -30,6 +30,8 @@ import android.content.Intent
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import dev.androidagent.core.label
+import dev.androidagent.problems.Problems
 import dev.androidagent.uilogic.summary
 import dev.androidagent.core.AgentRuns
 import dev.androidagent.core.EngineEvent
@@ -213,7 +215,7 @@ class SessionNotifier(
         }.getOrNull()
         val failed = ending == SessionNotices.Ending.FAILED
         val body = when {
-            failed -> outcome.status.ifBlank { "The run stopped with an error." }
+            failed -> Problems.ofRun(outcome.status, session.engine.label, uncertain = outcome.outcomeUnknown).let { "${it.title}. ${it.next}" }
             last != null -> SessionNotices.preview(last)
             else -> "Mike finished."
         }

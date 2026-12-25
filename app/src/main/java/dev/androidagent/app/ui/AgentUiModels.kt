@@ -369,6 +369,8 @@ data class AgentUiActions(
     val onTakePhoto: () -> Unit = {},
     val onRemoveAttachment: (String) -> Unit = {},
     val onSend: (String, List<PendingAttachment>) -> Unit = { _, _ -> },
+    /** Put a message whose run failed back into the composer of its chat. */
+    val onUseAgain: (chat: String, text: String) -> Unit = { _, _ -> },
     val onSteer: (String) -> Unit = {},
     /** A message for after the running turn, as a turn of its own, with its attachments. */
     val onQueue: (String, List<PendingAttachment>) -> Unit = { _, _ -> },
