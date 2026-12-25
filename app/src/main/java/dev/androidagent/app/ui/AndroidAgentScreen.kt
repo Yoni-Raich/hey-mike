@@ -367,9 +367,11 @@ fun AndroidAgentScreen(
                         state.activeBrowserPage()?.let { page ->
                             BrowserPageCard(page, onOpen = actions.onOpenBrowser, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
                         }
+                        val asker = state.runState.gateFrom?.let { id -> state.sessions.firstOrNull { it.id == id }?.title }
                         state.runState.pendingApproval?.let { approval ->
                             ApprovalCard(
                                 approval = approval,
+                                from = asker,
                                 onApproval = actions.onApproval,
                                 onApproveAlways = actions.onApproveAlways,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -378,6 +380,7 @@ fun AndroidAgentScreen(
                         state.runState.pendingQuestion?.let { question ->
                             QuestionCard(
                                 question = question,
+                                from = asker,
                                 onAnswer = actions.onAnswerQuestion,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                             )
@@ -441,6 +444,7 @@ fun AndroidAgentScreen(
         if (state.isAutomationsOpen && !onboarding) {
             AutomationsSheet(state = state, actions = actions)
         }
+        state.subagents?.takeIf { !onboarding }?.let { SubagentsSheet(it, state, actions) }
         if (state.isWorkspaceOpen && !onboarding) {
             WorkspaceFilesSheet(state = state, actions = actions)
         }
@@ -1296,6 +1300,8 @@ internal fun ApprovalCard(
     onApproval: (String, Boolean) -> Unit,
     onApproveAlways: (String, dev.androidagent.core.ApprovalScope) -> Unit,
     modifier: Modifier = Modifier,
+    /** The subagent that asks, by its title; null for the chat itself. */
+    from: String? = null,
 ) {
     val summary = remember(approval) { approval.summary() }
     Card(
@@ -1307,6 +1313,11 @@ internal fun ApprovalCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (from != null) Text(
+                "Subagent · $from",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.75f),
+            )
             // Nothing else in the app is assertive: this one blocks the run
             // until the user answers, so it has to interrupt a screen reader.
             Text(

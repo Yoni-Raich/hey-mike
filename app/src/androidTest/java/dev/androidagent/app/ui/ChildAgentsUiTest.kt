@@ -121,17 +121,26 @@ class ChildAgentsUiTest {
         assertEquals(listOf("child"), stopped)
     }
 
-    @Test fun multipleChildrenOpenFromTheSheetAndTerminalCardsHaveNoStopButton() {
+    @Test fun theOverviewGroupsChildrenAndOpensOneInPlace() {
         val done = card.copy(id = "done", sessionId = "done-chat", title = "Review plan", status = "completed",
             model = "opus", reasoningEffort = "medium", result = "Review finished", place = "Pc · Project Y")
-        val selected = mutableListOf<String>()
-        compose.setContent { AndroidAgentScreen(fixture().copy(childAgents = listOf(card, done)),
-            AgentUiActions(onSelectSession = { selected += it })) }
+        val selected = mutableListOf<String>(); val again = mutableListOf<String>()
+        val state = mutableStateOf(fixture().copy(childAgents = listOf(card, done.copy(repeatable = true))))
+        compose.setContent { AndroidAgentScreen(state.value, AgentUiActions(onSelectSession = { selected += it }, onRepeatSubagent = { again += it },
+            onOpenSubagents = { state.value = state.value.copy(subagents = SubagentsView(it)) },
+            onCloseSubagents = { state.value = state.value.copy(subagents = null) })) }
         compose.onNodeWithContentDescription("Subagents (2)").performClick()
-        compose.onNodeWithText("Review finished").assertIsDisplayed()
+        compose.onNodeWithText("Working · 1").assertIsDisplayed()
+        compose.onNodeWithText("Ended · 1").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Review plan, Done").performClick()
+        compose.onNodeWithText("Result").assertIsDisplayed()
         compose.onNodeWithContentDescription("Stop subagent: Review plan").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Open subagent chat: Review plan").performClick()
+        capture("subagents-overview")
+        compose.onNodeWithText("Start again").performClick()
+        assertEquals(listOf("done"), again)
+        compose.onNodeWithText("Open chat").performClick()
         assertEquals(listOf("done-chat"), selected)
+        assertNull(state.value.subagents)
     }
 
     @Test fun longHebrewCardAtLargeFontKeepsOpenAndStopActionsAccessible() {

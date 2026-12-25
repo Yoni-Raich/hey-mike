@@ -157,6 +157,7 @@ internal fun ChatLibraryDrawer(state: AgentUiState, actions: AgentUiActions, clo
         ChatLibrary.chats(started, state.remoteBindings, sections, scope, null, query, state.pins)
     }
     val pinnedScope = scope == ChatLibrary.PINNED
+    val subagentsShown = remember(state.childAgents) { subagentsLinkShown(state.childAgents, System.currentTimeMillis()) }
     val pinnedProjects = pinnedScope && pinnedTab == PinnedTab.PROJECTS
     val projects = remember(sections, scope, query, state.pins) {
         if (computer == null && !pinnedScope) emptyList() else ChatLibrary.projects(sections, scope, query, state.pins)
@@ -261,6 +262,9 @@ internal fun ChatLibraryDrawer(state: AgentUiState, actions: AgentUiActions, clo
                             },
                             onClick = newChat,
                         )
+                    }
+                    if (!pinnedScope && query.isBlank() && subagentsShown) item(key = "subagents", contentType = "subagents") {
+                        SubagentsLink(state) { dismiss(); actions.onOpenSubagents(null) }
                     }
                     // The rail holds the only other way in, and it shows once a computer exists.
                     if (!hasComputers && query.isBlank()) {

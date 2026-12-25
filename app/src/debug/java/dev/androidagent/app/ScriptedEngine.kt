@@ -203,6 +203,12 @@ internal class ScriptedEngine(
                         .map { (title, task) -> child(title, task) }
                     say(results.joinToString("\n") { started(it) })
                 }
+                // Enough children to fill the overview and to go over the limits on how many work at once.
+                "qa:children20" -> {
+                    val tasks = listOf("qa:slow", "qa:question", "qa:text", "qa:fail", "qa:slow")
+                    val results = (1..20).map { child("QA child $it: check module number $it", tasks[it % tasks.size]) }
+                    say("${results.count { it.success }} of ${results.size} children started.")
+                }
                 else -> say(if (prompt.startsWith(SessionAgentUpdate.GUIDANCE)) "Child update received." else "ok: ${prompt.take(40)}")
             }
             finish(turn, end)

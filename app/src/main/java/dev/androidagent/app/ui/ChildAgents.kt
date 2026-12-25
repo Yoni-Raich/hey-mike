@@ -2,16 +2,15 @@ package dev.androidagent.app.ui
 
 import dev.androidagent.app.ui.theme.MikeColors
 import dev.androidagent.app.ui.theme.MikeShapes
+import dev.androidagent.app.ui.theme.MikeType
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Stop
@@ -27,11 +26,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.androidagent.core.ChatSession
 import dev.androidagent.core.AgentTaskStatus
+import dev.androidagent.core.EngineKind
+import dev.androidagent.core.LimitPhase
+import dev.androidagent.core.LimitStop
 import dev.androidagent.core.SessionAgentTask
 import dev.androidagent.remote.ComputerTask
 import dev.androidagent.remote.RemoteState
-import dev.androidagent.uilogic.effortLabel
+import dev.androidagent.uilogic.resetClock
 import dev.androidagent.uilogic.shortModelName
+import kotlinx.coroutines.delay
+
+/** Where a subagent belongs in the overview. A group stands above the next one because it matters more. */
+enum class SubagentGroup(val title: String) { NEEDS_YOU("Needs you"), WORKING("Working"), WAITING("Waiting"), ENDED("Ended") }
 
 data class ChildAgentItem(
     val id: String,
@@ -45,21 +51,62 @@ data class ChildAgentItem(
     val result: String? = null,
     val model: String? = null,
     val reasoningEffort: String? = null,
+    val engine: EngineKind? = null,
+    val createdAt: Long = 0,
+    val startedAt: Long? = null,
+    val endedAt: Long? = null,
+    /** Mike lost sight of it and is asking its computer how it ended. */
+    val checking: Boolean = false,
+    /** It stopped at a usage limit and goes on by itself then, epoch millis. */
+    val continuesAt: Long? = null,
+    /** The same work can be asked for again from here. */
+    val repeatable: Boolean = false,
+    /** Its files are on this phone. */
+    val onPhone: Boolean = false,
 ) {
     val state: AgentTaskStatus get() = AgentTaskStatus.of(status)
     val terminal: Boolean get() = state.terminal
-    val label: String get() = when (state) {
-        AgentTaskStatus.COMPLETED -> "Done"
-        AgentTaskStatus.FAILED -> "Failed"
-        AgentTaskStatus.CANCELLED -> "Stopped"
-        AgentTaskStatus.UNKNOWN -> "Check chat"
-        AgentTaskStatus.WAITING_FOR_USER -> "Needs you"
-        AgentTaskStatus.STOPPING -> "Stopping"
-        AgentTaskStatus.QUEUED, AgentTaskStatus.STARTING -> "Starting"
-        AgentTaskStatus.RUNNING -> "Working"
+    /** Something can still happen without the user: it can be stopped, and it is not repeated meanwhile. */
+    val live: Boolean get() = !terminal || checking || continuesAt != null
+    val group: SubagentGroup get() = when {
+        continuesAt != null || state == AgentTaskStatus.QUEUED -> SubagentGroup.WAITING
+        checking -> SubagentGroup.WORKING
+        state == AgentTaskStatus.WAITING_FOR_USER -> SubagentGroup.NEEDS_YOU
+        terminal -> SubagentGroup.ENDED
+        else -> SubagentGroup.WORKING
     }
+    val label: String get() = when {
+        continuesAt != null -> "Waits for the limit"
+        checking -> "Checking"
+        else -> when (state) {
+            AgentTaskStatus.COMPLETED -> "Done"
+            AgentTaskStatus.FAILED -> "Failed"
+            AgentTaskStatus.CANCELLED -> "Stopped"
+            AgentTaskStatus.UNKNOWN -> "Check chat"
+            AgentTaskStatus.WAITING_FOR_USER -> "Needs you"
+            AgentTaskStatus.STOPPING -> "Stopping"
+            AgentTaskStatus.QUEUED -> "Waiting"
+            AgentTaskStatus.STARTING -> "Starting"
+            AgentTaskStatus.RUNNING -> "Working"
+        }
+    }
+    /** The engine or the model it asked for, and where it works. */
+    val by: String get() = listOfNotNull(model?.let(::shortModelName) ?: engine?.let(::subagentEngine), place).joinToString(" · ")
+    /** The last thing it did, what it waits for, or how it ended. */
+    fun line(now: Long): String = when {
+        continuesAt != null -> "Usage limit reached. It goes on by itself at ${resetClock(continuesAt, now)}."
+        state == AgentTaskStatus.COMPLETED -> result?.take(300) ?: progress
+        else -> progress
+    }
+    /** How long its turn took, or has taken so far. Null when it has not begun, or its end was not seen. */
+    fun time(now: Long): String? {
+        val from = startedAt ?: return null
+        val to = endedAt ?: if (terminal || checking) return null else now
+        return workTime(to - from)
+    }
+
     companion object {
-        fun from(task: SessionAgentTask, remote: RemoteState, chats: List<ChatSession>): ChildAgentItem {
+        fun from(task: SessionAgentTask, remote: RemoteState, chats: List<ChatSession>, stop: LimitStop? = null): ChildAgentItem {
             val binding = task.sessionId?.let(remote.bindings::get)
             val chat = chats.firstOrNull { it.id == task.sessionId }
             val place = binding?.let { b ->
@@ -69,65 +116,136 @@ data class ChildAgentItem(
                 val computer = remote.computers.firstOrNull { it.id == target || it.label.equals(target, true) }?.label ?: target
                 listOfNotNull(computer, task.project?.trimEnd('/', '\\')?.substringAfterLast('/')?.substringAfterLast('\\')).joinToString(" · ")
             } ?: "This phone"
+            // What the child last wrote is news only while it works. At its end the reason counts.
+            val step = task.activity?.takeIf { it.isNotBlank() && task.state in setOf(AgentTaskStatus.RUNNING, AgentTaskStatus.STOPPING) }
+            val asks = task.question?.takeIf { it.isNotBlank() && task.state == AgentTaskStatus.WAITING_FOR_USER }
             return ChildAgentItem(task.id, task.parentSessionId, task.sessionId,
-                chat?.title ?: task.title, task.task, task.status, task.activity?.takeIf { it.isNotBlank() } ?: task.progress, place, task.result,
+                chat?.title ?: task.title, task.task, task.status, asks ?: step ?: task.progress, place, task.result,
                 chat?.model ?: task.model.takeIf { chat == null || chat.engine == task.engine },
-                if (chat?.model != null) chat.reasoningEffort else task.reasoningEffort.takeIf { chat == null || chat.engine == task.engine })
+                if (chat?.model != null) chat.reasoningEffort else task.reasoningEffort.takeIf { chat == null || chat.engine == task.engine },
+                chat?.engine ?: task.engine, task.createdAt, task.startedAt, task.endedAt, task.checking,
+                stop?.takeIf { it.phase == LimitPhase.WAITING && task.terminal }?.continueAt,
+                repeatable = task.terminal && !task.checking, onPhone = binding == null && task.sessionId != null)
         }
         fun from(task: ComputerTask, remote: RemoteState) = ChildAgentItem(task.id, task.originSessionId, task.sessionId,
             task.project.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\'), task.message,
-            task.status, task.progress, remote.computers.firstOrNull { it.id == task.computerId }?.label ?: "Computer", task.result)
+            task.status, task.progress, remote.computers.firstOrNull { it.id == task.computerId }?.label ?: "Computer", task.result,
+            checking = task.checking)
     }
+}
+
+private fun subagentEngine(engine: EngineKind): String = when (engine) {
+    EngineKind.CODEX -> "Codex"
+    EngineKind.CLAUDE -> "Claude"
+    EngineKind.ANTIGRAVITY -> "Antigravity"
+}
+
+/** `12s`, `5m`, `1h 05m`: short enough for the end of a row. */
+internal fun workTime(millis: Long): String {
+    val seconds = millis.coerceAtLeast(0) / 1000
+    return when {
+        seconds < 60 -> "${seconds}s"
+        seconds < 3600 -> "${seconds / 60}m"
+        else -> "${seconds / 3600}h ${(seconds / 60 % 60).toString().padStart(2, '0')}m"
+    }
+}
+
+/** The subagents of [chat], their own subagents included; every one when [chat] is null. */
+internal fun subagentsOf(chat: String?, all: List<ChildAgentItem>): List<ChildAgentItem> {
+    if (chat == null) return all
+    val family = mutableSetOf(chat)
+    var found = true
+    while (found) found = all.filter { it.parentSessionId in family }.mapNotNull { it.sessionId }.let(family::addAll)
+    return all.filter { it.parentSessionId in family }
+}
+
+/** How many ended ones the overview keeps. Older ones stay in their chats. */
+private const val ENDED_SHOWN = 20
+
+/** The overview's groups, empty ones left out: what has waited longest first, and what ended last first. */
+internal fun subagentGroups(items: List<ChildAgentItem>): List<Pair<SubagentGroup, List<ChildAgentItem>>> =
+    items.groupBy { it.group }.toSortedMap().map { (group, rows) ->
+        group to if (group == SubagentGroup.ENDED) rows.sortedByDescending { it.endedAt ?: it.createdAt }.take(ENDED_SHOWN)
+            else rows.sortedBy { it.createdAt }
+    }
+
+/** `1 needs you · 3 working · 2 waiting`, or how many ended. */
+internal fun subagentSummary(items: List<ChildAgentItem>): String {
+    val count = items.groupingBy { it.group }.eachCount()
+    val live = listOfNotNull(
+        count[SubagentGroup.NEEDS_YOU]?.let { if (it == 1) "1 needs you" else "$it need you" },
+        count[SubagentGroup.WORKING]?.let { "$it working" },
+        count[SubagentGroup.WAITING]?.let { "$it waiting" },
+    )
+    return if (live.isEmpty()) "${items.size} ended" else live.joinToString(" · ")
+}
+
+internal fun subagentColor(child: ChildAgentItem): Color = when {
+    child.continuesAt != null || child.checking -> MikeColors.needs
+    else -> when (child.state) {
+        AgentTaskStatus.WAITING_FOR_USER, AgentTaskStatus.UNKNOWN -> MikeColors.needs
+        AgentTaskStatus.FAILED -> MikeColors.failed
+        AgentTaskStatus.COMPLETED -> MikeColors.done
+        AgentTaskStatus.CANCELLED, AgentTaskStatus.QUEUED -> MikeColors.text2
+        AgentTaskStatus.STARTING, AgentTaskStatus.RUNNING, AgentTaskStatus.STOPPING -> MikeColors.working
+    }
+}
+
+/** The time now, for a row that counts. It moves each second in the first minute, then rarely, and not at all when [counts] is false. */
+@Composable
+internal fun subagentClock(child: ChildAgentItem): Long {
+    val counts = child.live && !child.terminal && child.startedAt != null && child.endedAt == null
+    val now by produceState(System.currentTimeMillis(), counts, child.startedAt) {
+        while (counts) {
+            delay(if (value - (child.startedAt ?: value) < 60_000) 1_000 else 15_000)
+            value = System.currentTimeMillis()
+        }
+    }
+    return now
+}
+
+/** Title and time, then state, engine and place, then the last step. The card and the overview's row both read like this. */
+@Composable
+internal fun SubagentText(child: ChildAgentItem, modifier: Modifier = Modifier, lines: Int = 2) {
+    val now = subagentClock(child)
+    val accent = subagentColor(child)
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(child.title, style = MikeType.bodyLg, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            child.time(now)?.let { Text(it, style = MikeType.caption, color = MikeColors.text2, maxLines = 1) }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(Modifier.size(7.dp).background(accent, CircleShape))
+            Text(child.label, style = MikeType.caption, fontWeight = FontWeight.SemiBold, color = accent, maxLines = 1)
+            Text("· ${child.by}", style = MikeType.caption, color = MikeColors.text2,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        }
+        if (lines > 0) child.line(now).takeIf { it.isNotBlank() }?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MikeColors.text2, maxLines = lines, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** Stops [child]. One an earlier start of Mike lost is ended on its computer, since no run here holds it. */
+internal fun AgentUiActions.stopSubagent(child: ChildAgentItem) {
+    if (child.checking) onEndSubagent(child.id) else child.sessionId?.let(onStopSession)
 }
 
 @Composable
 internal fun ChildAgentCard(child: ChildAgentItem, actions: AgentUiActions, modifier: Modifier = Modifier, compact: Boolean = false) {
-    val accent = when (child.state) {
-        AgentTaskStatus.FAILED, AgentTaskStatus.UNKNOWN, AgentTaskStatus.WAITING_FOR_USER -> MikeColors.needs
-        AgentTaskStatus.COMPLETED -> MikeColors.accent
-        AgentTaskStatus.CANCELLED -> MaterialTheme.colorScheme.onSurfaceVariant
-        AgentTaskStatus.QUEUED, AgentTaskStatus.STARTING, AgentTaskStatus.RUNNING, AgentTaskStatus.STOPPING -> MikeColors.working
-    }
+    val needs = child.group == SubagentGroup.NEEDS_YOU
     Surface(modifier = modifier.fillMaxWidth(), shape = MikeShapes.bubble,
-        color = MikeColors.surface, contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.28f))) {
-        Column {
+        color = MikeColors.surface, contentColor = MikeColors.text,
+        border = if (needs) BorderStroke(1.dp, MikeColors.needs) else null) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Surface(onClick = { child.sessionId?.let(actions.onSelectSession) }, enabled = child.sessionId != null,
-                color = Color.Transparent, contentColor = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Open subagent chat: ${child.title}" }) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Icon(Icons.Outlined.AccountTree, null, tint = accent, modifier = Modifier.size(20.dp))
-                        Text(child.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp))
-                    }
-                    Text(child.task, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
-                    child.model?.let { model ->
-                        Text(listOfNotNull(shortModelName(model), child.reasoningEffort?.let(::effortLabel)).joinToString(" · "),
-                            style = MaterialTheme.typography.labelSmall, color = MikeColors.text2,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        Box(Modifier.size(6.dp).background(accent, CircleShape))
-                        Text(child.label, style = MaterialTheme.typography.labelMedium, color = accent)
-                        Text("· ${child.place}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    }
-                    if (!compact) Text(child.result?.take(300) ?: child.progress, style = MaterialTheme.typography.bodySmall,
-                        maxLines = 3, overflow = TextOverflow.Ellipsis)
-                }
+                color = Color.Transparent, contentColor = MikeColors.text, shape = MikeShapes.bubble,
+                modifier = Modifier.weight(1f).semantics { contentDescription = "Open subagent chat: ${child.title}" }) {
+                SubagentText(child, Modifier.padding(16.dp), lines = if (compact) 0 else 2)
             }
-            if (!compact && !child.terminal && child.sessionId != null) {
-                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Open chat to follow up", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                    IconButton(onClick = { actions.onStopSession(child.sessionId) }) {
-                        Icon(Icons.Outlined.Stop, "Stop subagent: ${child.title}", tint = accent)
-                    }
-                }
+            if (!compact && child.live && child.sessionId != null) IconButton(onClick = { actions.stopSubagent(child) }) {
+                Icon(Icons.Outlined.Stop, "Stop subagent: ${child.title}", tint = MikeColors.text2)
             }
         }
     }
@@ -164,18 +282,14 @@ internal fun VoiceChatBanner(state: AgentUiState, actions: AgentUiActions) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ChildAgentsButton(state: AgentUiState, actions: AgentUiActions) {
-    val children = state.childAgents.filter { it.parentSessionId == state.activeSessionId }
+    val children = remember(state.childAgents, state.activeSessionId) { state.activeSessionId?.let { subagentsOf(it, state.childAgents) }.orEmpty() }
     if (children.isEmpty()) return
-    var open by remember(state.activeSessionId) { mutableStateOf(false) }
-    IconButton(onClick = { open = true }) { Icon(Icons.Outlined.AccountTree, "Subagents (${children.size})") }
-    if (open) ModalBottomSheet(onDismissRequest = { open = false }, containerColor = MikeColors.surface) {
-        Text("Subagents", Modifier.padding(horizontal = 20.dp, vertical = 12.dp), style = MaterialTheme.typography.titleLarge)
-        LazyColumn(contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(children, key = { it.id }) { child -> ChildAgentCard(child,
-                actions.copy(onSelectSession = { id -> open = false; actions.onSelectSession(id) })) }
+    val needs = children.any { it.group == SubagentGroup.NEEDS_YOU }
+    IconButton(onClick = { actions.onOpenSubagents(state.activeSessionId) }) {
+        BadgedBox(badge = { if (needs) Badge(containerColor = MikeColors.needs) }) {
+            Icon(Icons.Outlined.AccountTree, "Subagents (${children.size})" + if (needs) ", one needs you" else "")
         }
     }
 }

@@ -172,6 +172,8 @@ data class AgentUiState(
     val isSettingsOpen: Boolean = false,
     /** The standing-rules sheet, opened from the panel's strip. */
     val isAutomationsOpen: Boolean = false,
+    /** The overview of subagents, while it is open. */
+    val subagents: SubagentsView? = null,
     /** The chat folder's file sheet is showing. */
     val isWorkspaceOpen: Boolean = false,
     /**
@@ -416,6 +418,13 @@ data class AgentUiActions(
     /** Open the rules list from the panel's strip. */
     val onOpenAutomations: () -> Unit = {},
     val onCloseAutomations: () -> Unit = {},
+    /** The overview of the subagents of a chat, or of every chat for null. */
+    val onOpenSubagents: (String?) -> Unit = {},
+    val onCloseSubagents: () -> Unit = {},
+    /** End a subagent that an earlier start of Mike lost sight of, on its computer. */
+    val onEndSubagent: (String) -> Unit = {},
+    /** Ask for the same work again, as a new subagent. */
+    val onRepeatSubagent: (String) -> Unit = {},
     /** Turn one rule on or off. */
     val onToggleRule: (id: String, enabled: Boolean) -> Unit = { _, _ -> },
     /** Fire one rule now: naming it supplies its trigger, nothing else is waived. */

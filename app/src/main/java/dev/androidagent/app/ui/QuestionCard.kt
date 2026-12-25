@@ -62,6 +62,8 @@ internal fun QuestionCard(
     onAnswer: (questionId: String, answer: String?) -> Unit,
     modifier: Modifier = Modifier,
     typeHint: Boolean = true,
+    /** The subagent that asks, by its title; null for the chat itself. */
+    from: String? = null,
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -74,7 +76,7 @@ internal fun QuestionCard(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                "Mike is asking",
+                if (from == null) "Mike is asking" else "Subagent · $from",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.75f),
             )

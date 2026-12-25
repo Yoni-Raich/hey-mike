@@ -192,7 +192,7 @@ class MainActivity : ComponentActivity() {
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         when (intent.action) {
             dev.androidagent.app.entry.EntryActions.ACTION_NEW_CHAT -> {
-                model.editUi { it.copy(isSettingsOpen = false, isDrawerOpen = false, isWorkspaceOpen = false, isComputersOpen = false, isAutomationsOpen = false) }
+                model.editUi { it.copy(isSettingsOpen = false, isDrawerOpen = false, isWorkspaceOpen = false, isComputersOpen = false, isAutomationsOpen = false, subagents = null) }
                 model.newChat()
             }
             dev.androidagent.app.entry.EntryActions.ACTION_SHARE -> {
@@ -215,7 +215,7 @@ class MainActivity : ComponentActivity() {
         val browser = intent.getBooleanExtra(EXTRA_OPEN_BROWSER, false)
         intent.removeExtra(QuestionNotifier.EXTRA_OPEN_CHAT)
         intent.removeExtra(EXTRA_OPEN_BROWSER)
-        model.editUi { it.copy(isSettingsOpen = false, isDrawerOpen = false, isWorkspaceOpen = false, isComputersOpen = false, isAutomationsOpen = false) }
+        model.editUi { it.copy(isSettingsOpen = false, isDrawerOpen = false, isWorkspaceOpen = false, isComputersOpen = false, isAutomationsOpen = false, subagents = null) }
         model.select(chat)
         if (browser) model.editUi { it.copy(browserOpenFor = chat) }
     }
@@ -360,6 +360,10 @@ class MainActivity : ComponentActivity() {
             model.editUi { it.copy(isAutomationsOpen = true) }
         },
         onCloseAutomations = { model.editUi { it.copy(isAutomationsOpen = false) } },
+        onOpenSubagents = { chat -> model.editUi { it.copy(subagents = SubagentsView(chat)) } },
+        onCloseSubagents = { model.editUi { it.copy(subagents = null) } },
+        onEndSubagent = model::endSubagent,
+        onRepeatSubagent = model::repeatSubagent,
         onToggleRule = { id, enabled -> model.setRuleEnabled(id, enabled) },
         onRunRule = { id -> ensureService(); model.runRule(id) },
         onDeleteRule = { id -> model.deleteRule(id) },

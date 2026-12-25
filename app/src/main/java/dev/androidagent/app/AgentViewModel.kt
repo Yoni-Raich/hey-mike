@@ -20,6 +20,11 @@
 
 package dev.androidagent.app
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import dev.androidagent.app.ui.statusSummary
 
 import android.app.Application
@@ -267,8 +272,9 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         // The open chat shows its own run; another chat running beside it is
         // not this chat's "Working", and the drawer marks it instead.
         viewModelScope.launch {
-            combine(graph.coordinator.sessionStates, current, graph.computerTasks.state, graph.sessionAgents.tasks, graph.sessions.sessions) { states, id, computers, agents, chats ->
-                val cards = agents.map { ChildAgentItem.from(it, computers, chats) } +
+            val agents = combine(graph.sessionAgents.tasks, graph.limitRecovery.stops, ::Pair)
+            combine(graph.coordinator.sessionStates, current, graph.computerTasks.state, agents, graph.sessions.sessions) { states, id, computers, (agents, limits), chats ->
+                val cards = agents.map { ChildAgentItem.from(it, computers, chats, it.sessionId?.let(limits::get)) } +
                     computers.tasks.values.map { ChildAgentItem.from(it, computers) }
                 Triple(states, id, cards)
             }.collect { (states, id, cards) ->
@@ -925,6 +931,23 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         graph.stops.stop(id)
         if (id == graph.voiceConversation.sessionId.value) stopVoice()
     }
+    /** End a subagent whose run an earlier start of Mike lost, on the computer it may still work on. */
+    fun endSubagent(id: String) = task {
+        graph.sessionAgents.tasks.value.firstOrNull { it.id == id }?.let { lost ->
+            val answer = graph.sessionAgents.invoke(lost.parentSessionId, buildJsonObject { put("mode", "cancel"); put("taskId", id) }) { true }
+            if (!answer.success) error(refusalText(answer))
+            return@task
+        }
+        graph.computers.state.value.tasks[id]?.let { graph.computerTasks.cancel(it.originSessionId, id, null) }
+    }
+    fun repeatSubagent(id: String) = task {
+        val answer = graph.sessionAgents.startAgain(id)
+        if (!answer.success) error(refusalText(answer))
+    }
+    /** The sentence of a refused tool call, which is written for a model as JSON. */
+    private fun refusalText(answer: dev.androidagent.core.ToolResult): String = runCatching {
+        Json.parseToJsonElement(answer.text).jsonObject.getValue("message").jsonPrimitive.content
+    }.getOrDefault("Mike could not do that. Try again.")
     /**
      * Another app shared [text] and/or [uris] to Mike: open a new chat with
      * the text in the composer and the files attached. Nothing is sent: the
@@ -936,7 +959,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         val id = if (blank) open!! else graph.sessions.createSession(mutable.value.defaultEngine).id.also(graph.permissions::startChat)
         current.value = id
         mutable.update {
-            it.copy(isSettingsOpen = false, isDrawerOpen = false, isWorkspaceOpen = false, isComputersOpen = false, isAutomationsOpen = false)
+            it.copy(isSettingsOpen = false, isDrawerOpen = false, isWorkspaceOpen = false, isComputersOpen = false, isAutomationsOpen = false, subagents = null)
         }
         if (!text.isNullOrBlank()) {
             mutable.update {
