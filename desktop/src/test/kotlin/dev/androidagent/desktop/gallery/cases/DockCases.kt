@@ -79,7 +79,7 @@ object DockCases : CaseList {
             "dock/approval-network", listOf("K03"), SampleIds.APPROVAL_NETWORK, height = 300,
             look = listOf(
                 "The globe icon and `Mike wants to use the network`; the summary names the host `rates.example.invalid`.",
-                "`Reason:` then the engine's reason in English, left to right.",
+                "`Why:` then the engine's reason in English, left to right.",
             ),
         ),
         part(

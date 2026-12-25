@@ -22,6 +22,7 @@
 package dev.androidagent.desktop.messages
 
 import androidx.compose.ui.layout.layout
+import dev.androidagent.desktop.attention.engineName
 import dev.androidagent.desktop.theme.LocalMessageTextSize
 import dev.androidagent.desktop.components.SelectableArea
 import androidx.compose.runtime.CompositionLocalProvider
@@ -358,7 +359,7 @@ private fun RowContent(
             val id = row.message.id
             val mine = matches.withIndex().filter { it.value.messageId == id }
             val highlights = Highlights(mine.map { it.value.range }, mine.indexOfFirst { it.index == currentIndex })
-            MessageView(row, client, env, highlights) { ui.open(Surface.Dialog(PictureDialog(pane.chatId, it))) }
+            MessageView(row, client, env, highlights, chat.summary?.engine?.let(::engineName)) { ui.open(Surface.Dialog(PictureDialog(pane.chatId, it))) }
         }
         // Steps and run lines are controls and live status, not what was said: a selection skips them.
         is Row.Activity -> DisableSelection { ActivityGroup(row, pane, ui) }

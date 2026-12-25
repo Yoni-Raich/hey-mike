@@ -23,6 +23,7 @@ package dev.androidagent.desktop.messages
 
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.layout.onSizeChanged
 import dev.androidagent.desktop.theme.LocalMessageTextSize
 import androidx.compose.foundation.background
@@ -67,6 +68,7 @@ import dev.androidagent.node.ChatMessageView
 import dev.androidagent.node.FileRef
 import dev.androidagent.node.MessageRole
 import dev.androidagent.node.MessageState
+import dev.androidagent.problems.Problems
 import dev.androidagent.uilogic.plainText
 import dev.androidagent.uilogic.rtlLineStarts
 import dev.androidagent.uilogic.withRtlLines
@@ -89,12 +91,12 @@ internal data class Highlights(val ranges: List<IntRange> = emptyList(), val cur
 
 /** One message row of the list, by its [Row.Message.kind]. */
 @Composable
-internal fun MessageView(row: Row.Message, client: NodeClient, env: AppEnvironment, highlights: Highlights, onPicture: (FileRef) -> Unit) {
+internal fun MessageView(row: Row.Message, client: NodeClient, env: AppEnvironment, highlights: Highlights, engine: String?, onPicture: (FileRef) -> Unit) {
     val message = row.message
     when (row.kind) {
         MessageKind.USER -> UserMessage(message, client, env, highlights, onPicture)
         MessageKind.REPLY, MessageKind.STREAMING, MessageKind.INTERRUPTED -> Reply(message, row.kind, env, highlights)
-        MessageKind.FAILED -> FailedMessage(message, highlights)
+        MessageKind.FAILED -> FailedMessage(message, highlights, engine)
         MessageKind.EXPIRED -> ExpiredLine(message)
         MessageKind.NOTE -> NoteLine(plainText(message.text))
         MessageKind.ROLE_LINE -> RoleLine(message, highlights)
@@ -181,7 +183,7 @@ private fun Reply(message: ChatMessageView, kind: MessageKind, env: AppEnvironme
 
 /** A message in the state ERROR or FAILED: a `failed` warning mark, the role's name when it has one, its text, and `Failed`. */
 @Composable
-private fun FailedMessage(message: ChatMessageView, highlights: Highlights) {
+private fun FailedMessage(message: ChatMessageView, highlights: Highlights, engine: String?) {
     val colors = LocalMikeColors.current
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8)) {
         Icon(
@@ -190,8 +192,11 @@ private fun FailedMessage(message: ChatMessageView, highlights: Highlights) {
         )
         Column(Modifier.weight(1f)) {
             roleName(message.role)?.let { Text(it, style = MikeType.caption, color = colors.text3) }
-            Paragraph(message.text, highlights, MikeType.body, colors.text2)
-            Text(
+            // The failure of a run says first, in Mike's words, what it was, as on the phone; the engine's own words follow.
+            val title = remember(message, engine) { if (message.role == MessageRole.SYSTEM) Problems.ofRun(message.text, engine).title else null }
+            if (title != null) Text(title, style = MikeType.body, color = colors.text2, modifier = Modifier.testTag(MessagesTags.failedMark(message.id)))
+            Paragraph(message.text, highlights, if (title == null) MikeType.body else MikeType.caption, if (title == null) colors.text2 else colors.text3)
+            if (title == null) Text(
                 LocalStrings.current.core.failed, style = MikeType.caption, color = colors.failed,
                 modifier = Modifier.testTag(MessagesTags.failedMark(message.id)),
             )

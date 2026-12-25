@@ -46,6 +46,7 @@ import dev.androidagent.desktop.testing.appTest
 import dev.androidagent.desktop.testing.lastSent
 import dev.androidagent.node.ChatMessageView
 import dev.androidagent.node.MessageRole
+import dev.androidagent.node.MessageState
 import dev.androidagent.node.RunResult
 import dev.androidagent.node.RunStage
 import dev.androidagent.node.Submit
@@ -214,6 +215,20 @@ class MessageListTest {
         compose.onRoot().performKeyInput { withKeyDown(Key.CtrlLeft) { withKeyDown(Key.ShiftLeft) { pressKey(Key.C) } } }
         advance(0)
         assertEquals("Three short novels that start good talks:\n\n1. A lighthouse story\n2. A road trip story\n3. A family story", platform.copied.last())
+    }
+
+    @Test
+    fun `the failure of an earlier run says first what it was, in the phone's words`() = appTest(busy) {
+        node.setChat(SampleIds.IDLE) { chat ->
+            chat.copy(messages = chat.messages + ChatMessageView("limit", MessageRole.SYSTEM, "You've hit your usage limit.", SampleNodes.NOW, state = MessageState.FAILED))
+        }
+        open(SampleIds.IDLE)
+        val row = compose.onNodeWithTag(MessagesTags.row("limit")).fetchSemanticsNode().let { node ->
+            fun all(n: androidx.compose.ui.semantics.SemanticsNode): String =
+                n.config.getOrElse(SemanticsProperties.Text) { emptyList() }.joinToString(" ") + " " + n.children.joinToString(" ") { all(it) }
+            all(node)
+        }
+        assertTrue(row, "reached its usage limit" in row && "You've hit your usage limit." in row && "Failed" !in row)
     }
 
     @Test

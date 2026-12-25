@@ -149,7 +149,7 @@ object DockStringsEn : DockStrings {
     override val approvalTool = "Mike wants to use a tool"
     override val approvalOther = "Mike asks for your approval"
     override val inFolder = "In"
-    override val reason = "Reason:"
+    override val reason = "Why:"
     override val targetDevice = "Target:"
     override val typeAnswerHint = "Or type your own answer below · Esc back to typing"
     override val showAll = "Show all"
