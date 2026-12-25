@@ -30,6 +30,8 @@ tasks.compileTestKotlin { compilerOptions { optIn.add("androidx.compose.ui.test.
 tasks.test {
     systemProperty("java.awt.headless", "true")
     maxHeapSize = "2g"
+    // One process took over eight minutes. Each takes up to 2 GB, so a small machine keeps one.
+    maxParallelForks = (Runtime.getRuntime().availableProcessors() / 4).coerceIn(1, 4)
 }
 // Draws every screen case of the gallery (test source set, ruling 2) to build/screens, with an
 // index.html and manifest.json per group, a top index.html and manifest.json. Fails, naming the
