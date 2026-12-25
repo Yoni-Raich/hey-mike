@@ -18,3 +18,8 @@ dependencies {
     testRuntimeOnly("org.bouncycastle:bcutil-jdk18on:1.86")
     testImplementation("junit:junit:4.13.2")
 }
+
+// Kadb 1.3.0 is Java 21 bytecode. D8 converts it for the phone, but a JVM test
+// that loads one of its classes needs a Java 21 runtime.
+val java21 = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) }
+tasks.withType<Test>().configureEach { javaLauncher.set(java21) }
