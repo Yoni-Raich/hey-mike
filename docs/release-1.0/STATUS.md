@@ -7,11 +7,11 @@ to continue from here. Rules and stages: [PLAN.md](PLAN.md). Work list:
 ## Now
 
 - **State:** running. Started by Yoni on 25 December 2026 (explicit go-ahead). The resume prompt is the start.
-- **Stage:** 0 to 3 are done. Stage 4 is running in `D:/mike-1.0-wt/subagents` (branch `work/1.0-subagents`): 4.1, 4.2 and 4.3 are committed, the phone's overview of subagents is written, next are its pictures, then the desktop.
-- **Test app on the phone:** package `dev.androidagent.app.v1`. `D:/mike-1.0-run/apk/new-1338.apk` is the end of stage 3.
+- **Stage:** 0 to 4 are done. Next is stage 5, desktop parity, in `D:/mike-1.0-wt/parity` (branch `work/1.0-parity`).
+- **Test app on the phone:** package `dev.androidagent.app.v1`, versionCode 1341, `D:/mike-1.0-run/apk/mike-1.0-test-41.apk`. The next free versionCode is 1342.
 - **Helpers outside the repository:** `D:/mike-1.0-run/bin/` `states.py` (scripted states), `cases.py` (chat, steer and Stop cases, read from the test database), `tour.py` (taps and pictures), `shot.sh` (one picture, refused when another app or a notification banner is in front), `ship.sh` (build and install), `stops.py` and `recover.py` (Stop and recovery, several rounds), `ab.sh` (measure one build), `dbtrace.py` (main-thread database use).
 - **Phone installs:** only with `python D:/mike-1.0-run/bin/install.py <apk>`. The guard hook refuses anything else.
-- **Agents and worktrees opened by the run:** worktree `D:/mike-1.0-wt/subagents`. No agent.
+- **Agents and worktrees opened by the run:** none open.
 - **Phone:** Yoni's own Nothing A059 is connected, authorised and approved for this plan. Its serial is in `D:\mike-1.0-run\PHONE.txt`. The children's Redmi stays off limits. Work profile (user 11) and Private space (user 10) are not touched.
 
 ## Stage results
@@ -22,7 +22,7 @@ to continue from here. Rules and stages: [PLAN.md](PLAN.md). Work list:
 | 1 Research | done | BACKLOG.md: themes, 13 ideas, feature table, 24 silent failures, component table, 7 child failures, one ordered list. The failures are read from the code. Each gets a failing test when it is fixed. |
 | 2 Stability, errors, performance | done | Items 1 to 10 of the ordered list, a test for each. On the phone with the scripted engine: Stop and queue 3 of 3, recovery from offline, sign-in, limit, dead engine, failure and killed process 5 of 5 each. Opening a long chat about 43% shorter, running task from 115% to 34% of a core, cold start 18% shorter (goal 25%, not reached). Numbers in [PERFORMANCE.md](PERFORMANCE.md). |
 | 3 Design | done | One table of colours, corners and text sizes. Code in its own frame, a list on one side, "Stopped." for an empty run, state or time on each chat row, settings from 17 rows to 9. Looked at on the phone: chat, settings, chat list and first start in English, Hebrew and 200% text; the desktop in rendered pictures. The app, core and desktop tests of the changed parts pass, and `:app:lintDevDebug`. Speed against stage 2: a streamed reply drops fewer frames, a long chat opens about 10 ms slower ([PERFORMANCE.md](PERFORMANCE.md)). |
-| 4 Subagents | doing | |
+| 4 Subagents | done | A child is on record before anything is made for it, keeps its result through a crash, and is never run twice (a crash at four points, five times each). A child on a Windows computer that outlived the connection or the app gets its real outcome and result (five rounds, scripted). At most 6 children of one chat and 12 in all work at once, the rest wait and say why. One place shows and controls all of them, on the phone and in the desktop, with the same groups and words: open, answer, stop, result, files, start again. Pictures with 1, 5 and 20 children on the desktop, 3 and 20 on the phone. No real computer and no real engine. |
 | 5 Desktop parity | not started | |
 | 6 Full sync | not started | |
 | 7 Freeze and report | not started | |
@@ -60,6 +60,12 @@ to continue from here. Rules and stages: [PLAN.md](PLAN.md). Work list:
 | 25 Dec | Settings is a full page and no longer a sheet | It showed a strip of the chat's buttons | Revert `2ced4481` |
 | 25 Dec | English pages stay left to right on a phone set to Hebrew; only what a person or a model wrote follows its own language | The app's text is English only | The layout direction in the theme |
 | 25 Dec | The main button in onboarding is white | One main button per page, the same as in the chat | Revert `b19b7e07` |
+| 25 Dec | A computer keeps an engine working for up to 2 hours without a phone while a turn is open. Before it was 5 minutes | A child should finish when the phone loses the link. A turn nobody watches can also cost more | Revert `f617bb7d` |
+| 25 Dec | While a lost Codex child may still work on a computer, no new Codex starts there. Cancelling it ends every earlier Codex chat on that computer | Starting Codex ends the earlier one. This way work is not cut without the user asking | Revert `0b614408` |
+| 25 Dec | Mike asks how a lost child ended, and does not take it over while it works. On Linux the outcome stays unknown | Enough to keep the result, without a second controller of one turn | Listed under "After 1.0" in BACKLOG.md |
+| 25 Dec | Limits: 6 children of one chat, 12 in all. Tasks of the computers tool do not count, and a child that waits for the user holds no place | A phone with 20 engines at once is slow, and an unanswered question should not block others | The two numbers in `SessionAgents` |
+| 25 Dec | "Start again" makes a new child with the same task and leaves the old one | The old one stays as evidence; it asks once, because the work may act twice | Revert `9c40d858` and `a4fa00e4` |
+| 25 Dec | The desktop says "subagent" and no longer "helper". The list moves from Details to its own tab, Ctrl+Shift+4, and a pane shows at most three | The phone already says subagent. With 20 of them the old cards filled the pane | Revert the desktop commit of task 4.4 |
 
 ## Findings while working
 
@@ -89,3 +95,8 @@ to continue from here. Rules and stages: [PLAN.md](PLAN.md). Work list:
   full run was not repeated; stage 7 does it.
 - `PhoneHostAndSharedControlsTest.disconnectDuringStop…` failed once in a
   parallel run and has passed since. The cause is not known.
+- Stage 4: a real paired computer and a real account (REMOTE-03 to 06,
+  AGENT-01). On the phone, "Answer in its chat" and "Files" of the overview
+  were not tapped. The new Compose tests in `androidTest` only compile.
+  `CodexRelayEngineIntegrationTest` is skipped, the pinned Codex is not
+  installed here.

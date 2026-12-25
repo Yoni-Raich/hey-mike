@@ -17,8 +17,8 @@ check and a stage. States: open, doing, done, blocked, after 1.0.
 | 8 | Silent failures in 977 `runCatching` calls: find those that matter | app and modules | regression tests | 2 | done, 23 of 24 (S11 is not in the shipped app) |
 | 9 | DESIGN.md, tokens in code, phone theme out of `AndroidAgentScreen.kt` | app, desktop | literal colour check | 3 | doing |
 | 10 | Component review with the screen matrix | app, desktop | images looked at | 3 | open |
-| 11 | Child agents continue after a disconnect | core, remote, node | AGENT-01, REMOTE-03 to 06 | 4 | open |
-| 12 | One place to see and control all children | app, desktop | scripted flow | 4 | open |
+| 11 | Child agents continue after a disconnect | core, remote, node | AGENT-01, REMOTE-03 to 06 | 4 | done |
+| 12 | One place to see and control all children | app, desktop | scripted flow | 4 | done |
 | 13 | Merge `exp/desktop-chat-parity` | desktop, node, ui-logic | module tests | 5 | open |
 | 14 | Signed roster history, frame codec, legacy export isolation, shared records and merge | core, node | tests on both stores | 6 | open |
 
@@ -177,10 +177,10 @@ T3 Code (MIT), Happy (MIT), OpenCode (MIT), Goose (Apache-2.0) and Cline
 | --- | --- | --- | --- | --- | --- |
 | R1 | A connection page that names the first stage that failed, with one next step for each | T3 Code, T3 Connect troubleshooting | "Sync does not work" becomes something a person can fix. Task 2.4. | M | yes |
 | R2 | Crashes of the last 7 days in Settings, for a report | T3 Code, Diagnostics | Tasks 2.1 and 2.3 | M | yes |
-| R3 | A child's approval shows in the parent chat with the child's name | T3 Code, permission modes | No hunting for the waiting child. Check what Mike shows now. Stage 4. | M | yes |
+| R3 | A child's approval shows in the parent chat with the child's name | T3 Code, permission modes | No hunting for the waiting child. Done in stage 4: the overview puts it first, with the question. | M | yes |
 | R4 | Continue running chats after an update, crash or reboot | T3 Code, Diagnostics | C3 above, BOOT-01 | L | yes |
 | R5 | A save that runs out of disk space keeps the old file | T3 Code release notes | S1 to S3 above | S | yes |
-| R6 | A child never has more rights than its parent | T3 Code, subagents | Mike's desktop does this. Check the phone. | S | yes |
+| R6 | A child never has more rights than its parent | T3 Code, subagents | Both do: on the phone a child has full access only when a parent above it has it, or the user set it for that child. | S | yes |
 | R7 | Hide successful tool calls, keep failed ones | T3 Code, activity log | Less noise in long chats | S | no |
 | R8 | Scrolling up by keyboard is not pulled back to the end while text streams | Cline 4.1.29 | Check both apps | S | no |
 | R9 | The first message of a new chat stays queued if the app dies while the chat is prepared | T3 Code release notes | BOOT-01 | S | yes |
@@ -207,13 +207,15 @@ the report.
 | 8, done | Settings pages open at the top and cover the chat (P7, P9) | `:app` | UI test, picture. `1f71aae4` | 2.5 |
 | 9, done | Sync health per device (S11, S19) | `:app`, `:desktop-app`, `:node` | offline, wrong key, version, recovery. `7abbd14f`, `34bb28c8` | 2.4 |
 | 10, done | Limit wait, sign-in, grants and links that fail say so (S8, S12, S14, S16, S18, S20 to S24) | `:app` | tests. `e0b90f13`, `e051d5d7` | 2.5 |
-| 11 | Mixed Hebrew and English lists, code background (P2), drawer bands (P3) | `:app`, `:text-rules` | picture | 3.2, 3.3 |
-| 12 | Tokens, chat, drawer, settings from 17 rows to 9 | `:app` | screen matrix | 3 |
-| 13 | A child continues after a disconnect (C3), overview, limits | `:core`, `:remote`, `:ui-logic` | AGENT-01, REMOTE-06 | 4 |
+| 11, done | Mixed Hebrew and English lists, code background (P2), drawer bands (P3) | `:app`, `:text-rules` | picture | 3.2, 3.3 |
+| 12, done | Tokens, chat, drawer, settings from 17 rows to 9 | `:app` | screen matrix | 3 |
+| 13, done | A child continues after a disconnect (C3), overview, limits | `:core`, `:remote`, `:ui-logic` | AGENT-01, REMOTE-06 | 4 |
 | 14 | Desktop parity, from `exp/desktop-chat-parity` | `:desktop`, `:node` | parity table | 5 |
 | 15 | Ideas R1 to R13 that fit an item above | as listed | as listed | with the item |
 | 16 | Full sync parts | `:core`, `:store-jvm`, `:workspace` | design examples | 6 |
 
 ## After 1.0
 
-Filled during the run.
+- A phone that takes a lost Codex or Claude task on a computer back over while it
+  is still working. In 1.0 Mike asks how it ended and never repeats it.
+- The same for a Linux computer, where the end of a lost task stays unknown.
