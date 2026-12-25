@@ -11,9 +11,9 @@ The cases come from the [catalog](../testing/e2e-catalog-20261220/E2E_CATALOG.md
 
 | ID | Layer | Case | Result | Evidence or reason |
 |---|---|---|---|---|
-| ENV-01 | PH | Verify APK SHA, metadata, signature; `install -r` (or hand install on Xiaomi); read installed APK hash | not verified | |
+| ENV-01 | PH | Verify APK SHA, metadata, signature; `install -r` (or hand install on Xiaomi); read installed APK hash | PASS | Debug test build. The installed APK has the same SHA-256 as the built file, signature v2 verifies, package and version read with aapt2. A release-signed APK was not part of this. |
 | ENV-02 | LIVE | Upgrade from last published APK with history, sign-in, rules, workflows, memory, pairing; open an old chat and send | not verified | |
-| BOOT-01 | PH | Kill the backgrounded process (no force-stop), reopen, send a short turn | not verified | |
+| BOOT-01 | PH | Kill the backgrounded process (no force-stop), reopen, send a short turn | FAIL | The chat, the draft and the next turn survive a killed process. The cut-off reply looks finished: nothing says it was interrupted (scripted engine, `e2e/boot01-after-kill.png`). Sign-in not tested. |
 | UPDATE-01 | PH | In-app update with fixture metadata: wrong package, lower code, bad cert, bad hash, missing release | not verified | |
 | CHAT-01 | CI + LIVE | Ask for a numbered 1–10 list; switch chats while streaming | not verified | |
 | CHAT-02 | CI + LIVE x3 | Steer a long answer: "stop and reply QA_STEER_OK"; queue a second message | not verified | |

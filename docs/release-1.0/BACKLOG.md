@@ -47,6 +47,16 @@ deleted. A message can count in several themes.
   runs (#12), the assistant role lacks location (#73). Open requests: paste an
   image into the composer (#116), child updates in a call (#129).
 
+### Seen on the phone in the baseline
+
+| # | Where | What a person sees | Test for the fix |
+| --- | --- | --- | --- |
+| P1 | Chat, after the app ended during a reply | The half reply looks finished. The store saves `interrupted`, but the phone's message view never reads that state | UI test: a message with state `interrupted` shows a label; BOOT-01 on the phone |
+| P2 | Lists in a reply | One Hebrew item turns an English list right to left, and the background of inline code splits in two | Robolectric picture: a mixed list, each item follows its own text |
+| P3 | Open drawer | Light grey bands above and below the chat behind it | Picture of the open drawer in both themes |
+| P4 | Opening a long chat | Almost every frame is late, the longest about 154 ms | `perf_phone.py open`, before and after |
+| P5 | Cold start | About 2 seconds to the first frame on a debug build | `perf_phone.py cold`, before and after |
+
 ### 1.4 Silent failures (in progress)
 
 Read from the code, not yet shown by a test. Each fix needs a test that fails first.
