@@ -70,7 +70,7 @@ The cases come from the [catalog](../testing/e2e-catalog-20261220/E2E_CATALOG.md
 | NODE-03 | 2DEV | Remove grant, live switch off, Stop remote work, unpair | BLOCKED | Needs the test app paired with a computer. Pairing the test build by hand was not done. |
 | DESK-01 | CI | Packaged `Mike.exe --self-check` | PASS | Packaged `Mike.exe --self-check`, exit 0, every line PASS. |
 | DESK-02 | WIN | `runFakeEngines`: `qa:approval`, `qa:question`, `qa:slow` + Stop, `qa:limit`, `qa:fail`, `qa:stuck` | PASS | The real window, driven with real mouse and key events on a new data folder, and each picture looked at: approval with Y, question with a click and with a number key, Stop with a held queue, limit card, failure card, a Stop the engine never answers (Stopping, then "Stop not confirmed", then Force end). Scripted engine, no account. |
-| DESK-03 | WIN | First run before accepting terms, with a network monitor | not verified | Planned for stage 5. |
+| DESK-03 | WIN | First run before accepting terms, with a network monitor | PASS | Packaged `Mike.exe` on a new folder, left on the first page for 45 s. Its process tree was looked at 276 times: one listening socket on 127.0.0.1 (one Mike at a time), no connection to any other address. A connection shorter than one look (about 160 ms) could be missed. |
 | DESK-04 | WIN | Install MSI, upgrade to next MSI, relaunch | BLOCKED | Installing the MSI would replace Yoni's installed Mike. |
 | VOICE-01 | HUMAN | Long-press power, speak, mute, stop, background | BLOCKED | Plays sound and needs a person. |
 | VOICE-02 | HUMAN | Voice: "open Settings", interrupt, Stop before second action | BLOCKED | The test app has no accessibility access. Only a person can turn it on. |

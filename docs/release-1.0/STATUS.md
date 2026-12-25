@@ -8,7 +8,7 @@ to continue from here. Rules and stages: [PLAN.md](PLAN.md). Work list:
 
 - **State:** running. Started by Yoni on 25 December 2026 (explicit go-ahead). The resume prompt is the start.
 - **Stage:** 0 to 4 are done. Stage 5, desktop parity, is in work in `D:/mike-1.0-wt/parity` (branch `work/1.0-parity`).
-- **Test app on the phone:** package `dev.androidagent.app.v1`, versionCode 1341, `D:/mike-1.0-run/apk/mike-1.0-test-41.apk`. The next free versionCode is 1342.
+- **Test app on the phone:** package `dev.androidagent.app.v1`, versionCode 1342, `D:/mike-1.0-run/apk/mike-1.0-test-42.apk`. The next free versionCode is 1343.
 - **Helpers outside the repository:** `D:/mike-1.0-run/bin/` `states.py` (scripted states), `cases.py` (chat, steer and Stop cases, read from the test database), `tour.py` (taps and pictures), `shot.sh` (one picture, refused when another app or a notification banner is in front), `ship.sh` (build and install), `stops.py` and `recover.py` (Stop and recovery, several rounds), `ab.sh` (measure one build), `dbtrace.py` (main-thread database use).
 - **Phone installs:** only with `python D:/mike-1.0-run/bin/install.py <apk>`. The guard hook refuses anything else.
 - **Agents and worktrees opened by the run:** `D:/mike-1.0-wt/parity`.
@@ -84,6 +84,10 @@ Each of these was seen in a picture of the window, fixed, and has a test:
 - The hover bar covered the first line of a short message of the user.
 - A Stop the engine did not confirm still showed "Stopped." above the card
   "Stop not confirmed".
+- Tab never left the message box and its buttons (a side effect of the first fix
+  here). It now goes round the whole window at every size, also in Settings.
+- Three Tab stops had no name and nothing to see. They are no stops any more, and a
+  message says who wrote it.
 
 ## Checks before the run, 25 December 2026
 

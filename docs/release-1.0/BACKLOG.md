@@ -216,6 +216,13 @@ the report.
 
 ## After 1.0
 
+- Windows with a user name outside the system code page (Japanese on a Hebrew
+  Windows, Hebrew on an English one). Measured on a Hebrew Windows: a data folder
+  with a Japanese name fails the self-check for JNA, DPAPI and SQLite, and the app
+  installed in such a folder ends at once with code 2. A Hebrew folder passes. The
+  installer puts Mike in the user's folder, so such a user cannot start it. Java
+  hands library paths to Windows in the code page; the likely fix is a launcher
+  whose manifest asks for UTF-8. `--root` has the same limit.
 - A phone that takes a lost Codex or Claude task on a computer back over while it
   is still working. In 1.0 Mike asks how it ended and never repeats it.
 - The same for a Linux computer, where the end of a lost task stays unknown.
