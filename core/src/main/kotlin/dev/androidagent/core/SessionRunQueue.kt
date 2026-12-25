@@ -141,6 +141,9 @@ class SessionRunQueue(
         }
     }
 
+    /** Returns once the saved queue was read, with its holds. */
+    suspend fun awaitLoaded() = loaded.join()
+
     suspend fun submit(request: QueuedTurn) {
         loaded.join()
         lock.withLock {

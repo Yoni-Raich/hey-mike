@@ -92,7 +92,7 @@ internal class AppLimitRecoveryHost(private val app: Context, private val graph:
         // The app may have been woken by the alarm alone: the run needs the service to stay alive.
         runCatching { ContextCompat.startForegroundService(app, Intent(app, AgentService::class.java)) }
         if (!allowed()) return
-        graph.queue.submit(QueuedTurn(
+        graph.stops.send(QueuedTurn(
             sessionId = sessionId,
             prompt = UsageLimitRecovery.CONTINUE_PROMPT,
             model = session.model?.takeIf { same },

@@ -111,7 +111,8 @@ data class AgentUiState(
     val runs: Map<String, RunState> = emptyMap(),
     val childAgents: List<ChildAgentItem> = emptyList(),
     val queuedTurns: List<dev.androidagent.core.QueuedTurn> = emptyList(),
-    val queuePaused: Boolean = false,
+    /** The chats whose queued messages wait for the user, with why. */
+    val queueHolds: Map<String, dev.androidagent.core.QueueHold> = emptyMap(),
     val tokenUsage: dev.androidagent.core.TokenUsage? = null,
     val usageLimits: List<dev.androidagent.core.UsageLimit> = emptyList(),
     /** When the shown quota was last read, for engines whose quota comes from a cached reading (Claude, Antigravity). */

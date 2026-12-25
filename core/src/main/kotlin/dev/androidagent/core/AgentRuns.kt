@@ -91,7 +91,7 @@ class AgentRuns(
     private val engine: AgentEngine,
     private val onStopSession: (String?) -> Unit = {},
     private val create: (PhoneShare) -> AgentCoordinator,
-) : TurnRunner {
+) : StoppableRuns {
     val lease = DeviceLease()
     private val slotList = MutableStateFlow<List<AgentCoordinator>>(emptyList())
     /** Every coordinator made so far; an idle one is reused before another is made. */
@@ -118,11 +118,11 @@ class AgentRuns(
         childParents.filterValues { it == sessionId }.keys.toList()
     }
 
-    fun ancestorsOf(sessionId: String): List<String> = synchronized(this) {
+    override fun ancestorsOf(sessionId: String): List<String> = synchronized(this) {
         buildList { var next = childParents[sessionId]; while (next != null && next !in this) { add(next); next = childParents[next] } }
     }
 
-    fun family(sessionId: String): List<String> = synchronized(this) {
+    override fun family(sessionId: String): List<String> = synchronized(this) {
         buildList { add(sessionId); var index = 0; while (index < size) { addAll(childrenOf(get(index++))) } }
     }
 
@@ -205,6 +205,8 @@ class AgentRuns(
 
     /** Some chat is running, read now rather than through [state]. */
     val anyActive: Boolean get() = slots.any { it.state.value.active }
+
+    override fun runningChats(): List<String> = slots.mapNotNull { slot -> slot.state.value.takeIf { it.active }?.sessionId }
 
     private fun slotFor(sessionId: String): AgentCoordinator? =
         slots.firstOrNull { it.state.value.active && it.state.value.sessionId == sessionId }
@@ -316,7 +318,7 @@ class AgentRuns(
         return active?.receiveAgentContext(prompt, allowed) ?: true
     }
 
-    fun stop(sessionId: String) = synchronized(this) {
+    override fun stop(sessionId: String) = synchronized(this) {
         try { onStopSession(sessionId) }
         finally { family(sessionId).forEach { slotFor(it)?.stop() } }
     }
@@ -326,7 +328,7 @@ class AgentRuns(
      * Stopping only the chat on the phone would hand it straight to the next
      * chat waiting for it, which is not what pressing Stop on it asks for.
      */
-    fun stop() = synchronized(this) {
+    override fun stop() = synchronized(this) {
         try { onStopSession(null) }
         finally { slots.forEach { it.stop() } }
     }

@@ -241,7 +241,7 @@ class AgentGraph(private val app: Application) {
     // so it must already be initialised rather than captured through a lambda.
     val overlay = FloatingControlOverlay(
         app,
-        onStop = { queue.pause(); runCoordinator.stop(); if (voice.state.value.active) scope.launch { voice.stop() } },
+        onStop = { stops.stopAll(); if (voice.state.value.active) scope.launch { voice.stop() } },
         onSend = { text -> runCoordinator.steerPhone(text) },
         onOpenApp = { app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)) },
         accessibilityService = { A11yServiceHandle.service.value },
@@ -294,7 +294,7 @@ class AgentGraph(private val app: Application) {
     }
     /** Stop one chat's run, as its Stop button does. */
     fun stopChat(id: String) {
-        runCoordinator.stop(id)
+        stops.stop(id)
         if (id == voiceConversation.sessionId.value) {
             runCoordinator.endVoice()
             scope.launch { runCatching { voice.stop() } }
@@ -361,7 +361,7 @@ class AgentGraph(private val app: Application) {
                 runCatching {
                     val id = origin?.takeIf { sessions.getSession(it) != null }
                         ?: sessions.createSession().id.also(permissions::startChat)
-                    queue.submit(dev.androidagent.core.QueuedTurn(sessionId = id, prompt = prompt, displayPrompt = displayPrompt))
+                    stops.send(dev.androidagent.core.QueuedTurn(sessionId = id, prompt = prompt, displayPrompt = displayPrompt))
                 }.fold(onSuccess = { null }, onFailure = { it.message ?: "Could not ask Mike." })
             }
         },
@@ -664,6 +664,8 @@ class AgentGraph(private val app: Application) {
     val coordinator: AgentRuns
         get() = runCoordinator
     val queue: SessionRunQueue
+    /** Stop, send and resume by chat. Go through this, not [queue], for a message. */
+    val stops: dev.androidagent.core.ChatStops
     /** Where saved panels are drawn: the floating card, notifications and the widget. */
     lateinit var panelSurfaces: dev.androidagent.app.panels.SavedPanelSurfaces
         private set
@@ -753,6 +755,7 @@ class AgentGraph(private val app: Application) {
             scope,
             coordinator,
             sessions,
+            holdPerChat = true,
             lastRun = runCoordinator::outcomeOf,
             // A turn a rule queued has a moment; a turn a person sent does not
             // expire. Dropping a stale one is reported, never silent.
@@ -772,6 +775,7 @@ class AgentGraph(private val app: Application) {
                 }
             },
         )
+        stops = dev.androidagent.core.ChatStops(scope, queue, runCoordinator)
         limitRecovery = dev.androidagent.core.UsageLimitRecovery(
             CoroutineScope(scope.coroutineContext + Dispatchers.Default),
             dev.androidagent.core.LimitBook(File(runtime.runtimeRoot, "limit-recovery.json")),

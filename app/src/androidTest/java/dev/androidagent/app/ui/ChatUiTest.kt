@@ -194,13 +194,13 @@ class ChatUiTest {
         val elsewhere = dev.androidagent.core.QueuedTurn(id = "other", sessionId = "other", prompt = "Other chat's work")
         compose.setContent { AndroidAgentScreen(fixture.copy(messages = listOf(ChatMessage("rich", "ui-fixture", "assistant",
             "# שלום World\n\n*Italic* and **bold** and [link](https://example.com)\n\n> Quoted text\n\n1. First\n   - Nested\n2. Second\n\n| Name | Value |\n| --- | --- |\n| בדיקה | 42 |\n\n```kotlin\nval answer = 42\n```", 1)),
-            queuedTurns = listOf(task, elsewhere), queuePaused = true), AgentUiActions(onCancelQueued = { cancelled = it })) }
+            queuedTurns = listOf(task, elsewhere), queueHolds = mapOf("ui-fixture" to dev.androidagent.core.QueueHold.STOPPED)), AgentUiActions(onCancelQueued = { cancelled = it })) }
         compose.onNodeWithText("Resume queue").assertIsDisplayed()
         // Only this chat's queue is listed, with the model each item runs with.
         compose.onNodeWithText("Queued work").assertIsDisplayed()
         compose.onNodeWithText("5.6 Luna · High").assertIsDisplayed()
         compose.onNodeWithText("Other chat's work").assertDoesNotExist()
-        compose.onNodeWithText("+ 1 in other chats").assertIsDisplayed()
+        compose.onNodeWithText("+ 1 queued in other chats").assertIsDisplayed()
         compose.onNodeWithContentDescription("Cancel task").performClick()
         compose.runOnIdle { assertEquals("queued", cancelled) }
         screenshot("rich-markdown-queue")

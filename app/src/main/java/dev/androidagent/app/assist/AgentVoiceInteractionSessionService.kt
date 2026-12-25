@@ -233,7 +233,6 @@ class AgentVoiceInteractionSession(private val context: Context) : VoiceInteract
             runCatching { ContextCompat.startForegroundService(context, Intent(context, AgentService::class.java)) }
                 .onFailure { Log.w(TAG, "agent service did not start: ${it.javaClass.simpleName}: ${it.message}") }
             if (!graph.voice.state.value.active) {
-                graph.queue.pause()
                 val sessionId = checkNotNull(chat).await()
                 val capture = checkNotNull(captured).await()
                 if (inputMode.typing) return
@@ -323,7 +322,7 @@ class AgentVoiceInteractionSession(private val context: Context) : VoiceInteract
                 val preferences = context.getSharedPreferences(AssistLaunch.UI_PREFERENCES, 0)
                 val modelKey = if (kind == EngineKind.CLAUDE) "claudeModel" else AssistLaunch.KEY_MODEL
                 val effortKey = if (kind == EngineKind.CLAUDE) "claudeReasoningEffort" else "reasoningEffort"
-                graph.queue.submit(QueuedTurn(sessionId = id,
+                graph.stops.send(QueuedTurn(sessionId = id,
                     prompt = ScreenText.typedPrompt(question, capture, image != null),
                     displayPrompt = question,
                     imagePaths = listOfNotNull(image?.absolutePath), engine = kind,

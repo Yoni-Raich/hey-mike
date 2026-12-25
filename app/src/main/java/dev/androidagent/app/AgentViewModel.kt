@@ -274,7 +274,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         } }
         viewModelScope.launch { current.collect { graph.openChat.value = it } }
         viewModelScope.launch { graph.queue.turns.collect { turns -> mutable.update { it.copy(queuedTurns = turns) } } }
-        viewModelScope.launch { graph.queue.paused.collect { paused -> mutable.update { it.copy(queuePaused = paused) } } }
+        viewModelScope.launch { graph.queue.holds.collect { holds -> mutable.update { it.copy(queueHolds = holds) } } }
         viewModelScope.launch {
             merge(graph.coordinator.freed.map { }, graph.queue.turns.map { }).collect { settleNextPicks() }
         }
@@ -913,7 +913,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         mutable.update { it.copy(voiceBrowsing = false) }
     }
     fun stopSession(id: String) {
-        graph.coordinator.stop(id)
+        graph.stops.stop(id)
         if (id == graph.voiceConversation.sessionId.value) stopVoice()
     }
     /**
@@ -1001,7 +1001,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
             try { applyNextPick(id) } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) { restoreDraft(id, text); throw failure }
             val turn = prepareTurn(draft) ?: return@task
-            graph.queue.submit(turn)
+            graph.stops.send(turn)
             mutable.update { if (it.activeSessionId == id) it.copy(attachments = emptyList(), errorMessage = null) else it }
         }
     }
@@ -1014,7 +1014,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun enqueue(text: String, attachments: List<PendingAttachment>) {
         val id = current.value ?: return
-        val seenPauses = graph.queue.pauses
+        val seenStops = graph.stops.stopsOf(id)
         val afterLimit = graph.limitRecovery.stops.value[id]?.let {
             it.phase != dev.androidagent.core.LimitPhase.STOPPED
         } == true
@@ -1031,7 +1031,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
             if (!afterLimit && !computerChatFree(draft)) return@task
             val turn = prepareTurn(draft) ?: run { restoreDraft(id, text); return@task }
             try {
-                graph.queue.enqueue(turn.copy(afterLimit = afterLimit), seenPauses)
+                graph.stops.enqueue(turn.copy(afterLimit = afterLimit), seenStops)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -1129,7 +1129,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
             model = draft.model, effort = draft.effort, skill = draft.skill, planMode = draft.planMode, engine = draft.engine)
     }
     fun cancelQueued(id: String) = task { graph.queue.cancel(id) }
-    fun resumeQueue() = task { graph.queue.resume() }
+    fun resumeQueue() = graph.stops.resume(current.value)
 
     fun togglePlanMode() {
         val state = mutable.value
@@ -1236,8 +1236,8 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun note(sessionId: String, text: String) =
         graph.sessions.append(ChatMessage(UUID.randomUUID().toString(), sessionId, "note", text, System.currentTimeMillis()))
 
+    /** Stop the open chat. Its queue is held; the other chats go on. */
     fun stop() {
-        graph.queue.pause()
         // End voice while an assistant press is still setting up cancels it.
         if (!graph.voice.state.value.active && assistantVoiceJob?.isActive == true) {
             assistantVoiceJob?.cancel()
@@ -1245,9 +1245,9 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         if (graph.voice.state.value.active && (!mutable.value.voiceBrowsing || current.value == graph.voiceConversation.sessionId.value)) {
             // User Stop covers the voice source's children too. Ending only
             // the microphone through toggleVoice keeps its separate meaning.
-            (graph.voiceConversation.sessionId.value ?: current.value)?.let(graph.coordinator::stop)
+            (graph.voiceConversation.sessionId.value ?: current.value)?.let(graph.stops::stop)
             stopVoice()
-        } else current.value?.let(graph.coordinator::stop)
+        } else current.value?.let(graph.stops::stop)
     }
 
     /** Words for the open chat's run, which may not be the only one running. */

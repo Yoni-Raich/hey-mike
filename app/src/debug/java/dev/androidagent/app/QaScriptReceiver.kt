@@ -36,7 +36,11 @@ class QaScriptReceiver : BroadcastReceiver() {
             "send" -> {
                 val chat = intent.getStringExtra("chat"); val text = intent.getStringExtra("text")
                 if (chat == null || text?.startsWith("qa:") != true || !app.graph.scripted) { resultData = "refused: scripts only"; return }
-                app.graph.scope.launch { app.graph.queue.enqueue(QueuedTurn(sessionId = chat, prompt = text)) }
+                app.graph.scope.launch {
+                    val turn = QueuedTurn(sessionId = chat, prompt = text)
+                    // As the composer does: an idle chat sends, a running one queues.
+                    if (app.graph.coordinator.phaseOf(chat) == null) app.graph.stops.send(turn) else app.graph.stops.enqueue(turn)
+                }
             }
             else -> { resultData = "unknown op"; return }
         }

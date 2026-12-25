@@ -721,34 +721,48 @@ internal fun queuedTurnDetail(state: AgentUiState, turn: dev.androidagent.core.Q
     if (pictures > 0) add(if (pictures == 1) "1 picture" else "$pictures pictures")
 }.joinToString(" · ")
 
+/** The words over the queue: [title], the line on [others], and whether the title tells of a hold that Resume ends. */
+internal data class QueueHeading(val title: String, val held: Boolean, val others: String?)
+
+/** Resume speaks for the open chat when it has queued messages, else for the other chats. */
+internal fun queueHeading(state: AgentUiState): QueueHeading {
+    val (here, others) = state.queuedTurns.partition { it.sessionId == state.activeSessionId }
+    val heldElsewhere = others.count { it.sessionId in state.queueHolds }
+    val elsewhere = if (heldElsewhere > 0) "$heldElsewhere held in other chats" else "${others.size} queued in other chats"
+    if (here.isEmpty()) return QueueHeading(elsewhere, heldElsewhere > 0, null)
+    val hold = state.queueHolds[state.activeSessionId]
+    val title = when (hold) {
+        dev.androidagent.core.QueueHold.STOPPED -> "Held by Stop"
+        dev.androidagent.core.QueueHold.RESTARTED -> "Waiting since Mike restarted"
+        null -> "Up next"
+    } + if (here.size > 1) " · ${here.size}" else ""
+    return QueueHeading(title, hold != null, if (others.isEmpty()) null else "+ $elsewhere")
+}
+
 /**
  * The open chat's queued messages, in the order they will run, each with its
- * model and a cancel. Other chats' queues show as one line, so Resume after a
- * Stop is reachable from anywhere. A section on the canvas, not a bordered
- * card; the prompts are a shade dimmer than sent messages, as they are not
- * sent yet. A queue that Stop held is the one state marked, in amber.
+ * model and a cancel. Other chats' queues show as one line, and with nothing
+ * queued here Resume there is reachable too. A section on the canvas, not a
+ * bordered card; the prompts are a shade dimmer than sent messages, as they
+ * are not sent yet. A held queue is the one state marked, in amber.
  */
 @Composable
 private fun QueuedTurns(state: AgentUiState, actions: AgentUiActions) {
     val here = state.queuedTurns.filter { it.sessionId == state.activeSessionId }
-    val elsewhere = state.queuedTurns.size - here.size
-    val paused = state.queuePaused
+    val heading = queueHeading(state)
     Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 0.dp)) {
         Row(Modifier.heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                when {
-                    here.isEmpty() -> if (paused) "$elsewhere held in other chats" else "$elsewhere queued in other chats"
-                    else -> (if (paused) "Held by Stop" else "Up next") + if (here.size > 1) " · ${here.size}" else ""
-                },
+                heading.title,
                 Modifier.weight(1f).semantics { heading() },
                 fontSize = 13.sp,
                 lineHeight = 18.sp,
                 fontWeight = FontWeight.Medium,
-                color = if (paused) SkillsAccent else MutedInk,
+                color = if (heading.held) SkillsAccent else MutedInk,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (paused) TextButton(onClick = actions.onResumeQueue) { Text("Resume queue", fontSize = 13.sp, color = ChipInk) }
+            if (heading.held) TextButton(onClick = actions.onResumeQueue) { Text("Resume queue", fontSize = 13.sp, color = ChipInk) }
         }
         if (here.isNotEmpty()) {
             Column(Modifier.heightIn(max = 176.dp).verticalScroll(rememberScrollState())) {
@@ -756,9 +770,9 @@ private fun QueuedTurns(state: AgentUiState, actions: AgentUiActions) {
                     actions.onCancelQueued(queued.id)
                 } }
             }
-            if (elsewhere > 0) {
+            heading.others?.let { others ->
                 Text(
-                    "+ $elsewhere in other chats",
+                    others,
                     Modifier.padding(top = 2.dp, bottom = 2.dp),
                     fontSize = 12.sp,
                     color = TagInk,
