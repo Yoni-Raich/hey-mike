@@ -847,7 +847,7 @@ internal fun AgentChatContent(
             // A compaction takes a while and sends nothing meanwhile: this card is the proof it is alive.
             state.activeSessionId?.let(state.compacting::get)?.let { startedAt ->
                 item(key = "compacting", contentType = "compacting") {
-                    CompactingCard(startedAt, Modifier.animateItem())
+                    CompactingCard(startedAt, Modifier.animateItem(fadeOutSpec = null))
                 }
             }
             // A chat stopped by a usage limit says so, with what it can do next.
@@ -855,7 +855,8 @@ internal fun AgentChatContent(
                 ?.takeIf { it.sessionId == state.activeSessionId && it.phase != LimitPhase.CONTINUING && !running }
                 ?.let { stop ->
                     item(key = "limit-${stop.stoppedAt}", contentType = "limit") {
-                        LimitCard(stop, state.limits, actions, Modifier.animateItem())
+                        // Without a fade out: the card was drawn on over the next chat that was opened.
+                        LimitCard(stop, state.limits, actions, Modifier.animateItem(fadeOutSpec = null))
                     }
                 }
             if (offersWorkflowSuggestion(state.messages, running)) {
