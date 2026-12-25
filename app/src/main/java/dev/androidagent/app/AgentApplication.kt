@@ -499,9 +499,11 @@ class AgentGraph(private val app: Application) {
     val agentOpenRequests = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     lateinit var sessionAgents: dev.androidagent.core.SessionAgents
         private set
+    private val earlierComputerWork = dev.androidagent.remote.ComputerEarlierWork(sessions, remote)
     val computerTasks = dev.androidagent.remote.ComputerTasks(
         computers, sessions, scope,
         runner = { dev.androidagent.remote.RunsComputerTaskRunner(runCoordinator) },
+        earlier = earlierComputerWork,
         prepare = { id, path ->
             val ready = remote.setup.value[id].takeIf { it is dev.androidagent.remote.RemoteSetup.Ready }
                 ?: remote.setUp(id, install = false)
@@ -756,7 +758,13 @@ class AgentGraph(private val app: Application) {
             prepareChild = childSetup::prepare, options = childSetup::options,
             openChat = { child -> agentOpenRequests.value = child; bringAppForward() },
             onError = { app.recordBackgroundError("child chats", it) },
+            earlier = earlierComputerWork,
         )
+        remote.earlierWork = { computer ->
+            val held = { chat: String -> earlierComputerWork.sharesCodex(chat, computer) }
+            sessionAgents.earlierWork(held)?.title
+                ?: computerTasks.earlierWork(held)?.let { it.project.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\') }
+        }
         dev.androidagent.core.SessionAgentDelivery(scope, sessionAgents.events,
             changes = kotlinx.coroutines.flow.combine(runCoordinator.sessionStates, voice.state, voiceConversation.sessionId) { a, b, c -> Triple(a, b, c) },
             active = { runCoordinator.stateOf(it) != null },

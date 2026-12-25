@@ -594,12 +594,127 @@ class SessionAgentsTest {
         }
     }
 
-    private class Rig(test: TestScope, val store: Store = Store(), place: suspend () -> Unit = {}) {
+    private class Computer : EarlierWorkSource {
+        var says: EarlierWork = EarlierWork.Running
+        var ends = true
+        var looks = 0
+        val asked = mutableSetOf<String>(); val ended = mutableListOf<String>(); val settled = mutableListOf<String>()
+        override fun covers(sessionId: String) = true
+        override suspend fun look(sessionId: String, message: String): EarlierWork { looks++; asked += message; return says }
+        override suspend fun end(sessionId: String): Boolean { ended += sessionId; return ends }
+        override suspend fun settled(sessionId: String) { settled += sessionId }
+    }
+
+    /** Mike died while the child worked on [computer], and started again. */
+    private suspend fun TestScope.away(computer: Computer): Rig {
+        val first = Rig(this, earlier = computer)
+        first.agents.invoke("root", start()) { true }; runCurrent()
+        assertEquals("nothing is asked while the app holds the run", 0, computer.looks)
+        val left = first.store.onDisk(); first.close()
+        return Rig(this, left, earlier = computer).also { runCurrent() }
+    }
+
+    @Test fun aChildThatFinishedOnTheComputerWhileMikeWasAwayGetsItsResultOnce() = runTest {
+        repeat(5) {
+            val computer = Computer()
+            val next = away(computer)
+            val told = mutableListOf<SessionAgentUpdate>()
+            next.scope.launch { next.agents.events.collect { told += it } }; runCurrent()
+            fun task() = next.agents.tasks.value.single()
+            assertEquals("unknown", task().status); assertTrue(task().checking)
+            assertTrue(task().progress, task().progress.startsWith("Still working"))
+            assertNotNull("its computer is not free yet", next.agents.earlierWork { true })
+            val refused = next.agents.invoke("root", buildJsonObject { put("mode", "message"); put("sessionId", task().sessionId!!); put("requestId", "m"); put("message", "more") }) { true }
+            assertFalse("a second turn never starts beside the first", refused.success)
+
+            computer.says = EarlierWork.Finished("The answer")
+            advanceTimeBy(31_000); runCurrent()
+            assertEquals("completed", task().status); assertEquals("The answer", task().result); assertFalse(task().checking)
+            val child = task().sessionId!!
+            assertEquals(listOf("The answer"), next.store.history.filter { it.sessionId == child && it.role == "assistant" }.map { it.text })
+            assertEquals(listOf(child), computer.settled)
+            assertNull(next.agents.earlierWork { true })
+            assertEquals(setOf("  exact\ntask  "), computer.asked)
+            assertTrue("no parent turn starts by itself", told.isEmpty())
+            next.runner.live["root"] = RunState(RunPhase.THINKING, "root", "Working", runId = "user-turn")
+            next.runner.tick(); runCurrent(); next.runner.tick(); runCurrent()
+            assertEquals(1, told.size); assertTrue(told.single().quoted().contains("The answer"))
+            assertEquals("nothing was sent again", 0, next.runner.sent.size)
+            next.agents.delivered("root", told)
+
+            val looks = computer.looks; next.close()
+            val third = Rig(this, next.store.onDisk(), earlier = computer); runCurrent(); advanceTimeBy(60_000); runCurrent()
+            assertEquals("settled stays settled", "completed", third.agents.tasks.value.single().status)
+            assertEquals(looks, computer.looks)
+            third.close()
+        }
+    }
+
+    @Test fun aLostChildThatStoppedOrLeftNoRecordStaysUnknownAndIsNotRunAgain() = runTest {
+        for (says in listOf(EarlierWork.Stopped, EarlierWork.Unclear("No record"), EarlierWork.Failed("No quota"))) {
+            val computer = Computer().apply { this.says = says }
+            val next = away(computer)
+            val task = next.agents.tasks.value.single()
+            assertEquals(if (says is EarlierWork.Failed) "failed" else "unknown", task.status)
+            assertFalse(task.checking); assertNull(task.result)
+            next.agents.invoke("root", start()) { true }; runCurrent()
+            assertEquals(0, next.runner.sent.size)
+            next.close()
+        }
+    }
+
+    @Test fun cancellingALostChildEndsItOnItsComputerOrSaysThatItCouldNot() = runTest {
+        val computer = Computer().apply { ends = false }
+        val next = away(computer)
+        val child = next.agents.tasks.value.single().sessionId!!
+        assertFalse(next.agents.invoke("root", operation("cancel", child)) { true }.success)
+        assertEquals("unknown", next.agents.tasks.value.single().status); assertTrue(next.agents.tasks.value.single().checking)
+        computer.ends = true
+        assertTrue(next.agents.invoke("root", operation("cancel", child)) { true }.success); runCurrent()
+        assertEquals("cancelled", next.agents.tasks.value.single().status)
+        assertEquals(listOf(child, child), computer.ended); assertEquals(listOf(child), computer.settled)
+        next.close()
+    }
+
+    @Test fun anUnreachableComputerIsNotAskedForEver() = runTest {
+        val computer = Computer().apply { says = EarlierWork.Unreachable }
+        val next = away(computer)
+        advanceTimeBy(24 * 60 * 60_000L); runCurrent()
+        val looks = computer.looks
+        assertTrue("$looks", looks in 2..25)
+        advanceTimeBy(24 * 60 * 60_000L); runCurrent()
+        assertEquals(looks, computer.looks)
+        assertTrue(next.agents.tasks.value.single().checking)
+        // The next use of that computer looks again.
+        computer.says = EarlierWork.Finished("Late")
+        assertNull(next.agents.earlierWork { true })
+        assertEquals("Late", next.agents.tasks.value.single().result)
+        next.close()
+    }
+
+    @Test fun aRunWhoseConnectionWasLostWhileMikeStayedOpenIsSettledTheSameWayAndTold() = runTest {
+        val computer = Computer()
+        val rig = Rig(this, earlier = computer)
+        val told = mutableListOf<SessionAgentUpdate>()
+        rig.scope.launch { rig.agents.events.collect { told += it } }
+        rig.agents.invoke("root", start()) { true }; runCurrent()
+        val child = rig.agents.tasks.value.single().sessionId!!
+        rig.runner.finish(child, rig.runner.live.getValue(child).copy(phase = RunPhase.IDLE, status = "Connection lost", outcomeUnknown = true)); runCurrent()
+        assertTrue(rig.agents.tasks.value.single().checking)
+        computer.says = EarlierWork.Finished("After all"); advanceTimeBy(31_000); runCurrent()
+        assertEquals("completed", rig.agents.tasks.value.single().status)
+        assertTrue(told.last().quoted().contains("After all"))
+        rig.runner.tick(); runCurrent()
+        assertEquals("completed", rig.agents.tasks.value.single().status)
+        rig.close()
+    }
+
+    private class Rig(test: TestScope, val store: Store = Store(), earlier: EarlierWorkSource? = null, place: suspend () -> Unit = {}) {
         val errors = mutableListOf<Throwable>()
         val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(test.testScheduler))
         val runner = Runner()
         val opened = mutableListOf<String>()
-        val agents = SessionAgents(store, scope, { runner }, prepareChild = { place() }, openChat = { opened += it }, onError = { errors += it })
+        val agents = SessionAgents(store, scope, { runner }, prepareChild = { place() }, openChat = { opened += it }, onError = { errors += it }, earlier = earlier)
         fun close() = scope.cancel()
     }
     private class Runner : SessionAgentRunner {

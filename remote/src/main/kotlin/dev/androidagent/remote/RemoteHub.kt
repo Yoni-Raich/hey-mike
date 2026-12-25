@@ -2,6 +2,7 @@ package dev.androidagent.remote
 
 import dev.androidagent.core.AccountStatus
 import dev.androidagent.core.ClaudeProcessHost
+import dev.androidagent.core.EarlierWork
 import dev.androidagent.core.EngineAccountState
 import dev.androidagent.core.EngineErrorException
 import dev.androidagent.core.EngineEvent
@@ -613,6 +614,63 @@ class RemoteHub(
             }
         }
 
+    /**
+     * A chat whose earlier work may still run on a computer, by title. Starting that computer's Codex
+     * would end it, so nothing does while there is one. Set once by the app, before any connection.
+     */
+    @Volatile var earlierWork: suspend (computerId: String) -> String? = { null }
+    private val heldBack = ConcurrentHashMap.newKeySet<String>()
+
+    /** How the turn that took [message] ended, from the computer's own records. Starts no engine there. */
+    suspend fun lookAtEarlier(binding: RemoteBinding, kind: EngineKind, message: String): EarlierWork {
+        val thread = binding.thread(kind) ?: return EarlierWork.Unclear("No conversation was recorded for this, so it may not have started. Open the chat to look.")
+        if (kind == EngineKind.ANTIGRAVITY) return EarlierWork.Unclear("Antigravity keeps no record Mike can read. Open the chat to look.")
+        if (store.computer(binding.computerId) == null) return EarlierWork.Unclear("That computer was removed from Mike.")
+        return try {
+            val connection = connection(binding.computerId)
+            if (connection.os != HostOs.WINDOWS) return EarlierWork.Unclear("Work on this kind of computer ends with the connection. Open the chat to look.")
+            if (kind == EngineKind.CLAUDE) EarlierWorkRecords.claude(claudeProjection(binding.computerId, "read", thread), message)
+            else withContext(Dispatchers.IO) {
+                val path = connection.probe(refresh = false).home.replace('\\', '/') + "/.hey-mike/" + EarlierWorkRecords.CODEX_SCRIPT
+                if (!connection.outcomeReaderUploaded) {
+                    val local = File.createTempFile("codex-outcome", ".tmp", claudeScratch.apply { mkdirs() })
+                    try { local.writeText(EarlierWorkRecords.codexScript()); connection.link.upload(local, path, replace = true) } finally { local.delete() }
+                    connection.outcomeReaderUploaded = true
+                }
+                val result = runInterruptible { connection.link.run(EarlierWorkRecords.codexCommand(path, thread, message), 60_000) }
+                EarlierWorkRecords.codex(WindowsHost.payload(result))
+            }
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (reported: ClaudeReaderException) {
+            EarlierWork.Unclear(if (reported.missing) "The computer has no record of this conversation, so it may not have started." else "The computer's record could not be read. Open the chat to look.")
+        } catch (_: Exception) { EarlierWork.Unreachable }
+    }
+
+    /**
+     * Ends what an earlier process of this app left working for [binding]. One Codex serves all chats
+     * on a computer, so this ends every earlier Codex chat there. True once nothing holds it.
+     */
+    suspend fun endEarlier(binding: RemoteBinding, kind: EngineKind): Boolean = try {
+        val thread = checkNotNull(binding.thread(kind))
+        require(thread.matches(LinuxHost.THREAD_ID)) { "Unexpected thread id" }
+        val connection = connection(binding.computerId)
+        withContext(Dispatchers.IO) {
+            val home = connection.probe(refresh = false).home.replace('\\', '/')
+            val owner = if (kind == EngineKind.CLAUDE) "$home/.hey-mike/claude/owners/$thread.lock" else "$home/.hey-mike/codex/owners/${binding.computerId}.lock"
+            WindowsHost.payload(runInterruptible { connection.link.run(CodexRelayScripts.end(owner), 45_000) })["ended"]?.toString() == "true"
+        }
+    } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { false }
+
+    /** Connects again to a computer that was left alone for earlier work, now that this has ended. */
+    fun earlierWorkEnded(computerId: String) {
+        if (!heldBack.remove(computerId)) return
+        // On its own: the caller may be a connection that is being made right now.
+        scope.launch {
+            mutableSetup.update { it - computerId }
+            connectQuietly(computerId)
+        }
+    }
+
     /** The Codex for [computerId], started on first use. */
     suspend fun engine(computerId: String): CodexEngine = lock.withLock {
         val engine = engines[computerId]?.first ?: run {
@@ -902,6 +960,7 @@ class RemoteHub(
 
         @Volatile private var cached: HostProbe? = null
         @Volatile var updaterUploaded = false
+        @Volatile var outcomeReaderUploaded = false
         @Volatile var lastUpdateAt = 0L
         @Volatile private var selected: Pair<String, String>? = null
 
@@ -982,6 +1041,10 @@ class RemoteHub(
         }
 
         override suspend fun startAppServer(): Process = withContext(Dispatchers.IO) {
+            earlierWork(computerId)?.let { title ->
+                heldBack += computerId
+                error("“$title” is still working on this computer from before. Mike connects when it ends. To connect now, stop it.")
+            }
             process?.destroy()
             val connection = connection(computerId)
             val probe = connection.probe(refresh = false)

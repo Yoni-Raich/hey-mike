@@ -152,6 +152,41 @@ class ComputerTasksTest {
         assertEquals("child-1", receipt.sessionId)
     }
 
+    @Test fun aTaskLostToARestartIsSettledFromTheComputersRecordOrEndedThere() = runTest {
+        for (stop in listOf(false, true)) {
+            val folder = temp.newFolder()
+            val store = RemoteStore(File(folder, "sealed"), Box); store.save(computer, "not-a-real-password")
+            val sessions = Sessions(folder); val runner = Runner()
+            var says: EarlierWork = EarlierWork.Running
+            val ended = mutableListOf<String>(); val settled = mutableListOf<String>()
+            val source = object : EarlierWorkSource {
+                override fun covers(sessionId: String) = true
+                override suspend fun look(sessionId: String, message: String) = says.also { assertEquals("go", message) }
+                override suspend fun end(sessionId: String) = ended.add(sessionId)
+                override suspend fun settled(sessionId: String) { settled += sessionId }
+            }
+            val first = ComputerTasks(store, sessions, backgroundScope, { runner }) { _, _ -> }
+            val task = first.start("source", "key", computer, "/src", "go", null) { true }
+            runCurrent()
+            val next = ComputerTasks(RemoteStore(File(folder, "sealed"), Box), sessions, backgroundScope, { runner }, source) { _, _ -> error("never reconnect") }
+            runCurrent()
+            fun now() = next.find("source", task.id, null)!!
+            assertEquals("unknown", now().status); assertTrue(now().checking)
+            assertTrue(now().progress, now().progress.startsWith("Still working"))
+            assertNotNull(next.earlierWork { true })
+            if (stop) {
+                assertEquals("cancelled", next.cancel("source", task.id, null).status)
+                assertEquals(listOf("child-1"), ended)
+            } else {
+                says = EarlierWork.Finished("Built"); advanceTimeBy(31_000); runCurrent()
+                assertEquals("completed", now().status); assertEquals("Built", now().result)
+                assertTrue(ended.isEmpty())
+            }
+            assertFalse(now().checking); assertNull(next.earlierWork { true })
+            assertEquals(listOf("child-1"), settled); assertEquals(1, runner.sent.size)
+        }
+    }
+
     @Test fun connectionFailureReturnsFailureWithoutAChildOrRetrySend() = runTest {
         val store = store(); val sessions = Sessions(temp.root); val runner = Runner()
         val manager = ComputerTasks(store, sessions, backgroundScope, { runner }) { _, _ -> error("SSH refused") }

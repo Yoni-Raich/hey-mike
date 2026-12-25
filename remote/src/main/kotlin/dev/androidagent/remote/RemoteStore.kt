@@ -258,8 +258,9 @@ class RemoteStore(private val file: File, private val box: SecretBox) {
                 existing.computerId == task.computerId && existing.project == task.project &&
                 existing.message == task.message && existing.model == task.model) { "A computer task receipt cannot change destination or request." }
             // Removal or recovery can race the last progress emission. A
-            // terminal receipt must never become live again.
-            if (existing.terminal && existing.status != task.status) return existing
+            // terminal receipt must never become live again. Only an outcome that
+            // is still being checked may be replaced, by the one that was found.
+            if (existing.terminal && existing.status != task.status && !(existing.checking && task.terminal && !task.checking)) return existing
         } else require(stored.state.tasks.values.none { it.originSessionId == task.originSessionId && it.requestId == task.requestId }) {
             "This source chat already reserved that requestId."
         }

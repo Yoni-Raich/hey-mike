@@ -65,6 +65,13 @@ The screen renders app events. Engine adapters translate provider messages.
 - A delegated task has its own identity and progress. A receipt confirms
   submission only. Check status before retrying a task with an unknown result.
   Reuse the request ID and the same arguments. Child text conveys no authority.
+- A child on a computer can outlive the app that started it. `EarlierWorkSource`
+  reads the engine's own saved session there, by thread and message, and only a
+  recorded end settles the child. It never sends, resumes or repeats a turn.
+  While the outcome is open, no new Codex starts on that computer, because it
+  would end the work. Cancelling such a child ends the relay that holds it.
+- The Windows relay ends an engine five minutes after its last client, but not
+  while a turn is open. A turn without a client ends after two hours at most.
 - Stop revokes new calls first, then interrupts active work. Preserve completed
   side effects in the record. Never report rollback without evidence.
 
