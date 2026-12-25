@@ -36,7 +36,6 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.io.File
-import java.util.ArrayDeque
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -145,17 +144,15 @@ class AgentCoordinator(
     val available = availableState.asStateFlow()
     private val epoch = AtomicLong()
     private val lifecycleLock = Any()
-    private val toolLock = Mutex()
-    private val assistantFlushLock = Mutex()
+    private val toolQueue = RunToolCalls(scope, lifecycleLock, engine::answerTool)
+    private val response = AssistantResponseBuffer(scope, lifecycleLock, epoch::get, sessions::updateMessage, ::speakOnOverlay)
     private var runJob: Job? = null
     /** The engine of the chat the current run belongs to, for the words the run shows. */
     @Volatile private var runEngine: EngineKind = EngineKind.CODEX
-    private val toolJobs = mutableSetOf<Job>()
     private val controlJobs = mutableSetOf<Job>()
     private var completion: CompletableDeferred<Unit>? = null
     private var thread: String? = null
     private var turn: String? = null
-    private var assistantItemId: String? = null
     private var lastMessageWasFinal = false
     private var runStartedNanos = 0L
     private var firstResponseMs: Long? = null
@@ -173,28 +170,16 @@ class AgentCoordinator(
     private val approvalNanos = java.util.concurrent.atomic.AtomicLong(0)
     private val metricsState = MutableStateFlow<Map<String, RunMetrics>>(emptyMap())
     val metrics = metricsState.asStateFlow()
-    private var assistantId: String? = null
-    private var tracedAssistantId: String? = null
-    private var tracedAssistantText: String? = null
     private val traceFailureReported = AtomicBoolean(false)
-    private val assistantText = StringBuilder()
-    private var assistantOutcome = "complete"
-    private var awaitingTurn = false
+    private val startup = TurnStartBuffer()
     private var voiceMode = false
-    private val startupEvents = ArrayDeque<EngineEvent>()
     private val remoteItems = mutableSetOf<String>()
-    private var textRevision = 0L
-    private var textFlushJob: Job? = null
     /** The agent's words already mirrored onto the overlay, so the same line is not resent. */
     private var overlaySpeech: String? = null
-    private var pendingLocalApproval: PendingLocalApproval? = null
-    /** One accepted engine answer, claimed before asynchronous transport work starts. */
-    private var answeringApproval: ApprovalRequest? = null
+    private val approvals = RunApprovals(mutableState, sendGrants, fullAccess)
     /** The `ask_user` call waiting for the user. Changed only under [lifecycleLock]. */
     private var pendingQuestion: PendingQuestion? = null
     private var pendingPanel: PendingPanel? = null
-    /** Tool calls the engine waits on, by request id. Each is answered at most once. */
-    private val inFlightCalls = java.util.concurrent.ConcurrentHashMap<String, InFlightCall>()
     /** Where this run's tool calls work; the gateway is armed with it when the phone is taken. */
     private var runWorkspace: File? = null
     /** This run holds [PhoneShare.lease] and armed the gateway. Changed only under [lifecycleLock]. */
@@ -282,20 +267,15 @@ class AgentCoordinator(
             completion = runCompletion
             thread = null
             turn = null
-            assistantId = null
-            assistantItemId = null
+            response.reset()
             lastMessageWasFinal = false
             runStartedNanos = nowNanos()
             firstResponseMs = null
             toolCalls = 0
             toolMs = 0L
             approvalNanos.set(0)
-            assistantText.clear()
-            assistantOutcome = "complete"
-            awaitingTurn = false
-            startupEvents.clear()
+            startup.reset()
             remoteItems.clear()
-            textRevision = 0L
             overlaySpeech = null
             runWorkspace = null
             screenSticky = false
@@ -322,11 +302,8 @@ class AgentCoordinator(
             voiceMode = true
             thread = threadId
             turn = null
-            assistantId = null
-            assistantText.clear()
-            assistantOutcome = "complete"
-            awaitingTurn = false
-            startupEvents.clear()
+            response.reset()
+            startup.reset()
             overlaySpeech = null
             completion = null
             runJob = null
@@ -355,20 +332,15 @@ class AgentCoordinator(
             completion = runCompletion
             thread = threadId
             turn = turnId
-            assistantId = null
-            assistantItemId = null
+            response.reset()
             lastMessageWasFinal = false
             runStartedNanos = nowNanos()
             firstResponseMs = null
             toolCalls = 0
             toolMs = 0L
             approvalNanos.set(0)
-            assistantText.clear()
-            assistantOutcome = "complete"
-            awaitingTurn = false
-            startupEvents.clear()
+            startup.reset()
             remoteItems.clear()
-            textRevision = 0L
             overlaySpeech = null
             runWorkspace = sessions.workspace(session.id)
             screenSticky = false
@@ -484,16 +456,13 @@ class AgentCoordinator(
         val context = synchronized(lifecycleLock) {
             if (!voiceMode) return
             val stoppingEpoch = epoch.incrementAndGet()
-            cancelLocalApprovalLocked()
+            approvals.cancel()
             voiceMode = false
             val controls = controlJobs.toList().also { jobs ->
                 jobs.forEach { it.cancel() }
                 controlJobs.clear()
             }
-            val toolsInFlight = toolJobs.toList().also { jobs ->
-                jobs.forEach { it.cancel() }
-                toolJobs.clear()
-            }
+            val toolsInFlight = toolQueue.cancelJobs()
             val result = VoiceStopContext(
                 stoppingEpoch = stoppingEpoch,
                 sessionId = state.value.sessionId,
@@ -535,8 +504,7 @@ class AgentCoordinator(
                 synchronized(lifecycleLock) {
                     if (epoch.get() == context.stoppingEpoch) {
                         thread = null
-                        assistantId = null
-                        assistantText.clear()
+                        response.clearSegment()
                         completion = null
                         mutableState.value = RunState(sessionId = context.sessionId, status = "Voice ended", runId = state.value.runId)
                         context.sessionId?.let { id -> mutableOutcomes.value = mutableOutcomes.value + (id to mutableState.value) }
@@ -576,7 +544,7 @@ class AgentCoordinator(
             // The chat's level for this turn, read once: given to the engine when the
             // thread opens and written here, so it can be found afterwards. A level
             // that cannot be read is ASK, never FULL.
-            val full = runCatching { fullAccess(sessionId) }.getOrDefault(false)
+            val full = approvals.hasFullAccess(sessionId)
             trace(sessionId, if (agentContext) "child_update" else "user", buildJsonObject {
                 put("text", prompt)
                 displayPrompt?.let { put("displayText", it) }
@@ -652,10 +620,10 @@ class AgentCoordinator(
                 sessions.append(message(sessionId, "system", error.message ?: "Run failed"))
                 synchronized(lifecycleLock) {
                     if (isCurrentLocked(token)) {
-                        assistantOutcome = "error"
+                        response.outcome = "error"
                         mutableState.value = state.value.copy(
                             phase = RunPhase.ERROR, status = error.message ?: "Run failed", controlling = false,
-                            outcomeUnknown = awaitingTurn || turn != null, startedAt = null,
+                            outcomeUnknown = startup.pending || turn != null, startedAt = null,
                             limit = UsageLimitText.recognize(error.message)?.copy(engine = runEngine),
                         )
                     }
@@ -740,7 +708,7 @@ class AgentCoordinator(
      * The user tapped an action tile on the waiting panel: run its tool call
      * now, as Mike would, and keep the panel open.
      *
-     * The call does not take [toolLock]: the `show_ui` call that waits for
+     * The call runs outside the tool queue: the `show_ui` call that waits for
      * this panel holds it, and no other call of this run can start meanwhile.
      * One action runs at a time; a tap while one runs is refused.
      *
@@ -1064,33 +1032,28 @@ class AgentCoordinator(
             val snapshot = state.value
             if (!snapshot.active || snapshot.phase == RunPhase.STOPPING || completion?.isCompleted == true) return
             val stoppingEpoch = epoch.incrementAndGet()
-            cancelLocalApprovalLocked()
+            approvals.cancel()
             val controls = controlJobs.toList().also { jobs ->
                 jobs.forEach { it.cancel() }
                 controlJobs.clear()
             }
-            val toolsInFlight = toolJobs.toList().also { jobs ->
-                jobs.forEach { it.cancel() }
-                toolJobs.clear()
-            }
-            val flush = textFlushJob.also { it?.cancel() }
-            textFlushJob = null
+            val toolsInFlight = toolQueue.cancelJobs()
+            val flush = response.cancelFlush()
             val result = StopContext(
                 stoppingEpoch = stoppingEpoch,
                 snapshot = snapshot,
                 threadId = thread,
                 turnId = turn,
-                dispatchPending = awaitingTurn,
-                assistantId = assistantId,
-                text = assistantText.toString(),
+                dispatchPending = startup.pending,
+                assistantId = response.id,
+                text = response.text,
                 controls = controls,
                 toolsInFlight = toolsInFlight,
                 flush = flush,
                 runJob = runJob,
                 device = deviceHeld.also { deviceHeld = false },
             )
-            awaitingTurn = false
-            startupEvents.clear()
+            startup.reset()
             if (keepUnconfirmedStop) pendingStop = PendingStop(snapshot.sessionId, snapshot.runId, thread, turn)
             mutableState.value = snapshot.copy(phase = RunPhase.STOPPING, status = "Stopping", controlling = false, approval = null, question = null)
             result
@@ -1138,9 +1101,7 @@ class AgentCoordinator(
                 context.flush?.let { job -> runCatching { withTimeout(1_000) { job.join() } } }
                 context.assistantId?.let { id ->
                     runCatching {
-                        assistantFlushLock.withLock {
-                            sessions.updateMessage(id, context.text.ifBlank { "Stopped." }, "interrupted")
-                        }
+                        response.save(id, context.text.ifBlank { "Stopped." }, "interrupted")
                     }
                 }
                 runCatching { overlay.setCaptureHidden(false) }
@@ -1175,9 +1136,7 @@ class AgentCoordinator(
                     if (epoch.get() == context.stoppingEpoch) {
                         thread = null
                         turn = null
-                        assistantId = null
-                        assistantText.clear()
-                        assistantOutcome = "complete"
+                        response.reset()
                         completion = null
                         mutableState.value = RunState(
                             sessionId = context.snapshot.sessionId,
@@ -1329,9 +1288,7 @@ class AgentCoordinator(
         pendingStop = null
         thread = null
         turn = null
-        assistantId = null
-        assistantText.clear()
-        assistantOutcome = "complete"
+        response.reset()
         completion = null
         mutableState.value = RunState(
             sessionId = pending.sessionId,
@@ -1359,42 +1316,9 @@ class AgentCoordinator(
     }
 
     private fun answerApproval(requestId: String, allow: Boolean, scope: ApprovalScope): Boolean {
-        val handledLocally = synchronized(lifecycleLock) {
-            val pending = pendingLocalApproval
-            if (
-                pending != null && pending.id == requestId &&
-                state.value.pendingApproval?.requestId == requestId && !pending.decision.isCompleted &&
-                isCurrentTurnLocked(pending.token, pending.threadId, pending.turnId)
-            ) {
-                val send = pending.send
-                if (allow && send != null) {
-                    val grant = when (scope) {
-                        ApprovalScope.ONCE -> null
-                        // No recipient on screen means nothing to pin the grant
-                        // to; never widen it to the whole app on the user's behalf.
-                        ApprovalScope.CONTACT -> send.recipient?.let { SendGrant(send.packageName, send.appLabel, it) }
-                        ApprovalScope.APP -> SendGrant(send.packageName, send.appLabel, null)
-                    }
-                    grant?.let { runCatching { sendGrants.add(it) } }
-                }
-                pending.decision.complete(allow)
-                true
-            } else {
-                false
-            }
-        }
-        if (handledLocally) return true
         val request = synchronized(lifecycleLock) {
-            val approval = state.value.pendingApproval
-            if (
-                approval == null || approval.requestId != requestId || pendingLocalApproval != null ||
-                state.value.phase == RunPhase.STOPPING || !matchesLocked(approval)
-            ) {
-                null
-            } else {
-                ApprovalRequest(epoch.get(), approval).takeUnless { it == answeringApproval }
-                    ?.also { answeringApproval = it }
-            }
+            if (approvals.answerLocal(requestId, allow, scope, ::isCurrentTurnLocked)) return true
+            approvals.claimEngine(requestId, epoch.get(), ::matchesLocked)
         } ?: return false
         launchControl {
             try {
@@ -1409,7 +1333,7 @@ class AgentCoordinator(
                 }
             } finally {
                 synchronized(lifecycleLock) {
-                    if (answeringApproval == request) answeringApproval = null
+                    approvals.release(request)
                 }
             }
         }
@@ -1464,7 +1388,7 @@ class AgentCoordinator(
         request: SendRequest,
         dispatch: suspend () -> ToolResult,
     ): ToolResult {
-        if (runCatching { sendGrants.covers(request) }.getOrDefault(false)) return dispatch()
+        if (approvals.covers(request)) return dispatch()
         if (autoApproved("send_message", request.appLabel)) return dispatch()
         val pending = openLocalApproval(
             prefix = "send",
@@ -1540,19 +1464,13 @@ class AgentCoordinator(
 
     private enum class LocalOutcome { ALLOWED, DENIED, TIMED_OUT, STOPPED }
 
-    /** The chat this coordinator runs has full access, and it may use it. */
-    private fun hasFullAccess(): Boolean {
-        val sessionId = state.value.sessionId ?: return false
-        return runCatching { fullAccess(sessionId) }.getOrDefault(false)
-    }
-
     /**
      * True when full access answers this approval, so no card is shown. The
      * answer is written to the chat's trace: nobody saw it, so it has to be
      * findable afterwards.
      */
     private suspend fun autoApproved(method: String, what: String): Boolean {
-        if (!hasFullAccess()) return false
+        if (!approvals.hasFullAccess(state.value.sessionId)) return false
         val token = synchronized(lifecycleLock) {
             if (!state.value.active || state.value.phase == RunPhase.STOPPING) throw CancellationException("Run stopped")
             epoch.get()
@@ -1579,30 +1497,7 @@ class AgentCoordinator(
             if (!isCurrentTurnLocked(token, currentThread, currentTurn)) {
                 throw CancellationException("Run stopped")
             }
-            check(state.value.approval == null && pendingLocalApproval == null) {
-                "Another approval is already waiting for the user."
-            }
-            val id = "$prefix-${UUID.randomUUID()}"
-            val approval = EngineEvent.Approval(
-                requestId = id,
-                method = method,
-                details = details,
-                threadId = currentThread,
-                turnId = currentTurn,
-            )
-            PendingLocalApproval(
-                id = id,
-                token = token,
-                threadId = currentThread,
-                turnId = currentTurn,
-                decision = CompletableDeferred(),
-                send = send,
-            ).also {
-                pendingLocalApproval = it
-                mutableState.value = state.value.copy(
-                    approval = approval,
-                    status = "Waiting for your approval",
-                )
+            approvals.open(prefix, method, details, send, token, currentThread, currentTurn).also {
                 // Name where the card is. The floating card is all the user can
                 // see while another app is in front, so "waiting for approval"
                 // on its own tells them nothing they can act on.
@@ -1627,9 +1522,9 @@ class AgentCoordinator(
         }
         approvalNanos.addAndGet(nowNanos() - askedAt)
         return synchronized(lifecycleLock) {
-            val stillCurrent = pendingLocalApproval === pending &&
+            val stillCurrent = approvals.owns(pending) &&
                 isCurrentTurnLocked(pending.token, pending.threadId, pending.turnId)
-            clearLocalApprovalLocked(pending)
+            approvals.clear(pending)
             when {
                 !stillCurrent -> LocalOutcome.STOPPED
                 decision == null -> LocalOutcome.TIMED_OUT
@@ -1642,9 +1537,8 @@ class AgentCoordinator(
     private fun beginTurn(token: Long) {
         synchronized(lifecycleLock) {
             ensureCurrentLocked(token)
-            awaitingTurn = true
+            startup.begin()
             turn = null
-            startupEvents.clear()
         }
     }
 
@@ -1655,16 +1549,12 @@ class AgentCoordinator(
                 // Only the old turn's interruption may run; its reply must not
                 // clear the new turn's buffered calls or startup marker.
                 if (epoch.get() == token) {
-                    startupEvents.clear()
-                    awaitingTurn = false
+                    startup.reset()
                 }
                 null
             } else {
                 turn = startedTurn
-                awaitingTurn = false
-                val events = startupEvents.filter { TurnEvents.turnIdOf(it) == startedTurn }
-                startupEvents.clear()
-                events
+                startup.drain(startedTurn)
             }
         } ?: return false
         replay.forEach { handleEvent(it) }
@@ -1672,22 +1562,10 @@ class AgentCoordinator(
     }
 
     private fun bufferStartupEvent(event: EngineEvent): Boolean = synchronized(lifecycleLock) {
-        if (!awaitingTurn) return@synchronized false
-        // A lost connection also loses the start reply; waiting for that reply
-        // before handling its failure would strand the whole run.
-        if (event is EngineEvent.Failure && event.uncertain) return@synchronized false
-        val expectedThread = thread
-        val eventThread = TurnEvents.threadIdOf(event)
-        val eventTurn = TurnEvents.turnIdOf(event)
-        if (expectedThread.isNullOrBlank() || eventThread != expectedThread || eventTurn.isNullOrBlank()) {
-            false
-        } else {
-            // Keep the started ID only for Stop. All startup events still wait
-            // for the turn/start reply before any text or tool can be handled.
-            if (event is EngineEvent.TurnStarted) turn = eventTurn
-            startupEvents.addLast(event)
-            true
-        }
+        if (!startup.offer(thread, event)) return@synchronized false
+        // Stop needs this ID even before the start reply confirms the turn.
+        if (event is EngineEvent.TurnStarted) turn = event.turnId
+        true
     }
 
     private fun matches(event: EngineEvent): Boolean = synchronized(lifecycleLock) {
@@ -1724,28 +1602,7 @@ class AgentCoordinator(
     }
 
     private fun clearLocalApproval(pending: PendingLocalApproval) {
-        synchronized(lifecycleLock) { clearLocalApprovalLocked(pending) }
-    }
-
-    private fun clearLocalApprovalLocked(pending: PendingLocalApproval) {
-        if (pendingLocalApproval !== pending) return
-        pendingLocalApproval = null
-        if (state.value.approval?.requestId == pending.id) {
-            mutableState.value = state.value.copy(approval = null, status = "Working")
-        }
-    }
-
-    private fun cancelLocalApprovalLocked() {
-        val pending = pendingLocalApproval ?: return
-        pending.decision.complete(false)
-        pendingLocalApproval = null
-        // The waiter clears its own card, but only while it still owns the
-        // pending slot. It no longer does, so leaving the card in the state
-        // would strand it: every later approval, local or engine, is refused
-        // while one is already showing.
-        if (state.value.approval?.requestId == pending.id) {
-            mutableState.value = state.value.copy(approval = null)
-        }
+        synchronized(lifecycleLock) { approvals.clear(pending) }
     }
 
     private suspend fun handleEvent(event: EngineEvent) {
@@ -1766,10 +1623,7 @@ class AgentCoordinator(
                 appendAssistant(event.text, event.itemId)
             }
             is EngineEvent.MessageCompleted -> if (matches(event) && !isVoiceMode()) {
-                if (assistantItemId != event.itemId || assistantText.toString() != event.text) {
-                    if (assistantItemId == event.itemId) {
-                        synchronized(lifecycleLock) { assistantText.clear(); textRevision++ }
-                    }
+                if (synchronized(lifecycleLock) { response.needsCompletion(event.itemId, event.text) }) {
                     appendAssistant(event.text, event.itemId)
                 }
                 lastMessageWasFinal = event.phase == "final_answer"
@@ -1810,148 +1664,7 @@ class AgentCoordinator(
                     put("turnId", event.turnId)
                 })
             }
-            is EngineEvent.ToolCall -> {
-                if (!matches(event)) {
-                    runCatching { engine.answerTool(event.requestId, ToolResult("Run stopped. No device action was performed.", success = false)) }
-                    return
-                }
-                val receivedAt = nowNanos()
-                val token = synchronized(lifecycleLock) { epoch.get() }
-                val sessionId = synchronized(lifecycleLock) { state.value.sessionId } ?: run {
-                    runCatching { engine.answerTool(event.requestId, ToolResult("No chat owns this call. No device action was performed.", success = false)) }
-                    return
-                }
-                flushAssistantSegment()
-                lastMessageWasFinal = false
-                val call = InFlightCall(event.threadId.orEmpty(), event.turnId.orEmpty())
-                inFlightCalls[event.requestId] = call
-                call.job = launchTool {
-                    try { toolLock.withLock {
-                        if (!isCurrentTurn(token, event.threadId.orEmpty(), event.turnId.orEmpty())) return@withLock
-                        // The chat's own tools leave the phone alone, so they do not wait for it.
-                        if (event.name in ChatTools.NAMES) {
-                            serveChatTool(token, sessionId, event, receivedAt, call)
-                            return@withLock
-                        }
-                        val independent = !tools.requiresDeviceLease(event.name)
-                        if (independent) {
-                            synchronized(lifecycleLock) {
-                                val work = runWorkspace
-                                if (!isCurrentTurnLocked(token, event.threadId.orEmpty(), event.turnId.orEmpty()) || work == null) return@withLock
-                                tools.beginIndependentTool(event.name, token.toString(), work)
-                            }
-                        } else if (!claimDevice(token, event.threadId.orEmpty(), event.turnId.orEmpty())) return@withLock
-                        val visible = usesScreen(event.name, event.arguments)
-                        if (visible) {
-                            synchronized(lifecycleLock) { if (deviceHeld) screenSticky = true }
-                        }
-                        val capture = tools.hidesOverlayDuringCapture(event.name)
-                        // act_and_observe wraps the real action, so report that
-                        // instead: callers care that a tap is happening, not
-                        // which envelope carried it.
-                        val toolName = if (event.name == "act_and_observe") {
-                            runCatching { event.arguments["action"]?.jsonPrimitive?.contentOrNull }.getOrNull()
-                                ?.takeIf { it.isNotBlank() } ?: event.name
-                        } else {
-                            event.name
-                        }
-                        val status = toolName.replace('_', ' ')
-                        val overlayState = if (visible) {
-                            OverlayState(OverlayPhase.CONTROLLING, status)
-                        } else {
-                            OverlayState(OverlayPhase.RUNNING, status)
-                        }
-                        var captureHidden = false
-                        var result: ToolResult
-                        var callTraced = false
-                        val callStarted = nowNanos()
-                        var dispatchStarted: Long? = null
-                        var dispatchFinished: Long? = null
-                        var waitedNanos = 0L
-                        try {
-                            if (visible) runWorkspace?.let { tools.screenInUse(token.toString(), it) }
-                            if (visible) {
-                                // Idempotent show also checks a replaced/reconnected window host.
-                                overlay.showState(overlayState)
-                            } else if (!independent) {
-                                overlay.updateState(overlayState)
-                            }
-                            // Attach before hiding: a first screen read must not create
-                            // a visible card after the capture has already hidden it.
-                            if (capture) {
-                                captureHidden = true
-                                overlay.setCaptureHidden(true)
-                            }
-                            ensureCurrentTurn(token, event.threadId.orEmpty(), event.turnId.orEmpty())
-                            synchronized(lifecycleLock) {
-                                mutableState.value = state.value.copy(phase = if (visible) RunPhase.CONTROLLING else RunPhase.TOOL, controlling = visible, status = status, toolName = toolName)
-                            }
-                            withContext(NonCancellable) { trace(sessionId, "tool_call", buildJsonObject {
-                                put("threadId", event.threadId.orEmpty())
-                                put("turnId", event.turnId.orEmpty())
-                                put("requestId", event.requestId)
-                                put("name", event.name)
-                                put("arguments", event.arguments)
-                            }); callTraced = true }
-                            ensureCurrentTurn(token, event.threadId.orEmpty(), event.turnId.orEmpty())
-                            val toolStart = nowNanos()
-                            dispatchStarted = toolStart
-                            // Any approval this call raises is subtracted below,
-                            // so tool time stays device time.
-                            val approvalsBefore = approvalNanos.get()
-                            toolCalls++
-                            try { result = tools.invoke(event.name, event.arguments) }
-                            finally {
-                                val waited = approvalNanos.get() - approvalsBefore
-                                waitedNanos = waited
-                                dispatchFinished = nowNanos()
-                                toolMs += ((nowNanos() - toolStart) - waited).coerceAtLeast(0) / 1_000_000
-                            }
-                        } catch (cancelled: CancellationException) {
-                            if (callTraced) traceToolCancelled(sessionId, event, callStarted, cancelled)
-                            throw cancelled
-                        } catch (error: Exception) {
-                            result = ToolResult(error.message ?: "Device action failed", success = false)
-                        } finally {
-                            if (captureHidden) withContext(NonCancellable) {
-                                runCatching { overlay.setCaptureHidden(false) }
-                            }
-                            synchronized(lifecycleLock) {
-                                if (isCurrentTurnLocked(token, event.threadId.orEmpty(), event.turnId.orEmpty())) {
-                                    mutableState.value = state.value.copy(phase = RunPhase.THINKING, controlling = false, status = "Working")
-                                    if (!independent) overlay.updateState(OverlayState(OverlayPhase.THINKING))
-                                }
-                            }
-                            handBackUnlessOnScreen()
-                        }
-                        val resultStarted = nowNanos()
-                        withContext(NonCancellable) {
-                            val imagePath = result.imageBase64?.let { persistTraceImage(sessionId, it) }
-                            trace(sessionId, "tool_result", buildJsonObject {
-                                put("threadId", event.threadId.orEmpty())
-                                put("turnId", event.turnId.orEmpty())
-                                put("requestId", event.requestId)
-                                put("name", event.name)
-                                put("success", result.success)
-                                put("elapsedMs", (nowNanos() - callStarted).coerceAtLeast(0) / 1_000_000)
-                                put("text", result.text)
-                                put("attachments", buildJsonArray { result.attachmentPaths.forEach { add(it) } })
-                                imagePath?.let { put("imageArtifact", it) }
-                                if (result.imageBase64 != null && imagePath == null) put("imageArtifactError", "Image could not be saved")
-                            })
-                        }
-                        if (isCurrentTurn(token, event.threadId.orEmpty(), event.turnId.orEmpty())) {
-                            sessions.append(message(sessionId, "tool", "${event.name}: ${result.text.take(4_000)}", attachments = result.attachmentPaths))
-                            if (answerCall(event.requestId, call, result)) {
-                                traceToolTiming(sessionId, event, receivedAt, dispatchStarted, dispatchFinished, resultStarted, waitedNanos)
-                            }
-                        }
-                    } } finally {
-                        inFlightCalls.remove(event.requestId, call)
-                        withContext(NonCancellable) { settleCall(token, sessionId, event, call) }
-                    }
-                }
-            }
+            is EngineEvent.ToolCall -> handleToolCall(event)
             is EngineEvent.Activity -> synchronized(lifecycleLock) {
                 if (isCurrentLocked(epoch.get()) && !state.value.controlling && TurnEvents.matches(thread, turn, event)) {
                     mutableState.value = state.value.copy(status = event.text)
@@ -1982,8 +1695,7 @@ class AgentCoordinator(
                 }
                 // A tool call the engine gave up on: nobody reads its answer now, and
                 // a panel or question left waiting would hold every later call.
-                inFlightCalls[event.requestId]?.takeIf { it.threadId == event.threadId.orEmpty() && it.turnId == event.turnId.orEmpty() }
-                    ?.close(CALL_CANCELLED_BY_ENGINE)
+                toolQueue.cancel(event)
             }
             is EngineEvent.Approval -> {
                 if (synchronized(lifecycleLock) { matchesLocked(event) } && autoApproved(event.method, event.requestId)) {
@@ -1994,7 +1706,7 @@ class AgentCoordinator(
                     return
                 }
                 val accepted = synchronized(lifecycleLock) {
-                    if (matchesLocked(event) && state.value.approval == null && pendingLocalApproval == null) {
+                    if (matchesLocked(event) && state.value.approval == null && !approvals.hasLocal) {
                         mutableState.value = state.value.copy(approval = event, status = "Waiting for your approval")
                         overlay.updateState(OverlayState(OverlayPhase.RUNNING, "Waiting for approval"))
                         true
@@ -2033,7 +1745,7 @@ class AgentCoordinator(
                     "failed" -> {
                         val error = event.error ?: "${runEngine.label} could not finish"
                         synchronized(lifecycleLock) {
-                            assistantOutcome = "error"
+                            response.outcome = "error"
                             mutableState.value = state.value.copy(
                                 phase = RunPhase.ERROR, status = error, startedAt = null,
                                 limit = (event.limitReached ?: UsageLimitText.recognize(error))?.copy(engine = runEngine),
@@ -2042,7 +1754,7 @@ class AgentCoordinator(
                         state.value.sessionId?.let { sessions.append(message(it, "system", error)) }
                     }
                     "interrupted" -> synchronized(lifecycleLock) {
-                        assistantOutcome = "interrupted"
+                        response.outcome = "interrupted"
                         mutableState.value = state.value.copy(status = "Interrupted")
                     }
                     "completed" -> if (event.backgroundTasks.isNotEmpty()) state.value.sessionId?.let { sessionId ->
@@ -2070,7 +1782,7 @@ class AgentCoordinator(
                     }
                 } else {
                     synchronized(lifecycleLock) {
-                        assistantOutcome = "error"
+                        response.outcome = "error"
                         mutableState.value = state.value.copy(
                             phase = RunPhase.ERROR, status = event.message, outcomeUnknown = event.uncertain, startedAt = null,
                             limit = (event.limitReached ?: UsageLimitText.recognize(event.message))?.copy(engine = runEngine),
@@ -2080,6 +1792,142 @@ class AgentCoordinator(
                 }
             }
             is EngineEvent.AccountChanged, is EngineEvent.UsageChanged, EngineEvent.SkillsChanged -> Unit
+        }
+    }
+
+    private suspend fun handleToolCall(event: EngineEvent.ToolCall) {
+        if (!matches(event)) {
+            runCatching { engine.answerTool(event.requestId, ToolResult("Run stopped. No device action was performed.", success = false)) }
+            return
+        }
+        val receivedAt = nowNanos()
+        val token = synchronized(lifecycleLock) { epoch.get() }
+        val sessionId = synchronized(lifecycleLock) { state.value.sessionId } ?: run {
+            runCatching { engine.answerTool(event.requestId, ToolResult("No chat owns this call. No device action was performed.", success = false)) }
+            return
+        }
+        flushAssistantSegment()
+        lastMessageWasFinal = false
+        toolQueue.launch(event, onFinish = { settleCall(token, sessionId, event, it) }) { call ->
+            if (!isCurrentTurn(token, event.threadId.orEmpty(), event.turnId.orEmpty())) return@launch
+            // The chat's own tools leave the phone alone, so they do not wait for it.
+            if (event.name in ChatTools.NAMES) {
+                serveChatTool(token, sessionId, event, receivedAt, call)
+                return@launch
+            }
+            val independent = !tools.requiresDeviceLease(event.name)
+            if (independent) {
+                synchronized(lifecycleLock) {
+                    val work = runWorkspace
+                    if (!isCurrentTurnLocked(token, event.threadId.orEmpty(), event.turnId.orEmpty()) || work == null) return@launch
+                    tools.beginIndependentTool(event.name, token.toString(), work)
+                }
+            } else if (!claimDevice(token, event.threadId.orEmpty(), event.turnId.orEmpty())) return@launch
+            val visible = usesScreen(event.name, event.arguments)
+            if (visible) {
+                synchronized(lifecycleLock) { if (deviceHeld) screenSticky = true }
+            }
+            val capture = tools.hidesOverlayDuringCapture(event.name)
+            // act_and_observe wraps the real action, so report that
+            // instead: callers care that a tap is happening, not
+            // which envelope carried it.
+            val toolName = if (event.name == "act_and_observe") {
+                runCatching { event.arguments["action"]?.jsonPrimitive?.contentOrNull }.getOrNull()
+                    ?.takeIf { it.isNotBlank() } ?: event.name
+            } else {
+                event.name
+            }
+            val status = toolName.replace('_', ' ')
+            val overlayState = if (visible) {
+                OverlayState(OverlayPhase.CONTROLLING, status)
+            } else {
+                OverlayState(OverlayPhase.RUNNING, status)
+            }
+            var captureHidden = false
+            var result: ToolResult
+            var callTraced = false
+            val callStarted = nowNanos()
+            var dispatchStarted: Long? = null
+            var dispatchFinished: Long? = null
+            var waitedNanos = 0L
+            try {
+                if (visible) runWorkspace?.let { tools.screenInUse(token.toString(), it) }
+                if (visible) {
+                    // Idempotent show also checks a replaced/reconnected window host.
+                    overlay.showState(overlayState)
+                } else if (!independent) {
+                    overlay.updateState(overlayState)
+                }
+                // Attach before hiding: a first screen read must not create
+                // a visible card after the capture has already hidden it.
+                if (capture) {
+                    captureHidden = true
+                    overlay.setCaptureHidden(true)
+                }
+                ensureCurrentTurn(token, event.threadId.orEmpty(), event.turnId.orEmpty())
+                synchronized(lifecycleLock) {
+                    mutableState.value = state.value.copy(phase = if (visible) RunPhase.CONTROLLING else RunPhase.TOOL, controlling = visible, status = status, toolName = toolName)
+                }
+                withContext(NonCancellable) { trace(sessionId, "tool_call", buildJsonObject {
+                    put("threadId", event.threadId.orEmpty())
+                    put("turnId", event.turnId.orEmpty())
+                    put("requestId", event.requestId)
+                    put("name", event.name)
+                    put("arguments", event.arguments)
+                }); callTraced = true }
+                ensureCurrentTurn(token, event.threadId.orEmpty(), event.turnId.orEmpty())
+                val toolStart = nowNanos()
+                dispatchStarted = toolStart
+                // Any approval this call raises is subtracted below,
+                // so tool time stays device time.
+                val approvalsBefore = approvalNanos.get()
+                toolCalls++
+                try { result = tools.invoke(event.name, event.arguments) }
+                finally {
+                    val waited = approvalNanos.get() - approvalsBefore
+                    waitedNanos = waited
+                    dispatchFinished = nowNanos()
+                    toolMs += ((nowNanos() - toolStart) - waited).coerceAtLeast(0) / 1_000_000
+                }
+            } catch (cancelled: CancellationException) {
+                if (callTraced) traceToolCancelled(sessionId, event, callStarted, cancelled)
+                throw cancelled
+            } catch (error: Exception) {
+                result = ToolResult(error.message ?: "Device action failed", success = false)
+            } finally {
+                if (captureHidden) withContext(NonCancellable) {
+                    runCatching { overlay.setCaptureHidden(false) }
+                }
+                synchronized(lifecycleLock) {
+                    if (isCurrentTurnLocked(token, event.threadId.orEmpty(), event.turnId.orEmpty())) {
+                        mutableState.value = state.value.copy(phase = RunPhase.THINKING, controlling = false, status = "Working")
+                        if (!independent) overlay.updateState(OverlayState(OverlayPhase.THINKING))
+                    }
+                }
+                handBackUnlessOnScreen()
+            }
+            val resultStarted = nowNanos()
+            withContext(NonCancellable) {
+                val imagePath = result.imageBase64?.let { persistTraceImage(sessionId, it) }
+                trace(sessionId, "tool_result", buildJsonObject {
+                    put("threadId", event.threadId.orEmpty())
+                    put("turnId", event.turnId.orEmpty())
+                    put("requestId", event.requestId)
+                    put("name", event.name)
+                    put("success", result.success)
+                    put("elapsedMs", (nowNanos() - callStarted).coerceAtLeast(0) / 1_000_000)
+                    put("text", result.text)
+                    put("attachments", buildJsonArray { result.attachmentPaths.forEach { add(it) } })
+                    imagePath?.let { put("imageArtifact", it) }
+                    if (result.imageBase64 != null && imagePath == null) put("imageArtifactError", "Image could not be saved")
+                })
+            }
+            if (isCurrentTurn(token, event.threadId.orEmpty(), event.turnId.orEmpty())) {
+                sessions.append(message(sessionId, "tool", "${event.name}: ${result.text.take(4_000)}", attachments = result.attachmentPaths))
+                if (call.answer(result)) {
+                    traceToolTiming(sessionId, event, receivedAt, dispatchStarted, dispatchFinished, resultStarted, waitedNanos)
+                }
+            }
         }
     }
 
@@ -2148,18 +1996,12 @@ class AgentCoordinator(
             put("elapsedMs", (nowNanos() - started).coerceAtLeast(0) / 1_000_000)
         }) }
         if (!isCurrentTurn(token, threadId, turnId)) return
-        if (answerCall(event.requestId, call, result)) {
+        if (call.answer(result)) {
             traceToolTiming(sessionId, event, receivedAt, started, dispatchFinished, dispatchFinished, waitedNanos)
         }
     }
 
     /** Answer the engine once. False when the call was already answered or given up. */
-    private suspend fun answerCall(requestId: String, call: InFlightCall, result: ToolResult): Boolean {
-        if (!call.settled.compareAndSet(false, true)) return false
-        engine.answerTool(requestId, result)
-        return true
-    }
-
     /**
      * After a tool job ends. A call left unanswered while its turn still runs
      * gets a failure, so the model never waits on it or guesses its outcome.
@@ -2169,7 +2011,7 @@ class AgentCoordinator(
         val closedBy = call.closedBy
         if (closedBy != null && call.shown) {
             val what = if (event.name == ChatTools.ASK) "The question" else "The panel"
-            val why = if (closedBy == CALL_CANCELLED_BY_ENGINE) "Mike stopped waiting for it" else "Mike's turn ended"
+            val why = if (closedBy == InFlightCall.CANCELLED_BY_ENGINE) "Mike stopped waiting for it" else "Mike's turn ended"
             runCatching {
                 // A chat panel already says so on its own receipt.
                 if (!call.expiredInChat) {
@@ -2183,14 +2025,7 @@ class AgentCoordinator(
             }
         }
         if (!isCurrentTurn(token, call.threadId, call.turnId)) return
-        if (!call.settled.compareAndSet(false, true)) return
-        runCatching {
-            engine.answerTool(event.requestId, ToolResult(
-                "Hey Mike ended this ${event.name} call without a result. Nothing it would have created exists. " +
-                    "If it was a device action, it may or may not have run: check before you repeat it.",
-                success = false,
-            ))
-        }
+        call.answerMissing(event.name)
     }
 
     /** App-side boundaries only. No model-time or network-time attribution. */
@@ -2504,23 +2339,20 @@ class AgentCoordinator(
     private suspend fun appendAssistant(text: String, itemId: String?) {
         if (text.isEmpty()) return
         val token = epoch.get()
-        if (itemId != null && assistantItemId != null && itemId != assistantItemId) flushAssistantSegment()
+        if (response.changesItem(itemId)) flushAssistantSegment()
         ensureCurrent(token)
-        if (assistantId == null) {
+        if (response.id == null) {
             val session = state.value.sessionId ?: return
             val id = UUID.randomUUID().toString()
-            synchronized(lifecycleLock) { assistantId = id; assistantItemId = itemId }
-            tracedAssistantId = null
-            tracedAssistantText = null
+            synchronized(lifecycleLock) { response.start(id, itemId) }
             sessions.append(ChatMessage(id, session, "assistant", "", System.currentTimeMillis(), "streaming"))
         }
         synchronized(lifecycleLock) {
             ensureCurrentLocked(token)
             if (firstResponseMs == null) firstResponseMs = (nowNanos() - runStartedNanos) / 1_000_000
-            assistantText.append(text)
-            textRevision++
+            response.append(text)
         }
-        scheduleAssistantFlush()
+        response.scheduleFlush()
     }
 
     /**
@@ -2538,15 +2370,15 @@ class AgentCoordinator(
     }
 
     private suspend fun flushAssistantSegment(clear: Boolean = true) {
-        val flush = synchronized(lifecycleLock) { textFlushJob.also { it?.cancel(); textFlushJob = null } }
+        val flush = synchronized(lifecycleLock) { response.cancelFlush() }
         flush?.join()
-        val id = assistantId
+        val id = response.id
         if (id != null) {
-            val text = assistantText.toString()
-            assistantFlushLock.withLock { sessions.updateMessage(id, text, "complete") }
-            if ((id != tracedAssistantId || text != tracedAssistantText) && text.isNotBlank()) {
+            val text = response.text
+            response.save(id, text, "complete")
+            response.traceType(id, text)?.let { type ->
                 state.value.sessionId?.let { sessionId ->
-                    trace(sessionId, if (id == tracedAssistantId) "assistant_revision" else "assistant", buildJsonObject {
+                    trace(sessionId, type, buildJsonObject {
                         put("messageId", id)
                         put("threadId", thread.orEmpty())
                         put("turnId", turn.orEmpty())
@@ -2554,43 +2386,12 @@ class AgentCoordinator(
                         put("phase", if (lastMessageWasFinal) "final_answer" else "message")
                     })
                 }
-                tracedAssistantId = id
-                tracedAssistantText = text
+                response.markTraced(id, text)
             }
             speakOnOverlay(text)
         }
         if (clear) synchronized(lifecycleLock) {
-            assistantId = null; assistantItemId = null; assistantText.clear(); textRevision = 0
-        }
-    }
-
-    private fun scheduleAssistantFlush() {
-        synchronized(lifecycleLock) {
-            val id = assistantId ?: return
-            if (textFlushJob != null) return
-            val token = epoch.get()
-            val job = scope.launch(start = CoroutineStart.LAZY) {
-                while (isActive) {
-                    delay(75)
-                    val snapshot = synchronized(lifecycleLock) {
-                        if (epoch.get() != token || assistantId != id) null
-                        else AssistantTextSnapshot(textRevision, assistantText.toString())
-                    } ?: return@launch
-                    runCatching {
-                        assistantFlushLock.withLock { sessions.updateMessage(id, snapshot.text, "streaming") }
-                    }
-                    speakOnOverlay(snapshot.text)
-                    val settled = synchronized(lifecycleLock) {
-                        epoch.get() == token && assistantId == id && textRevision == snapshot.revision
-                    }
-                    if (settled) return@launch
-                }
-            }
-            textFlushJob = job
-            job.invokeOnCompletion {
-                synchronized(lifecycleLock) { if (textFlushJob === job) textFlushJob = null }
-            }
-            job.start()
+            response.clearSegment()
         }
     }
 
@@ -2598,16 +2399,14 @@ class AgentCoordinator(
         val final = synchronized(lifecycleLock) {
             if (epoch.get() != token) null
             else {
-                cancelLocalApprovalLocked()
+                approvals.cancel()
                 // A call still open when the turn ends would hold the tool lock
                 // (and a chat panel) into the next turn, so later calls never run.
-                inFlightCalls.values.forEach { it.close(CALL_TURN_ENDED) }
-                val flush = textFlushJob.also { it?.cancel() }
-                textFlushJob = null
-                awaitingTurn = false
+                toolQueue.endTurn()
+                val flush = response.cancelFlush()
+                startup.reset()
                 voiceMode = false
-                startupEvents.clear()
-                AssistantFinal(assistantId, assistantText.toString(), assistantOutcome, flush, deviceHeld.also { deviceHeld = false })
+                AssistantFinal(response.id, response.text, response.outcome, flush, deviceHeld.also { deviceHeld = false })
             }
         } ?: return
         final.flush?.let { job -> runCatching { withTimeout(1_000) { job.join() } } }
@@ -2616,16 +2415,15 @@ class AgentCoordinator(
         runCatching { overlay.setCaptureHidden(false) }
         final.id?.let { id ->
             runCatching {
-                assistantFlushLock.withLock { sessions.updateMessage(id, final.text, final.outcome) }
+                response.save(id, final.text, final.outcome)
             }
-            if ((id != tracedAssistantId || final.text != tracedAssistantText) && final.text.isNotBlank()) {
-                trace(sessionId, if (id == tracedAssistantId) "assistant_revision" else "assistant", buildJsonObject {
+            response.traceType(id, final.text)?.let { type ->
+                trace(sessionId, type, buildJsonObject {
                     put("messageId", id)
                     put("text", final.text)
                     put("phase", if (final.outcome == "complete" && lastMessageWasFinal) "final_answer" else final.outcome)
                 })
-                tracedAssistantId = id
-                tracedAssistantText = final.text
+                response.markTraced(id, final.text)
             }
         }
         if (final.text.isBlank()) {
@@ -2657,11 +2455,8 @@ class AgentCoordinator(
                 mutableOutcomes.value = mutableOutcomes.value + (sessionId to mutableState.value)
                 thread = null
                 turn = null
-                assistantId = null
-                assistantText.clear()
-                assistantOutcome = "complete"
-                awaitingTurn = false
-                startupEvents.clear()
+                response.reset()
+                startup.reset()
                 completion = null
             }
         }
@@ -2762,49 +2557,14 @@ class AgentCoordinator(
         return job
     }
 
-    private fun launchTool(block: suspend CoroutineScope.() -> Unit): Job {
-        val job = scope.launch(start = CoroutineStart.LAZY, block = block)
-        synchronized(lifecycleLock) { toolJobs.add(job) }
-        job.invokeOnCompletion { synchronized(lifecycleLock) { toolJobs.remove(job) } }
-        job.start()
-        return job
-    }
-
     private fun message(session: String, role: String, text: String, attachments: List<String> = emptyList()) =
         ChatMessage(UUID.randomUUID().toString(), session, role, text, System.currentTimeMillis(), attachmentPaths = attachments)
 
     private data class SteerRequest(val token: Long, val sessionId: String?, val threadId: String, val turnId: String, val prompt: String)
-    private data class ApprovalRequest(val token: Long, val approval: EngineEvent.Approval)
-    private data class PendingLocalApproval(
-        val id: String,
-        val token: Long,
-        val threadId: String,
-        val turnId: String,
-        val decision: CompletableDeferred<Boolean>,
-        /** Set for a send approval, so an "always" answer knows what to remember. */
-        val send: SendRequest? = null,
-    )
     /** [answer] is null when the user chose not to answer. */
     private class QuestionReply(val answer: String?)
     private class PendingQuestion(val question: UserQuestion, val reply: CompletableDeferred<QuestionReply>)
 
-    /** One engine tool call. [settled] once answered or given up, so it is answered at most once. */
-    private class InFlightCall(val threadId: String, val turnId: String) {
-        val settled = AtomicBoolean(false)
-        @Volatile var job: Job? = null
-        /** The user could see it: a chat panel or question. */
-        @Volatile var shown = false
-        /** Why it ended with no answer, when the app gave up on it. */
-        @Volatile var closedBy: String? = null
-        /** A chat panel that closed unanswered and left an "Expired, not sent" receipt. */
-        @Volatile var expiredInChat = false
-
-        fun close(reason: String) {
-            if (!settled.compareAndSet(false, true)) return
-            closedBy = reason
-            job?.cancel()
-        }
-    }
     private class PendingPanel(
         val panel: AgentPanel,
         val reply: CompletableDeferred<PanelReply>,
@@ -2820,7 +2580,6 @@ class AgentCoordinator(
         /** What the taps did, for Mike. Guarded by the coordinator's lifecycle lock. */
         val log = mutableListOf<PanelActionLog>()
     }
-    private data class AssistantTextSnapshot(val revision: Long, val text: String)
     private data class AssistantFinal(val id: String?, val text: String, val outcome: String, val flush: Job?, val device: Boolean)
     private data class StopContext(
         val stoppingEpoch: Long,
@@ -2881,8 +2640,6 @@ class AgentCoordinator(
 
         /** How long a closed panel waits for its running action before Mike hears back. */
         private const val PANEL_ACTION_DRAIN_MS = 10_000L
-        private const val CALL_CANCELLED_BY_ENGINE = "engine_cancelled"
-        private const val CALL_TURN_ENDED = "turn_ended"
 
         /**
          * How long a firing rule waits for the phone before giving up.

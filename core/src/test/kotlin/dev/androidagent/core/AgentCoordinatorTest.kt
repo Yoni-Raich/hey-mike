@@ -493,6 +493,64 @@ class AgentCoordinatorTest {
         rig.close()
     }
 
+    @Test fun stopDuringApprovalKeepsPartialTextAndRejectsLateAnswers() = runTest {
+        val rig = Rig(this)
+        rig.coordinator.send("one", "Prepare a message")
+        runCurrent()
+        rig.engine.emit(EngineEvent.TextDelta("Draft", "thread", "turn", "item"))
+        runCurrent()
+        var sent = false
+        val result = async {
+            rig.coordinator.authorizeSend(SendRequest("pkg", "App", "Pat", "Hello")) {
+                sent = true
+                ToolResult("sent")
+            }
+        }
+        runCurrent()
+        val request = requireNotNull(rig.coordinator.state.value.pendingApproval)
+        rig.coordinator.stop()
+        runCurrent()
+        rig.coordinator.approve(request.requestId, true, ApprovalScope.APP)
+        rig.engine.emit(EngineEvent.ToolCall("late", "tap", buildJsonObject {}, "thread", "turn"))
+        advanceTimeBy(200)
+        runCurrent()
+        assertFalse(result.await().success)
+        assertFalse(sent)
+        assertEquals(0, rig.tools.executions)
+        assertNull(rig.coordinator.state.value.pendingApproval)
+        val message = rig.store.messages.single { it.role == "assistant" }
+        assertEquals("Draft", message.text)
+        assertEquals("interrupted", message.state)
+        rig.close()
+    }
+
+    @Test fun correctedTextSurvivesAToolAndRepeatedCompletion() = runTest {
+        val rig = Rig(this)
+        rig.coordinator.send("one", "Read")
+        runCurrent()
+        rig.engine.emit(EngineEvent.TextDelta("Draft", "thread", "turn", "before"))
+        advanceTimeBy(100)
+        runCurrent()
+        val revised = EngineEvent.MessageCompleted("Checking", "thread", "turn", "before", "commentary")
+        rig.engine.emit(revised)
+        rig.engine.emit(revised)
+        rig.engine.emit(EngineEvent.ToolCall("read", "read_ui", buildJsonObject {}, "thread", "turn"))
+        runCurrent()
+        rig.engine.emit(EngineEvent.TextDelta("Partial", "thread", "turn", "after"))
+        rig.engine.emit(EngineEvent.MessageCompleted("Ready", "thread", "turn", "after", "final_answer"))
+        rig.engine.emit(EngineEvent.TurnFinished("completed", threadId = "thread", turnId = "turn"))
+        advanceTimeBy(200)
+        runCurrent()
+        assertEquals(1, rig.engine.answers.size)
+        // Advancing the clock for a streaming write also produces a timing summary.
+        assertEquals(listOf("user", "assistant", "tool", "assistant", "system"), rig.store.messages.map { it.role })
+        assertEquals(RunSummary.line(rig.coordinator.metrics.value.getValue("one")), rig.store.messages.last().text)
+        val replies = rig.store.messages.filter { it.role == "assistant" }
+        assertEquals(listOf("Checking", "Ready"), replies.map { it.text })
+        assertTrue(replies.all { it.state == "complete" })
+        rig.close()
+    }
+
     @Test fun assistantMessagesStayAfterTheirToolsAndFullFinalDoesNotDuplicateDeltas() = runTest {
         val rig = Rig(this)
         rig.coordinator.send("one", "Read")

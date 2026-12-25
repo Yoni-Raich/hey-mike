@@ -51,6 +51,12 @@ paused. Android frame performance is a separate task.
   locking, steering, Stop and the screen lease in their current owners.
 - When this work resumes, review startup buffering. Cover events before the start reply,
   a lost reply and Stop during startup before changing the buffer.
+- `TurnStartBuffer` holds early events until the engine confirms the turn.
+  Keep tests for a lost reply, Stop during startup and reuse of the same
+  coordinator when changing how runs start.
+- After splitting responses, approvals and tool jobs, check the whole flow
+  on a device. Stop while waiting for approval, then start another turn.
+  Check that partial text remains and no old approval can run a tool.
 
 ## How to keep this plan useful
 
