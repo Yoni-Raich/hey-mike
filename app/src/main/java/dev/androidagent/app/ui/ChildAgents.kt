@@ -198,13 +198,14 @@ internal fun subagentColor(child: ChildAgentItem): Color = when {
 @Composable
 internal fun subagentClock(child: ChildAgentItem): Long {
     val counts = child.live && !child.terminal && child.startedAt != null && child.endedAt == null
-    val now by produceState(System.currentTimeMillis(), counts, child.startedAt) {
+    val now = remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(counts, child.startedAt) {
         while (counts) {
-            delay(if (value - (child.startedAt ?: value) < 60_000) 1_000 else 15_000)
-            value = System.currentTimeMillis()
+            now.longValue = System.currentTimeMillis()
+            delay(if (now.longValue - (child.startedAt ?: now.longValue) < 60_000) 1_000 else 15_000)
         }
     }
-    return now
+    return now.longValue
 }
 
 /** Title and time, then state, engine and place, then the last step. The card and the overview's row both read like this. */
