@@ -373,7 +373,7 @@ private fun ComputerCard(
                 }
                 claude?.takeIf { it.installed }?.let { DetailLine("Claude", it.version.removeSuffix(" (Claude Code)")) }
                 if (codex?.automatic == true) Text("Codex updates automatically", style = MikeType.caption, color = Muted)
-                codex?.updateMessage?.let { Text(it, style = MikeType.caption, color = Muted) }
+                codex?.updateMessage?.let { Text(it, style = MikeType.body, color = Muted) }
             }
         }
         ComputerClaudeSetup(computer, claude, claudeSignIn, actions, enabled = !busy)
@@ -547,7 +547,7 @@ private fun SetupStep(number: Int, title: String, detail: String, code: (@Compos
         Column(Modifier.weight(1f)) {
             Text(title, style = MikeType.body, fontWeight = FontWeight.Medium, color = Ink)
             code?.let { Box(Modifier.padding(vertical = 4.dp)) { it() } }
-            Text(detail, style = MikeType.caption, color = Muted)
+            Text(detail, style = MikeType.body, color = Muted)
         }
     }
 }
@@ -594,7 +594,7 @@ private fun ColumnScope.ComputerForm(
         TextButton(onClick = onSetupSteps, modifier = Modifier.padding(start = 0.dp)) { Text("How to set up the computer") }
 
         FormSection("Where to reach it")
-        Text("Fill in one address or both.", style = MikeType.caption, color = Muted, modifier = Modifier.padding(bottom = 4.dp))
+        Text("Fill in one address or both.", style = MikeType.body, color = Muted, modifier = Modifier.padding(bottom = 4.dp))
         OutlinedTextField(
             value = draft.host, onValueChange = { draft = draft.copy(host = it.trim()) },
             label = { Text("Home network address") }, placeholder = { Text("192.168.1.20") }, singleLine = true,
@@ -659,7 +659,7 @@ private fun ColumnScope.ComputerForm(
                         initial.isDefault -> "This is the default. Make another computer the default to change it."
                         else -> "Used when you ask Mike for a computer without naming one."
                     },
-                    style = MikeType.caption, color = Muted,
+                    style = MikeType.body, color = Muted,
                 )
             }
             Switch(checked = draft.isDefault, onCheckedChange = null, enabled = !initial.isDefault)
@@ -685,7 +685,7 @@ private fun ColumnScope.ComputerForm(
         if (missing.isNotEmpty()) {
             Text(
                 "Still needed: ${missing.joinToString(", ")}.",
-                style = MikeType.caption, color = Muted, modifier = Modifier.padding(top = 12.dp),
+                style = MikeType.body, color = Muted, modifier = Modifier.padding(top = 12.dp),
             )
         }
         Button(onClick = { onSave(draft) }, enabled = missing.isEmpty(), modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp)) {
@@ -708,7 +708,7 @@ private fun AccessOption(selected: Boolean, title: String, detail: String, onSel
         RadioButton(selected = selected, onClick = null, modifier = Modifier.padding(top = 2.dp, end = 10.dp))
         Column {
             Text(title, style = MikeType.bodyLg, color = Ink)
-            Text(detail, style = MikeType.caption, color = Muted)
+            Text(detail, style = MikeType.body, color = Muted)
         }
     }
 }

@@ -93,7 +93,6 @@ import dev.androidagent.core.SetupItem
 // before is explanation and consent; everything after is offered, not
 // required, and Mike does the parts it can while the user watches.
 
-internal val ActionBlue = VoiceButtonBlue
 private val CardFill = MikeColors.surface
 private val CardBorder = MikeColors.line
 private val StepTrack = MikeColors.raised
@@ -173,12 +172,12 @@ private fun ColumnScope.WelcomeStep(state: AgentUiState, actions: AgentUiActions
         )
         Spacer(Modifier.height(8.dp))
         OnboardingCard {
-            Text("Two quick steps · about a minute", style = MaterialTheme.typography.bodySmall, color = Muted)
+            Text("Two quick steps · about a minute", style = MaterialTheme.typography.bodyMedium, color = Muted)
             NumberedLine(1, "Sign in to your account")
             NumberedLine(2, "Let me see and tap the screen")
             Text(
                 "I'll set up the rest myself and ask before I change anything.",
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodyMedium,
                 color = Muted,
             )
         }
@@ -199,7 +198,7 @@ private fun ColumnScope.ConsentStep(actions: AgentUiActions) {
             AgentOrb(modifier = Modifier.size(64.dp), phase = RunPhase.STOPPING)
             Column(Modifier.padding(start = 8.dp)) {
                 Title("Before we start")
-                Text("Please read and confirm all three", style = MaterialTheme.typography.bodySmall, color = Muted)
+                Text("Please read and confirm all three", style = MaterialTheme.typography.bodyMedium, color = Muted)
             }
         }
         ConsentStatements.forEachIndexed { index, (title, body) ->
@@ -207,7 +206,7 @@ private fun ColumnScope.ConsentStep(actions: AgentUiActions) {
             Surface(
                 shape = MikeShapes.bubble,
                 color = CardFill,
-                border = BorderStroke(1.dp, if (on) ActionBlue else CardBorder),
+                border = BorderStroke(1.dp, if (on) MikeColors.accent else CardBorder),
                 modifier = Modifier
                     .fillMaxWidth()
                     .toggleable(
@@ -221,12 +220,12 @@ private fun ColumnScope.ConsentStep(actions: AgentUiActions) {
                     Checkbox(
                         checked = on,
                         onCheckedChange = null,
-                        colors = CheckboxDefaults.colors(checkedColor = ActionBlue),
+                        colors = CheckboxDefaults.colors(checkedColor = MikeColors.accent, checkmarkColor = MikeColors.onAccent),
                         modifier = Modifier.padding(end = 12.dp, top = 2.dp),
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(title, fontWeight = FontWeight.SemiBold)
-                        Text(body, style = MaterialTheme.typography.bodySmall, color = Body)
+                        Text(body, style = MaterialTheme.typography.bodyMedium, color = Body)
                     }
                 }
             }
@@ -242,7 +241,7 @@ private fun ColumnScope.ConsentStep(actions: AgentUiActions) {
     )
     Text(
         "You can read this again, or withdraw, in Settings.",
-        style = MaterialTheme.typography.bodySmall,
+        style = MaterialTheme.typography.bodyMedium,
         color = Muted,
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -264,7 +263,7 @@ private fun ColumnScope.SignInStep(state: AgentUiState, actions: AgentUiActions)
         AgentOrb(modifier = Modifier.size(120.dp), phase = RunPhase.IDLE)
         Title("Sign in so I can think")
         OnboardingCard {
-            Text("Which account should I use?", style = MaterialTheme.typography.bodySmall, color = Muted)
+            Text("Which account should I use?", style = MaterialTheme.typography.bodyMedium, color = Muted)
             ProviderChoice(state.defaultEngine, actions.onDefaultEngine)
         }
         if (claude) {
@@ -284,7 +283,7 @@ private fun ColumnScope.SignInStep(state: AgentUiState, actions: AgentUiActions)
             }
             account?.userCode?.takeIf { waiting && it.isNotBlank() }?.let { code ->
                 OnboardingCard {
-                    Text("If the page asks for a code, enter:", style = MaterialTheme.typography.bodySmall, color = Muted)
+                    Text("If the page asks for a code, enter:", style = MaterialTheme.typography.bodyMedium, color = Muted)
                     Text(code, style = MikeType.titleLg, fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp)
                 }
             }
@@ -328,7 +327,7 @@ private fun ColumnScope.ScreenAccessStep(state: AgentUiState, actions: AgentUiAc
             }
             Text(
                 "No ⋮ menu? Try the switch once more first. The menu shows up only after Android has blocked it once.",
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodyMedium,
                 color = Muted,
             )
         } else {
@@ -340,7 +339,7 @@ private fun ColumnScope.ScreenAccessStep(state: AgentUiState, actions: AgentUiAc
                 color = Body,
             )
             OnboardingCard {
-                Text("In Settings, you'll tap:", style = MaterialTheme.typography.bodySmall, color = Muted)
+                Text("In Settings, you'll tap:", style = MaterialTheme.typography.bodyMedium, color = Muted)
                 NumberedLine(1, "Installed apps → Hey Mike")
                 NumberedLine(2, "Turn on Use Hey Mike")
                 NumberedLine(3, "Press back. I'll notice by myself.")
@@ -350,7 +349,7 @@ private fun ColumnScope.ScreenAccessStep(state: AgentUiState, actions: AgentUiAc
                 Text(
                     "I only act during a task you started, a card shows what I'm doing, and Stop is always on screen. " +
                         "While a task runs, what's on the screen is sent to the AI you chose.",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = Body,
                 )
             }
@@ -393,7 +392,7 @@ private fun ColumnScope.HandoverStep(state: AgentUiState, actions: AgentUiAction
         }
         Text(
             "Microphone, app updates and reading notifications wait until a task needs them.",
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodyMedium,
             color = Muted,
             textAlign = TextAlign.Center,
         )
@@ -455,7 +454,7 @@ private fun HandoverRow(offer: HandoverOffer, onClick: () -> Unit) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(title, fontWeight = FontWeight.SemiBold)
-                Text(note, style = MaterialTheme.typography.bodySmall, color = Muted)
+                Text(note, style = MaterialTheme.typography.bodyMedium, color = Muted)
             }
             if (offer.done) {
                 Icon(Icons.Outlined.CheckCircle, contentDescription = "Done", tint = Teal)
@@ -466,7 +465,7 @@ private fun HandoverRow(offer: HandoverOffer, onClick: () -> Unit) {
     }
 }
 
-/** Blue for text actions on dark fills, where [ActionBlue] is too dark to read. */
+/** The words of an action on a dark fill. */
 internal val ActionBlueInk = MikeColors.accent
 
 @Composable
@@ -486,7 +485,7 @@ private fun StepBar(step: OnboardingStep, warn: Boolean = false) {
         Text(
             if (number == Onboarding.MANUAL_STEPS) "Step $number of ${Onboarding.MANUAL_STEPS} · the last thing you do by hand"
             else "Step $number of ${Onboarding.MANUAL_STEPS}",
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodyMedium,
             color = if (warn) Amber else Muted,
         )
     }
@@ -504,7 +503,7 @@ private fun RuntimeLine(state: AgentUiState, actions: AgentUiActions) {
         ) {
             Text(
                 "Getting ready failed.",
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.weight(1f),
             )
@@ -523,7 +522,7 @@ private fun RuntimeLine(state: AgentUiState, actions: AgentUiActions) {
             }
             Text(
                 "Getting ready in the background",
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodyMedium,
                 color = Muted,
                 modifier = Modifier.padding(start = 10.dp),
             )
@@ -574,8 +573,8 @@ internal fun PrimaryButton(label: String, enabled: Boolean = true, onClick: () -
         enabled = enabled,
         shape = MikeShapes.sheet,
         colors = ButtonDefaults.buttonColors(
-            containerColor = ActionBlue,
-            contentColor = MikeColors.text,
+            containerColor = MikeColors.primary,
+            contentColor = MikeColors.onPrimary,
             disabledContainerColor = MikeColors.raised,
             disabledContentColor = MikeColors.text3,
         ),

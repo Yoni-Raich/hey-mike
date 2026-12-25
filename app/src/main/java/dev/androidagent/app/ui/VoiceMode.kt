@@ -79,6 +79,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -379,7 +380,7 @@ private fun VoiceStatus(voice: VoiceState, muted: Boolean, modifier: Modifier) {
     Row(
         modifier
             .fillMaxWidth()
-            .height(20.dp)
+            .heightIn(min = 20.dp)
             .semantics { liveRegion = LiveRegionMode.Polite },
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
@@ -401,7 +402,8 @@ private fun VoiceCaption(transcript: String, role: String?, modifier: Modifier) 
     Column(
         modifier
             .fillMaxWidth()
-            .height(150.dp)
+            // Room for three lines at the text size in use, so the sphere above never moves.
+            .height(150.dp * LocalDensity.current.fontScale.coerceAtLeast(1f))
             .padding(start = 32.dp, end = 32.dp, top = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),

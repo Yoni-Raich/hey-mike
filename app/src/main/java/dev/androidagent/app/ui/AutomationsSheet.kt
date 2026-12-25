@@ -552,7 +552,7 @@ private fun ColumnScope.RuleEditor(rule: AutomationSummary, actions: AgentUiActi
     }
 
     saveError?.let { reason ->
-        Text(reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        Text(reason, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
     }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         OutlinedButton(onClick = onDone, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Cancel") }
