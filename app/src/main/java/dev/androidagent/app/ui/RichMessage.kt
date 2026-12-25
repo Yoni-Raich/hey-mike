@@ -176,7 +176,8 @@ internal object ParsedReplies {
     private val parser by lazy { Parser.builder().extensions(listOf(TablesExtension.create(), StrikethroughExtension.create())).build() }
     private val kept = LruCache<String, Node>(KEPT)
 
-    fun of(text: String): Node = kept.get(text) ?: parse(text)
+    /** A page to draw once: drawing a list counts its start number up inside the page, so none is handed out twice. */
+    fun of(text: String): Node = kept.remove(text) ?: parse(text)
 
     /** Call off the main thread. */
     fun warm(messages: List<ChatMessage>) = messages.takeLast(ON_FIRST_PAGE)
