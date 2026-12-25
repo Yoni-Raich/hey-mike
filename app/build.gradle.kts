@@ -10,6 +10,12 @@ configurations.configureEach { exclude(group = "org.jetbrains", module = "annota
 val versionCodeOverride = project.findProperty("versionCodeOverride")?.toString()?.toIntOrNull()
 val versionNameOverride = project.findProperty("versionNameOverride")?.toString()
 val nightlyKeystorePath = System.getenv("DEV_NIGHTLY_KEYSTORE")?.takeIf { it.isNotBlank() }
+// A separate test build that lives beside an installed Mike: -PtestIdSuffix=.v1 gives
+// dev.androidagent.app.v1, "Mike 1.0 Test". It replaces every flavor's ID, so a build
+// with the property can never update a real install. A wrong value stops the build.
+val testIdSuffix = project.findProperty("testIdSuffix")?.toString()?.also {
+    require(Regex("""\.v\d+""").matches(it)) { "testIdSuffix must look like .v1, not '$it'." }
+}
 android {
     namespace = "dev.androidagent.app"
     compileSdk = 35
@@ -29,6 +35,10 @@ android {
         create("prod") { dimension = "channel"; resValue("string", "app_name", "Hey Mike"); buildConfigField("boolean", "DELTA_TRANSFER", "false") }
         // Delta APK transfer is a dev-channel feature only; the official release never ships it.
         create("dev") { dimension = "channel"; applicationIdSuffix = ".dev"; resValue("string", "app_name", "Hey Mike Dev"); buildConfigField("boolean", "DELTA_TRANSFER", "true") }
+    }
+    if (testIdSuffix != null) productFlavors.configureEach {
+        applicationIdSuffix = testIdSuffix
+        resValue("string", "app_name", "Mike 1.0 Test")
     }
     signingConfigs {
         if (nightlyKeystorePath != null) {
@@ -71,7 +81,8 @@ val prepareCodexRuntime by tasks.registering(Exec::class) {
 }
 tasks.named("preBuild") { dependsOn(prepareCodexRuntime) }
 // Retain the exact signed debug APK as a future delta base, including the bootstrap update.
-tasks.matching { it.name == "assembleDevDebug" }.configureEach {
+// A test build is no base for anyone's installed app.
+if (testIdSuffix == null) tasks.matching { it.name == "assembleDevDebug" }.configureEach {
     doLast {
         val apk = layout.buildDirectory.file("outputs/apk/dev/debug/app-dev-debug.apk").get().asFile
         if (apk.isFile) exec {

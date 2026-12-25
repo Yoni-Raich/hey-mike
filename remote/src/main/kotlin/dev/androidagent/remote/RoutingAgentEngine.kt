@@ -65,7 +65,9 @@ import java.util.concurrent.ConcurrentHashMap
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class RoutingAgentEngine(
-    private val local: CodexEngine,
+    /** The phone's Codex, or an engine that stands in for it. */
+    private val local: AgentEngine,
+    private val localVoice: RealtimeVoiceEngine,
     private val hub: RemoteHub,
     /** The phone's Claude, or null in a build without it. */
     private val claude: AgentEngine? = null,
@@ -73,17 +75,20 @@ class RoutingAgentEngine(
     private val sessions: SessionStore? = null,
 ) : AgentEngine, RealtimeVoiceEngine {
 
+    constructor(local: CodexEngine, hub: RemoteHub, claude: AgentEngine? = null, sessions: SessionStore? = null) :
+        this(local, local, hub, claude, sessions)
+
     private val voiceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     /** The engine running voice now, or the one that ran it last. */
-    private val voiceEngine = MutableStateFlow<RealtimeVoiceEngine>(local)
+    private val voiceEngine = MutableStateFlow(localVoice)
     override val voiceEvents: Flow<VoiceEvent> = voiceEngine.flatMapLatest { it.voiceEvents }
     override val voiceState: StateFlow<VoiceState> = voiceEngine
         .flatMapLatest { it.voiceState }
-        .stateIn(voiceScope, SharingStarted.Eagerly, local.voiceState.value)
+        .stateIn(voiceScope, SharingStarted.Eagerly, localVoice.voiceState.value)
 
     override suspend fun startVoice(threadId: String, model: String?, transport: RealtimeTransport, offerSdp: String?) {
         check(!isClaude(threadId) && !threadId.startsWith(AntigravityEngine.PREFIX)) { "Voice works only in Codex chats." }
-        val owner: RealtimeVoiceEngine = computerOf(threadId)?.let { hub.engine(it) } ?: local
+        val owner: RealtimeVoiceEngine = computerOf(threadId)?.let { hub.engine(it) } ?: localVoice
         voiceEngine.value = owner
         owner.startVoice(threadId, model, transport, offerSdp)
     }

@@ -172,7 +172,10 @@ class AgentGraph(private val app: Application) {
         if (accountConnections.state.value.enabled.isNotEmpty()) scope.launch(Dispatchers.IO) { accountConnections.refresh() }
     }
     /** What chats talk to: the phone's Codex, a computer's for a chat opened on one, or Claude for a Claude chat. */
-    val engine = dev.androidagent.remote.RoutingAgentEngine(phoneEngine, remote, claudeEngine, sessions)
+    private val chatCodex: dev.androidagent.core.AgentEngine = scriptedEngine(app, scope) ?: phoneEngine
+    /** Chats play test scripts instead of asking Codex. Never true in a release build. */
+    internal val scripted: Boolean = chatCodex !== phoneEngine
+    val engine = dev.androidagent.remote.RoutingAgentEngine(chatCodex, phoneEngine, remote, claudeEngine, sessions)
     private val windowPreferences = app.getSharedPreferences("ui", 0)
     /** Whether chats may use a model's long context window (Claude's 1M). Kept on this phone, read at start. */
     var longContext: Boolean = windowPreferences.getBoolean(KEY_LONG_CONTEXT, true)
@@ -712,7 +715,7 @@ class AgentGraph(private val app: Application) {
         )
         panels.start()
         panelSurfaces.start()
-        val childSetup = SessionAgentSetup(sessions, remote, phoneEngine, claudeEngine)
+        val childSetup = SessionAgentSetup(sessions, remote, chatCodex, claudeEngine)
         sessionAgents = dev.androidagent.core.SessionAgents(sessions, scope,
             runner = { dev.androidagent.core.RunsSessionAgentRunner(runCoordinator) },
             prepareChild = childSetup::prepare, options = childSetup::options,

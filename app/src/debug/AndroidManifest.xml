@@ -2,5 +2,7 @@
     <application>
         <!-- Read-only QA evidence, available only to the shell/system DUMP grant. -->
         <receiver android:name=".QaEvidenceReceiver" android:exported="true" android:permission="android.permission.DUMP" />
+        <!-- Scripted runs and synthetic chats. Does nothing outside the separate test package. -->
+        <receiver android:name=".QaScriptReceiver" android:exported="true" android:permission="android.permission.DUMP" />
     </application>
 </manifest>
