@@ -146,7 +146,7 @@ object OverlaysCases : CaseList {
             "overlays/delete", listOf("X02"),
             listOf(
                 "`Delete \"תכנון טיול משפחתי לצפון\"?`: the Hebrew title right to left inside the English sentence, which reads left to right.",
-                "`This removes the chat and its messages from this computer.`; `Cancel` focused, `Delete` in failed outline.",
+                "`This removes the chat, its messages and the files in its workspace from this computer. A project folder stays.`; `Cancel` focused, `Delete` in failed outline.",
             ),
             arrange = { dialog(DeleteChatDialog(SampleIds.QUESTION)) },
         ),

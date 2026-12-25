@@ -586,7 +586,7 @@ internal fun SessionRow(
     if (renameOpen) {
         AlertDialog(
             onDismissRequest = { renameOpen = false },
-            title = { Text("Rename session") },
+            title = { Text("Rename chat") },
             text = {
                 OutlinedTextField(
                     value = renameText,
@@ -612,8 +612,8 @@ internal fun SessionRow(
     if (deleteOpen) {
         AlertDialog(
             onDismissRequest = { deleteOpen = false },
-            title = { Text("Delete session?") },
-            text = { Text("This removes the session from the list. Workspace files are kept by the root app policy.") },
+            title = { Text("Delete this chat?") },
+            text = { Text("This removes the chat, its messages and the files in its workspace from this phone.") },
             confirmButton = {
                 TextButton(
                     onClick = {

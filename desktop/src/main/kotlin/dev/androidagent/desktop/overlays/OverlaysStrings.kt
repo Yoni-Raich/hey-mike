@@ -143,7 +143,7 @@ object OverlaysStringsEn : OverlaysStrings {
 
     override fun stopAllTitle(n: Int) = if (n == 1) "Stop 1 working chat?" else "Stop $n working chats?"
     override fun deleteTitle(title: String) = "Delete \"${Bidi.auto(title, false)}\"?"
-    override val deleteText = "This removes the chat and its messages from this computer."
+    override val deleteText = "This removes the chat, its messages and the files in its workspace from this computer. A project folder stays."
     override val quitTitle = "Quit Mike?"
     override fun quitText(n: Int) = when (n) {
         0 -> "No chat is working."
