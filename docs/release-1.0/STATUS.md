@@ -7,11 +7,11 @@ to continue from here. Rules and stages: [PLAN.md](PLAN.md). Work list:
 ## Now
 
 - **State:** running. Started by Yoni on 25 December 2026 (explicit go-ahead). The resume prompt is the start.
-- **Stage:** 0 to 4 are done. Next is stage 5, desktop parity, in `D:/mike-1.0-wt/parity` (branch `work/1.0-parity`).
+- **Stage:** 0 to 4 are done. Stage 5, desktop parity, is in work in `D:/mike-1.0-wt/parity` (branch `work/1.0-parity`).
 - **Test app on the phone:** package `dev.androidagent.app.v1`, versionCode 1341, `D:/mike-1.0-run/apk/mike-1.0-test-41.apk`. The next free versionCode is 1342.
 - **Helpers outside the repository:** `D:/mike-1.0-run/bin/` `states.py` (scripted states), `cases.py` (chat, steer and Stop cases, read from the test database), `tour.py` (taps and pictures), `shot.sh` (one picture, refused when another app or a notification banner is in front), `ship.sh` (build and install), `stops.py` and `recover.py` (Stop and recovery, several rounds), `ab.sh` (measure one build), `dbtrace.py` (main-thread database use).
 - **Phone installs:** only with `python D:/mike-1.0-run/bin/install.py <apk>`. The guard hook refuses anything else.
-- **Agents and worktrees opened by the run:** none open.
+- **Agents and worktrees opened by the run:** `D:/mike-1.0-wt/parity`.
 - **Phone:** Yoni's own Nothing A059 is connected, authorised and approved for this plan. Its serial is in `D:\mike-1.0-run\PHONE.txt`. The children's Redmi stays off limits. Work profile (user 11) and Private space (user 10) are not touched.
 
 ## Stage results
@@ -23,9 +23,67 @@ to continue from here. Rules and stages: [PLAN.md](PLAN.md). Work list:
 | 2 Stability, errors, performance | done | Items 1 to 10 of the ordered list, a test for each. On the phone with the scripted engine: Stop and queue 3 of 3, recovery from offline, sign-in, limit, dead engine, failure and killed process 5 of 5 each. Opening a long chat about 43% shorter, running task from 115% to 34% of a core, cold start 18% shorter (goal 25%, not reached). Numbers in [PERFORMANCE.md](PERFORMANCE.md). |
 | 3 Design | done | One table of colours, corners and text sizes. Code in its own frame, a list on one side, "Stopped." for an empty run, state or time on each chat row, settings from 17 rows to 9. Looked at on the phone: chat, settings, chat list and first start in English, Hebrew and 200% text; the desktop in rendered pictures. The app, core and desktop tests of the changed parts pass, and `:app:lintDevDebug`. Speed against stage 2: a streamed reply drops fewer frames, a long chat opens about 10 ms slower ([PERFORMANCE.md](PERFORMANCE.md)). |
 | 4 Subagents | done | A child is on record before anything is made for it, keeps its result through a crash, and is never run twice (a crash at four points, five times each). A child on a Windows computer that outlived the connection or the app gets its real outcome and result (five rounds, scripted). At most 6 children of one chat and 12 in all work at once, the rest wait and say why. One place shows and controls all of them, on the phone and in the desktop, with the same groups and words: open, answer, stop, result, files, start again. Pictures with 1, 5 and 20 children on the desktop, 3 and 20 on the phone. No real computer and no real engine. |
-| 5 Desktop parity | not started | |
+| 5 Desktop parity | in work | The parity branch is merged, the words of the chat are shared, the table is below. |
 | 6 Full sync | not started | |
 | 7 Freeze and report | not started | |
+
+## Chat parity, phone and desktop
+
+Read from the code of both apps on 25 December 2026. The last column names the
+desktop test. Phone screens are in `app/.../app/ui/`, the desktop in
+`desktop/.../desktop/`.
+
+| Feature | Phone | Desktop | Desktop evidence |
+| --- | --- | --- | --- |
+| Reply text: lists, code, tables, Hebrew and English | yes | yes | `markdown/` tests, one direction rule in `:text-rules` |
+| Steps of a run: words, icons, groups, failed step | yes | yes, the same words from `ActivitySteps` and `ChatWords` | `RowsTest`, `ActivityGroupTest` |
+| Run line with its time | yes, time added in this stage | yes | `ActivityGroupTest`, `ChatWordsTest` |
+| Steer or queue while a run goes | yes | yes | `SteerQueueRulesTest` |
+| Held queue: resume, clear | yes | yes | `QueueTest` |
+| Queued message: edit, send now | no, only cancel | yes | `QueueRulesTest` |
+| Approval: once, for the chat, deny | yes | yes | `ApprovalTest` |
+| Question: options, own answer, skip | yes | yes, plus number keys | `QuestionTest` |
+| Panel of the agent | yes | yes | `PanelTest` |
+| Failed run: what failed, what stays, what to do | yes | yes, the same words from `Problems` | `RowsTest`, `MessageListTest` |
+| Edit and send again | yes | yes, added in this stage (was a Retry that sent at once) | `MessageListTest` |
+| Unclear end of a run | yes | yes, the same words | `RowsTest` |
+| Usage limit: wait, switch, cancel | yes | yes | `LimitTest` |
+| Usage limit: go on now, plan for the next one | yes | yes, added in this stage | `LimitPlanTest` |
+| Files and pictures: add, paste, remove | yes | yes, plus drop | `StagedTest` |
+| Look at a picture of the chat | yes, with zoom | yes, fitted to the window, added in this stage | `AttachmentsTest` |
+| Commands and skills menu | yes | yes | `SlashMenuTest` |
+| Model, effort, permission, plan mode | yes | yes | `ModelMenuTest`, `PermissionTest` |
+| Context meter and Compact | yes | yes | `DetailsTabTest`, `HeaderTest` |
+| Subagents: list, open, answer, stop, start again | yes | yes, the same groups and words | `SubagentsTabTest` |
+| Copy, select text | yes | yes, plus Markdown and quote | `MessageListTest`, `SelectionTest` |
+| Find in one chat | no | yes | `FindTest` |
+| Search in all chats | titles only | titles and messages | `PaletteTest` |
+| Chat list: pin, rename, delete, projects, unread | yes | yes | `RowMenuTest`, `SectionsTest` |
+| Start in a folder or project | yes | yes | `NewChatTest` |
+| Files of a chat | yes | yes | `FilesTabTest` |
+| Accounts, usage, sign-in | yes | yes | `EnginesPageTest`, `UsagePopoverTest` |
+| Problems list and report | yes | yes | `AdvancedPageTest` |
+| Sync health per device | yes | yes | `DevicesPageConnectedTest` |
+| Draft kept | yes | yes | `DraftSyncTest` |
+| Interactive cards in a reply | yes | no | none, after 1.0 |
+| Video in a reply | yes | no, it opens the folder | none, after 1.0 |
+| Voice | yes | no | after 1.0 |
+| Phone control, accessibility, overlay, rules, connected apps | yes | not useful | they act on the phone itself |
+| Several chats side by side | not useful | yes | `ShellLayoutTest` |
+
+### Found by driving the real desktop window
+
+Each of these was seen in a picture of the window, fixed, and has a test:
+
+- After a click on Stop no control had the focus, so every shortcut was dead.
+- A chat with no title from the agent showed a grey bar for ever. It now shows the
+  start of the request, as on the phone.
+- A question's options were read out as a number only.
+- An approval card said the command, folder and reason twice.
+- The list showed Markdown marks in a preview.
+- The hover bar covered the first line of a short message of the user.
+- A Stop the engine did not confirm still showed "Stopped." above the card
+  "Stop not confirmed".
 
 ## Checks before the run, 25 December 2026
 

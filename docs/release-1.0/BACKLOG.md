@@ -19,7 +19,7 @@ check and a stage. States: open, doing, done, blocked, after 1.0.
 | 10 | Component review with the screen matrix | app, desktop | images looked at | 3 | open |
 | 11 | Child agents continue after a disconnect | core, remote, node | AGENT-01, REMOTE-03 to 06 | 4 | done |
 | 12 | One place to see and control all children | app, desktop | scripted flow | 4 | done |
-| 13 | Merge `exp/desktop-chat-parity` | desktop, node, ui-logic | module tests | 5 | open |
+| 13 | Merge `exp/desktop-chat-parity` | desktop, node, ui-logic | module tests | 5 | done, `83d8a62d` |
 | 14 | Signed roster history, frame codec, legacy export isolation, shared records and merge | core, node | tests on both stores | 6 | open |
 
 ## Findings from research
@@ -219,3 +219,8 @@ the report.
 - A phone that takes a lost Codex or Claude task on a computer back over while it
   is still working. In 1.0 Mike asks how it ended and never repeats it.
 - The same for a Linux computer, where the end of a lost task stays unknown.
+- On the phone: edit or send now a queued message, find in one chat, search in the
+  text of messages (today only in titles). The desktop has them.
+- On the desktop: interactive cards and video in a reply, voice. The phone has them.
+- On the desktop: a failed chat that was seen shows an empty second line in the list
+  after a restart. The chat itself still says why it failed.
