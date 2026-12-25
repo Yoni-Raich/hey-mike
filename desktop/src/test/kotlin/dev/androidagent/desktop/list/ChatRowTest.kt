@@ -213,9 +213,8 @@ class ChatRowTest {
     }
 
     @Test
-    fun `L25 a pending title is drawn as a quiet line`() {
-        val model = row(SampleIds.EDGE_TITLE_PENDING)
-        assertTrue(model.titlePending)
+    fun `L25 a chat the agent has not named shows the start of its request`() {
+        assertEquals("What is a good name for a cat that likes boxes?", row(SampleIds.EDGE_TITLE_PENDING).title)
         assertEquals("New chat · not started", row(SampleIds.EDGE_BLANK).line.plain)
     }
 

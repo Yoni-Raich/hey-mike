@@ -79,7 +79,7 @@ object ListCases : CaseList {
             listOf(
                 "Today, Yesterday, This week, Earlier at the bottom (edge samples: gift ideas yesterday, the bike brake this week, winter tyres earlier); times Yesterday, Thu, 5 Nov.",
                 "The long title is shortened in the middle: its head and its end both show.",
-                "The pending title is a quiet rounded line; the blank chat says New chat · not started.",
+                "A chat the agent has not named shows the start of its request; the blank chat says New chat · not started.",
                 "Hebrew and mixed titles read in their own direction and align with the layout's start.",
             ),
             node = SampleNodes::edgeCases,

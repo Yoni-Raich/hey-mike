@@ -51,9 +51,6 @@ object ListTags {
     /** The folder chip, or the `Folder missing` mark, of the row of [chatId]. */
     fun folder(chatId: String): String = "list:folder:$chatId"
 
-    /** The line that stands for a title still being made. */
-    fun titlePending(chatId: String): String = "list:titlePending:$chatId"
-
     /** The rename field of the row being renamed. */
     const val renameField = "list:rename"
 

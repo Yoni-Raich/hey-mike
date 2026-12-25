@@ -65,7 +65,8 @@ data class SecondLine(
  * composable only lays it out.
  *
  * - [title]: the chat's title, not shortened (the row shortens it in the middle to its width,
- *   [fitMiddle]); [titlePending] draws a quiet line in its place.
+ *   [fitMiddle]). Until the agent names the chat it is the start of the first request, as on the
+ *   phone; an engine that never names one leaves it at that.
  * - [bold]: an unread chat's title is SemiBold, and a screen reader hears "Unread".
  * - [trailing]: the elapsed time while a run goes (`3:12`), else the time of the last activity
  *   (`12 min`, `14:05`, `Yesterday`, `3 Dec`); empty while waiting for a reset.
@@ -77,7 +78,6 @@ data class RowModel(
     val status: ChatStatus,
     val unread: Boolean,
     val title: String,
-    val titlePending: Boolean,
     val bold: Boolean,
     val line: SecondLine,
     val trailing: String,
@@ -170,7 +170,6 @@ fun rowModel(chat: ChatSummary, now: Long, strings: MikeStrings, formats: Format
         status = chat.status,
         unread = chat.unread,
         title = chat.title,
-        titlePending = chat.titlePending,
         bold = chat.unread,
         line = withHelpers,
         trailing = trailing(chat, now, formats),

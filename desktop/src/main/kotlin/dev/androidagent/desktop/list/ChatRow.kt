@@ -23,10 +23,6 @@ package dev.androidagent.desktop.list
 import dev.androidagent.uilogic.RLM
 import dev.androidagent.uilogic.LRM
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -116,7 +112,6 @@ import dev.androidagent.desktop.components.tooltip
 import dev.androidagent.desktop.text.Bidi
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
-import dev.androidagent.desktop.theme.MikeColors
 import dev.androidagent.desktop.theme.MikeDimens
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeMotion
@@ -345,11 +340,7 @@ internal fun ChatRow(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8),
                 ) {
-                    when {
-                        renaming -> RenameField(id, ui, actions, Modifier.weight(1f))
-                        model.titlePending -> PendingTitle(id, s.titlePending, Modifier.weight(1f))
-                        else -> RowTitle(model, Modifier.weight(1f))
-                    }
+                    if (renaming) RenameField(id, ui, actions, Modifier.weight(1f)) else RowTitle(model, Modifier.weight(1f))
                     if (!renaming) {
                         if (hovered) {
                             HoverButtons(model, actions)
@@ -413,30 +404,6 @@ private fun RowTitle(model: RowModel, modifier: Modifier) {
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-/** A quiet line where a title is still being made; it breathes unless motion is reduced. */
-@Composable
-private fun PendingTitle(chatId: String, label: String, modifier: Modifier) {
-    val colors = LocalMikeColors.current
-    val reduced = dev.androidagent.desktop.theme.LocalReducedMotion.current
-    val alpha = if (reduced) {
-        1f
-    } else {
-        val transition = rememberInfiniteTransition(label = "pendingTitle")
-        transition.animateFloat(1f, MikeMotion.pulseLowAlpha, infiniteRepeatable(tween(MikeMotion.pulse / 2), RepeatMode.Reverse), label = "pendingTitle").value
-    }
-    Box(modifier.height(TITLE_LINE), contentAlignment = Alignment.CenterStart) {
-        Box(
-            Modifier
-                .testTag(ListTags.titlePending(chatId))
-                .semantics { contentDescription = label }
-                .fillMaxWidth(PENDING_WIDTH)
-                .height(MikeDimens.space8 + MikeDimens.space2)
-                .graphicsLayer { this.alpha = alpha }
-                .background(colors.tint, RoundedCornerShape(MikeDimens.radius6)),
         )
     }
 }
@@ -606,7 +573,6 @@ private val ROW_GAP = MikeDimens.space8 + MikeDimens.space2
 private val TITLE_LINE = MikeDimens.space20
 private val HOVER_BUTTON = MikeDimens.space24 + MikeDimens.space2
 private val FOLDER_GAP = MikeDimens.space2
-private const val PENDING_WIDTH = 0.55f
 private const val STATUS_SHARE = 2.5f
 private const val SPACER_SHARE = 0.001f
 private const val MAX_SLIDE_ROWS = 6

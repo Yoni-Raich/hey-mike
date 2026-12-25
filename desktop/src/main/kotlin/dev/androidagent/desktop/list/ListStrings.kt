@@ -68,7 +68,6 @@ interface ListStrings {
     // The row, for a screen reader and the hover buttons.
     val unread: String
     val openInOtherPane: String
-    val titlePending: String
     val moreActions: String
     val unpin: String
     val renameField: String
@@ -116,7 +115,6 @@ object ListStringsEn : ListStrings {
 
     override val unread = "Unread"
     override val openInOtherPane = "Open in another pane"
-    override val titlePending = "Making a title"
     override val moreActions = "More actions"
     override val unpin = "Unpin"
     override val renameField = "Chat name"

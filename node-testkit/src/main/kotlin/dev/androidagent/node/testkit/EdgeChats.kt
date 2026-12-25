@@ -108,7 +108,7 @@ internal object EdgeChats {
             reply = "חסר הסבר קצר על ההתקנה, וחסרה דוגמה להרצה עם `./gradlew run`.",
         ),
         idle(
-            SampleIds.EDGE_TITLE_PENDING, 0, "New chat",
+            SampleIds.EDGE_TITLE_PENDING, 0, "What is a good name for a cat that likes boxes?",
             ask = "What is a good name for a cat that likes boxes?",
             reply = "How about Parcel?",
         ).summarized { it.copy(titlePending = true) },
