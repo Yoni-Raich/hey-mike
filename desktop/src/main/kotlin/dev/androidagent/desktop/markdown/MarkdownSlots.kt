@@ -187,7 +187,7 @@ internal class MarkdownActions(val onLink: (String) -> Unit, val copy: (String) 
 
 /** Where a block sits: inside a quote ([quiet], `text-2`), and how deep in lists ([listDepth]). */
 @Immutable
-internal data class BlockContext(val quiet: Boolean, val listDepth: Int) {
+internal data class BlockContext(val quiet: Boolean, val listDepth: Int, val listRtl: Boolean? = null) {
     companion object {
         val TOP = BlockContext(quiet = false, listDepth = 0)
     }
@@ -270,10 +270,13 @@ private fun BlockView(block: Block, rtl: Boolean, path: String, marks: BlockMark
     val colors = LocalMikeColors.current
     val ink = if (context.quiet) colors.text2 else colors.text
     when (block) {
-        is Block.Paragraph -> InlineBlock(block.spans, rtl, perLine = context.listDepth == 0, sized(MikeType.bodyLg), ink, marks, actions, Modifier.testTag(MarkdownTags.block(path)))
+        is Block.Paragraph -> InlineBlock(
+            block.spans, rtl, perLine = context.listDepth == 0, sized(MikeType.bodyLg), ink, marks, actions,
+            Modifier.testTag(MarkdownTags.block(path)), side = context.listRtl,
+        )
         is Block.Heading -> InlineBlock(
             block.spans, rtl, perLine = false, sized(headingStyle(block.level)), ink, marks, actions,
-            Modifier.padding(top = if (path == "0") 0.dp else MikeDimens.space8).testTag(MarkdownTags.block(path)),
+            Modifier.padding(top = if (path == "0") 0.dp else MikeDimens.space8).testTag(MarkdownTags.block(path)), side = context.listRtl,
         )
         is Block.ListBlock -> ListView(block, rtl, path, marks, context, actions)
         is Block.Quote -> QuoteView(block, rtl, path, marks, context, actions)
@@ -318,7 +321,7 @@ private fun rememberInline(spans: List<Span>, rtl: Boolean, perLine: Boolean, ma
     }
 }
 
-/** A paragraph or heading: one text layout in its own direction, aligned to its own start. */
+/** A paragraph or heading: one text layout in its own direction, aligned to its own start or, in a list, to the list's [side]. */
 @Composable
 private fun InlineBlock(
     spans: List<Span>,
@@ -329,9 +332,15 @@ private fun InlineBlock(
     marks: BlockMarks,
     actions: MarkdownActions,
     modifier: Modifier = Modifier,
+    side: Boolean? = null,
 ) {
     val inline = rememberInline(spans, rtl, perLine, marks, actions)
-    InlineTextView(inline, style.copy(color = color), rtl, TextAlign.Start, modifier.fillMaxWidth())
+    val align = when (side) {
+        null -> TextAlign.Start
+        true -> TextAlign.Right
+        false -> TextAlign.Left
+    }
+    InlineTextView(inline, style.copy(color = color), rtl, align, modifier.fillMaxWidth())
 }
 
 /** [inline] drawn with the rounded `sunken` box of mockup `code` behind each piece of inline code. */
@@ -377,7 +386,7 @@ private fun InlineTextView(inline: InlineText, style: TextStyle, rtl: Boolean, a
 /**
  * A list (mockup `.reply ul`): each item a row with its marker in a 22 room on the side its text
  * starts (right in a Hebrew list), bullets `•`, `◦`, `▪` by depth, numbers as written, a check
- * box for a task. A list with any Hebrew item reads right to left as a whole (`keepListsTogether`).
+ * box for a task. A list stands on the side most of its items read from, and each item reads in its own direction.
  */
 @Composable
 private fun ListView(block: Block.ListBlock, rtl: Boolean, path: String, marks: BlockMarks, context: BlockContext, actions: MarkdownActions) {
@@ -385,7 +394,7 @@ private fun ListView(block: Block.ListBlock, rtl: Boolean, path: String, marks: 
     val strings = LocalStrings.current.markdown
     val widest = block.items.maxOfOrNull { it.number ?: 0 } ?: 0
     val room = if (widest >= 10) MarkdownDimens.listIndentWide else MarkdownDimens.listIndent
-    val inner = context.copy(listDepth = context.listDepth + 1)
+    val inner = context.copy(listDepth = context.listDepth + 1, listRtl = rtl)
     CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
         Column(Modifier.fillMaxWidth().testTag(MarkdownTags.block(path)), verticalArrangement = Arrangement.spacedBy(MikeDimens.space4)) {
             block.items.forEachIndexed { j, item ->
@@ -409,7 +418,8 @@ private fun ListView(block: Block.ListBlock, rtl: Boolean, path: String, marks: 
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(MikeDimens.space4)) {
                         item.blocks.forEachIndexed { k, child ->
-                            key(k) { BlockView(child, rtl, "$path.$j.$k", marks, inner, actions) }
+                            val own = if (child is Block.Paragraph || child is Block.Heading) child.rtl(rtl) else rtl
+                            key(k) { BlockView(child, own, "$path.$j.$k", marks, inner, actions) }
                         }
                     }
                 }

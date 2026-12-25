@@ -51,12 +51,8 @@ import io.noties.markwon.ext.tables.TablePlugin
 import io.noties.markwon.ext.tables.TableAwareMovementMethod
 import io.noties.markwon.ext.strikethrough.StrikethroughPlugin
 import dev.androidagent.uilogic.bindNumbersToLabels
-import dev.androidagent.uilogic.keepListsTogether
 import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension
 import org.commonmark.ext.gfm.tables.TablesExtension
-import org.commonmark.node.AbstractVisitor
-import org.commonmark.node.FencedCodeBlock
-import org.commonmark.node.Node
 import org.commonmark.parser.Parser
 
 /**
@@ -175,32 +171,50 @@ internal object ParsedReplies {
 
     // The same extensions as the plugins of [chatMarkdown] add.
     private val parser by lazy { Parser.builder().extensions(listOf(TablesExtension.create(), StrikethroughExtension.create())).build() }
-    private val kept = LruCache<String, Node>(KEPT)
+    private val kept = LruCache<String, List<ReplyBlock>>(KEPT)
 
-    /** A page to draw once: drawing a list counts its start number up inside the page, so none is handed out twice. */
-    fun of(text: String): Node = kept.remove(text) ?: parse(text)
+    /** The parts of a page to draw once: drawing a list counts its start number up inside it, so none is handed out twice. */
+    fun of(text: String): List<ReplyBlock> = kept.remove(text) ?: parse(text)
 
     /** Call off the main thread. */
     fun warm(messages: List<ChatMessage>) = messages.takeLast(ON_FIRST_PAGE)
         .filter { it.role.equals("assistant", true) && it.text.isNotBlank() && !LiveCards.mayHold(it.text) && kept.get(it.text) == null }
         .forEach { message ->
             val page = parse(message.text)
-            page.accept(object : AbstractVisitor() {
-                override fun visit(block: FencedCodeBlock) { ColouredCode.highlight(block.info, block.literal.orEmpty()) }
-            })
+            page.filterIsInstance<ReplyBlock.Code>().forEach { ColouredCode.highlight(it.info, it.text) }
             kept.put(message.text, page)
         }
 
-    private fun parse(text: String): Node = parser.parse(keepListsTogether(bindNumbersToLabels(text)))
+    private fun parse(text: String): List<ReplyBlock> = replyBlocks(parser.parse(bindNumbersToLabels(text)).also(::alignLists))
 }
 
 @Composable
 internal fun MarkdownMessage(value: String, textColor: Color, onLongPress: (() -> Unit)? = null) {
+    val blocks = remember(value) { ParsedReplies.of(value) }
+    if (blocks.isEmpty()) {
+        ProseBlock(null, value, textColor, onLongPress)
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        blocks.forEach { block ->
+            when (block) {
+                is ReplyBlock.Prose -> ProseBlock(block, value, textColor, onLongPress)
+                is ReplyBlock.Code -> CodeBlock(block, onLongPress)
+            }
+        }
+    }
+}
+
+/** The words of a reply between two blocks of code. [fallback] is shown when they draw as nothing. */
+@Composable
+private fun ProseBlock(prose: ReplyBlock.Prose?, fallback: String, textColor: Color, onLongPress: (() -> Unit)?) {
     val fontSize = MaterialTheme.typography.bodyLarge.fontSize.value
     val renderer = (LocalChatMarkdown.current ?: rememberMarkdown()).value
-    val rendered = remember(renderer, value) { renderer.render(ParsedReplies.of(value)).takeIf { it.isNotEmpty() } ?: SpannableStringBuilder(value) }
+    val rendered = remember(renderer, prose, fallback) {
+        prose?.let { renderer.render(it.page) }?.takeIf { it.isNotEmpty() } ?: SpannableStringBuilder(if (prose == null) fallback else "")
+    }
     AndroidView(
-        modifier = Modifier.fillMaxWidth().semantics { text = AnnotatedString(rendered.toString()) },
+        modifier = Modifier.fillMaxWidth().semantics { text = AnnotatedString(withoutIsolates(rendered)) },
         factory = { TextView(it).apply {
             // Follows the app's type scale; sp keeps the phone's font size setting.
             textSize = fontSize

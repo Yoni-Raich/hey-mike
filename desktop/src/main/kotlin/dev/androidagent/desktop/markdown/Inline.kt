@@ -36,7 +36,7 @@ import dev.androidagent.desktop.text.Bidi
 import dev.androidagent.uilogic.RLM
 import dev.androidagent.uilogic.bindNumbersToLabels
 import dev.androidagent.uilogic.containsRtl
-import dev.androidagent.uilogic.keepListsTogether
+import dev.androidagent.uilogic.listReadsRtl
 
 /*
  * Direction and inline text of a reply (task B3, DESIGN §5.10).
@@ -73,9 +73,8 @@ internal object Marks {
 }
 
 /**
- * The reply as it is parsed: the text rules of the phone run first ([bindNumbersToLabels] keeps a
- * Hebrew word with its number, [keepListsTogether] marks the Latin items of a Hebrew list), and
- * [at] turns an offset of the reply as sent into an offset of [text].
+ * The reply as it is parsed: the text rule of the phone runs first ([bindNumbersToLabels] keeps a
+ * Hebrew word with its number), and [at] turns an offset of the reply as sent into an offset of [text].
  */
 internal class Prepared private constructor(val text: String, private val map: IntArray) {
     fun at(original: Int): Int = map[original.coerceIn(0, map.size - 1)]
@@ -89,9 +88,8 @@ internal class Prepared private constructor(val text: String, private val map: I
     companion object {
         fun of(original: String): Prepared {
             val safe = Marks.safe(original)
-            val text = keepListsTogether(bindNumbersToLabels(safe))
-            // The rules add right-to-left marks, change spaces into no-break spaces, and write
-            // line ends as \n; everything else keeps its place.
+            val text = bindNumbersToLabels(safe)
+            // The rule changes spaces into no-break spaces and writes line ends as \n; everything else keeps its place.
             val map = IntArray(original.length + 1)
             var j = 0
             for (i in safe.indices) {
@@ -119,13 +117,20 @@ private fun Block.hasLetters(): Boolean = spans().any { it.kind != SpanKind.CODE
 
 /**
  * The direction of [this] block: right to left when it holds a Hebrew or Arabic letter (a list
- * as a whole, the rule of `keepListsTogether`), left to right when it holds other letters, and
+ * stands on the side most of its items read from, [listReadsRtl]), left to right when it holds other letters, and
  * [hint] (the block before it) when it holds no letter. Code is always left to right on its own
  * and passes [hint] on.
  */
 internal fun Block.rtl(hint: Boolean): Boolean = when (this) {
     is Block.Code, is Block.Rule -> hint
+    is Block.ListBlock -> if (hasLetters()) listReadsRtl(lines()) else hint
     else -> if (hasRtl()) true else if (hasLetters()) false else hint
+}
+
+/** The words of each line of a list, those of the lists in it too, without their code. */
+private fun Block.lines(): List<String> = when (this) {
+    is Block.ListBlock -> items.flatMap { item -> item.blocks.flatMap { it.lines() } }
+    else -> listOf(spans().filter { it.kind != SpanKind.CODE }.joinToString("") { it.text })
 }
 
 /** The find matches that fall on one block, as ranges of the parsed text, and the current one. */
