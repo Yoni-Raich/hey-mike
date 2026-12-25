@@ -252,6 +252,14 @@ fun AndroidAgentScreen(
                 keyboard?.hide()
             }
         }
+        // The composer behind the drawer lets go too: with the focus still there, the keyboard came
+        // up over the list each time a menu or a question of a row closed.
+        LaunchedEffect(drawerState.targetValue) {
+            if (drawerState.targetValue == DrawerValue.Open) {
+                focusManager.clearFocus()
+                keyboard?.hide()
+            }
+        }
         // The drawer does not close on Back by itself: without this, Back leaves the app with the drawer open.
         BackHandler(enabled = drawerState.targetValue == DrawerValue.Open) { scope.launch { drawerState.close() } }
         val drawerPush = rememberDrawerPush(drawerState)
