@@ -6,11 +6,11 @@ to continue from here. Rules and stages: [PLAN.md](PLAN.md). Work list:
 
 ## Now
 
-- **State:** prepared, not started. Wait for the start prompt.
+- **State:** started by Yoni on 25 December 2026 (explicit go-ahead). The resume prompt is the start.
 - **Stage:** 0, baseline.
 - **Next step:** 0.1, merge PR #193 and PR #192 locally.
 - **Agents and worktrees opened by the run:** none.
-- **Phone:** no approved test phone. See PLAN.md section 3.
+- **Phone:** Yoni's own Nothing A059 is connected, authorised and approved for this plan. Its serial is in `D:\mike-1.0-run\PHONE.txt`. The children's Redmi stays off limits. Work profile (user 11) and Private space (user 10) are not touched.
 
 ## Stage results
 
@@ -30,8 +30,8 @@ to continue from here. Rules and stages: [PLAN.md](PLAN.md). Work list:
 | Check | Result |
 | --- | --- |
 | `:core:test` | PASS, 60 s |
-| `:app:assembleDevDebug` | First try FAILED after 188 s: the musl licence download timed out. A second try was running when this was written: read `D:\mike-1.0-run\build-check\times.txt`. Task 0.1 removes the download. |
-| Phone | Only the children's Redmi 12 was on ADB |
+| `:app:assembleDevDebug` | First try FAILED after 188 s: the musl licence download timed out. Second try PASS, 348 s, with the run's own Gradle home. Task 0.1 removes the download. |
+| Phone | Nothing A059 on ADB, authorised. Nothing was installed or changed. |
 
 ## Decisions for Yoni
 
