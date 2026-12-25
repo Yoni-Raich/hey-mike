@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
@@ -209,7 +210,8 @@ private fun SettingsRoute.icon(): ImageVector = when (this) {
 @Composable
 internal fun AgentSettingsSheet(state: AgentUiState, actions: AgentUiActions) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val scrollState = rememberScrollState()
+    // The hub keeps its place while a page is open; each page starts at its top.
+    val hubScroll = rememberScrollState()
     // Stored as a name rather than the enum so rememberSaveable needs no Saver.
     var routeName by rememberSaveable { mutableStateOf<String?>(null) }
     val route = routeName?.let { name -> runCatching { SettingsRoute.valueOf(name) }.getOrNull() }
@@ -225,7 +227,9 @@ internal fun AgentSettingsSheet(state: AgentUiState, actions: AgentUiActions) {
         // sheet from a detail page. Taking back over here is the only way to
         // make it walk detail then hub. Verified on device.
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
-        modifier = Modifier.fillMaxHeight(0.94f),
+        // The whole window: a shorter sheet still starts at the top, and the chat's
+        // bottom row shows under it.
+        modifier = Modifier.fillMaxHeight(),
         // Without this the sheet reads surfaceContainerLow, which the dark
         // scheme leaves unset, and settings showed Material's purple-gray
         // instead of the black the chat uses.
@@ -234,11 +238,9 @@ internal fun AgentSettingsSheet(state: AgentUiState, actions: AgentUiActions) {
         BackHandler { if (route != null) routeName = null else actions.onCloseSettings() }
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(scrollState)
+                .fillMaxSize()
                 .imePadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 8.dp),
+                .padding(start = 20.dp, end = 20.dp, top = 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -267,8 +269,17 @@ internal fun AgentSettingsSheet(state: AgentUiState, actions: AgentUiActions) {
                     }.using(SizeTransform(clip = false))
                 },
                 label = "settings-route",
+                // A short page fills the sheet too, so the chat never shows below it.
+                modifier = Modifier.fillMaxWidth().weight(1f),
             ) { target ->
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(if (target == null) hubScroll else rememberScrollState())
+                        .navigationBarsPadding()
+                        .padding(bottom = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
                     if (target == null) {
                         SettingsHub(state) { routeName = it.name }
                     } else {
@@ -276,7 +287,6 @@ internal fun AgentSettingsSheet(state: AgentUiState, actions: AgentUiActions) {
                     }
                 }
             }
-            Spacer(Modifier.height(12.dp))
         }
     }
 }

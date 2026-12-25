@@ -130,7 +130,7 @@ internal fun AutomationsSheet(state: AgentUiState, actions: AgentUiActions) {
         // Same reason as Settings: the sheet's own back dispatcher would
         // otherwise close the whole thing from a rule's screen.
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
-        modifier = Modifier.fillMaxHeight(0.94f),
+        modifier = Modifier.fillMaxHeight(),
     ) {
         BackHandler { back() }
         Column(
