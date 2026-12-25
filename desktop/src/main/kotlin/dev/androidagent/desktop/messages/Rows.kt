@@ -133,7 +133,8 @@ fun stepOf(message: ChatMessageView, live: Boolean): ActivityStep {
     if (message.role == MessageRole.REMOTE_ACTIVITY) return activityStep(message.id, message.text, message.state, live)
     val state = when (message.state) {
         MessageState.STREAMING -> if (live) StepState.RUNNING else StepState.STOPPED
-        MessageState.FAILED, MessageState.ERROR, MessageState.INTERRUPTED -> StepState.FAILED
+        MessageState.INTERRUPTED -> StepState.STOPPED
+        MessageState.FAILED, MessageState.ERROR -> StepState.FAILED
         else -> StepState.DONE
     }
     val text = message.text.trim()

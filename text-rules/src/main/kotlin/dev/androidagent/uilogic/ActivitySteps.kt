@@ -50,14 +50,15 @@ private val FILE_SEARCHES = setOf("Find files", "Search files")
  * One stored `remote_activity` row as a step, the same on the phone and on the
  * computer. [text] is "title\n\ndetail", and [live] says whether its run is
  * still going: a step left "streaming" by a run that ended was stopped, not
- * still running.
+ * still running. An interrupted step was stopped too: nothing in it failed.
  */
 fun activityStep(id: String, text: String, storedState: String, live: Boolean): ActivityStep {
     val title = text.substringBefore("\n\n").trim()
     val detail = text.substringAfter("\n\n", "").trim()
     val state = when (storedState.lowercase()) {
         "streaming" -> if (live) StepState.RUNNING else StepState.STOPPED
-        "failed", "interrupted", "error" -> StepState.FAILED
+        "interrupted" -> StepState.STOPPED
+        "failed", "error" -> StepState.FAILED
         else -> StepState.DONE
     }
     val kind = when {

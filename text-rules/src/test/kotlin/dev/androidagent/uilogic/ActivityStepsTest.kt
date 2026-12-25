@@ -72,7 +72,12 @@ class ActivityStepsTest {
         val failed = step("Command execution", "make\nExit code: 2", "failed")
         assertEquals(StepState.FAILED, failed.state)
         assertEquals("Failed: make", failed.label)
-        assertEquals(StepState.FAILED, step("Command execution", "make", "interrupted").state)
+    }
+
+    @Test fun aStepTheUserStoppedDidNotFail() {
+        val stopped = step("Command execution", "make", "interrupted")
+        assertEquals(StepState.STOPPED, stopped.state)
+        assertEquals("Stopped: make", stopped.label)
     }
 
     @Test fun fileChangesNameTheFileOrCountThem() {

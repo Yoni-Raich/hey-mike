@@ -97,6 +97,15 @@ class RowsTest {
     }
 
     @Test
+    fun `a step cut by Stop is not counted as failed`() {
+        val chat = chat(user(1), engineStep(2, "Command execution\n\nnpm test"), engineStep(3, "Command execution\n\nnpm run lint", MessageState.INTERRUPTED), reply(4))
+        val group = messageRows(chat)[1] as Row.Activity
+        assertNull(headerOf(group)!!.failed)
+        assertEquals(StepState.STOPPED, stepOf(group.steps[1], live = false).state)
+        assertEquals(StepState.STOPPED, stepOf(tool(5).copy(state = MessageState.INTERRUPTED), live = false).state)
+    }
+
+    @Test
     fun `a step still open in the store is only running while its run goes`() {
         val open = engineStep(2, "Command execution\n\nnpm test", MessageState.STREAMING)
         assertEquals(StepState.RUNNING, stepOf(open, live = true).state)
