@@ -21,7 +21,7 @@ to continue from here. Rules and stages: [PLAN.md](PLAN.md). Work list:
 | 0 Baseline | done | Full baseline 772 s, 5,398 test results, 2 failures, both fixed. Numbers in [PERFORMANCE.md](PERFORMANCE.md), all 67 P0 cases have a status in [E2E_RESULTS.md](E2E_RESULTS.md) (3 PASS, 22 PART, 2 FAIL, 35 BLOCKED, 5 not verified), pictures in [BEFORE_PICTURES.md](BEFORE_PICTURES.md). |
 | 1 Research | done | BACKLOG.md: themes, 13 ideas, feature table, 24 silent failures, component table, 7 child failures, one ordered list. The failures are read from the code. Each gets a failing test when it is fixed. |
 | 2 Stability, errors, performance | done | Items 1 to 10 of the ordered list, a test for each. On the phone with the scripted engine: Stop and queue 3 of 3, recovery from offline, sign-in, limit, dead engine, failure and killed process 5 of 5 each. Opening a long chat about 43% shorter, running task from 115% to 34% of a core, cold start 18% shorter (goal 25%, not reached). Numbers in [PERFORMANCE.md](PERFORMANCE.md). |
-| 3 Design | doing | DESIGN.md and the shared tokens. |
+| 3 Design | doing | Tokens, chat, chat list and settings are done and looked at on the phone. Next: desktop, then onboarding, voice and panels. |
 | 4 Subagents | not started | |
 | 5 Desktop parity | not started | |
 | 6 Full sync | not started | |
@@ -55,6 +55,9 @@ to continue from here. Rules and stages: [PLAN.md](PLAN.md). Work list:
 | 25 Dec | Back closes the open drawer | It left the app | Revert `278249a9` |
 | 25 Dec | Settings go from 17 rows to 9. The Workspace and Model pages go; files and preferences stay | See DESIGN.md | Each removal is its own commit |
 | 25 Dec | File kinds lose their own colours, the icon tells the kind | One accent colour | Tokens |
+| 25 Dec | A list that mixes Hebrew and English stands on the side of most of its items, a tie goes right | One edge is easier to read than bullets on both sides | `listReadsRtl` |
+| 25 Dec | A run stopped before it wrote anything says "Stopped." | An empty turn looks like a loss | Revert `9e83f4c3` |
+| 25 Dec | Settings is a full page and no longer a sheet | It showed a strip of the chat's buttons | Revert `2ced4481` |
 
 ## Findings while working
 

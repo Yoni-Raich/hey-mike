@@ -25,7 +25,7 @@ names both apps share.
 | 4 | Notes at 12 sp in grey carry the important words | What a person must read is `body` in `text2`. `caption` is for times and counts |
 | 5 | Two grey patches beside the open drawer | The chat steps back on the drawer's ground |
 | 6 | Inline code in a list has a grey block at the wrong edge, a code block has square corners and no Copy | Own code block: rounded, language, Copy, scrolls sideways |
-| 7 | A list that mixes Hebrew and English goes to the right as a whole | Each item takes its own direction, the list keeps one side: that of its first item with letters |
+| 7 | A list that mixes Hebrew and English goes to the right as a whole | Each item takes its own direction. The list keeps one side: that of most of its items, and the right side on a tie |
 | 8 | Chat rows show a title only | Title and, at the end, the time or the state |
 | 9 | "Saved panels" has another header than every page | One page header |
 | 10 | "Skills", "Choose model" and "Ask" are 36 dp high | 48 dp touch height, the look stays small |
@@ -151,7 +151,7 @@ in Android nothing moves and nothing is lost.
 | --- | --- | --- |
 | Mike | Accounts and usage | Accounts, Usage |
 | Mike | Memory | Memory |
-| Mike | Rules | Standing rules |
+| Mike | Standing rules | Standing rules, the name the skill uses too |
 | Mike | Saved panels | Saved panels |
 | What Mike may do | Permissions | Screen, progress, commands, rules access, microphone, installs, power button |
 | What Mike may do | Privacy and approvals | Ask before sending, Privacy and consent |
@@ -160,8 +160,12 @@ in Android nothing moves and nothing is lost.
 | The app | Problems | Problems |
 
 Two pages go. Workspace held one button that opens Files, which is in the
-drawer. Model held one menu that is in the composer, and that menu gets "Use
-for new chats". The files and the saved choice stay as they are.
+drawer. Model held one menu that is in the composer. A choice there already
+holds for new chats, and the menu now says so. The files and the saved choice
+stay as they are.
+
+A permission or a connection is one step below its page, and Back goes up one
+step. "Mike needs your help" opens the missing thing itself.
 
 ## How a screen is checked
 
