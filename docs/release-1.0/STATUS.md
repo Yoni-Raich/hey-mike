@@ -7,11 +7,11 @@ to continue from here. Rules and stages: [PLAN.md](PLAN.md). Work list:
 ## Now
 
 - **State:** running. Started by Yoni on 25 December 2026 (explicit go-ahead). The resume prompt is the start.
-- **Stage:** 0 to 4 are done. Stage 5, desktop parity, is in work in `D:/mike-1.0-wt/parity` (branch `work/1.0-parity`).
+- **Stage:** 0 to 5 are done and merged. Next is stage 6 (full sync, spare time only, until Sat 15:00), then stage 7.
 - **Test app on the phone:** package `dev.androidagent.app.v1`, versionCode 1342, `D:/mike-1.0-run/apk/mike-1.0-test-42.apk`. The next free versionCode is 1343.
 - **Helpers outside the repository:** `D:/mike-1.0-run/bin/` `states.py` (scripted states), `cases.py` (chat, steer and Stop cases, read from the test database), `tour.py` (taps and pictures), `shot.sh` (one picture, refused when another app or a notification banner is in front), `ship.sh` (build and install), `stops.py` and `recover.py` (Stop and recovery, several rounds), `ab.sh` (measure one build), `dbtrace.py` (main-thread database use).
 - **Phone installs:** only with `python D:/mike-1.0-run/bin/install.py <apk>`. The guard hook refuses anything else.
-- **Agents and worktrees opened by the run:** `D:/mike-1.0-wt/parity`.
+- **Agents and worktrees opened by the run:** none.
 - **Phone:** Yoni's own Nothing A059 is connected, authorised and approved for this plan. Its serial is in `D:\mike-1.0-run\PHONE.txt`. The children's Redmi stays off limits. Work profile (user 11) and Private space (user 10) are not touched.
 
 ## Stage results
@@ -23,7 +23,7 @@ to continue from here. Rules and stages: [PLAN.md](PLAN.md). Work list:
 | 2 Stability, errors, performance | done | Items 1 to 10 of the ordered list, a test for each. On the phone with the scripted engine: Stop and queue 3 of 3, recovery from offline, sign-in, limit, dead engine, failure and killed process 5 of 5 each. Opening a long chat about 43% shorter, running task from 115% to 34% of a core, cold start 18% shorter (goal 25%, not reached). Numbers in [PERFORMANCE.md](PERFORMANCE.md). |
 | 3 Design | done | One table of colours, corners and text sizes. Code in its own frame, a list on one side, "Stopped." for an empty run, state or time on each chat row, settings from 17 rows to 9. Looked at on the phone: chat, settings, chat list and first start in English, Hebrew and 200% text; the desktop in rendered pictures. The app, core and desktop tests of the changed parts pass, and `:app:lintDevDebug`. Speed against stage 2: a streamed reply drops fewer frames, a long chat opens about 10 ms slower ([PERFORMANCE.md](PERFORMANCE.md)). |
 | 4 Subagents | done | A child is on record before anything is made for it, keeps its result through a crash, and is never run twice (a crash at four points, five times each). A child on a Windows computer that outlived the connection or the app gets its real outcome and result (five rounds, scripted). At most 6 children of one chat and 12 in all work at once, the rest wait and say why. One place shows and controls all of them, on the phone and in the desktop, with the same groups and words: open, answer, stop, result, files, start again. Pictures with 1, 5 and 20 children on the desktop, 3 and 20 on the phone. No real computer and no real engine. |
-| 5 Desktop parity | in work | The parity branch is merged, the words of the chat are shared, the table is below. |
+| 5 Desktop parity | done | The parity branch is merged and the words of the chat, the steps, the errors and the limit are shared with the phone; the table is below, six pairs of pictures under `artifacts/release-1.0/after/pairs/`. DESK-01, 02 and 03 PASS (packaged self-check exits 0). DESK-07: a quit with a working chat asks first, stops it, and the next start says "Stopped by you"; the window comes back at its size. DESK-08: `BidiTest` and `SelectionTest`, not dragged by hand. DESK-09: a Hebrew data folder works, a folder name outside the code page of Windows does not (BACKLOG). Tab goes round the whole window at 560, 900 and 1280. Start to window did not change, starts with the data on a second drive went from over 14 s to about 1.6 s ([PERFORMANCE.md](PERFORMANCE.md)). No real engine, no paired phone, no MSI install. |
 | 6 Full sync | not started | |
 | 7 Freeze and report | not started | |
 

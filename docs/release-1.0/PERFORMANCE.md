@@ -104,3 +104,20 @@ Command: `pwsh tools/e2e_validation/perf_desktop.ps1 -Exe <Mike.exe> -Root <fold
 - App folder: 198 MB.
 - The time ends at the window, not at a loaded chat list. A library with many
   chats has not been measured.
+
+## Desktop, after stage 5 (26 December 2026)
+
+Same command, same computer, packaged `Mike.exe` from `594d73c9`, no build running.
+
+| Part | Samples | p50 | p95 | Worst |
+| --- | --- | --- | --- | --- |
+| Process start to window | 20 | 1,254 ms | 1,377 ms | 1,391 ms |
+
+- No real change in the start to the window. Idle for 15 seconds: 0.1% of one
+  core, 654 MB private memory, 371 MB working set (one run). App folder 197 MB.
+- Start to a ready node, data folder on the second drive (D:): before, not ready
+  within 14 s in three of three starts. After, 14 s for the first start on the
+  folder, then 2.1, 1.5, 1.5 and 1.6 s. Windows held the first load of each newly
+  unpacked SQLite library for 2 to 6 s (7 loads timed alone). Mike now unpacks it
+  once. On C: the same load took about 0.15 s, so a data folder there gains only
+  about 0.04 s.
