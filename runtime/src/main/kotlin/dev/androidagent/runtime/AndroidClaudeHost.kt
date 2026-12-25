@@ -124,8 +124,12 @@ class AndroidClaudeHost(
     suspend fun refresh() = updates.refresh()
     suspend fun checkForUpdates(): Boolean = updates.check()
 
+    /** Done before Claude is started: the skills it reads at once are put in place meanwhile. */
+    @Volatile var beforeStart: suspend () -> Unit = {}
+
     override suspend fun start(args: List<String>, workingDirectory: File, extraEnv: Map<String, String>): Process =
         lock.withLock {
+            beforeStart()
             withContext(Dispatchers.IO) {
                 val loader = loaderFile
                 if (!loader.isFile) error(ClaudeRuntimeInstaller.UNSUPPORTED_MESSAGE)

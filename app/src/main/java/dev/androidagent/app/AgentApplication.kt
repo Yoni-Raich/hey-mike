@@ -826,10 +826,20 @@ class AgentGraph(private val app: Application) {
         // Alarms do not survive a restart, and the rules were only read just
         // now, so the first arming happens here rather than at the first event.
         runCatching { automationHost.start() }.onFailure { app.recordBackgroundError("rules", it) }
-        runCatching {
-            // Claude reads the same skills from its own home.
-            WorkspaceSeeder.installDefaultSkills(runtime.homeDirectory, app, claudeHost.homeDirectory, jev.active() != null)
+        // Off the main thread, where it held up the first page; an engine waits for it before it starts.
+        val seeding = scope.launch(Dispatchers.IO) {
+            runCatching {
+                // Claude reads the same skills from its own home.
+                WorkspaceSeeder.installDefaultSkills(runtime.homeDirectory, app, claudeHost.homeDirectory, jev.active() != null)
+            }.onFailure { app.recordBackgroundError("skills", it) }
+            // Separate from the skills so a failed skill install cannot leave the
+            // user without their preferences, or the reverse.
+            runCatching {
+                WorkspaceSeeder.ensureGlobalPreferences(runtime.homeDirectory, File(app.filesDir, "sessions"), app)
+            }.onFailure { app.recordBackgroundError("preferences", it) }
         }
+        runtime.beforeStart = { seeding.join() }
+        claudeHost.beforeStart = { seeding.join() }
         // Report a binary downloaded in an earlier run as ready. This checks
         // its hash and never downloads.
         scope.launch(Dispatchers.IO) {
@@ -853,11 +863,6 @@ class AgentGraph(private val app: Application) {
                     scope.launch { remote.checkCodexUpdates() }
                 }
             }
-        }
-        // Separate from the skills so a failed skill install cannot leave the
-        // user without their preferences, or the reverse.
-        runCatching {
-            WorkspaceSeeder.ensureGlobalPreferences(runtime.homeDirectory, File(app.filesDir, "sessions"), app)
         }
     }
 }
