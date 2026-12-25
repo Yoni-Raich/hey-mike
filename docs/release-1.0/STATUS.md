@@ -8,15 +8,18 @@ to continue from here. Rules and stages: [PLAN.md](PLAN.md). Work list:
 
 - **State:** started by Yoni on 25 December 2026 (explicit go-ahead). The resume prompt is the start.
 - **Stage:** 0, baseline.
-- **Next step:** 0.1, merge PR #193 and PR #192 locally.
-- **Agents and worktrees opened by the run:** none.
+- **Done:** 0.1. PR #193 and PR #192 merged. `:ui-logic:test`, `ChatMarkdownTest`, `:adb:testDebugUnitTest` and the Python tools tests pass.
+- **Now:** 0.2, full build and test baseline in the background (log in `D:\mike-1.0-run\gradle-logs`). At the same time 0.3 and 0.4 in the worktree below.
+- **Next step:** finish 0.3 and 0.4, merge the worktree, then put the test package on the phone.
+- **Phone installs:** only with `python D:/mike-1.0-run/bin/install.py <apk>`. The guard hook refuses anything else.
+- **Agents and worktrees opened by the run:** `D:\mike-1.0-wt\phone-qa`, branch `work/1.0-phone-qa` (test package and scripted engine).
 - **Phone:** Yoni's own Nothing A059 is connected, authorised and approved for this plan. Its serial is in `D:\mike-1.0-run\PHONE.txt`. The children's Redmi stays off limits. Work profile (user 11) and Private space (user 10) are not touched.
 
 ## Stage results
 
 | Stage | State | Result and evidence |
 | --- | --- | --- |
-| 0 Baseline | not started | |
+| 0 Baseline | doing | 0.1 done |
 | 1 Research | not started | |
 | 2 Stability, errors, performance | not started | |
 | 3 Design | not started | |
@@ -38,6 +41,11 @@ to continue from here. Rules and stages: [PLAN.md](PLAN.md). Work list:
 | Date | Decision taken | Why | How to undo |
 | --- | --- | --- | --- |
 | 25 Dec | Test package is `dev.androidagent.app.v1` with its own empty data | It must stay apart from the installed Mike | Change the suffix in task 0.3 |
+
+## Findings while working
+
+- `:adb` tests failed on Java 17 because Kadb is Java 21 bytecode, and CI never runs them. Fixed by running them on Java 21.
+- `tools/e2e_validation/runner.py` and `measure_ui.py` read the screen with a tool the plan bans and default to Yoni's Dev package. Do not run them on the phone as they are.
 
 ## Not verified
 
