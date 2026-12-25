@@ -78,6 +78,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -85,6 +86,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.androidagent.a11y.A11yStatus
@@ -165,12 +167,19 @@ private val StatusMuted = MikeColors.text3
 private val BackendTile = MikeColors.raised
 private val BackendTileInk = MikeColors.text
 
+/** 64, or what the title and the line under it need when the text is large. */
+@Composable
+internal fun chatTopBarHeight(): Dp = with(LocalDensity.current) {
+    maxOf(64.dp, MikeType.title.lineHeight.toDp() + MikeType.caption.lineHeight.toDp() + 8.dp)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ChatTopBar(state: AgentUiState, actions: AgentUiActions, onOpenDrawer: () -> Unit) {
     var showStatus by remember { mutableStateOf(false) }
     val title = state.activeSessionTitle?.takeIf { it.isNotBlank() } ?: "Hey Mike"
     TopAppBar(
+        expandedHeight = chatTopBarHeight(),
         navigationIcon = { PanelButton(state, onOpenDrawer) },
         title = {
             Column {

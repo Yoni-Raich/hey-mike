@@ -322,7 +322,7 @@ fun AndroidAgentScreen(
                     // Never taller than the space under the top bar: a tall panel with
                     // the keyboard up used to slide under the status bar and the clock.
                     BoxWithConstraints {
-                    val topReserved = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp
+                    val topReserved = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + chatTopBarHeight()
                     Column(Modifier.heightIn(max = (maxHeight - topReserved).coerceAtLeast(0.dp))) {
                         state.activeSessionId?.let { id ->
                             val binding = state.remoteBindings[id]
