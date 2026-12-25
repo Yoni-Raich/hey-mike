@@ -21,6 +21,8 @@
 package dev.androidagent.core
 
 import dev.androidagent.problems.Problems
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
@@ -73,6 +75,8 @@ class AgentCoordinator(
      * [adbStatus] so that stays the trailing parameter.
      */
     private val nowNanos: () -> Long = System::nanoTime,
+    /** Where the tools' status lines are read: some open a file, and a run starts on the screen's thread. The caller's own by default. */
+    private val statusReads: CoroutineContext = EmptyCoroutineContext,
     /** The phone shared with other chats' runs; on its own by default. */
     private val share: PhoneShare = PhoneShare(),
     /**
@@ -616,6 +620,8 @@ class AgentCoordinator(
                     null
                 }
             }
+            // Each tool says what it can do now, and some read a file for it.
+            val capabilities = withContext(statusReads) { DeviceCapabilities.of(tools, adbStatus()) }
             ensureCurrent(token)
             synchronized(lifecycleLock) {
                 ensureCurrentLocked(token)
@@ -625,7 +631,7 @@ class AgentCoordinator(
             beginTurn(token)
             val startedTurn = engine.startTurn(
                 openedThread, handoff.orEmpty() + prompt, images, reasoningEffort, skill,
-                DeviceCapabilities.of(tools, adbStatus()),
+                capabilities,
                 planModel = if (planMode) model else null,
             )
             if (!activateTurn(token, startedTurn)) {

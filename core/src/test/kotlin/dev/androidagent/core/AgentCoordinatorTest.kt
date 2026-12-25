@@ -1706,6 +1706,28 @@ class AgentCoordinatorTest {
         rig.close()
     }
 
+    @Test fun theToolsStatusLinesAreReadWhereTheHostSaysAndNotWhereTheRunStarts() = runTest {
+        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val engine = FakeEngine()
+        var inside = false
+        val reads = object : CoroutineDispatcher() {
+            override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) {
+                inside = true
+                try { block.run() } finally { inside = false }
+            }
+        }
+        val places = mutableListOf<Boolean>()
+        val coordinator = AgentCoordinator(
+            scope, engine, FakeStore(), FakeTools(FakeOverlay()), FakeOverlay(),
+            statusReads = reads,
+        ) { places += inside; AdbStatus() }
+        coordinator.send("one", "Go")
+        runCurrent()
+        assertEquals(1, engine.prompts.size)
+        assertEquals(listOf(true), places)
+        scope.cancel()
+    }
+
     private class Rig(
         test: TestScope,
         grants: SendGrantStore = InMemorySendGrantStore(),

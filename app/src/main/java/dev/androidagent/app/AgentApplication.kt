@@ -742,6 +742,7 @@ class AgentGraph(private val app: Application) {
                 // A delegated chat works for the chat that started it, with that chat's level.
                 fullAccess = { chat -> permissions.isFull(chat) || runCoordinator.ancestorsOf(chat).any(permissions::isFull) },
                 panelHost = panels,
+                statusReads = kotlinx.coroutines.Dispatchers.IO,
             )
         })
         panelSurfaces = dev.androidagent.app.panels.SavedPanelSurfaces(
