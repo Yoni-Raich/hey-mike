@@ -62,7 +62,8 @@ class ChatSyncServer(
 
     private val identity by lazy {
         props.getProperty("identity")?.let(HeldCertificate.Companion::decode) ?: HeldCertificate.Builder()
-            .commonName("Mike Desktop").duration(3650, TimeUnit.DAYS).build().also {
+            // Valid from yesterday: a phone whose clock is a little behind would otherwise refuse its first pairing.
+            .commonName("Mike Desktop").validityInterval(System.currentTimeMillis() - TimeUnit.DAYS.toMillis(1), System.currentTimeMillis() + TimeUnit.DAYS.toMillis(3650)).build().also {
                 props.setProperty("identity", it.certificatePem() + it.privateKeyPkcs8Pem())
                 save()
             }

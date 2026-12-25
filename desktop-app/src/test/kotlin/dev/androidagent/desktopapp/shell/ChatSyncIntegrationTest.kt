@@ -67,6 +67,23 @@ class ChatSyncIntegrationTest {
         }
     }
 
+    @Test fun aPhoneWhoseClockIsBehindCanPairWithANewComputer() = runBlocking {
+        val box = object : SecretBox {
+            override fun seal(plain: ByteArray) = plain
+            override fun open(sealed: ByteArray) = sealed
+        }
+        JvmSessionStore(tmp.newFolder()).use { store ->
+            ChatSyncServer(tmp.newFolder(), box, store).use { server ->
+                val pin = server.invite("127.0.0.1").split(':')[3]
+                ChatLink.openPinned("127.0.0.1", pin).use { link ->
+                    val certificate = link.session.peerCertificates.first() as java.security.cert.X509Certificate
+                    certificate.checkValidity(java.util.Date(System.currentTimeMillis() - 3_600_000L))
+                    certificate.checkValidity(java.util.Date(System.currentTimeMillis() + 5L * 365 * 86_400_000L))
+                }
+            }
+        }
+    }
+
     @Test fun realTlsPairsOnceAndResumesWithoutDuplicatingMessages() = runBlocking {
         val credentials = tmp.newFolder()
         val box = object : SecretBox {
