@@ -20,7 +20,6 @@
 
 package dev.androidagent.desktop.messages
 
-import dev.androidagent.desktop.text.Bidi
 
 /**
  * The texts of the messages of a chat (task B5), read through `LocalStrings.current.messages`. A member is
@@ -47,13 +46,6 @@ interface MessagesStrings {
 
     /** The role name on the quiet lines of helper messages. */
     val roleHelper: String
-
-    /** The run line while the engine thinks, and while it writes its reply. */
-    val thinking: String
-    val writing: String
-
-    /** The run line while a tool runs; [what] is the node's text, shown left to right. */
-    fun running(what: String): String
 
     /** The header of an activity group says whether its steps show, for a screen reader. */
     val stepsShown: String
@@ -86,9 +78,6 @@ object MessagesStringsEn : MessagesStrings {
     override val expired = "Expired, not sent."
     override val expiredAfterTaps = "Expired, not sent. Choices already made stay done."
     override val roleHelper = "Subagent"
-    override val thinking = "Thinking…"
-    override val writing = "Writing…"
-    override fun running(what: String) = "Running ${Bidi.ltr(what, false)}"
     override val stepsShown = "Steps shown"
     override val stepsHidden = "Steps hidden"
     override fun earlierSteps(n: Int) = if (n == 1) "1 earlier step" else "$n earlier steps"

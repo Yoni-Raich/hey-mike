@@ -21,6 +21,7 @@
 package dev.androidagent.desktop.dock
 
 import dev.androidagent.desktop.text.Bidi
+import dev.androidagent.uilogic.ChatWords
 
 /**
  * The texts of the dock: approvals, questions, panels, limits, the queue (task B6), read through `LocalStrings.current.dock`. A member is
@@ -142,18 +143,22 @@ object DockStringsEn : DockStrings {
     override val inFolder = "In"
     override val reason = "Reason:"
     override val targetDevice = "Target:"
-    override val typeAnswerHint = "Or type your answer below · Esc back to typing"
+    override val typeAnswerHint = "Or type your own answer below · Esc back to typing"
     override val showAll = "Show all"
     override val showLess = "Show less"
     override fun moreLines(n: Int) = if (n == 1) "1 more line" else "$n more lines"
     override fun approvalNeeded(chat: String, what: String) = "Approval needed in $chat: $what"
     override fun questionAsked(chat: String, question: String) = "Mike asks in $chat: $question"
-    override val question = "Question"
+    override val question = ChatWords.ASKING
     override val otherAnswer = "Other answer…"
-    override val skip = "Skip"
+    override val skip = ChatWords.SKIP
     override fun questionHint(options: Int, typed: Boolean): String {
-        val keys = if (options <= 1) "1 to answer" else "1–$options to answer"
-        return if (typed) "$keys · or type below" else keys
+        val keys = when (options) {
+            0 -> null
+            1 -> "1 to answer"
+            else -> "1–$options to answer"
+        }
+        return listOfNotNull(keys, ChatWords.answerHint(options).takeIf { typed }).joinToString(" · ")
     }
     override fun limitReached(engine: String, hours: Int) = if (hours > 0) "$engine $hours-hour limit reached." else "$engine limit reached."
     override fun weeklyLimitReached(engine: String) = "$engine weekly limit reached."

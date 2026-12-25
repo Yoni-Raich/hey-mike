@@ -122,15 +122,21 @@ class MessageListTest {
     }
 
     @Test
-    fun `Retry sends Submit with the text of the last user message and a fresh id`() = appTest(busy) {
+    fun `Edit and send again puts the last user message into the composer, after a draft, and sends nothing`() = appTest(busy) {
+        val request = "Update the project's dependencies to their latest versions."
         open(SampleIds.FAILED)
-        val before = sent().map { it.id }.toSet()
-        compose.onNodeWithTag(MessagesTags.retry).performClick()
+        compose.onNodeWithTag(MessagesTags.useAgain).performClick()
         advance(0)
-        val submit = lastSent<Submit>()
-        assertEquals("Update the project's dependencies to their latest versions.", submit.text)
-        assertEquals(SampleIds.FAILED, submit.chatId)
-        assertTrue("the id is fresh", submit.id !in before)
+        assertEquals(request, ui.panes[0].composer.text)
+        assertEquals(request.length, ui.panes[0].composer.selection.start)
+        ui.panes[0].composer = TextFieldValue("Only the tests.")
+        advance(0)
+        repeat(2) {
+            compose.onNodeWithTag(MessagesTags.useAgain).performClick()
+            advance(0)
+        }
+        assertEquals("Only the tests.\n\n$request", ui.panes[0].composer.text)
+        assertTrue("a step of the failed run may have happened: only the user sends", sent().none { it is Submit })
     }
 
     @Test
@@ -202,7 +208,7 @@ class MessageListTest {
         }
         open(SampleIds.EDGE_ROLES)
         compose.onNodeWithTag(MessagesTags.row("${SampleIds.EDGE_ROLES}-m5")).assertIsDisplayed()
-        assertFalse(exists(MessagesTags.retry))
+        assertFalse(exists(MessagesTags.useAgain))
         assertFalse(exists(MessagesTags.turnFailed))
         assertFalse(exists(MessagesTags.running))
     }

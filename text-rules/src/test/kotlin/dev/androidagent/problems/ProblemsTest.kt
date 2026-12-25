@@ -118,6 +118,9 @@ class ProblemsTest {
     fun `an unconfirmed step is said, not hidden`() {
         assertTrue(Problems.ofRun("connection lost", "Codex", uncertain = true).done.contains("may have happened"))
         assertFalse(Problems.ofRun("connection lost", "Codex").done.contains("may have happened"))
+        // Sending again may do the unconfirmed step twice, so checking comes first.
+        assertTrue(Problems.ofRun("", "Codex", uncertain = true).next.startsWith("Check what was done."))
+        assertTrue(Problems.ofRun("", "Codex").next.startsWith("Send the message again."))
     }
 
     @Test(timeout = 5_000)

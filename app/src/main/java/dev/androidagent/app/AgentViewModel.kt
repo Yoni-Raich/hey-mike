@@ -49,6 +49,7 @@ import dev.androidagent.uilogic.ChatEngines
 import dev.androidagent.uilogic.ModelChoice
 import dev.androidagent.uilogic.PcChats
 import dev.androidagent.uilogic.folderName
+import dev.androidagent.uilogic.intoDraft
 import dev.androidagent.uilogic.compactedNote
 
 class AgentViewModel(application: Application) : AndroidViewModel(application) {
@@ -978,8 +979,18 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         draftWrites.trySend(id to text)
     }
 
-    /** "Edit and send again" on a failed run: the request goes back into the composer. Nothing is sent. */
-    fun useAgain(id: String, text: String) = restoreDraft(id, text)
+    /** "Edit and send again" on a failed run: the request goes back into the composer, after what is typed there. Nothing is sent. */
+    fun useAgain(id: String, text: String) {
+        var draft = text
+        mutable.update {
+            draft = intoDraft(it.composerSeeds[id].orEmpty(), text)
+            it.copy(
+                composerSeeds = it.composerSeeds + (id to draft),
+                composerDraftVersions = it.composerDraftVersions + (id to ((it.composerDraftVersions[id] ?: 0L) + 1L)),
+            )
+        }
+        draftWrites.trySend(id to draft)
+    }
 
     /** Put [text] back into [id]'s composer after a send that never left, unless something new was typed since. */
     private fun restoreDraft(id: String, text: String) {

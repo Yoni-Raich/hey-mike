@@ -20,6 +20,8 @@
 
 package dev.androidagent.app.ui
 
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import dev.androidagent.app.ui.theme.MikeColors
 import dev.androidagent.app.ui.theme.MikeShapes
 import dev.androidagent.app.ui.theme.MikeType
@@ -44,7 +46,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.PaddingValues
@@ -70,7 +71,6 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DriveFileRenameOutline
@@ -127,7 +127,6 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.androidagent.uilogic.ChatEngines
 import dev.androidagent.core.AgentCommand
 import dev.androidagent.core.AgentSkill
@@ -138,8 +137,10 @@ import dev.androidagent.core.RunState
 import dev.androidagent.core.VoicePhase
 import dev.androidagent.core.capabilities
 import dev.androidagent.uilogic.RLM
+import dev.androidagent.uilogic.RunMoment
 import dev.androidagent.uilogic.rtlLineStarts
-import dev.androidagent.uilogic.runStatusLabel
+import dev.androidagent.uilogic.runClock
+import dev.androidagent.uilogic.runLine
 import dev.androidagent.uilogic.ComposerAction
 import dev.androidagent.uilogic.ComposerCommand
 import dev.androidagent.uilogic.Delivery
@@ -158,6 +159,7 @@ import dev.androidagent.uilogic.menuQuery
 import dev.androidagent.uilogic.runsAtOnce
 import dev.androidagent.uilogic.shortModelName
 import dev.androidagent.uilogic.withSkill
+import kotlinx.coroutines.delay
 
 // The composer: one rounded field and one button that is voice while the
 // field is empty, send once there is text, and stop while the agent works.
@@ -645,32 +647,51 @@ private fun RunStatusRow(runState: RunState, showStop: Boolean, onStop: () -> Un
     }
 }
 
-/** The agent's orb and what it is doing, "Working" or the tool it is on. */
+/** The agent's orb, what it is doing and for how long. [writing]: its reply is being written right above. */
 @Composable
-internal fun RunStatusLine(runState: RunState, modifier: Modifier = Modifier) {
+internal fun RunStatusLine(runState: RunState, modifier: Modifier = Modifier, writing: Boolean = false) {
     Row(
-        modifier
-            .heightIn(min = 32.dp)
-            .semantics { liveRegion = LiveRegionMode.Polite },
+        modifier.heightIn(min = 32.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         AgentOrb(Modifier.size(24.dp), phase = runState.phase, controlling = runState.controlling)
         Text(
-            runStatusText(runState),
-            Modifier.weight(1f),
+            runStatusText(runState, writing),
+            // Only the words are read out when they change: the clock beside them changes each second.
+            Modifier.weight(1f, fill = false).semantics { liveRegion = LiveRegionMode.Polite },
             style = MikeType.body,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        runState.startedAt?.let { RunClock(it) }
     }
 }
 
-private fun runStatusText(runState: RunState): String {
-    val status = runState.status.trim()
-    return if (status.isEmpty() || status == "Ready") readableRunPhase(runState.phase) else runStatusLabel(status)
+/** The run's time. It ticks alone, so nothing around it is drawn again each second. */
+@Composable
+private fun RunClock(startedAt: Long) {
+    val now by produceState(System.currentTimeMillis(), startedAt) {
+        while (true) {
+            value = System.currentTimeMillis()
+            delay(1_000 - (value - startedAt).mod(1_000L))
+        }
+    }
+    Text(
+        runClock(now - startedAt), Modifier.clearAndSetSemantics { },
+        style = MikeType.caption, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+    )
 }
+
+private fun runStatusText(runState: RunState, writing: Boolean): String = runLine(
+    when (runState.phase) {
+        RunPhase.STARTING -> RunMoment.STARTING
+        RunPhase.STOPPING -> RunMoment.STOPPING
+        else -> RunMoment.WORKING
+    },
+    runState.status, writing,
+)
 
 /**
  * Steer or queue, under what is typed while the chat runs: one muted line

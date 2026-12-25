@@ -37,6 +37,8 @@ import dev.androidagent.uilogic.ActivityStep
 import dev.androidagent.uilogic.StepState
 import dev.androidagent.uilogic.activityHeader
 import dev.androidagent.uilogic.activityStep
+import dev.androidagent.uilogic.storedToolName
+import dev.androidagent.uilogic.toolStepLabel
 
 /**
  * What one message is drawn as. Roles and states are strings (a newer node may send others):
@@ -99,15 +101,15 @@ sealed interface Row {
 
     /**
      * The error block of a failed run (DESIGN §4.2, ruling 11): the [problem] in words, with the raw text, and
-     * [retryText], the last user message's text, when Retry may send it again (null when that
+     * [useAgain], the last user message's text, to edit and send again (null when that
      * message had attachments, or there is none).
      */
-    data class TurnFailed(val runId: String?, val problem: Problem, val retryText: String?) : Row {
+    data class TurnFailed(val runId: String?, val problem: Problem, val useAgain: String?) : Row {
         override val key: String get() = "failed"
     }
 
-    /** A run whose outcome is unknown (ruling 11). [details] is what `Copy details` copies. */
-    data class Uncertain(val details: String) : Row {
+    /** A run whose outcome is unknown (ruling 11). [problem] says it in words, [details] is what `Copy details` copies. */
+    data class Uncertain(val problem: Problem, val details: String) : Row {
         override val key: String get() = "uncertain"
     }
 
@@ -134,7 +136,10 @@ fun stepOf(message: ChatMessageView, live: Boolean): ActivityStep {
         MessageState.FAILED, MessageState.ERROR, MessageState.INTERRUPTED -> StepState.FAILED
         else -> StepState.DONE
     }
-    val lines = message.text.trim().lines()
+    val text = message.text.trim()
+    // One of Mike's own tools, saved as "name: result": the phone's words for it, its result one click away.
+    storedToolName(text)?.let { return ActivityStep(message.id, ActivityKind.TOOL, toolStepLabel(it), text.substringAfter(':').trim(), state) }
+    val lines = text.lines()
     return ActivityStep(message.id, ActivityKind.TOOL, lines.first().trim(), lines.drop(1).joinToString("\n").trim(), state)
 }
 
@@ -186,9 +191,12 @@ fun messageRows(chat: ChatState): List<Row> {
                 val told = (rows.getOrNull(at) as? Row.Message)?.takeIf { it.message.role == MessageRole.SYSTEM && it.kind == MessageKind.FAILED }
                 if (told != null) rows.removeAt(at)
                 val problem = Problems.ofRun(told?.message?.text ?: failureText(run), chat.summary?.engine?.let(::engineName))
-                rows += Row.TurnFailed(run.runId, problem, retryText(chat))
+                rows += Row.TurnFailed(run.runId, problem, lastRequest(chat))
             }
-            RunResult.UNCERTAIN -> rows += Row.Uncertain(listOfNotNull(run.failure, run.status.takeIf { it.isNotBlank() }, run.runId).joinToString("\n"))
+            RunResult.UNCERTAIN -> rows += Row.Uncertain(
+                Problems.ofRun(run.failure.orEmpty(), chat.summary?.engine?.let(::engineName), uncertain = true),
+                listOfNotNull(run.failure, run.status.takeIf { it.isNotBlank() }, run.runId).joinToString("\n"),
+            )
             RunResult.STOPPED -> {
                 // The run's own "Stopped." says the same with less.
                 if ((rows.lastOrNull() as? Row.Message)?.let { it.kind == MessageKind.INTERRUPTED && it.message.text == "Stopped." } == true) rows.removeAt(rows.lastIndex)
@@ -228,7 +236,7 @@ private val KNOWN_STATES = setOf(
 private fun failureText(run: RunView): String = run.failure?.takeIf { it.isNotBlank() } ?: run.status
 
 /** The text Retry sends: the last user message's, when it had no attachments (ruling 11). */
-private fun retryText(chat: ChatState): String? {
+private fun lastRequest(chat: ChatState): String? {
     val last = chat.messages.lastOrNull { it.role == MessageRole.USER } ?: return null
     return last.text.takeIf { last.attachments.isEmpty() && it.isNotBlank() }
 }

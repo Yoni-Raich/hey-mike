@@ -58,7 +58,6 @@ interface ListStrings {
     fun usageLimitResets(time: String): String
     fun held(n: Int): String
     fun failedBecause(detail: String): String
-    fun running(detail: String): String
     val thinking: String
     fun continuesAt(time: String): String
     fun doneAgo(time: String): String
@@ -108,7 +107,6 @@ object ListStringsEn : ListStrings {
     override fun usageLimitResets(time: String) = "Usage limit reached · resets $time"
     override fun held(n: Int) = if (n == 1) "1 message held" else "$n messages held"
     override fun failedBecause(detail: String) = "Failed: $detail"
-    override fun running(detail: String) = "Running $detail"
     override val thinking = "Thinking"
     override fun continuesAt(time: String) = "Continues at $time"
     override fun doneAgo(time: String) = "Done · $time"

@@ -259,7 +259,9 @@ windows, reset times, refresh, switch account; phone `ChatTopBar` status sheet,
   for engine switches, compaction, stops.
 - Failed turn: an error block under the last reply: `failed-bg` fill, radius
   12, title `This turn failed`, the reason in plain words, the raw error behind
-  "Details", buttons `Retry` and `Copy details`.
+  "Details", buttons `Edit and send again` (the last message goes back into the
+  composer, after any draft; nothing is sent, because a step of the failed run
+  may already have happened) and `Copy details`.
 - Run line (bottom of the column while running): mini orb 24 + what happens
   now (`Running ./gradlew :core:test --rerun-tasks`) + elapsed. This is the
   phone's `RunStatusLine`.
@@ -781,7 +783,7 @@ stay done." `Quit` · `Cancel`.
 | Empty list | List | 4.1 |
 | No chat open | Pane | Orb 64 idle, "Pick a chat or start a new one", New chat, Open folder, and the Needs-you list if any |
 | Long title | Row, header, palette, toast | One line with end ellipsis; full text in tooltip; paths use middle ellipsis |
-| Failed turn | Chat; list (Needs you until seen) | 4.2 error block, Retry |
+| Failed turn | Chat; list (Needs you until seen) | 4.2 error block, Edit and send again |
 | Engine process crashed | Chat; list | "Codex stopped unexpectedly during this turn. Its outcome is unknown — check the files before you continue." `Restart Codex` · `Copy details`. Never retries by itself. |
 | Offline | Thin bar under the title bar (`needs-bg`) | "You are offline. Nothing is sent until you are back, and nothing is sent by itself then." Send disabled with that tooltip. |
 | Usage limit | Limit card in dock; chip; list | "Codex 5-hour limit reached. Resets at 14:20." Options (phone `LimitRecoveryUi`): `Continue at 14:20 automatically` · `Switch account` · `Use Claude for this chat`. |

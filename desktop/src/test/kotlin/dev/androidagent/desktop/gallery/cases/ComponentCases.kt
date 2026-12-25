@@ -311,7 +311,7 @@ private fun CaseScope.Buttons() = Sheet {
     }
     Line("small, with icon, with key") {
         PrimaryButton(core.send, {}, small = true)
-        SecondaryButton(core.retry, {}, small = true, icon = MikeIcons.refresh)
+        SecondaryButton(core.copyDetails, {}, small = true, icon = MikeIcons.refresh)
         QuietButton(core.open, {}, small = true, icon = MikeIcons.forward)
         PrimaryButton(core.allow, {}, key = "Ctrl Enter")
     }

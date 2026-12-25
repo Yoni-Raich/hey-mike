@@ -222,7 +222,7 @@ object MessagesCases : CaseList {
             listOf(
                 "Under the last row: the error block, `failed-bg`, radius 12, a warning and what failed in words, in `failed`, then what stays done and what to do.",
                 "Details is open: the node's failure text in full, left to right.",
-                "`Retry` (primary), `Copy details` and `Details`; Retry sends the last user message again.",
+                "`Edit and send again` (primary), `Copy details` and `Hide details`; the first puts the last user message back into the composer and sends nothing.",
             ),
             arrange = {
                 ui.openChat(SampleIds.FAILED)
@@ -232,7 +232,7 @@ object MessagesCases : CaseList {
         appCase(
             "messages/uncertain", listOf("P17"),
             listOf(
-                "A run that ended UNCERTAIN: the block says `Ended. The outcome of the last step is unknown.` with `Copy details` only (ruling 11).",
+                "A run that ended UNCERTAIN: the block says `Ended. The outcome of the last step is unknown.`, that it may have happened, and what to check; `Copy details` only (ruling 11).",
                 "Nothing offers to run it again.",
             ),
             node = SampleNodes::edgeCases,

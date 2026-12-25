@@ -47,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.androidagent.core.UserQuestion
+import dev.androidagent.uilogic.ChatWords
 
 /**
  * What Mike asked with `ask_user`, pinned above the composer like an approval:
@@ -76,7 +77,7 @@ internal fun QuestionCard(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                if (from == null) "Mike is asking" else "Subagent · $from",
+                if (from == null) ChatWords.ASKING else "Subagent · $from",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.75f),
             )
@@ -105,16 +106,12 @@ internal fun QuestionCard(
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    when {
-                        !typeHint -> ""
-                        question.options.isEmpty() -> "Type your answer below"
-                        else -> "Or type your own answer below"
-                    },
+                    if (typeHint) ChatWords.answerHint(question.options.size) else "",
                     modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.75f),
                 )
-                TextButton(onClick = { onAnswer(question.id, null) }) { Text("Skip") }
+                TextButton(onClick = { onAnswer(question.id, null) }) { Text(ChatWords.SKIP) }
             }
         }
     }

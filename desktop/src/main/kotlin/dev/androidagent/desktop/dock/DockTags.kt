@@ -65,6 +65,7 @@ object DockTags {
     const val otherAnswer = "dock:otherAnswer"
     const val skip = "dock:skip"
     const val questionHint = "dock:questionHint"
+    const val questionHeading = "dock:questionHeading"
 
     // The panel card.
     const val panelCard = "dock:panel"

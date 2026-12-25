@@ -77,7 +77,6 @@ interface CoreStrings {
     val openFolder: String
     val openFolderInExplorer: String
     val copyChatId: String
-    val retry: String
     val copyDetails: String
     val checkAgain: String
     val signIn: String
@@ -185,7 +184,6 @@ object CoreStringsEn : CoreStrings {
     override val openFolder = "Open folder"
     override val openFolderInExplorer = "Open folder in Explorer"
     override val copyChatId = "Copy chat ID"
-    override val retry = "Retry"
     override val copyDetails = "Copy details"
     override val checkAgain = "Check again"
     override val signIn = "Sign in"

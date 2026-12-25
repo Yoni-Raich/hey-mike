@@ -54,7 +54,7 @@ object Problems {
             kind = known,
             title = words.title,
             done = if (uncertain) UNCERTAIN else words.done,
-            next = words.next,
+            next = if (uncertain && known in SENT_AGAIN) CHECK_FIRST else words.next,
             said = if (known in SPOKEN) sentenceIn(raw) else null,
             detail = Redactor.redact(raw.trim()),
         )
@@ -126,7 +126,7 @@ object Problems {
             ProblemKind.TOOL -> Words("A step on this device failed", "Mike did not repeat it.", "Check the last step, then tell Mike how to go on.")
             ProblemKind.STORAGE -> Words("Mike could not save to this device", "The newest messages may be missing from this chat.", "Free some space on the device, then try again.")
             ProblemKind.SYNC -> Words("Chats did not sync with a linked device", "Mike keeps the changes here and tries again.", "Check that both devices are on and connected.")
-            ProblemKind.CHILD -> Words("A helper's run failed", "The main chat keeps what the helper finished.", "Open the helper's chat, or ask Mike to try again.")
+            ProblemKind.CHILD -> Words("A subagent's run failed", "The main chat keeps what the subagent finished.", "Open the subagent's chat, or ask Mike to try again.")
             ProblemKind.BACKGROUND -> Words("Something Mike does in the background failed", "Your chats are not affected.", "If it happens again, share the report.")
             ProblemKind.RUN -> Words(if (name == null) "The run failed" else "$name could not finish", STOPPED, "Send the message again. If it keeps failing, try another model.")
         }
@@ -134,6 +134,10 @@ object Problems {
 
     private const val STOPPED = "The run stopped. What was already done stays done."
     private const val UNCERTAIN = "The run ended before Mike could confirm the last step, so it may have happened."
+    private const val CHECK_FIRST = "Check what was done. Then send the message again only if it is still needed."
+
+    /** Kinds whose next step is to send the message again, which an unconfirmed step makes a risk. */
+    private val SENT_AGAIN = setOf(ProblemKind.RUN, ProblemKind.ENGINE)
     private const val SAVED = "Your chats are saved. A step that was running may be unfinished."
     private const val SENTENCE = 200
 

@@ -69,7 +69,7 @@ class ActivityGroupTest {
         steps(6, live = true)
         compose.onNodeWithTag(MessagesTags.groupHeader("s1")).assertTextContains("6 steps")
         assertEquals(listOf(false, false, true, true, true, true), (1..6).map { exists(MessagesTags.step("s$it")) })
-        compose.onNodeWithTag(MessagesTags.running).assertIsDisplayed().assertTextContains("npm test", substring = true)
+        compose.onNodeWithTag(MessagesTags.running).assertIsDisplayed().assertTextContains("Checking the phone", substring = true)
         compose.onNodeWithTag(MessagesTags.earlier("s1")).assertTextContains("2 earlier steps")
 
         // Opened, it shows them all and counts none.
@@ -149,7 +149,7 @@ class ActivityGroupTest {
             it.copy(
                 messages = listOf(user(1)) + (1..count).map { n -> tool("s$n") },
                 run = if (live) {
-                    RunView(stage = RunStage.TOOL, runId = "r", status = "Running", tool = "npm test", startedAt = SampleNodes.NOW)
+                    RunView(stage = RunStage.TOOL, runId = "r", status = "device status", tool = "device_status", startedAt = SampleNodes.NOW)
                 } else {
                     RunView(result = RunResult.COMPLETED)
                 },

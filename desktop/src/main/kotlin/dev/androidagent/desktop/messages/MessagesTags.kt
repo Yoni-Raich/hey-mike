@@ -72,7 +72,7 @@ object MessagesTags {
 
     /** The error block of a failed turn, its buttons, and the unfolded failure text. */
     const val turnFailed = "messages:turnFailed"
-    const val retry = "messages:retry"
+    const val useAgain = "messages:useAgain"
     const val copyDetails = "messages:copyDetails"
     const val details = "messages:details"
     const val failureText = "messages:failureText"

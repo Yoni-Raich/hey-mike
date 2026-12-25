@@ -105,6 +105,7 @@ internal fun QuestionCardView(card: QuestionCard, dock: DockScope) {
     val question = DockText.plain(card.question)
     val chatTitle = DockText.plain(chat.summary?.title.orEmpty(), multiline = false, max = 200)
     DockCard(DockTags.questionCard, CardTone.PLAIN, keys = keys, focus = dock.focus, announce = words.questionAsked(chatTitle, question)) {
+        Text(words.question, style = MikeType.caption, color = colors.text2, modifier = Modifier.testTag(DockTags.questionHeading))
         SelectableArea {
             SideOf(question) {
                 Text(question, style = MikeType.title.merge(paragraphOf(question)), color = colors.text, modifier = Modifier.testTag(DockTags.questionText))

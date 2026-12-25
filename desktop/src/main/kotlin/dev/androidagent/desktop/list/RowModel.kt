@@ -27,6 +27,7 @@ import dev.androidagent.node.ChatStatus
 import dev.androidagent.node.ChatSummary
 import dev.androidagent.node.Engine
 import dev.androidagent.uilogic.containsRtl
+import dev.androidagent.uilogic.runStatusLabel
 import java.time.Instant
 
 /** The colour of a row's second line (DESIGN §4.1, the table's last column). */
@@ -144,7 +145,7 @@ fun rowModel(chat: ChatSummary, now: Long, strings: MikeStrings, formats: Format
                 SecondLine(leadPreview, LineTone.QUIET, lead = core.failed, value = rawPreview)
             }
             ChatStatus.STARTING -> SecondLine(core.starting, LineTone.WORKING)
-            ChatStatus.WORKING -> SecondLine(detail?.let { s.running(code(it)) } ?: s.thinking, LineTone.WORKING, value = detail, middle = true)
+            ChatStatus.WORKING -> SecondLine(detail?.let { Bidi.auto(runStatusLabel(it)) } ?: s.thinking, LineTone.WORKING, value = detail?.let(::runStatusLabel), middle = true)
             ChatStatus.STOPPING -> SecondLine(core.stopping, LineTone.NEEDS)
             ChatStatus.WAITING_FOR_RESET -> SecondLine(
                 chat.resumesAt?.let { s.continuesAt(Bidi.ltr(formats.resetTime(it, now))) } ?: core.glyphWaitingForReset,

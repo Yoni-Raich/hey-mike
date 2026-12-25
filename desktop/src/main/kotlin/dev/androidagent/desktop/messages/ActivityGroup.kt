@@ -79,7 +79,6 @@ import dev.androidagent.desktop.components.washColor
 import dev.androidagent.desktop.env.AppEnvironment
 import dev.androidagent.desktop.pane.rememberNow
 import dev.androidagent.desktop.text.Bidi
-import dev.androidagent.desktop.text.CoreStrings
 import dev.androidagent.desktop.text.Formats
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalReducedMotion
@@ -93,7 +92,9 @@ import dev.androidagent.node.ChatStatus
 import dev.androidagent.node.RunStage
 import dev.androidagent.uilogic.ActivityKind
 import dev.androidagent.uilogic.ActivityStep
+import dev.androidagent.uilogic.RunMoment
 import dev.androidagent.uilogic.StepState
+import dev.androidagent.uilogic.runLine
 
 /** The longest step label before it is shortened in the middle, so a command's head always shows (DESIGN §5.10). */
 private const val STEP_MAX = 120
@@ -269,7 +270,6 @@ private fun iconOf(kind: ActivityKind): ImageVector = when (kind) {
 @Composable
 internal fun RunLine(row: Row.Running, env: AppEnvironment, modifier: Modifier = Modifier) {
     val colors = LocalMikeColors.current
-    val strings = LocalStrings.current
     val now = rememberNow(env, ticking = row.startedAt != null)
     val formats = remember(env.zone) { Formats(env.zone) }
     Row(
@@ -283,24 +283,20 @@ internal fun RunLine(row: Row.Running, env: AppEnvironment, modifier: Modifier =
             activity = if (row.stage == RunStage.TOOL || row.stage == RunStage.CONTROLLING) 0.34f else 0.26f,
             running = true,
         )
-        LineText(runLineText(row, strings.core, strings.messages, STEP_MAX), colors.text2, Modifier.weight(1f, fill = false), semantic = runLineText(row, strings.core, strings.messages))
+        LineText(Bidi.middle(runLineText(row), STEP_MAX), colors.text2, Modifier.weight(1f, fill = false), semantic = runLineText(row))
         row.startedAt?.let { LineText(formats.elapsed(now - it), colors.text3) }
     }
 }
 
-/** What the run line says: the tool that runs, else the node's own words for what it does, else the stage. */
-internal fun runLineText(row: Row.Running, core: CoreStrings, messages: MessagesStrings, max: Int = Int.MAX_VALUE): String {
-    val tool = row.tool?.takeIf { it.isNotBlank() }
-    val status = row.status.trim()
-    return when {
-        row.stage == RunStage.STARTING -> core.starting
-        row.stage == RunStage.STOPPING -> core.stopping
-        tool != null -> messages.running(Bidi.middle(tool, max))
-        row.streaming -> messages.writing
-        status.isEmpty() || status == "Ready" || status == "Thinking" -> messages.thinking
-        else -> Bidi.middle(status, max)
-    }
-}
+/** What the run line says, in the words the phone uses ([runLine]). */
+internal fun runLineText(row: Row.Running): String = runLine(
+    when (row.stage) {
+        RunStage.STARTING -> RunMoment.STARTING
+        RunStage.STOPPING -> RunMoment.STOPPING
+        else -> RunMoment.WORKING
+    },
+    row.status.ifBlank { row.tool.orEmpty() }, row.streaming,
+)
 
 /** The working arc of the status glyphs, 16, turning (still with reduced motion). Its name is the line beside it. */
 @Composable

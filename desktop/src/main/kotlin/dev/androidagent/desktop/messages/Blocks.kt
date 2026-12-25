@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,10 +40,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
-import androidx.compose.ui.text.style.TextOverflow
 import dev.androidagent.desktop.app.AppActions
+import dev.androidagent.desktop.app.Command
 import dev.androidagent.desktop.app.PaneModel
 import dev.androidagent.desktop.components.Divider
 import dev.androidagent.desktop.components.PrimaryButton
@@ -57,14 +58,15 @@ import dev.androidagent.desktop.theme.MikeDimens
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.node.ChatState
-import dev.androidagent.node.Submit
+import dev.androidagent.uilogic.ChatWords
+import dev.androidagent.uilogic.intoDraft
 
 /**
  * The error block of a failed turn (DESIGN §4.2, mockup 14 `.card.err`): `failed-bg`, radius
  * 12, what failed as its title, what Mike did and what to do next (`Details` unfolds the raw
- * text), then `Retry` (ruling 11: `Submit` with the last user message's text, only when
- * that message had no attachments, and only while the composer may submit), `Copy details` and
- * `Details`. Whether Details is open is [PaneModel.expanded] (`details:<run>`), so a picture can open it.
+ * text), then `Edit and send again` (the last user message's text back in the composer, only when
+ * that message had no attachments; it never sends, because a step of the failed run may already have
+ * happened), `Copy details` and `Details`. Whether Details is open is [PaneModel.expanded] (`details:<run>`), so a picture can open it.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -92,14 +94,17 @@ internal fun TurnFailedBlock(row: Row.TurnFailed, chat: ChatState, pane: PaneMod
             horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8),
             verticalArrangement = Arrangement.spacedBy(MikeDimens.space8),
         ) {
-            val retry = row.retryText
-            if (retry != null) {
+            row.useAgain?.let { text ->
                 PrimaryButton(
-                    strings.core.retry,
-                    onClick = { actions.client.perform(Submit(actions.env.newId(), chat.chatId, retry)) },
-                    modifier = Modifier.testTag(MessagesTags.retry),
-                    icon = MikeIcons.refresh,
-                    enabled = chat.composer.canSubmit,
+                    ChatWords.USE_AGAIN,
+                    onClick = {
+                        val draft = intoDraft(pane.composer.text, text)
+                        pane.composer = TextFieldValue(draft, TextRange(draft.length))
+                        pane.typedSince = actions.env.clock()
+                        actions.state.offer(Command.FOCUS_COMPOSER)
+                    },
+                    modifier = Modifier.testTag(MessagesTags.useAgain),
+                    icon = MikeIcons.edit,
                 )
             }
             SecondaryButton(
@@ -107,7 +112,7 @@ internal fun TurnFailedBlock(row: Row.TurnFailed, chat: ChatState, pane: PaneMod
                 modifier = Modifier.testTag(MessagesTags.copyDetails), icon = MikeIcons.copy,
             )
             QuietButton(
-                strings.core.details, onClick = { if (!pane.expanded.remove(detailsKey)) pane.expanded += detailsKey },
+                if (open) ChatWords.HIDE_DETAILS else ChatWords.DETAILS, onClick = { if (!pane.expanded.remove(detailsKey)) pane.expanded += detailsKey },
                 modifier = Modifier.testTag(MessagesTags.details), icon = if (open) MikeIcons.collapse else MikeIcons.expand,
             )
         }
@@ -116,12 +121,19 @@ internal fun TurnFailedBlock(row: Row.TurnFailed, chat: ChatState, pane: PaneMod
 
 /**
  * A run whose outcome is unknown (ruling 11, DESIGN §8): the same block, `Ended. The outcome of
- * the last step is unknown.` and `Copy details`. Nothing offers to run it again.
+ * the last step is unknown.`, what that means and what to check, and `Copy details`. Nothing offers to
+ * run it again.
  */
 @Composable
 internal fun UncertainBlock(row: Row.Uncertain, actions: AppActions, modifier: Modifier = Modifier) {
     val strings = LocalStrings.current
     Block(MessagesTags.uncertain, strings.messages.outcomeUnknown, modifier) {
+        Text(
+            Bidi.safe(listOfNotNull(row.problem.said, row.problem.done, row.problem.next).joinToString("\n")),
+            modifier = Modifier.fillMaxWidth().padding(bottom = MikeDimens.space4),
+            style = MikeType.body.copy(textDirection = TextDirection.Ltr, textAlign = TextAlign.Left),
+            color = LocalMikeColors.current.text2,
+        )
         SecondaryButton(
             strings.core.copyDetails, onClick = { actions.copy(row.details) },
             modifier = Modifier.testTag(MessagesTags.uncertainCopy), icon = MikeIcons.copy,

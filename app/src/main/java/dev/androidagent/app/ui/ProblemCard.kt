@@ -57,6 +57,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.androidagent.problems.Problem
+import dev.androidagent.uilogic.ChatWords
 
 /**
  * The run this chat stands at failed: what failed, what Mike did about it and what to do next. The raw
@@ -85,9 +86,9 @@ internal fun ProblemCard(problem: Problem, key: String, onUseAgain: (() -> Unit)
             Text(problem.done, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(problem.next, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (onUseAgain != null) TextButton(onClick = onUseAgain) { Text("Edit and send again") }
-                if (problem.detail.isNotBlank()) TextButton(onClick = { open = !open }) { Text(if (open) "Hide details" else "Details") }
-                if (open) TextButton(onClick = { clipboard.setText(AnnotatedString(problem.detail)) }) { Text("Copy details") }
+                if (onUseAgain != null) TextButton(onClick = onUseAgain) { Text(ChatWords.USE_AGAIN) }
+                if (problem.detail.isNotBlank()) TextButton(onClick = { open = !open }) { Text(if (open) ChatWords.HIDE_DETAILS else ChatWords.DETAILS) }
+                if (open) TextButton(onClick = { clipboard.setText(AnnotatedString(problem.detail)) }) { Text(ChatWords.COPY_DETAILS) }
             }
             if (open) Detail(problem.detail)
         }

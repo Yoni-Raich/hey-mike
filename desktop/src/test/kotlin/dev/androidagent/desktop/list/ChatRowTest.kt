@@ -134,11 +134,10 @@ class ChatRowTest {
     }
 
     @Test
-    fun `L14 running names the step, a command isolated`() {
-        val design = chat(SampleIds.WORKING).copy(statusDetail = "./gradlew :core:test")
-        assertLine("Running ./gradlew :core:test", row(design), isolated = "./gradlew :core:test", tone = LineTone.WORKING)
+    fun `L14 working names the step in the words of the run line`() {
+        assertLine("Reading the screen", row(chat(SampleIds.WORKING).copy(statusDetail = "read_ui")), tone = LineTone.WORKING)
         // A step the node words in Hebrew keeps its own direction.
-        assertLine("Running מריץ את הבדיקות של הטופס", row(SampleIds.WORKING))
+        assertLine("מריץ את הבדיקות של הטופס", row(SampleIds.WORKING))
     }
 
     @Test
@@ -188,8 +187,8 @@ class ChatRowTest {
     @Test
     fun `L22 a parent row counts its helpers, and a helper's question rolls up`() {
         assertLine("A subagent asks: Do you make calls abroad? · 2 subagents", row(SampleIds.HELPERS), tone = LineTone.NEEDS)
-        val running = chat(SampleIds.WORKING).copy(statusDetail = "LiveCardView.kt", helperCount = 2)
-        assertLine("Running LiveCardView.kt · 2 subagents", row(running), isolated = "LiveCardView.kt")
+        val running = chat(SampleIds.WORKING).copy(statusDetail = "copy_file", helperCount = 2)
+        assertLine("Copying a file · 2 subagents", row(running))
     }
 
     @Test

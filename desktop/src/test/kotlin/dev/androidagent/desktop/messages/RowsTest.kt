@@ -21,8 +21,6 @@
 
 package dev.androidagent.desktop.messages
 
-import dev.androidagent.desktop.text.Bidi
-import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.node.ChatMessageView
 import dev.androidagent.node.ChatState
 import dev.androidagent.node.FileRef
@@ -179,7 +177,7 @@ class RowsTest {
 
         val uncertain = messageRows(sample(SampleIds.EDGE_UNCERTAIN))
         assertEquals(1, uncertain.count { it is Row.Uncertain })
-        assertTrue(uncertain.last() is Row.Uncertain)
+        assertTrue((uncertain.last() as Row.Uncertain).problem.done.contains("may have happened"))
 
         val stopped = messageRows(sample(SampleIds.STOPPED))
         assertEquals(Row.Stopped, stopped.last())
@@ -192,20 +190,20 @@ class RowsTest {
     }
 
     @Test
-    fun `Retry is present when the last user message has no attachment and absent when it has`() {
+    fun `Edit and send again is there when the last user message has no attachment and absent when it has`() {
         val failedRun = RunView(stage = RunStage.ERROR, result = RunResult.FAILED, failure = "Broke")
         val plain = messageRows(chat(user(1), reply(2), user(3), run = failedRun)).last() as Row.TurnFailed
-        assertEquals("Message 3", plain.retryText)
+        assertEquals("Message 3", plain.useAgain)
         val file = FileRef("c", FileRoot.CHAT, "a.txt", "a.txt", 3)
         val attached = messageRows(chat(user(1), user(3).copy(attachments = listOf(file)), run = failedRun)).last() as Row.TurnFailed
-        assertNull(attached.retryText)
-        assertEquals("Message 1", (messageRows(chat(user(1), run = failedRun)).last() as Row.TurnFailed).retryText)
+        assertNull(attached.useAgain)
+        assertEquals("Message 1", (messageRows(chat(user(1), run = failedRun)).last() as Row.TurnFailed).useAgain)
     }
 
     @Test
     fun `the run line stays from start to stop, and gives way to a card that waits for the user`() {
         fun line(run: RunView, vararg messages: ChatMessageView) = messageRows(chat(user(1), *messages, run = run)).filterIsInstance<Row.Running>().singleOrNull()
-        fun text(run: RunView, vararg messages: ChatMessageView) = line(run, *messages)?.let { runLineText(it, MikeStrings.English.core, MikeStrings.English.messages) }
+        fun text(run: RunView, vararg messages: ChatMessageView) = line(run, *messages)?.let { runLineText(it) }
         val thinking = RunView(stage = RunStage.THINKING, status = "Thinking", startedAt = 1)
         assertEquals("Starting…", text(RunView(stage = RunStage.STARTING, status = "Starting")))
         assertEquals("Thinking…", text(thinking))
@@ -213,13 +211,26 @@ class RowsTest {
         // The node keeps THINKING while an engine's own command runs, and says what it does in the status.
         assertEquals("Running a command", text(thinking.copy(status = "Running a command")))
         assertEquals("Writing…", text(thinking, message(2, MessageRole.ASSISTANT, "Hal", MessageState.STREAMING)))
-        assertEquals("Running ${Bidi.ltr("npm test", false)}", text(RunView(stage = RunStage.TOOL, status = "Tool", tool = "npm test")))
+        // One of Mike's own tools: the node's status is its name.
+        assertEquals("Checking the phone", text(RunView(stage = RunStage.TOOL, status = "device status", tool = "device_status")))
+        assertEquals("Checking the phone", text(RunView(stage = RunStage.TOOL, tool = "device_status")))
+        // An engine's step, by its title.
+        assertEquals("Running a command", text(thinking.copy(status = "Command execution")))
         assertEquals("Stopping…", text(RunView(stage = RunStage.STOPPING, status = "Stopping", tool = "npm test")))
         assertNull(line(thinking.copy(stopConfirmed = false)))
         assertNull(line(RunView(result = RunResult.COMPLETED), reply(2)))
         for (waiting in listOf(SampleIds.QUESTION, SampleIds.PANEL, SampleIds.APPROVAL)) {
             assertTrue(waiting, messageRows(sample(waiting)).none { it is Row.Running })
         }
+    }
+
+    @Test
+    fun `a step of Mike's own tools reads as on the phone, its result one click away`() {
+        val step = stepOf(message(1, MessageRole.TOOL, "device_status: {\"battery\":80}"), live = false)
+        assertEquals("Checked the phone", step.label)
+        assertEquals("{\"battery\":80}", step.detail)
+        // A step that is a sentence stays as it is.
+        assertEquals("Opened plan-a.pdf", stepOf(message(2, MessageRole.TOOL, "Opened plan-a.pdf"), live = false).label)
     }
 
     @Test
