@@ -21,6 +21,8 @@
 package dev.androidagent.app.ui
 
 import android.content.Context
+import android.text.SpannableStringBuilder
+import android.util.LruCache
 import android.view.View
 import android.widget.TextView
 import androidx.compose.foundation.layout.*
@@ -42,12 +44,19 @@ import io.noties.markwon.Markwon
 import io.noties.markwon.AbstractMarkwonPlugin
 import io.noties.markwon.MarkwonConfiguration
 import io.noties.markwon.core.MarkwonTheme
+import io.noties.markwon.syntax.SyntaxHighlight
 import io.noties.markwon.movement.MovementMethodPlugin
 import io.noties.markwon.ext.tables.TablePlugin
 import io.noties.markwon.ext.tables.TableAwareMovementMethod
 import io.noties.markwon.ext.strikethrough.StrikethroughPlugin
 import dev.androidagent.uilogic.bindNumbersToLabels
 import dev.androidagent.uilogic.keepListsTogether
+import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension
+import org.commonmark.ext.gfm.tables.TablesExtension
+import org.commonmark.node.AbstractVisitor
+import org.commonmark.node.FencedCodeBlock
+import org.commonmark.node.Node
+import org.commonmark.parser.Parser
 
 /**
  * Mike's reply: its Markdown, with each `mike-card` fence drawn as a live
@@ -123,6 +132,7 @@ internal fun chatMarkdown(context: Context, accent: Int, density: Float): Markwo
             })
             .usePlugin(object : AbstractMarkwonPlugin() {
                 override fun configureConfiguration(builder: MarkwonConfiguration.Builder) {
+                    builder.syntaxHighlight(ColouredCode)
                     builder.linkResolver { view, link ->
                         // Only user-tapped web links are opened. No file, intent, or script URLs.
                         if (android.net.Uri.parse(link).scheme in setOf("https", "http", "mailto")) {
@@ -132,11 +142,60 @@ internal fun chatMarkdown(context: Context, accent: Int, density: Float): Markwo
                 }
             }).build()
 
+/**
+ * Code with its colours, kept by its text. Colouring one block took longer than all else on a page,
+ * and the same block is drawn again each time its row comes back into view.
+ */
+internal object ColouredCode : SyntaxHighlight {
+    private const val KEPT_CHARACTERS = 200_000
+
+    private val colours by lazy { CodeLanguages.colours() }
+    private val kept = object : LruCache<String, CharSequence>(KEPT_CHARACTERS) {
+        override fun sizeOf(key: String, value: CharSequence) = key.length
+    }
+
+    // The grammars are filled in as they are used, so one block at a time.
+    @Synchronized
+    override fun highlight(info: String?, code: String): CharSequence {
+        val key = "${info.orEmpty()}\n$code"
+        return kept.get(key) ?: colours.highlight(info, code).also { kept.put(key, it) }
+    }
+}
+
+/**
+ * The replies a chat opens on, parsed before its page is drawn. Parsing was the largest single piece
+ * of the first frame of a long chat. Only [warm] keeps what it parsed: a reply still being written is
+ * a new text with every word.
+ */
+internal object ParsedReplies {
+    private const val KEPT = 32
+    private const val ON_FIRST_PAGE = 8
+
+    // The same extensions as the plugins of [chatMarkdown] add.
+    private val parser by lazy { Parser.builder().extensions(listOf(TablesExtension.create(), StrikethroughExtension.create())).build() }
+    private val kept = LruCache<String, Node>(KEPT)
+
+    fun of(text: String): Node = kept.get(text) ?: parse(text)
+
+    /** Call off the main thread. */
+    fun warm(messages: List<ChatMessage>) = messages.takeLast(ON_FIRST_PAGE)
+        .filter { it.role.equals("assistant", true) && it.text.isNotBlank() && !LiveCards.mayHold(it.text) && kept.get(it.text) == null }
+        .forEach { message ->
+            val page = parse(message.text)
+            page.accept(object : AbstractVisitor() {
+                override fun visit(block: FencedCodeBlock) { ColouredCode.highlight(block.info, block.literal.orEmpty()) }
+            })
+            kept.put(message.text, page)
+        }
+
+    private fun parse(text: String): Node = parser.parse(keepListsTogether(bindNumbersToLabels(text)))
+}
+
 @Composable
 internal fun MarkdownMessage(value: String, textColor: Color, onLongPress: (() -> Unit)? = null) {
     val fontSize = MaterialTheme.typography.bodyLarge.fontSize.value
     val renderer = (LocalChatMarkdown.current ?: rememberMarkdown()).value
-    val rendered = remember(renderer, value) { renderer.toMarkdown(keepListsTogether(bindNumbersToLabels(value))) }
+    val rendered = remember(renderer, value) { renderer.render(ParsedReplies.of(value)).takeIf { it.isNotEmpty() } ?: SpannableStringBuilder(value) }
     AndroidView(
         modifier = Modifier.fillMaxWidth().semantics { text = AnnotatedString(rendered.toString()) },
         factory = { TextView(it).apply {

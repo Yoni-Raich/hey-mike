@@ -156,20 +156,29 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
             // A computer conversation may be held open by Codex on the computer.
             checkPcChatBusy(id)
             settings.session = id
-            // The skills and commands of the chat just left belong to its engine, not to this one.
-            mutable.update { it.copy(activeSessionId = id, messages = emptyList(), attachments = emptyList(), isDrawerOpen = false, isLoadingMessages = true, availableSkills = emptyList(), availableCommands = emptyList()) }
-            updateTitle()
-            project()
-            refreshModels()
             try {
-                val savedDraft = graph.sessions.composerDraft(id)
-                mutable.update {
-                    if (id in it.composerSeeds) it else it.copy(composerSeeds = it.composerSeeds + (id to savedDraft.orEmpty()))
-                }
-                // Reading a saved history can touch disk. Keep the loading card
-                // responsive, and do not hold the history behind skill discovery.
-                val messages = withContext(Dispatchers.IO) { graph.sessions.messages(id) }
                 coroutineScope {
+                    // Reading a saved history can touch disk: never on the main thread, and
+                    // never behind skill discovery.
+                    val history = MutableStateFlow<List<ChatMessage>?>(null)
+                    launch(Dispatchers.IO) {
+                        var first = true
+                        graph.sessions.messages(id).collect { items ->
+                            if (first) runCatching { ParsedReplies.warm(items) }
+                            first = false
+                            history.value = items
+                        }
+                    }
+                    val savedDraft = async { graph.sessions.composerDraft(id) }
+                    // Most chats are read within a few frames. Then the page changes once, to the
+                    // finished chat, and not first to an empty one with a loading card.
+                    val ready = withTimeoutOrNull(OPEN_AT_ONCE_MS) { history.filterNotNull().first() }
+                    // The skills and commands of the chat just left belong to its engine, not to this one.
+                    val draft = savedDraft.await().orEmpty()
+                    mutable.update { it.copy(composerSeeds = if (id in it.composerSeeds) it.composerSeeds else it.composerSeeds + (id to draft), activeSessionId = id, messages = ready.orEmpty(), attachments = emptyList(), isDrawerOpen = false, isLoadingMessages = ready == null, availableSkills = emptyList(), availableCommands = emptyList()) }
+                    updateTitle()
+                    project()
+                    refreshModels()
                     launch {
                         // Codex lists its skills through its own runtime; Claude's list comes from its CLI.
                         if (ChatEngines.of(mutable.value.sessions, id) == EngineKind.CLAUDE ||
@@ -177,7 +186,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                             runCatching { loadSlashCatalog(id) }
                         }
                     }
-                    messages.collect { items -> mutable.update { it.copy(messages = items, isLoadingMessages = false) } }
+                    history.filterNotNull().collect { items -> mutable.update { it.copy(messages = items, isLoadingMessages = false) } }
                 }
             } finally {
                 mutable.update { if (it.activeSessionId == id) it.copy(isLoadingMessages = false) else it }
@@ -2072,6 +2081,9 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
 
 /** A share of more files than this keeps the first ones. */
 private const val MAX_SHARED_FILES = 10
+
+/** How long opening a chat waits for its messages before it shows a loading card instead. */
+private const val OPEN_AT_ONCE_MS = 150L
 private const val CLAUDE_SIGN_IN = "Sign in to Claude"
 
 /** Long enough for Mike to reach Developer options, including turning them on. */

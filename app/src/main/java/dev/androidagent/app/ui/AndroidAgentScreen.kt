@@ -125,6 +125,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -173,6 +174,7 @@ import dev.androidagent.core.RunPhase
 import dev.androidagent.core.SetupChecklist
 import dev.androidagent.core.UsageSummary
 import dev.androidagent.core.label
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import dev.androidagent.problems.Problems
@@ -349,9 +351,16 @@ fun AndroidAgentScreen(
                     val drawerShown by remember(drawerState) {
                         derivedStateOf { drawerState.currentValue == DrawerValue.Open || drawerState.targetValue == DrawerValue.Open }
                     }
-                    CompositionLocalProvider(LocalOnScreen provides drawerShown) {
+                    // Out of sight it waits for a quiet moment: rebuilding its rows for every change of a
+                    // run or a chat being opened cost frames of the page that is in front.
+                    // At start it is not built at all until then: its rows took a seventh of the time to the first page.
+                    var drawn by remember { mutableStateOf<AgentUiState?>(null) }
+                    if (drawerShown) drawn = state else LaunchedEffect(state) { delay(DRAWER_QUIET_MS); drawn = state }
+                    val shown = if (drawerShown) state else drawn
+                    // The panel's width decides how far it slides, so it is there from the start.
+                    if (shown == null) Spacer(Modifier.fillMaxWidth()) else CompositionLocalProvider(LocalOnScreen provides drawerShown) {
                         ChatLibraryDrawer(
-                            state = state,
+                            state = shown,
                             actions = actions,
                             close = { scope.launch { drawerState.close() } },
                         )
@@ -692,8 +701,14 @@ internal fun SessionRow(
 /** What "Copy chat ID" puts on the clipboard: the ID, named for the chat it is pasted into. */
 internal fun chatIdText(sessionId: String) = "Mike chat ID: $sessionId"
 
+/** How long nothing must change before the closed chat drawer is brought up to date. */
+private const val DRAWER_QUIET_MS = 1_000L
+
 /** How far from the end the chat must be scrolled before "Jump to latest" appears. */
 private val JUMP_BUTTON_DISTANCE = 96.dp
+
+/** More than the cards that can stand in the list beside the messages. */
+private const val LIST_EXTRAS = 100
 
 private data class ChatScrollSnapshot(
     val totalItemsCount: Int,
@@ -753,6 +768,16 @@ internal fun AgentChatContent(
             } finally {
                 automaticScroll = false
             }
+        }
+    }
+
+    // A chat opens on its end. Without this the list was built from the top and then a second time at the end.
+    val opened = remember(listState, state.activeSessionId) { booleanArrayOf(false) }
+    SideEffect {
+        if (!opened[0] && state.messages.isNotEmpty()) {
+            opened[0] = true
+            // Past the last item: the list stops there, whatever stands above the messages.
+            if (followLatest) listState.requestScrollToItem(state.messages.size + LIST_EXTRAS)
         }
     }
 
