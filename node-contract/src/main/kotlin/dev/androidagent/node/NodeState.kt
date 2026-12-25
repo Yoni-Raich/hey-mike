@@ -46,6 +46,8 @@ data class NodeState(
     val chats: List<ChatSummary> = emptyList(),
     /** The queued turns of every chat, in the order they will start. */
     val queue: List<QueuedItem> = emptyList(),
+    /** The helpers of every chat, in the order they were asked for. Each is the same as in its parent's [ChatState.helpers]. */
+    val helpers: List<HelperView> = emptyList(),
     val engines: List<EngineState> = emptyList(),
     val codexAccounts: CodexAccounts = CodexAccounts(),
     val settings: NodeSettings = NodeSettings(),

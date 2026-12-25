@@ -63,6 +63,7 @@ import dev.androidagent.node.RefusalCode
 import dev.androidagent.node.RemoveCodexAccount
 import dev.androidagent.node.RenameChat
 import dev.androidagent.node.RenameNode
+import dev.androidagent.node.RepeatHelper
 import dev.androidagent.node.RestoreMemoryBackup
 import dev.androidagent.node.ResumeQueue
 import dev.androidagent.node.RunMemoryReviewNow
@@ -121,7 +122,7 @@ internal suspend fun NodeCore.dispatch(intent: Intent, origin: Origin): IntentRe
         is Submit, is StageFiles, is StageChatFile, is UnstageFile, is PostStatusNote -> submitIntents.perform(intent, origin)
 
         // Task 11: RunIntents.kt.
-        is Compact, is StopChat, is CheckStop, is ForceStop, is StopAll, is CancelQueued, is EditQueued,
+        is Compact, is StopChat, is CheckStop, is ForceStop, is StopAll, is RepeatHelper, is CancelQueued, is EditQueued,
         is SendQueuedNow, is ResumeQueue, is AnswerApproval, is AnswerQuestion -> runIntents.perform(intent, origin)
 
         // Task 15: Panels.kt answers the panel it shows.
@@ -162,7 +163,7 @@ internal fun NodeCore.consented(): Boolean = settings.state.value.consentVersion
  */
 internal fun needsConsent(intent: Intent): Boolean = when (intent) {
     is PrepareEngine, is StartSignIn, is CompleteSignIn, is SignOut, is RefreshAccount, is RefreshUsage, is RefreshModels,
-    is AddCodexAccount, is SwitchCodexAccount, is Compact, is SendQueuedNow, is ResumeQueue,
+    is AddCodexAccount, is SwitchCodexAccount, is Compact, is SendQueuedNow, is ResumeQueue, is RepeatHelper,
     is ContinueAtReset, is ContinueAfterLimit, is SwitchAfterLimit -> true
     else -> false
 }

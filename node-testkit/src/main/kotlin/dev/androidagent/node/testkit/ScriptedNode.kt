@@ -429,7 +429,8 @@ class ScriptedNode(
         val chats = chatOrder
             .map { id -> pending[id] ?: chatFlows.getValue(id).value }
             .sortedByDescending { it.summary!!.lastActivityAt }
-        nodeState.value = base.copy(chats = chats.map { it.summary!! }, queue = chats.flatMap { it.queued })
+        nodeState.value = base.copy(chats = chats.map { it.summary!! }, queue = chats.flatMap { it.queued },
+            helpers = chats.flatMap { chat -> chat.helpers.map { it.copy(parentChatId = chat.chatId) } }.sortedBy { it.createdAt })
     }
 
     internal companion object {

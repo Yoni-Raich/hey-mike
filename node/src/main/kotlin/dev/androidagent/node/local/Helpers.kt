@@ -30,6 +30,9 @@ import dev.androidagent.core.SessionAgentDelivery
 import dev.androidagent.core.SessionAgentTask
 import dev.androidagent.core.SessionAgentUpdate
 import dev.androidagent.core.SessionAgents
+import dev.androidagent.node.IntentResult
+import dev.androidagent.node.RefusalCode
+import dev.androidagent.node.RepeatHelper
 import dev.androidagent.node.UiRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -123,6 +126,28 @@ internal class Helpers(private val core: NodeCore) {
     }
 
     /**
+     * `RepeatHelper`: the refusals a person can meet are answered at once. Starting may wait for the
+     * engine, so it goes on in the node's scope, and what goes wrong there shows as the new helper's end.
+     */
+    fun startAgain(intent: RepeatHelper): IntentResult {
+        val old = agents.tasks.value.firstOrNull { it.id == intent.helperId && it.parentSessionId == intent.chatId }
+            ?: return IntentResult.Refused(intent.id, RefusalCode.NOT_FOUND, "This subagent is no longer listed.")
+        if (!old.terminal || old.checking) {
+            return IntentResult.Refused(intent.id, RefusalCode.CONFLICT, "This subagent may still be working. Stop it first.")
+        }
+        core.scope.launch {
+            try {
+                agents.startAgain(old.id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                platform.onBackgroundError("child chats", e)
+            }
+        }
+        return IntentResult.Accepted(intent.id)
+    }
+
+    /**
      * Check a helper before it runs, and give it its parent's folder. [task] already has its chat;
      * when a check fails the chat is removed and the check's sentence is the task's failure.
      */
@@ -186,6 +211,6 @@ internal class Helpers(private val core: NodeCore) {
 
     internal companion object {
         const val NO_COMPUTERS = "This computer has no other computers linked."
-        const val UNDELIVERED = "A helper's update could not be delivered automatically. Look at its chat before you go on."
+        const val UNDELIVERED = "A subagent's update could not be delivered automatically. Look at its chat before you go on."
     }
 }

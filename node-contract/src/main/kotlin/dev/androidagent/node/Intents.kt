@@ -229,6 +229,16 @@ data class StopAll(override val id: String) : Intent {
     override val scope: IntentScope get() = IntentScope.ANY_UI
 }
 
+/**
+ * Ask for the same work as an ended helper's again, as a new helper of the same chat. [chatId]
+ * is the chat that started it and [helperId] a [HelperView.id] with `repeatable`. The old helper
+ * and its chat stay as they are. `CONFLICT` while it may still work.
+ */
+@Serializable @SerialName("RepeatHelper")
+data class RepeatHelper(override val id: String, override val chatId: String, val helperId: String) : ChatIntent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
+
 /** Remove a queued turn. [itemId] is a `QueuedItem.id`. */
 @Serializable @SerialName("CancelQueued")
 data class CancelQueued(override val id: String, override val chatId: String, val itemId: String) : ChatIntent {

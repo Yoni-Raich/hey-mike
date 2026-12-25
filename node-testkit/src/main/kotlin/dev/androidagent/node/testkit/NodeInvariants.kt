@@ -78,6 +78,11 @@ fun nodeViolations(node: NodeState, chats: Collection<ChatState>): List<String> 
     val queued = loaded.flatMap { it.queued }
     val listedQueue = node.queue.filter { item -> loaded.any { it.chatId == item.chatId } || present.none { it.chatId == item.chatId } }
     if (listedQueue.size != queued.size || listedQueue.toSet() != queued.toSet()) out += "NodeState.queue is not exactly the queued items of the chats."
+    val helpers = loaded.flatMap { it.helpers }.associateBy { it.id }
+    val listedHelpers = node.helpers.filter { helper -> loaded.any { it.chatId == helper.parentChatId } }.associateBy { it.id }
+    if (helpers.keys != listedHelpers.keys || helpers.any { (id, helper) -> listedHelpers[id]?.status != helper.status }) {
+        out += "NodeState.helpers is not exactly the helpers of the chats."
+    }
     node.chats.filter { it.pinned }.groupBy { it.pinOrder }.filterValues { it.size > 1 }.forEach { (order, same) ->
         out += "The pinned chats ${same.joinToString { it.id }} share the pin position $order."
     }
@@ -132,6 +137,7 @@ fun chatViolations(chat: ChatState): List<String> {
     if (summary.fromHelper && chat.helpers.none { it.status == HelperStatus.WAITING_FOR_USER }) {
         out += "The chat $id shows a helper's need but no helper waits for the user."
     }
+    chat.helpers.filter { it.repeatable && (it.active || it.checking) }.forEach { out += "The helper ${it.id} of $id may still work but reads repeatable." }
     out += runViolations(chat, status, summary.fromHelper)
     return out
 }

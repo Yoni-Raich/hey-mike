@@ -91,6 +91,7 @@ import dev.androidagent.node.SignOut
 import dev.androidagent.node.StageChatFile
 import dev.androidagent.node.StageFiles
 import dev.androidagent.node.StartSignIn
+import dev.androidagent.node.RepeatHelper
 import dev.androidagent.node.StopAll
 import dev.androidagent.node.StopChat
 import dev.androidagent.node.Submit
@@ -276,6 +277,7 @@ class DesktopShapeTest {
             CheckStop(id(), chatId),
             ForceStop(id(), chatId),
             StopAll(id()),
+            RepeatHelper(id(), chatId, "no-such-helper"),
             CancelQueued(id(), chatId, "no-item"),
             EditQueued(id(), chatId, "no-item", "text"),
             SendQueuedNow(id(), chatId, "no-item"),
@@ -326,9 +328,9 @@ class DesktopShapeTest {
         // The list names each intent of the contract once: the serializer knows them all.
         val sealed = Intent.serializer().descriptor.getElementDescriptor(1)
         val known = (0 until sealed.elementsCount).map { sealed.getElementName(it) }.toSet()
-        assertEquals(66, known.size)
+        assertEquals(67, known.size)
         assertEquals(known, intents.map { it::class.simpleName!! }.toSet())
-        assertEquals(66, intents.size)
+        assertEquals(67, intents.size)
 
         for (intent in intents) {
             val result = n.node.perform(intent)

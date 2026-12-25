@@ -58,6 +58,8 @@ import dev.androidagent.node.FileEntry
 import dev.androidagent.node.FileRef
 import dev.androidagent.node.FileRoot
 import dev.androidagent.node.ForceStop
+import dev.androidagent.node.HelperStatus
+import dev.androidagent.node.HelperView
 import dev.androidagent.node.InstallUpdate
 import dev.androidagent.node.Intent
 import dev.androidagent.node.IntentResult
@@ -84,6 +86,7 @@ import dev.androidagent.node.RemoveCodexAccount
 import dev.androidagent.node.RenameChat
 import dev.androidagent.node.RenameNode
 import dev.androidagent.node.RestoreMemoryBackup
+import dev.androidagent.node.RepeatHelper
 import dev.androidagent.node.ResumeQueue
 import dev.androidagent.node.RunMemoryReviewNow
 import dev.androidagent.node.RunResult
@@ -196,6 +199,16 @@ internal fun ScriptedNode.handleIntent(intent: Intent): IntentResult {
             if (run.stage != RunStage.STOPPING || run.stopConfirmed != false) return noStop(intent)
             endStop(intent.chatId, RunResult.UNCERTAIN, by = null)
             accepted(intent)
+        }
+        is RepeatHelper -> {
+            val old = current(intent.chatId).helpers.firstOrNull { it.id == intent.helperId }
+                ?: return refused(intent, RefusalCode.NOT_FOUND, "This subagent is no longer listed.")
+            if (!old.repeatable) return refused(intent, RefusalCode.CONFLICT, "This subagent may still be working. Stop it first.")
+            val again = HelperView(
+                id = "again-${intent.id}", chatId = null, title = old.title, task = old.task, status = HelperStatus.STARTING,
+                progress = "Preparing chat", model = old.model, effort = old.effort, active = true, engine = old.engine, createdAt = clock(),
+            )
+            edit(intent) { it.copy(helpers = it.helpers + again, summary = it.summary?.copy(helperCount = it.helpers.size + 1)) }
         }
         is ResumeQueue -> {
             updateChat(intent.chatId, create = false) { unheld(it) }
@@ -345,7 +358,7 @@ private fun Intent.holdsUnknown(): Boolean {
         // No contract enum in these.
         is CloseBlankChat, is DeleteChat, is SetChatFolder, is RenameChat, is PinChat, is MovePin, is MarkSeen, is MarkUnread,
         is SaveDraft, is StageFiles, is SetPlanMode, is Compact, is PostStatusNote, is StopChat, is CheckStop, is ForceStop,
-        is StopAll, is CancelQueued, is EditQueued, is SendQueuedNow, is ResumeQueue, is AnswerQuestion, is AnswerPanel,
+        is StopAll, is RepeatHelper, is CancelQueued, is EditQueued, is SendQueuedNow, is ResumeQueue, is AnswerQuestion, is AnswerPanel,
         is PickEffort, is ContinueAtReset, is CancelLimitWait, is ContinueAfterLimit, is DismissLimit, is SetLongContext,
         is RenameNode, is AddCodexAccount, is SwitchCodexAccount, is RemoveCodexAccount, is RefreshModels,
         is SetMemoryEnabled, is SetMemoryAutoLearn, is SetMemoryNightlyHour, is WriteMemoryProfile, is ClearMemory,

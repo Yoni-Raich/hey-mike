@@ -77,6 +77,7 @@ import dev.androidagent.node.RemoveCodexAccount
 import dev.androidagent.node.RenameChat
 import dev.androidagent.node.RenameNode
 import dev.androidagent.node.RestoreMemoryBackup
+import dev.androidagent.node.RepeatHelper
 import dev.androidagent.node.ResumeQueue
 import dev.androidagent.node.RunMemoryReviewNow
 import dev.androidagent.node.RunStage
@@ -127,6 +128,7 @@ class NodeInvariantsTest {
         StageChatFile("i", "chat-idle", file), UnstageFile("i", "chat-idle", file), SetPlanMode("i", "chat-idle", true),
         Compact("i", "chat-idle"), PostStatusNote("i", "chat-idle"), StopChat("i", "chat-working"),
         CheckStop("i", "chat-stop-unconfirmed"), ForceStop("i", "chat-stop-unconfirmed"), StopAll("i"),
+        RepeatHelper("i", "chat-helpers", "helper-a"),
         CancelQueued("i", "chat-queue-held", "chat-queue-held-q1"), EditQueued("i", "chat-queue-held", "chat-queue-held-q2", "Shorter"),
         SendQueuedNow("i", "chat-working", "chat-working-q1"), ResumeQueue("i", "chat-queue-held"),
         AnswerApproval("i", "chat-approval", "approval-sample", ApprovalChoice.ALLOW_FOR_CHAT),
@@ -160,6 +162,12 @@ class NodeInvariantsTest {
         for (intent in everyKind) {
             val node = SampleNodes.busy()
             val violations = node.watchViolations()
+            // Only an ended helper is asked for again.
+            if (intent is RepeatHelper) node.setChat(intent.chatId) { chat ->
+                chat.copy(helpers = chat.helpers.map {
+                    if (it.id == intent.helperId) it.copy(status = dev.androidagent.node.HelperStatus.COMPLETED, active = false, repeatable = true) else it
+                })
+            }
             assertTrue(intent.toString(), node.perform(intent) is IntentResult.Accepted)
             for (chat in node.state.value.chats) node.settle(chat.id)
             assertEquals(intent.toString(), emptyList<String>(), violations)
@@ -187,7 +195,8 @@ class NodeInvariantsTest {
         ChatSummary(id = id, title = id, homeNodeId = "n", engine = Engine.CODEX, createdAt = 0, lastActivityAt = 0, status = status)
 
     private fun violationsOf(chat: ChatState, node: (NodeState) -> NodeState = { it }): List<String> =
-        nodeViolations(node(NodeState(chats = listOf(chat.summary!!), queue = chat.queued)), listOf(chat))
+        nodeViolations(node(NodeState(chats = listOf(chat.summary!!), queue = chat.queued,
+            helpers = chat.helpers.map { it.copy(parentChatId = chat.chatId) })), listOf(chat))
 
     private fun assertFinds(what: String, found: List<String>) {
         assertTrue("expected a violation about $what, found $found", found.any { what in it })
@@ -316,6 +325,9 @@ class NodeInvariantsTest {
         val waiting = helper.copy(status = dev.androidagent.node.HelperStatus.WAITING_FOR_USER)
         assertEquals(emptyList<String>(), violationsOf(ChatState(chatId = "c", summary = needs, helpers = listOf(waiting))))
         assertFinds("counts 2 helpers", violationsOf(ChatState(chatId = "c", summary = needs.copy(helperCount = 2), helpers = listOf(waiting))))
+        val alone = NodeState(chats = listOf(needs))
+        assertFinds("NodeState.helpers", nodeViolations(alone, listOf(ChatState(chatId = "c", summary = needs, helpers = listOf(waiting)))))
+        assertFinds("reads repeatable", violationsOf(ChatState(chatId = "c", summary = needs, helpers = listOf(waiting.copy(active = true, repeatable = true)))))
         // The chat's own approval still shows before a helper's question.
         val approval = dev.androidagent.node.ApprovalCard(id = "a", title = "a", summary = "a", choices = setOf(ApprovalChoice.ALLOW))
         val own = ChatState(chatId = "c", summary = needs, helpers = listOf(waiting), run = RunView(approval = approval))

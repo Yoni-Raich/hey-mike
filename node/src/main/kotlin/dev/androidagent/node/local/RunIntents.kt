@@ -30,6 +30,7 @@ import dev.androidagent.node.EditQueued
 import dev.androidagent.node.ForceStop
 import dev.androidagent.node.Intent
 import dev.androidagent.node.IntentResult
+import dev.androidagent.node.RepeatHelper
 import dev.androidagent.node.ResumeQueue
 import dev.androidagent.node.SendQueuedNow
 import dev.androidagent.node.StopAll
@@ -85,6 +86,7 @@ internal class RunIntents(private val core: NodeCore) {
         is CheckStop -> stops.checkStop(intent)
         is ForceStop -> stops.forceStop(intent)
         is StopAll -> stops.stopAll(intent)
+        is RepeatHelper -> core.helpers.startAgain(intent)
         is CancelQueued -> queue.cancel(intent)
         is EditQueued -> queue.edit(intent)
         is SendQueuedNow -> queue.sendNow(intent)
