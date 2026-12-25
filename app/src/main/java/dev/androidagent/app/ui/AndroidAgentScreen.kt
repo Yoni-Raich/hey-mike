@@ -1212,6 +1212,13 @@ internal fun MessageBubble(message: ChatMessage, copyText: String? = null, showC
                     // Media shown without a caption speaks for itself.
                     Text("No text returned.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                if (!user && isCutOff(message)) {
+                    Text(
+                        text = "Interrupted",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 InlineMedia(message.attachmentPaths)
                 if (message.attachmentPaths.any { !isMediaPath(it) }) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1228,6 +1235,13 @@ internal fun MessageBubble(message: ChatMessage, copyText: String? = null, showC
         }
     }
 }
+
+/**
+ * A reply that was stopped, or cut off when the app ended, before it was whole. The store keeps
+ * what had arrived; without a word under it, half an answer reads as a finished one.
+ */
+internal fun isCutOff(message: ChatMessage): Boolean =
+    message.state.equals("interrupted", ignoreCase = true) && message.text.isNotBlank() && message.text != "Stopped."
 
 /**
  * A chat panel that closed with no answer: its title and one line, collapsed
