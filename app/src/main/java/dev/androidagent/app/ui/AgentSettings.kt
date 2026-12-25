@@ -61,7 +61,6 @@ import androidx.compose.material.icons.outlined.DataUsage
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Login
@@ -146,7 +145,7 @@ import androidx.compose.material.icons.outlined.ErrorOutline
 private enum class SettingsRoute {
     RUNTIME, ACCOUNT, SCREEN_CONTROL, FLOATING_CONTROL, WIRELESS_ADB,
     NOTIFICATIONS, INSTALL_UPDATES, MICROPHONE,
-    MODEL, WORKSPACE, USAGE, UPDATES, SEND_APPROVALS, ASSISTANT, AUTOMATIONS,
+    MODEL, USAGE, UPDATES, SEND_APPROVALS, ASSISTANT, AUTOMATIONS,
     MEMORY, PRIVACY, CONNECTED_APPS, ACCOUNT_CONNECTIONS, JEV, PROBLEMS,
 }
 
@@ -171,7 +170,6 @@ private fun SettingsRoute.title(): String = when (this) {
     SettingsRoute.INSTALL_UPDATES -> "Install app updates"
     SettingsRoute.MICROPHONE -> "Hear you"
     SettingsRoute.MODEL -> "Model"
-    SettingsRoute.WORKSPACE -> "Workspace"
     SettingsRoute.USAGE -> "Usage"
     SettingsRoute.UPDATES -> "App updates"
     SettingsRoute.PROBLEMS -> "Problems"
@@ -195,7 +193,6 @@ private fun SettingsRoute.icon(): ImageVector = when (this) {
     SettingsRoute.INSTALL_UPDATES -> Icons.Outlined.Download
     SettingsRoute.MICROPHONE -> Icons.Outlined.MicNone
     SettingsRoute.MODEL -> Icons.Outlined.Tune
-    SettingsRoute.WORKSPACE -> Icons.Outlined.Folder
     SettingsRoute.USAGE -> Icons.Outlined.DataUsage
     SettingsRoute.UPDATES -> Icons.Outlined.Update
     SettingsRoute.PROBLEMS -> Icons.Outlined.ErrorOutline
@@ -460,12 +457,6 @@ private fun SettingsHub(state: AgentUiState, onOpen: (SettingsRoute) -> Unit) {
             summary = "What you agreed to · where data goes",
             onClick = { onOpen(SettingsRoute.PRIVACY) },
         )
-        SettingsHubRow(
-            icon = SettingsRoute.WORKSPACE.icon(),
-            title = SettingsRoute.WORKSPACE.title(),
-            summary = if (state.workspaceFiles.isEmpty()) "No files loaded" else "${state.workspaceFiles.size} files loaded",
-            onClick = { onOpen(SettingsRoute.WORKSPACE) },
-        )
     }
 
     HubGroup("Advanced") {
@@ -603,7 +594,6 @@ private fun SettingsDetail(route: SettingsRoute, state: AgentUiState, actions: A
             SettingsRoute.INSTALL_UPDATES -> InstallUpdatesSettings(state, actions)
             SettingsRoute.MICROPHONE -> MicrophoneSettings(state, actions)
             SettingsRoute.MODEL -> ModelSettings(state, actions)
-            SettingsRoute.WORKSPACE -> WorkspaceSettings(state, actions)
             SettingsRoute.USAGE -> UsageSettings(state, actions)
             SettingsRoute.UPDATES -> UpdateSettings(state, actions)
             SettingsRoute.PROBLEMS -> ProblemsSettings(actions.onShareText)
@@ -1343,22 +1333,6 @@ private fun ColumnScope.ModelSettings(state: AgentUiState, actions: AgentUiActio
             }
         }
         Explanation("Reasoning effort is chosen per message, next to the model name in the composer.")
-    }
-}
-
-@Composable
-private fun ColumnScope.WorkspaceSettings(state: AgentUiState, actions: AgentUiActions) {
-    if (state.isLoadingWorkspace) {
-        Explanation("Loading workspace files…")
-    } else if (state.workspaceError != null) {
-        Text(state.workspaceError, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-    } else {
-        Explanation(
-            if (state.workspaceFiles.isEmpty()) "No workspace files loaded." else "${state.workspaceFiles.size} files loaded.",
-        )
-    }
-    OutlinedButton(onClick = actions.onOpenWorkspaceFiles, modifier = Modifier.fillMaxWidth()) {
-        LoadingButtonContent(loading = false, icon = Icons.Outlined.Folder, label = "Open workspace files")
     }
 }
 
