@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -78,12 +79,13 @@ fun MikeApp(client: NodeClient, ui: AppState, env: AppEnvironment, mode: ThemeMo
     // The system's text size (Windows' "Text size") scales the text only, on top of the app's zoom.
     val textScale by env.look.textScale.collectAsState()
     // Measured outside the zoomed theme, in pixels; the shell turns it into its own dp.
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val regions = remember(client, ui, env) { RegionFocus() }
+    // Watched around everything, menus, dialogs and toasts too: while one of them has the focus, it is not lost.
+    BoxWithConstraints(Modifier.fillMaxSize().onFocusChanged { regions.lost = !it.hasFocus }) {
         val windowWidthPx = constraints.maxWidth
         MikeTheme(shownMode, scale = ui.prefs.zoom, reducedMotion = reducedMotion, textScale = textScale) {
             OverlayHost {
-                val router = remember(client, ui, env) { KeyRouter(client, ui, env) }
-                val regions = remember(router) { RegionFocus().also { router.regions = it } }
+                val router = remember(client, ui, env) { KeyRouter(client, ui, env).also { it.regions = regions } }
                 AppEffects(node, client, ui, env)
                 CompositionLocalProvider(LocalKeyRouter provides router) {
                     // The side group's keys and effects that work with none of its slots on the screen (B9).

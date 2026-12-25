@@ -58,6 +58,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -157,6 +158,13 @@ internal fun Shell(
             val index = ui.openedChat?.let(ui::paneOf)?.takeIf { it >= 0 } ?: ui.focusedPane
             ui.focusedPane = index
             regions.pending = Region.Pane(index)
+        }
+        val windowFocused = LocalWindowInfo.current.isWindowFocused
+        LaunchedEffect(regions.lost, windowFocused) {
+            if (!regions.lost || !windowFocused) return@LaunchedEffect
+            // A move from one control to another passes through no focus at all; wait until it has settled.
+            repeat(FIELD_FRAMES) { withFrameNanos { } }
+            if (regions.pending == null) regions.pending = if (ui.panes.isEmpty()) Region.List else Region.Pane(ui.focusedPane)
         }
         LaunchedEffect(regions.pending, layout) {
             val wanted = regions.pending ?: return@LaunchedEffect

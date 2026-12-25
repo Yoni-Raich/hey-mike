@@ -69,6 +69,13 @@ class RegionFocus {
     var current: Region? by mutableStateOf(null)
     var pending: Region? by mutableStateOf(null)
 
+    /**
+     * True while nothing at all in the window has the focus (a dialog and a menu count): the control that had it went
+     * away, as Stop does when the run ends. Keys reach the app only through a focused control, so with nobody holding
+     * the focus every shortcut is dead; the shell then gives it back to the pane.
+     */
+    var lost: Boolean by mutableStateOf(false)
+
     fun pane(index: Int): FocusRequester = panes.getOrPut(index) { FocusRequester() }
 
     /** Moves the focus to [region] now; false when it is not on the screen. */
