@@ -77,23 +77,24 @@ private const val NAME_MAX = 36
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun AttachmentChips(files: List<FileRef>, client: NodeClient, env: AppEnvironment, modifier: Modifier = Modifier) {
+internal fun AttachmentChips(files: List<FileRef>, client: NodeClient, env: AppEnvironment, modifier: Modifier = Modifier, onPicture: (FileRef) -> Unit) {
     FlowRow(
         modifier,
         horizontalArrangement = Arrangement.spacedBy(MikeDimens.gapIconText, Alignment.End),
         verticalArrangement = Arrangement.spacedBy(MikeDimens.gapIconText),
     ) {
-        for (file in files) AttachmentChip(file, client, env)
+        for (file in files) AttachmentChip(file, client, env, onPicture = onPicture)
     }
 }
 
 /**
  * One attached file (mockup `.att`): 32 high, radius 10, `bubble` fill, the file icon (or the
  * image's 32 thumbnail, when there is one), the name shortened in the middle, the size in
- * `text-3`. On a local node a click shows the file in its folder; elsewhere the chip only names it.
+ * `text-3`. On a local node a click shows a picture large ([onPicture]) and any other file in its
+ * folder; elsewhere the chip only names it.
  */
 @Composable
-internal fun AttachmentChip(file: FileRef, client: NodeClient, env: AppEnvironment, modifier: Modifier = Modifier) {
+internal fun AttachmentChip(file: FileRef, client: NodeClient, env: AppEnvironment, modifier: Modifier = Modifier, onPicture: (FileRef) -> Unit) {
     val colors = LocalMikeColors.current
     val strings = LocalStrings.current
     val size = Formats(env.zone).size(file.sizeBytes)
@@ -104,10 +105,10 @@ internal fun AttachmentChip(file: FileRef, client: NodeClient, env: AppEnvironme
     val hovered by source.collectIsHoveredAsState()
     val name = Bidi.middle(file.name, NAME_MAX)
     val open = Modifier
-        .tooltip(strings.messages.showInFolder)
+        .tooltip(if (thumbnail != null) strings.messages.showPicture else strings.messages.showInFolder)
         .focusRing(shape)
         .clickable(source, indication = null, role = Role.Button) {
-            client.localFile(file)?.let { env.platform.showInFolder(it.absolutePath) }
+            if (thumbnail != null) onPicture(file) else client.localFile(file)?.let { env.platform.showInFolder(it.absolutePath) }
         }
     Row(
         modifier

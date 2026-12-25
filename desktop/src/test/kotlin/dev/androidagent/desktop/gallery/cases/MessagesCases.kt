@@ -30,12 +30,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import dev.androidagent.desktop.app.Surface
 import dev.androidagent.desktop.gallery.CaseList
 import dev.androidagent.desktop.gallery.Frame
 import dev.androidagent.desktop.gallery.ScreenCase
 import dev.androidagent.desktop.messages.LocalMessagesPreset
 import dev.androidagent.desktop.messages.MessageList
 import dev.androidagent.desktop.messages.MessagesPreset
+import dev.androidagent.desktop.messages.PictureDialog
 import dev.androidagent.desktop.messages.Thumbnails
 import dev.androidagent.desktop.testing.Arranged
 import dev.androidagent.desktop.testing.appCase
@@ -247,12 +249,26 @@ object MessagesCases : CaseList {
             "messages/attachments", listOf("P22", "P23"),
             listOf(
                 "Above the bubble, at the end edge: the image's chip, 32 high, radius 10, `bubble` fill, its 32 thumbnail at the start, the name and `text-3` size.",
-                "The thumbnail is decoded from the file on this computer; a click shows the file in its folder.",
+                "The thumbnail is decoded from the file on this computer; a click shows the picture large.",
             ),
             node = { SampleNodes.edgeCases().also { SampleFiles.install(it, Files.createTempDirectory("mike-case-files").toFile()) } },
             arrange = {
                 warm(SampleIds.EDGE_IMAGE)
                 ui.openChat(SampleIds.EDGE_IMAGE)
+            },
+        ),
+        appCase(
+            "messages/picture", listOf("P22"),
+            listOf(
+                "The picture over the dimmed window, as large as the window lets it be and never larger than it is.",
+                "Under it its name at the start, `Show in folder` and `Close` at the end.",
+            ),
+            node = { SampleNodes.edgeCases().also { SampleFiles.install(it, Files.createTempDirectory("mike-case-files").toFile()) } },
+            arrange = {
+                warm(SampleIds.EDGE_IMAGE)
+                ui.openChat(SampleIds.EDGE_IMAGE)
+                val file = runBlocking { node.chat(SampleIds.EDGE_IMAGE).first() }.messages.first().attachments.single()
+                ui.open(Surface.Dialog(PictureDialog(SampleIds.EDGE_IMAGE, file)))
             },
         ),
         appCase(

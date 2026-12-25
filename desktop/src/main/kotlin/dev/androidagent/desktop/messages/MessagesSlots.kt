@@ -93,6 +93,7 @@ import dev.androidagent.desktop.app.Command
 import dev.androidagent.desktop.app.KeyScope
 import dev.androidagent.desktop.app.NodeClient
 import dev.androidagent.desktop.app.PaneModel
+import dev.androidagent.desktop.app.Surface
 import dev.androidagent.desktop.components.LazyScrollArea
 import dev.androidagent.desktop.components.focusRing
 import dev.androidagent.desktop.components.raisedSurface
@@ -345,7 +346,7 @@ private fun RowContent(
             val id = row.message.id
             val mine = matches.withIndex().filter { it.value.messageId == id }
             val highlights = Highlights(mine.map { it.value.range }, mine.indexOfFirst { it.index == currentIndex })
-            MessageView(row, client, env, highlights)
+            MessageView(row, client, env, highlights) { ui.open(Surface.Dialog(PictureDialog(pane.chatId, it))) }
         }
         // Steps and run lines are controls and live status, not what was said: a selection skips them.
         is Row.Activity -> DisableSelection { ActivityGroup(row, pane, ui) }

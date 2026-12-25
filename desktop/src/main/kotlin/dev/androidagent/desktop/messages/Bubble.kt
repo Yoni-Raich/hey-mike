@@ -62,6 +62,7 @@ import dev.androidagent.desktop.theme.MikeDimens
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.node.ChatMessageView
+import dev.androidagent.node.FileRef
 import dev.androidagent.node.MessageRole
 import dev.androidagent.node.MessageState
 import dev.androidagent.uilogic.rtlLineStarts
@@ -85,10 +86,10 @@ internal data class Highlights(val ranges: List<IntRange> = emptyList(), val cur
 
 /** One message row of the list, by its [Row.Message.kind]. */
 @Composable
-internal fun MessageView(row: Row.Message, client: NodeClient, env: AppEnvironment, highlights: Highlights) {
+internal fun MessageView(row: Row.Message, client: NodeClient, env: AppEnvironment, highlights: Highlights, onPicture: (FileRef) -> Unit) {
     val message = row.message
     when (row.kind) {
-        MessageKind.USER -> UserMessage(message, client, env, highlights)
+        MessageKind.USER -> UserMessage(message, client, env, highlights, onPicture)
         MessageKind.REPLY, MessageKind.STREAMING, MessageKind.INTERRUPTED -> Reply(message, row.kind, env, highlights)
         MessageKind.FAILED -> FailedMessage(message, highlights)
         MessageKind.EXPIRED -> ExpiredLine(message)
@@ -104,11 +105,11 @@ internal fun MessageView(row: Row.Message, client: NodeClient, env: AppEnvironme
  * (`withRtlLines`). Attachments above it, the `Steered` tag under it.
  */
 @Composable
-private fun UserMessage(message: ChatMessageView, client: NodeClient, env: AppEnvironment, highlights: Highlights) {
+private fun UserMessage(message: ChatMessageView, client: NodeClient, env: AppEnvironment, highlights: Highlights, onPicture: (FileRef) -> Unit) {
     val colors = LocalMikeColors.current
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
         if (message.attachments.isNotEmpty()) {
-            DisableSelection { AttachmentChips(message.attachments, client, env, Modifier.fillMaxWidth(MikeDimens.bubbleMaxFraction).padding(bottom = MikeDimens.gapIconText)) }
+            DisableSelection { AttachmentChips(message.attachments, client, env, Modifier.fillMaxWidth(MikeDimens.bubbleMaxFraction).padding(bottom = MikeDimens.gapIconText), onPicture) }
         }
         if (message.text.isNotEmpty()) {
             Box(Modifier.fillMaxWidth(MikeDimens.bubbleMaxFraction), contentAlignment = Alignment.TopEnd) {

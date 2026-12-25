@@ -69,6 +69,11 @@ interface MessagesStrings {
 
     /** The tooltip of an attachment chip on a local node. */
     val showInFolder: String
+
+    /** On the chip of a picture, and in its large view. */
+    val showPicture: String
+    val closePicture: String
+    val pictureFailed: String
 }
 
 object MessagesStringsEn : MessagesStrings {
@@ -87,4 +92,7 @@ object MessagesStringsEn : MessagesStrings {
     override val quoteInReply = "Quote in reply"
     override fun jumpToLatest(count: Int) = if (count <= 0) "Jump to latest" else "Jump to latest ($count)"
     override val showInFolder = "Show in folder"
+    override val showPicture = "Show picture"
+    override val closePicture = "Close"
+    override val pictureFailed = "Mike could not show this picture."
 }

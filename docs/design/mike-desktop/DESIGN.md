@@ -586,7 +586,9 @@ The model chip opens a two-column menu (Ctrl+M), anchored above the chip:
 - Drag and drop onto a pane, a list row, or the composer; Ctrl+U; paste
   images and files; pasted text over 32 KB becomes a `.txt` attachment.
 - Cap 50 MB per file (phone). Chips show icon, name (middle ellipsis), size,
-  ✕. Images show a 32 thumbnail.
+  ✕. Images show a 32 thumbnail. In a sent message a click on one shows the
+  picture over the window with `Show in folder` and `Close`; Mike draws it
+  itself and never hands the file to another program.
 - Files force Queue while running (5.2).
 
 ### 5.9 Search

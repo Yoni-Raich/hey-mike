@@ -88,6 +88,12 @@ object MessagesTags {
     /** The Jump to latest button of the pane at [paneIndex]. */
     fun jump(paneIndex: Int): String = "messages:jump:$paneIndex"
 
+    /** A picture, large. */
+    const val picture = "messages:picture"
+    const val pictureImage = "messages:pictureImage"
+    const val pictureFolder = "messages:pictureFolder"
+    const val pictureClose = "messages:pictureClose"
+
     /** The chip of an attached file, and its 32 thumbnail, by the file's path. */
     fun attachment(path: String): String = "messages:attachment:$path"
     fun thumbnail(path: String): String = "messages:thumbnail:$path"

@@ -37,6 +37,8 @@ import dev.androidagent.desktop.components.DialogText
 import dev.androidagent.desktop.dock.LimitPlanAsk
 import dev.androidagent.desktop.dock.LimitPlanDialog
 import dev.androidagent.desktop.env.AppEnvironment
+import dev.androidagent.desktop.messages.PictureDialog
+import dev.androidagent.desktop.messages.PictureView
 import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.node.InstallUpdate
 import dev.androidagent.node.IntentResult
@@ -71,6 +73,7 @@ internal fun OverlayDialogs(node: NodeState, client: NodeClient, ui: AppState, e
         is DeleteChatDialog -> DeleteAsk(node, client, ui, env, kind.chatId)
         QuitDialog -> QuitAsk(node, client, ui, env)
         RestartToUpdateDialog -> RestartAsk(node, client, ui, env)
+        is PictureDialog -> PictureView(kind, client, ui, env)
         is LimitPlanDialog -> LimitPlanAsk(kind.chatId, client, ui, env)
         else -> Unit
     }
