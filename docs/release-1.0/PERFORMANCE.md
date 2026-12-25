@@ -27,3 +27,21 @@ Command: `python tools/e2e_validation/perf_phone.py --serial <serial> --out <fol
 
 Not measured: `stream` has 5 samples, not 20. The library at the real size
 (1,200 chats, one of 1,322 messages) and a release build have not been measured.
+
+While a scripted child worked, the app used about 85% of a core on the main
+thread and 22 to 28% on the render thread. At rest it used 0 to 4%.
+
+## Desktop, before (25 December 2026)
+
+Packaged `Mike.exe` from this branch on an empty root, no build running.
+Command: `pwsh tools/e2e_validation/perf_desktop.ps1 -Exe <Mike.exe> -Root <folder under desktop-app\build\qa>`
+
+| Part | Samples | p50 | p95 | Worst |
+| --- | --- | --- | --- | --- |
+| Process start to window | 20 | 1,288 ms | 1,339 ms | 1,403 ms |
+
+- Idle for 15 seconds: 0.6% of one core, 658 MB private memory, 369 MB working
+  set (two processes, one run).
+- App folder: 198 MB.
+- The time ends at the window, not at a loaded chat list. A library with many
+  chats has not been measured.

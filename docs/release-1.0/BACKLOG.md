@@ -51,11 +51,17 @@ deleted. A message can count in several themes.
 
 | # | Where | What a person sees | Test for the fix |
 | --- | --- | --- | --- |
-| P1 | Chat, after the app ended during a reply | The half reply looks finished. The store saves `interrupted`, but the phone's message view never reads that state | UI test: a message with state `interrupted` shows a label; BOOT-01 on the phone |
+| P1 (fixed, `640920bf`) | Chat, after the app ended during a reply | The half reply looks finished. The store saves `interrupted`, but the phone's message view never reads that state | UI test: a message with state `interrupted` shows a label; BOOT-01 on the phone |
 | P2 | Lists in a reply | One Hebrew item turns an English list right to left, and the background of inline code splits in two | Robolectric picture: a mixed list, each item follows its own text |
 | P3 | Open drawer | Light grey bands above and below the chat behind it | Picture of the open drawer in both themes |
 | P4 | Opening a long chat | Almost every frame is late, the longest about 154 ms | `perf_phone.py open`, before and after |
 | P5 | Cold start | About 2 seconds to the first frame on a debug build | `perf_phone.py cold`, before and after |
+| P0 (fixed, `125a45ad`) | A waiting question with notifications off | Opening another chat or Home threw the person back to the question. Two questions switched chats without end at 86% of a core | `QuestionNoticesTest`; on the phone two questions waited and chats 18, 21, 23, 24, 25 and 26 opened |
+| P6 | Stop with several chats | Stop in one chat holds the queued messages of every chat. The desktop holds only the stopped chat (`holdPerChat` in `SessionRunQueue`) | Core or app test: Stop in A, the message queued in B starts; CHAT-02 and PAR-04 on the phone |
+| P7 | Every settings page | The composer's bottom row shows through under the page | Picture of a settings page |
+| P8 | A running task | The status animation keeps the main thread at 82 to 85% of a core and the render thread at 22 to 28% (debug build), about 95 frames a second | `top -H` during `qa:slow`, before and after |
+| P9 | Accounts, Privacy | The page opens scrolled to its end, because it seems to keep the settings list's scroll position | UI test: a page opens at its top |
+| P10 | Settings | A page repeats its title in the first card; "1 files loaded"; Saved panels has another header than every other page | Pictures in the design stage |
 
 ### 1.4 Silent failures (in progress)
 
