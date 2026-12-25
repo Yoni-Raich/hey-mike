@@ -63,7 +63,7 @@ deleted. A message can count in several themes.
 | P9 | Accounts, Privacy | The page opens scrolled to its end, because it seems to keep the settings list's scroll position | UI test: a page opens at its top |
 | P10 | Settings | A page repeats its title in the first card; "1 files loaded"; Saved panels has another header than every other page | Pictures in the design stage |
 
-### 1.4 Silent failures (in progress)
+### 1.4 Silent failures
 
 Read from the code, not yet shown by a test. Each fix needs a test that fails first.
 
@@ -78,6 +78,73 @@ Read from the code, not yet shown by a test. Each fix needs a test that fails fi
 | S7 | `UsageWindowKeeper.arm()`, `MemoryConsolidationAlarm.arm()` | The alarm was refused twice and never comes | Record it |
 | S8 | `UserMemoryConsolidationKeeper.startNow()` | "Sync now" does nothing when Android refuses the service. Only a log line. | Return the failure to the page |
 | S9 | `AgentGraph.scope` and 25 other scopes | No handler: one uncaught exception ends the app and leaves no record | Task 2.1 |
+| S10 | `PeerGrantStore.loadOrEmpty()` (`:remote`) | Damaged or unreadable device permissions read as "none". The next change saves that, so every linked device loses its access. | As S1 |
+| S11 | `RemoteNodeClient`, `store.merge` | Messages from the computer that could not be stored on the phone disappear without a word | Keep them for the next try, show it in sync health (2.4) |
+| S12 | `UsageLimitRecovery.persist()` | "Continue at 16:55" is on screen, but was not saved. After a restart nothing continues. | Say in the chat that the wait was not saved |
+| S13 | `SavedPanels.load()` and `loadStates()` | One failed read, also a short one, erases all saved panels at once. The user is told, but the data is gone. | Keep a copy, do not write after a read error |
+| S14 | `CodexAccounts.rememberAccount()` | A new sign-in is not kept in the list of accounts | Show the reason on Accounts |
+| S15 | `AgentViewModel.deleteRule()`, `saveRuleEdits()`, `rearm()` | A saved rule may never fire, because arming it failed | Show the reason with the rule |
+| S16 | `LimitWakeReceiver`, `continueChat` | Android refuses the service start. The chat continues without protection and may be ended in the middle. | Record it (2.1), show in Problems |
+| S17 | `AutomationPlaceSource.start()` | Location updates were refused, so a place rule never fires. It also never tries again, because the listener is already set. | Clear the listener, show it with the rule |
+| S18 | `AgentCoordinator`, `sessions.append(summary)` and other appends | A full disk loses the line. The run looks as if it ended without a word. | The storage category of 2.2 |
+| S19 | `PhoneCodexAccess.handle()` | Every failure is a plain "no" for the computer, without a reason | A reason in the reply, or a record |
+| S20 | `AgentViewModel.loadSlashCatalog()` | Commands that failed to load look like "no commands" | A line with "try again" |
+| S21 | `AssistEntryActivity`, `AgentVoiceInteractionSessionService` line 395 | Holding the power button does nothing when the start is refused | A short message |
+| S22 | `RichMessage` link tap | A link that no app opens does nothing | The same message as `onOpenUrl` |
+| S23 | `UpdateController`, permission screen | "Allow installs" does nothing when the screen is missing | The same message as `openSettings` |
+| S24 | `KeystoreSendGrantStore.save()` | "Always allow" works now and is gone after a restart when signing failed | Tell the user that it was not kept |
+
+The search went through every `runCatching` that drops its result in the app,
+core, runtime, remote, engine, workspace and automation modules. The rest are
+clean-up calls (close, cancel, hide), where dropping the error is right. The
+plan asked for 30. These 24 are what was found, and none was added to fill it.
+
+### 1.3 Is every feature still needed?
+
+What people use is known only by theme (1.1), not by screen, so nothing is
+removed on a guess. The problem is the number of pages, not the features.
+
+| Feature | Decision | Why | Stored data |
+| --- | --- | --- | --- |
+| Chats, search, projects, computers, files, browser, voice, limits, rules, memory, saved panels, widgets, tile | Keep | Used in 1.1, or without a replacement | unchanged |
+| Settings: screen, notifications, commands, rules access, microphone, installs (six rows) | Merge into one page "Permissions" | Six rows of set-up fill the first screen for ever | none |
+| Settings: Local runtime and App updates | Merge into "About and updates" | Both show versions and lead to the same check | unchanged |
+| Settings: Workspace | Remove the page | It holds one button that opens Files, which is in the drawer | files unchanged |
+| Settings: Model | Merge into the model menu of the composer | It holds one menu that is already there. It sets the model for new chats, so the menu gets "use for new chats". | preference unchanged |
+| Settings: Account connections, Connected apps, Jev | Merge into "Connections" | Three pages about outside services | unchanged |
+| Settings: Ask before sending, Privacy and consent | Merge into "Privacy and approvals" | Both answer "what may Mike do without me" | unchanged |
+| Phone skills (13) | Keep | The model uses them, and user-made skills build on them | unchanged |
+| Connect SDK and sample | Keep | Public interface | unchanged |
+| `UsageMeter` numbers in chat, status and widget | Keep, one source | Not a duplicate screen, but three formats | unchanged |
+
+Result: from 17 rows to 9. This is done in stage 3.4.
+
+### 1.5 Components of the phone app
+
+Counted on 25 December: literal colours, corner shapes and text sizes.
+
+| Component | Purpose and states | Problem | Action (stage) |
+| --- | --- | --- | --- |
+| `AndroidAgentScreen` (1,540 lines, 40 colours) | Chat page, messages, theme, drawer | Theme, layout and messages in one file. Any state change draws a lot again. | Move the theme out (3.1), split messages (3.2), measure (2.7) |
+| `ChatComposer` (1,307; 41 text sizes) | Write, send, stop, queue, chips | Own colours and sizes. Status row and Stop button both stop. | Tokens, one Stop (3.2) |
+| `AgentSettings` (1,515) | All settings pages | Shares one scroll position (P9), title twice (P10), chat shows below (P7) | One page frame (3.4), P7 and P9 now |
+| `ChatLibraryDrawer`, `PcDrawerSection` | Chats, projects, search | Grey bands (P3). A row shows no state, time or engine. | 3.3 |
+| `ComputersSheet`, `ComputerClaudeSetup`, `DesktopSyncControls`, `ConnectedDeviceSettings` | Computers, links, sync | Three places for one subject, 45 text sizes in the first | One device page with sync health (2.4, 3.5) |
+| `RichMessage` | Markdown | Mixed Hebrew and English lists (P2). A dead link is silent (S22). | 2.5, 3.2 |
+| `QuestionCard`, approvals in `AndroidAgentScreen` | Ask the user | Two different designs for "needs you" | One card frame (3.2) |
+| `LimitRecoveryUi`, `CompactAndContext`, `AutomationStrip`, `TransferBanner` | Banners above the composer | Four banner designs, with own colours and corners | One banner (3.2) |
+| `ChildAgents` | Card per child | 11 own colours. No overview of all children. | 4.4 |
+| `AgentPulse`, `AgentOrb`, `VoiceSphere`, `OverlayOrbView` | Status and identity | Draw on every frame while a task runs (P8) | Fewer frames for small orbs (2.7) |
+| `AgentPanelCard`, `LiveCardView`, `PanelActionTiles`, `SavedPanelsActivity` | Panels from the agent | 20 own colours. Saved panels has another header. | Tokens (3.5) |
+| `OnboardingFlow`, `ClaudeSetup` | First start | 13 own colours | Tokens (3.5) |
+| `VoiceMode` | Call | Own colours | Tokens (3.5) |
+| `AutomationsSheet`, `MemorySettings`, `ConnectedAppsSettings`, `JevSettings`, `AccountSwitcher` | Settings pages | Default Material look, uneven spacing | Page frame (3.4) |
+| `FloatingControlOverlay`, `FloatingPanelOverlay` | Floating Stop and cards | Plain Android views without the shared tokens | Same colour values (3.5) |
+| `BrowserPanel`, `InlineMedia`, `WorkspaceFiles`, `NewChatPlace`, `ModelMenu`, `ChatTopBar` | Chat tools | Own colours, mixed corner sizes | Tokens (3.2) |
+
+The desktop app already draws every colour and text size from tokens: its files
+hold no literal colour and one literal size. What is missing there is features,
+not style (stage 5).
 
 ### 1.6 How child agents fail (read from the code, tests to follow in stage 4)
 
@@ -112,6 +179,31 @@ T3 Code (MIT), Happy (MIT), OpenCode (MIT), Goose (Apache-2.0) and Cline
 | R11 | Keep the computer awake while an agent works | T3 Code, Diagnostics | Long desktop runs. Check what Mike has. | S | no |
 | R12 | Order of attachments stays as added | T3 Code release notes | Check both apps | S | no |
 | R13 | Screen reader announces start, needs approval, done | T3 Code, activity log | Accessibility of both apps | S | no |
+
+## The ordered list
+
+Ordered by effect on the user, how often, risk and size. "Done" items stay for
+the report.
+
+| Order | Item | Module | Check | Stage |
+| --- | --- | --- | --- | --- |
+| done | Question loop (P0), cut-off reply (P1) | `:app` | `QuestionNoticesTest`, `CutOffReplyTest`, phone | 2.5 |
+| 1 | Stop holds only the chat it was pressed in (P6) | `:app`, `:core` | queue test, CHAT-02 and PAR-04 on the phone | 2.5 |
+| 2 | Damaged file must not delete the rest (S1, S2, S3, S10, S13) | `:app`, `:core`, `:remote` | a test per store with a damaged file | 2.5 |
+| 3 | Crash and exit record (S9) | `:app`, `:core` | redaction, limit, crash in the handler, forced crash on the phone | 2.1 |
+| 4 | One error model, and Problems page | `:core`, `:ui-logic`, `:app`, `:desktop` | a test per category, canary | 2.2, 2.3 |
+| 5 | Children survive a failed save or message (C1, C2, C4, C6, C7) | `:core` | a test per path, five runs | 4.1 |
+| 6 | Rules, places and alarms that fail say so (S4 to S7, S15, S17) | `:app`, `:automations` | tests | 2.5 |
+| 7 | Frame load of the running animation (P8), long chat (P4), start (P5), child refresh (C5) | `:app`, `:core` | `perf_phone.py`, `top -H` | 2.7 |
+| 8 | Settings pages open at the top and cover the chat (P7, P9) | `:app` | UI test, picture | 2.5 |
+| 9 | Sync health per device (S11, S19) | `:app`, `:desktop-app`, `:node` | offline, wrong key, version, recovery | 2.4 |
+| 10 | Limit wait, sign-in, grants and links that fail say so (S8, S12, S14, S16, S18, S20 to S24) | `:app` | tests | 2.5 |
+| 11 | Mixed Hebrew and English lists, code background (P2), drawer bands (P3) | `:app`, `:text-rules` | picture | 3.2, 3.3 |
+| 12 | Tokens, chat, drawer, settings from 17 rows to 9 | `:app` | screen matrix | 3 |
+| 13 | A child continues after a disconnect (C3), overview, limits | `:core`, `:remote`, `:ui-logic` | AGENT-01, REMOTE-06 | 4 |
+| 14 | Desktop parity, from `exp/desktop-chat-parity` | `:desktop`, `:node` | parity table | 5 |
+| 15 | Ideas R1 to R13 that fit an item above | as listed | as listed | with the item |
+| 16 | Full sync parts | `:core`, `:store-jvm`, `:workspace` | design examples | 6 |
 
 ## After 1.0
 
