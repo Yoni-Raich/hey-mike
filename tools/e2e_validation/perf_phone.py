@@ -95,11 +95,12 @@ class Phone:
     def pid(self): return self.sh(f'pidof {self.package} || true').strip()
 
     def kill(self):
-        self.home(); time.sleep(1.2)
-        for _ in range(8):
-            self.sh('am', 'kill', self.package); time.sleep(.4)
-            if not self.pid(): return True
-        return False
+        # The app's foreground service makes `am kill` a no-op, and force-stop turns accessibility off.
+        # A debug build may end its own process; the service is not sticky, so nothing restarts it.
+        self.home(); time.sleep(1)
+        pid = self.pid()
+        if pid: self.sh('run-as', self.package, 'kill', '-9', str(pid)); time.sleep(1.2)
+        return not self.pid()
 
     def frames(self, action):
         self.sh('dumpsys', 'gfxinfo', self.package, 'reset')
@@ -112,8 +113,10 @@ def cold(p, a):
     times, not_killed = [], 0
     for _ in range(a.samples):
         if not p.kill(): not_killed += 1; continue
-        times.append(start_time(p.start())); time.sleep(1)
+        text = p.start(); time.sleep(1)
         p.require_front()
+        if 'LaunchState: COLD' in text: times.append(start_time(text))
+        else: not_killed += 1
     good = [t for t in times if t is not None]
     return {'totalTimeMs': summary(good), 'values': times, 'processNotGone': not_killed,
             'limits': 'am start -W TotalTime: launch to first frame, not to loaded chats.'}
@@ -184,6 +187,8 @@ def memory(p, a):
 
 
 def prepare(p, a):
+    # No prompt at each start, and no sound when a scripted turn ends.
+    p.sh('pm', 'set-permission-flags', '--user', '0', p.package, 'android.permission.POST_NOTIFICATIONS', 'user-set', 'user-fixed')
     p.qa('--es', 'op', 'script', '--ez', 'on', 'true'); p.qa('--es', 'op', 'ready'); p.qa('--es', 'op', 'library', '--ei', 'chats', str(a.chats), '--ei', 'big', str(a.big))
     time.sleep(15 + a.chats // 40)
     return {'chats': a.chats, 'bigChat': a.big, 'processGone': p.kill()}
