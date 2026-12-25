@@ -119,7 +119,10 @@ internal val ConsentStatements = listOf(
 )
 
 @Composable
-internal fun OnboardingFlow(state: AgentUiState, actions: AgentUiActions) {
+internal fun OnboardingFlow(state: AgentUiState, actions: AgentUiActions) = EnglishPage { OnboardingSteps(state, actions) }
+
+@Composable
+private fun OnboardingSteps(state: AgentUiState, actions: AgentUiActions) {
     val step = state.onboardingStep()
     if (step == OnboardingStep.DONE) return
     // Nothing behind this screen is usable yet, and backing out of it would

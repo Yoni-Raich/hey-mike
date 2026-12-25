@@ -67,6 +67,9 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.semantics.heading
 import dev.androidagent.app.ui.theme.MikeType
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 
 /** One fade out and back, and the time between two steps of it. */
 private const val PULSE_MS = 1_800f
@@ -151,6 +154,15 @@ fun RowScope.LoadingButtonContent(
     Text(if (loading) loadingLabel else label, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
+/**
+ * A page whose own words are all English, laid out left to right on a Hebrew phone too: mirrored,
+ * its lines stood on both sides by their length. What a person writes still takes its own direction.
+ */
+@Composable
+internal fun EnglishPage(content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr, content = content)
+}
+
 /** The one header of a page that fills the screen: the way back, the title, and at most a few actions. */
 @Composable
 internal fun PageHeader(title: String, back: String, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}) {
@@ -194,8 +206,7 @@ fun SettingsHubRow(
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Column(Modifier.weight(1f)) {
-            // Two lines so an action label beside it never cuts the title.
-            Text(title, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(title, fontWeight = FontWeight.Medium)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // The dot marks only rows that need something. On every row
                 // it said "on" a third time, next to the summary and "On".
@@ -211,8 +222,6 @@ fun SettingsHubRow(
                     summary,
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (state == SetupState.BLOCKED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

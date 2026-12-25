@@ -133,7 +133,10 @@ import androidx.compose.foundation.layout.statusBarsPadding
 
 /** A full page over the chat: its own window, so nothing of the chat shows or answers behind it. */
 @Composable
-internal fun AgentSettingsSheet(state: AgentUiState, actions: AgentUiActions) {
+internal fun AgentSettingsSheet(state: AgentUiState, actions: AgentUiActions) = EnglishPage { SettingsPages(state, actions) }
+
+@Composable
+private fun SettingsPages(state: AgentUiState, actions: AgentUiActions) {
     // The hub keeps its place while a page is open; each page starts at its top.
     val hubScroll = rememberScrollState()
     // Stored as a name rather than the enum so rememberSaveable needs no Saver.
