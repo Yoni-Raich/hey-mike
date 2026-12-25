@@ -32,7 +32,7 @@ class RunSummaryTest {
             RunMetrics(firstResponseMs = 2_400, totalMs = 107_000, toolCalls = 12, toolMs = 31_000, approvalMs = 18_000),
         )!!
         assertEquals(
-            "Run summary: 1m 47s total - 58s outside tool calls, 31s on the phone across 12 calls, " +
+            "Run summary: 1m 47s total - 58s outside tool calls, 31s in Mike's tools across 12 calls, " +
                 "18s waiting for you. First reply after 2.4s.",
             line,
         )
