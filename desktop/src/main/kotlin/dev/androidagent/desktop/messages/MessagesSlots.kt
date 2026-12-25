@@ -109,6 +109,7 @@ import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.node.ChatState
 import dev.androidagent.node.MessageRole
 import kotlinx.coroutines.flow.drop
+import dev.androidagent.uilogic.plainText
 import kotlinx.coroutines.launch
 
 /*

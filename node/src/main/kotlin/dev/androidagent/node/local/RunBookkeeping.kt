@@ -30,6 +30,7 @@ import dev.androidagent.core.SavedResult
 import dev.androidagent.node.MessageRole
 import dev.androidagent.node.NodePhase
 import dev.androidagent.node.NodeState
+import dev.androidagent.uilogic.plainText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -168,7 +169,7 @@ internal class RunBookkeeping(private val core: NodeCore, private val previews: 
             return
         }
         val line = messages.lastOrNull { it.role == MessageRole.ASSISTANT }?.text
-            ?.lineSequence()?.map { it.trim() }?.firstOrNull { it.isNotEmpty() }
+            ?.let(::plainText)?.lineSequence()?.map { it.trim() }?.firstOrNull { it.isNotEmpty() }
             ?.let { if (it.length <= MAX_PREVIEW) it else it.take(MAX_PREVIEW - 1).trimEnd() + "…" }
             ?: return
         if (core.chatExists(chatId)) previews.update { it + (chatId to line) }

@@ -79,7 +79,7 @@ class RunBookkeepingTest : RunNodeTest() {
         h.quiet()
         assertEquals("From this computer", h.chat(chatId).summary!!.preview)
         // As chat sync writes it: straight to the store. The run's own messages carry the real clock's time.
-        h.store.append(ChatMessage("synced-1", chatId, MessageRole.ASSISTANT, "\nFrom the phone\nMore", System.currentTimeMillis() + 1_000))
+        h.store.append(ChatMessage("synced-1", chatId, MessageRole.ASSISTANT, "\nFrom **the** `phone`\nMore", System.currentTimeMillis() + 1_000))
         h.quiet()
         assertEquals("From the phone", h.chat(chatId).summary!!.preview)
     }

@@ -264,47 +264,6 @@ fun findMatches(chat: ChatState, query: String): List<FindMatch> {
 }
 
 /**
- * [markdown] as plain text, for `Copy`: code fences, heading and quote marks, emphasis, inline
- * code ticks and link targets taken away; list marks and line breaks kept.
- */
-fun plainText(markdown: String): String {
-    val lines = mutableListOf<String>()
-    var inFence = false
-    for (line in markdown.lines()) {
-        if (line.trimStart().startsWith("```") || line.trimStart().startsWith("~~~")) {
-            inFence = !inFence
-            continue
-        }
-        if (inFence) {
-            lines += line
-            continue
-        }
-        var out = line
-        out = HEADING.replace(out, "")
-        out = QUOTE.replace(out, "")
-        out = IMAGE.replace(out) { it.groupValues[1] }
-        out = LINK.replace(out) { it.groupValues[1] }
-        out = INLINE_CODE.replace(out) { it.groupValues[1] }
-        out = BOLD.replace(out) { it.groupValues[2] }
-        out = STRIKE.replace(out) { it.groupValues[1] }
-        out = ITALIC_STAR.replace(out) { it.groupValues[1] }
-        out = ITALIC_UNDERSCORE.replace(out) { it.groupValues[1] }
-        lines += out
-    }
-    return lines.joinToString("\n").trim('\n')
-}
-
-private val HEADING = Regex("^\\s{0,3}#{1,6}\\s+")
-private val QUOTE = Regex("^\\s{0,3}>\\s?")
-private val IMAGE = Regex("!\\[([^\\]]*)]\\([^)]*\\)")
-private val LINK = Regex("\\[([^\\]]+)]\\([^)]*\\)")
-private val INLINE_CODE = Regex("`([^`]+)`")
-private val BOLD = Regex("(\\*\\*|__)(.+?)\\1")
-private val STRIKE = Regex("~~(.+?)~~")
-private val ITALIC_STAR = Regex("(?<![\\w*])\\*(?!\\s)(.+?)(?<!\\s)\\*(?![\\w*])")
-private val ITALIC_UNDERSCORE = Regex("(?<!\\w)_(?!\\s)(.+?)(?<!\\s)_(?!\\w)")
-
-/**
  * [existing] composer text with [text] added at its end as a Markdown quote, a blank line
  * before it when there was text, and a blank line after it, where the user types.
  */

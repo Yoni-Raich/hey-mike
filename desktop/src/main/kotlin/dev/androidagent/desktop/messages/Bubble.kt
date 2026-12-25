@@ -67,6 +67,7 @@ import dev.androidagent.node.MessageRole
 import dev.androidagent.node.MessageState
 import dev.androidagent.uilogic.rtlLineStarts
 import dev.androidagent.uilogic.withRtlLines
+import dev.androidagent.uilogic.plainText
 
 /**
  * What a picture forces that the pointer would otherwise decide (ruling 4 keeps everything a

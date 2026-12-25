@@ -34,6 +34,7 @@ import dev.androidagent.node.testkit.SampleIds
 import dev.androidagent.node.testkit.SampleNodes
 import dev.androidagent.uilogic.ActivityKind
 import dev.androidagent.uilogic.StepState
+import dev.androidagent.uilogic.plainText
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
