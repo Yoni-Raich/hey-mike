@@ -20,11 +20,7 @@
 
 package dev.androidagent.app.ui
 
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -46,6 +42,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,10 +60,23 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.androidagent.core.SetupImportance
 import dev.androidagent.core.SetupState
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlinx.coroutines.delay
+
+/** One fade out and back, and the time between two steps of it. */
+private const val PULSE_MS = 1_800f
+private const val PULSE_STEP_MS = 66L
 
 // Small pieces the screen used to hand-roll in several places. Keeping one
 // copy of each is what makes "green means done" mean the same thing
 // everywhere in the app.
+
+/**
+ * Whether what is composed here can be seen. A closed drawer stays composed, and the pulse of a
+ * running chat's row in it redrew the screen at the display's full rate for as long as the run took.
+ */
+internal val LocalOnScreen = compositionLocalOf { true }
 
 /**
  * The readiness marker. [pulsing] is for states that are actively changing, so
@@ -71,14 +84,20 @@ import dev.androidagent.core.SetupState
  */
 @Composable
 fun StatusDot(color: Color, modifier: Modifier = Modifier, size: Dp = 9.dp, pulsing: Boolean = false) {
-    val pulse = if (pulsing && animationsEnabled()) {
-        val transition = rememberInfiniteTransition(label = "status-dot")
-        transition.animateFloat(
-            initialValue = 1f,
-            targetValue = 0.35f,
-            animationSpec = infiniteRepeatable(tween(durationMillis = 900), RepeatMode.Reverse),
-            label = "status-dot-alpha",
-        )
+    val pulse = if (pulsing && animationsEnabled() && LocalOnScreen.current) {
+        val strength = remember { mutableFloatStateOf(1f) }
+        LaunchedEffect(Unit) {
+            // Ends here where endless animations are off, as in a UI test.
+            withInfiniteAnimationFrameNanos { }
+            val start = System.nanoTime()
+            while (true) {
+                // A slow fade needs few steps; it runs for as long as a task does.
+                delay(PULSE_STEP_MS)
+                val turn = (System.nanoTime() - start) / 1_000_000f / PULSE_MS
+                strength.floatValue = 0.675f + 0.325f * cos(turn * 2f * PI.toFloat())
+            }
+        }
+        strength
     } else null
     val dot = modifier.size(size)
     val animated = if (pulse == null) dot else dot.graphicsLayer { alpha = pulse.value }

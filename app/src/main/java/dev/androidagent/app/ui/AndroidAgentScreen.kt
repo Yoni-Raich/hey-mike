@@ -346,11 +346,16 @@ fun AndroidAgentScreen(
                     // and Compose then cannot tell which text color goes on it.
                     drawerContentColor = MaterialTheme.colorScheme.onSurface,
                 ) {
-                    ChatLibraryDrawer(
-                        state = state,
-                        actions = actions,
-                        close = { scope.launch { drawerState.close() } },
-                    )
+                    val drawerShown by remember(drawerState) {
+                        derivedStateOf { drawerState.currentValue == DrawerValue.Open || drawerState.targetValue == DrawerValue.Open }
+                    }
+                    CompositionLocalProvider(LocalOnScreen provides drawerShown) {
+                        ChatLibraryDrawer(
+                            state = state,
+                            actions = actions,
+                            close = { scope.launch { drawerState.close() } },
+                        )
+                    }
                 }
             },
         ) {
