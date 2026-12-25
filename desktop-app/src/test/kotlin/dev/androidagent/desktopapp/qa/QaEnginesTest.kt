@@ -23,6 +23,7 @@ package dev.androidagent.desktopapp.qa
 import dev.androidagent.core.EngineEvent
 import dev.androidagent.core.EngineKind
 import dev.androidagent.core.ToolResult
+import dev.androidagent.node.testkit.ScriptedChat
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -33,11 +34,13 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -80,6 +83,20 @@ class QaEnginesTest {
         rig.engine.answerApproval(approval.requestId, true)
         runCurrent()
         assertEquals(listOf("approved"), rig.messages())
+        assertEquals("completed", rig.finished().single().status)
+    }
+
+    @Test
+    fun `the shared chat plays its steps and its reply`() = runTest {
+        val rig = rig()
+        turn(rig, "Fix the age field\nqa:steps")
+        advanceTimeBy(60_000)
+        val steps = rig.events.filterIsInstance<EngineEvent.ItemActivity>()
+        assertEquals(
+            ScriptedChat.steps.flatMap { listOf(listOf(it.title, it.detail, "streaming"), listOf(it.title, it.detail, if (it.failed) "failed" else "completed")) },
+            steps.map { listOf(it.title, it.detail, it.state) },
+        )
+        assertEquals(listOf(ScriptedChat.reply), rig.messages())
         assertEquals("completed", rig.finished().single().status)
     }
 
@@ -157,8 +174,8 @@ class QaEnginesTest {
         advanceTimeBy(3_600_000)
         runCurrent()
         assertEquals(emptyList<EngineEvent.TurnFinished>(), rig.finished())
-        rig.engine.interrupt(rig.thread, id)
-        advanceUntilIdle()
+        // The interrupt gets no answer: a call that returned would count as a confirmed stop.
+        assertNull(withTimeoutOrNull(60_000) { rig.engine.interrupt(rig.thread, id) })
         assertEquals(emptyList<EngineEvent.TurnFinished>(), rig.finished())
         rig.engine.endProcess(rig.thread)
         runCurrent()

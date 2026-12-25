@@ -5,6 +5,7 @@ import dev.androidagent.core.EngineEvent
 import dev.androidagent.core.SessionAgentUpdate
 import dev.androidagent.core.SyncPage
 import dev.androidagent.core.ToolResult
+import dev.androidagent.node.testkit.ScriptedChat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +50,19 @@ class ScriptedEngineTest {
             is EngineEvent.MessageCompleted -> { assertEquals(event.text, parts.toString()); assertTrue(count > 50); break }
             else -> Unit
         }
+        completes()
+    }
+
+    @Test fun theSharedChatPlaysItsStepsAndItsReply() = rig {
+        start("Fix the age field\nqa:steps")
+        for (step in ScriptedChat.steps) {
+            val begun = next<EngineEvent.ItemActivity>()
+            val ended = next<EngineEvent.ItemActivity>()
+            assertEquals(listOf(step.title, step.detail, "streaming"), listOf(begun.title, begun.detail, begun.state))
+            assertEquals(listOf(begun.itemId, if (step.failed) "failed" else "completed"), listOf(ended.itemId, ended.state))
+            assertTrue("the chat keeps it", begun.remote && ended.remote)
+        }
+        assertEquals(ScriptedChat.reply, reply())
         completes()
     }
 

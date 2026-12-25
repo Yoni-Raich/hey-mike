@@ -64,6 +64,8 @@ android {
         jniLibs.srcDir(layout.buildDirectory.dir("generated/runtime/jniLibs"))
         assets.srcDir(layout.buildDirectory.dir("generated/runtime/assets"))
     }
+    // The scripted chat of `:node-testkit`, for the scripted engine; never in a release build.
+    sourceSets.getByName("debug") { java.srcDir("../node-testkit/src/shared/kotlin") }
     packaging {
         jniLibs { useLegacyPackaging = true; keepDebugSymbols += "**/*.so" }
         resources {

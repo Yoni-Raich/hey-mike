@@ -12,6 +12,7 @@ import dev.androidagent.core.SessionAgentTools
 import dev.androidagent.core.SessionAgentUpdate
 import dev.androidagent.core.ToolDefinition
 import dev.androidagent.core.ToolResult
+import dev.androidagent.node.testkit.ScriptedChat
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -166,6 +167,16 @@ internal class ScriptedEngine(
             when (script) {
                 "qa:text" -> say("This is a scripted reply. No model was asked.", chunks = 4, pause = tick / 20)
                 "qa:long" -> say(longText(), chunks = 120, pause = tick / 20)
+                // The chat both apps play: the desktop's QA engines play the same object.
+                ScriptedChat.PROMPT -> {
+                    for (step in ScriptedChat.steps) {
+                        val item = "item-${UUID.randomUUID()}"
+                        emit(EngineEvent.ItemActivity(item, step.title, step.detail, "streaming", turn.thread, turn.id, remote = true))
+                        delay(tick * step.millis / 1_000)
+                        emit(EngineEvent.ItemActivity(item, step.title, step.detail, if (step.failed) "failed" else "completed", turn.thread, turn.id, remote = true))
+                    }
+                    say(ScriptedChat.reply, ScriptedChat.REPLY_CHUNKS, tick / 20)
+                }
                 "qa:tool" -> tool("device_status", JsonObject(emptyMap())).let { say("tool ${if (it.success) "worked" else "failed"}") }
                 "qa:approval" -> {
                     val allowed = ask {
