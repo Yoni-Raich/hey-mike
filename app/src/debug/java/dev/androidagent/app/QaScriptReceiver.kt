@@ -18,7 +18,7 @@ import java.util.UUID
  * Prepares the separate test package for a scripted run. Refuses in any other package.
  * `op`: `script` with `on` (from the next process start), `ready` (skips the first-run
  * pages from the next start), `library` (300 synthetic chats, one of 500 messages, or `chats` and `big`; the chat list shows when it is done),
- * `crash` ends the app with an uncaught error, `send` with `chat` and `text` (a `qa:` prompt, and only while scripts are on, so no model is ever asked).
+ * `stopall` is the "Stop all" of the notification, `crash` ends the app with an uncaught error, `send` with `chat` and `text` (a `qa:` prompt, and only while scripts are on, so no model is ever asked).
  */
 class QaScriptReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -42,6 +42,8 @@ class QaScriptReceiver : BroadcastReceiver() {
                     if (app.graph.coordinator.phaseOf(chat) == null) app.graph.stops.send(turn) else app.graph.stops.enqueue(turn)
                 }
             }
+            // What "Stop all" on the notification sends.
+            "stopall" -> context.startService(Intent(context, AgentService::class.java).setAction(AgentService.ACTION_STOP))
             // On its own thread, outside every catch: a real uncaught error, with a fake secret in its message.
             "crash" -> Thread({ throw IllegalStateException("QA crash, Authorization: Bearer qa-fake-secret-123456") }, "qa-crash").start()
             else -> { resultData = "unknown op"; return }
