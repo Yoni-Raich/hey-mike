@@ -710,6 +710,10 @@ internal fun AgentChatContent(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
+    val onlyEngine = remember(state.sessions, state.activeSessionId, state.activeEngine) {
+        // A chat that has changed engine does not say which one ran an older turn.
+        state.activeEngine.label.takeIf { state.sessions.none { it.id == state.activeSessionId && it.parked.isNotEmpty() } }
+    }
         verticalArrangement = Arrangement.spacedBy(22.dp),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 24.dp),
     ) {
@@ -781,7 +785,7 @@ internal fun AgentChatContent(
                                 onUseAgain = again?.let { text -> { actions.onUseAgain(failure.sessionId, text) } },
                             )
                         }
-                        else MessageBubble(row.message, row.copyText, row.showCopyAction)
+                        else MessageBubble(row.message, row.copyText, row.showCopyAction, onlyEngine)
                     }
                     is ActionsRow -> DeviceActionsRow(row)
                     is RemoteActivityRow -> RemoteActivityGroup(row, computerLabel)
@@ -1090,7 +1094,7 @@ private fun LoadingMessagesCard() {
 
 @Composable
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-internal fun MessageBubble(message: ChatMessage, copyText: String? = null, showCopyAction: Boolean = false) {
+internal fun MessageBubble(message: ChatMessage, copyText: String? = null, showCopyAction: Boolean = false, engine: String? = null) {
     val role = message.role.lowercase()
     val user = role == "user"
     val system = role == "system" || role == "tool"
@@ -1099,7 +1103,7 @@ internal fun MessageBubble(message: ChatMessage, copyText: String? = null, showC
         return
     }
     if (message.isRunFailure) {
-        val problem = remember(message.id) { Problems.ofRun(message.text) }
+        val problem = remember(message.id, engine) { Problems.ofRun(message.text, engine) }
         ProblemLine(problem.title, problem.detail, message.id)
         return
     }

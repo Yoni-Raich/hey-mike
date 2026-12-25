@@ -97,6 +97,16 @@ class ProblemsTest {
     }
 
     @Test
+    fun `how a process ended stands only under Details`() {
+        for (raw in listOf("Codex app-server exited code=137", "Codex app-server exited with code 137", "claude exited with status 1", "killed by SIGSYS")) {
+            val p = Problems.ofRun(raw, "Codex", ProblemKind.ENGINE)
+            assertNull(raw, p.said)
+            assertEquals(raw, p.detail)
+        }
+        assertNotNull(Problems.sentenceIn("The exit of the tunnel is closed"))
+    }
+
+    @Test
     fun `the detail keeps the raw text without its secrets`() {
         val p = Problems.ofRun("boom Authorization: Bearer abcdef123456 at step 4", "Claude")
         assertTrue(p.detail, p.detail.contains("boom") && p.detail.contains("step 4"))

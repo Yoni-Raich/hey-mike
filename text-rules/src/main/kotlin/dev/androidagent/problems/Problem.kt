@@ -72,14 +72,14 @@ object Problems {
 
     /**
      * One readable sentence from [raw], or null. The `message` of a JSON error counts; the rest of the JSON,
-     * a stack trace and an exception's class name never do.
+     * a stack trace, an exception's class name and the end of a process ("exited with code 137") never do.
      */
     fun sentenceIn(raw: String): String? {
         val inner = jsonMessage(raw.take(READ))
         val text = (inner ?: raw.take(READ)).trim().lineSequence().firstOrNull().orEmpty().trim()
             .replace(CLASS_PREFIX, "").replace(SPACES, " ")
         if (text.length < 4 || text.any { it == '{' || it == '}' || it == '<' || it == '>' }) return null
-        if (STACK_FRAME.containsMatchIn(text) || text.none { it.isLetter() }) return null
+        if (STACK_FRAME.containsMatchIn(text) || PROCESS.containsMatchIn(text) || text.none { it.isLetter() }) return null
         val clean = Redactor.redact(text)
         if (clean.length <= SENTENCE) return clean
         return clean.take(SENTENCE).substringBeforeLast(' ') + "…"
@@ -146,6 +146,7 @@ object Problems {
     private val MESSAGE_FIELD = Regex("(\\\\?)\"message\\\\?\"\\s*:\\s*\\\\?\"")
     private val CLASS_PREFIX = Regex("^(?:[a-z][A-Za-z0-9_]*\\.)*[A-Z][A-Za-z0-9_]*(?:Exception|Error):\\s*")
     private val STACK_FRAME = Regex("\\bat [A-Za-z0-9_.$]+\\(")
+    private val PROCESS = Regex("\\bexit(?:ed)?(?: with)?(?: code| status)?\\s*[=:]?\\s*-?\\d+|\\bsig(?:kill|sys|segv|abrt|term)\\b|app-server", RegexOption.IGNORE_CASE)
     private val SPACES = Regex("\\s+")
 
     /** In order: a limit or a sign-in error often also names a status code or a lost connection. */
