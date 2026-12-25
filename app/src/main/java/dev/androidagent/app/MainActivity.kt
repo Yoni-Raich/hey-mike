@@ -251,6 +251,7 @@ class MainActivity : ComponentActivity() {
     }
     override fun onStart() {
         super.onStart()
+        model.graph.frontWindows.started(this)
         // The app owns the foreground surface. Keep the run state in the
         // overlay, but remove its window until another app is visible.
         model.graph.overlay.setAppForeground(true)
@@ -259,12 +260,16 @@ class MainActivity : ComponentActivity() {
         model.graph.nodeLink.foreground(true)
     }
     override fun onStop() {
+        // Another window of Mike may have opened over this one: then Mike is still in front.
+        if (model.graph.frontWindows.stopped(this)) leftScreen()
+        super.onStop()
+    }
+    private fun leftScreen() {
         model.graph.overlay.setAppForeground(false)
         model.graph.appInFront.value = false
         model.graph.phoneAccess.stop()
         model.graph.desktopChatSync.foreground(false)
         model.graph.nodeLink.foreground(false)
-        super.onStop()
     }
     // Every grant the checklist tracks is flipped in a system Settings screen,
     // so the app is always stopped and resumed around the change.

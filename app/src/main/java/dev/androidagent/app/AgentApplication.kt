@@ -626,6 +626,7 @@ class AgentGraph(private val app: Application) {
     )
     /** The app's own window is on screen. */
     val appInFront = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val frontWindows = FrontWindows()
     /**
      * Live control with the paired computer, kept apart from chat sync. Nothing is shared and no peer call is
      * made until a person sets it up on both devices; the key never leaves this phone's Keystore.
