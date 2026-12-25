@@ -134,7 +134,13 @@ class RowsTest {
         val failed = messageRows(sample(SampleIds.FAILED))
         assertEquals(1, failed.count { it is Row.TurnFailed })
         val block = failed.last() as Row.TurnFailed
-        assertEquals("The engine stopped answering. Try again.", block.failure)
+        assertEquals("The engine stopped answering. Try again.", block.problem.said)
+        assertEquals("The engine stopped answering. Try again.", block.problem.detail)
+        // The run's own failure row is the block, not a second telling of it.
+        val run = RunView(stage = RunStage.ERROR, result = RunResult.FAILED, failure = "Broke")
+        val told = messageRows(chat(user(1), message(2, MessageRole.SYSTEM, "Broke at C:/raw", MessageState.ERROR), run = run))
+        assertEquals(listOf("m1", "failed"), told.map { it.key })
+        assertEquals("Broke at C:/raw", (told.last() as Row.TurnFailed).problem.detail)
 
         val uncertain = messageRows(sample(SampleIds.EDGE_UNCERTAIN))
         assertEquals(1, uncertain.count { it is Row.Uncertain })

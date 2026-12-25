@@ -76,6 +76,7 @@ object MessagesTags {
     const val copyDetails = "messages:copyDetails"
     const val details = "messages:details"
     const val failureText = "messages:failureText"
+    const val failureDetail = "messages:failureDetail"
 
     /** The block of a run whose outcome is unknown (ruling 11), and its Copy details. */
     const val uncertain = "messages:uncertain"

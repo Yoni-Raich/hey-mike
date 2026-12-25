@@ -259,6 +259,12 @@ interface SettingsStrings {
     fun diagnosticsSaved(path: String): String
     val diagnosticsFailed: String
     val showInFolder: String
+    val problemsTitle: String
+    val problemsNote: String
+    val noProblems: String
+    val copyReport: String
+    val clearProblems: String
+    fun problemTimes(times: Int): String
     val firstRunSteps: String
     val showAgain: String
 }
@@ -488,6 +494,12 @@ object SettingsStringsEn : SettingsStrings {
     override fun diagnosticsSaved(path: String) = "Saved: ${Bidi.ltr(path, rtl = false)}"
     override val diagnosticsFailed = "Mike could not make the file."
     override val showInFolder get() = MessagesStringsEn.showInFolder
+    override val problemsTitle = "Problems"
+    override val problemsNote = "What went wrong lately, kept on this computer. The report holds times, versions and places in Mike's code, and no chat text or file names."
+    override val noProblems = "No problems recorded"
+    override val copyReport = "Copy report"
+    override val clearProblems = "Clear the list"
+    override fun problemTimes(times: Int) = "$times times"
     override val firstRunSteps = "First-run steps"
     override val showAgain = "Show again"
 }

@@ -38,7 +38,18 @@ import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import dev.androidagent.desktop.theme.MikeDimens
+import dev.androidagent.problems.ProblemEntry
+import java.time.Instant
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Advanced (DESIGN §4.6, plan 2E), after About: what the product around the UI does for it
@@ -47,6 +58,7 @@ import kotlinx.coroutines.launch
  * - Logs: where the logs are, left to right, and `Open folder`; `—` and no button when there are none.
  * - Diagnostics file: `Make the file` writes the bundle; a toast with where it was saved and
  *   `Show in folder`, or the failure under the button.
+ * - Problems: the newest ones in words, `Copy report` and `Clear the list`.
  * - First-run steps: `Show again` opens first run at its first step. The consent stays as it is:
  *   nothing is sent; first run's consent step shows the terms again with `I agree`.
  */
@@ -99,6 +111,8 @@ internal fun AdvancedPage(ctx: SettingsContext) {
         if (failed) Label(s.diagnosticsFailed, MikeType.caption, colors.failed, Modifier.testTag(SettingsTags.diagnosticsFailed), maxLines = 3)
     }
 
+    ProblemsCard(ctx)
+
     SettingCard {
         Text(s.firstRunSteps, style = MikeType.listTitle, color = colors.text)
         SecondaryButton(
@@ -110,5 +124,48 @@ internal fun AdvancedPage(ctx: SettingsContext) {
             Modifier.testTag(SettingsTags.showFirstRun),
             small = true,
         )
+    }
+}
+
+/** How many problems the page lists; the report holds them all. */
+private const val PROBLEMS_SHOWN = 8
+
+@Composable
+private fun ProblemsCard(ctx: SettingsContext) {
+    val colors = LocalMikeColors.current
+    val s = LocalStrings.current.settings
+    val copied = LocalStrings.current.core.copied
+    val control = ctx.env.control
+    val scope = rememberCoroutineScope()
+    var version by remember { mutableIntStateOf(0) }
+    var entries by remember { mutableStateOf(emptyList<ProblemEntry>()) }
+    LaunchedEffect(version) { entries = withContext(Dispatchers.IO) { control.problems() } }
+    val time = remember { DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT) }
+
+    SettingCard(Modifier.testTag(SettingsTags.problems)) {
+        Text(s.problemsTitle, style = MikeType.listTitle, color = colors.text)
+        Text(s.problemsNote, style = MikeType.note, color = colors.text3)
+        if (entries.isEmpty()) Text(s.noProblems, style = MikeType.body, color = colors.text2)
+        for (entry in entries.take(PROBLEMS_SHOWN)) {
+            val problem = entry.problem
+            val at = time.format(Instant.ofEpochMilli(entry.at).atZone(ctx.env.zone))
+            Label(problem.title, MikeType.body, colors.text, maxLines = 2)
+            Label(
+                listOfNotNull(at, entry.engine, s.problemTimes(entry.times).takeIf { entry.times > 1 }).joinToString(" · ") + "\n" + problem.next,
+                MikeType.note, colors.text3, maxLines = 4,
+            )
+        }
+        if (entries.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8)) {
+            SecondaryButton(
+                s.copyReport,
+                { scope.launch { ctx.env.platform.copyText(withContext(Dispatchers.IO) { control.problemReport() }); ctx.ui.toast(ToastModel(ctx.id(), copied)) } },
+                Modifier.testTag(SettingsTags.copyReport), icon = MikeIcons.copy, small = true,
+            )
+            SecondaryButton(
+                s.clearProblems,
+                { scope.launch { withContext(Dispatchers.IO) { control.clearProblems() }; version++ } },
+                Modifier.testTag(SettingsTags.clearProblems), small = true,
+            )
+        }
     }
 }

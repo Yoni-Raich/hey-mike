@@ -23,6 +23,9 @@ package dev.androidagent.desktopapp.shell
 import dev.androidagent.desktop.env.AppControl
 import dev.androidagent.desktop.env.Platform
 import dev.androidagent.node.Engine
+import dev.androidagent.problems.ProblemEntry
+import dev.androidagent.problems.ProblemLog
+import dev.androidagent.problems.Redactor
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.logging.Level
 import kotlinx.coroutines.CancellationException
@@ -50,6 +53,8 @@ class ProductControl(
     private val claudeFound: () -> Boolean,
     private val platform: Platform,
     private val closeWindow: () -> Unit = {},
+    private val problemLog: ProblemLog? = null,
+    private val about: () -> List<String> = { emptyList() },
 ) : AppControl {
     private val quitting = AtomicBoolean(false)
 
@@ -86,6 +91,13 @@ class ProductControl(
             null
         }
     }
+
+    override fun problems(): List<ProblemEntry> = problemLog?.entries().orEmpty()
+
+    override fun problemReport(): String =
+        Redactor.redactForSharing(problemLog?.report(about()).orEmpty(), System.getProperty("user.home").orEmpty())
+
+    override fun clearProblems() { problemLog?.clear() }
 
     override fun canSignInInTerminal(engine: Engine): Boolean = engine == Engine.CLAUDE && claudeFound()
 

@@ -34,6 +34,8 @@ import dev.androidagent.node.PairedNode
 import dev.androidagent.node.local.NodeEngine
 import dev.androidagent.node.local.NodePlatform
 import dev.androidagent.node.local.NodeUpdater
+import dev.androidagent.core.RunProblems
+import dev.androidagent.problems.ProblemLog
 import dev.androidagent.remote.SecretBox
 import dev.androidagent.store.JvmSessionStore
 import java.io.File
@@ -68,6 +70,7 @@ class DesktopNodeFactory(
         nodeName: () -> String,
         clock: () -> Long = System::currentTimeMillis,
         pairedNodes: StateFlow<List<PairedNode>> = MutableStateFlow<List<PairedNode>>(emptyList()).asStateFlow(),
+        problems: ProblemLog? = null,
     ): DesktopPlatform {
         val paths = hosts.paths
         val store = JvmSessionStore(paths.node)
@@ -125,6 +128,7 @@ class DesktopNodeFactory(
                 // own thread, never on it. See DesktopNode.CLOSE_WAIT_MILLIS for the arithmetic.
                 closeWaitMillis = DesktopNode.CLOSE_WAIT_MILLIS,
                 pairedNodes = pairedNodes,
+                onRunFailed = problems?.let { log -> RunProblems(log)::ended } ?: { _, _ -> },
             )
             return DesktopPlatform(platform, store, hosts)
         } catch (failure: Throwable) {

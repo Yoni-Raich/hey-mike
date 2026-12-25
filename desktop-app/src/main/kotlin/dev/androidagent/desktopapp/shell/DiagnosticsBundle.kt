@@ -39,6 +39,7 @@ import java.util.zip.ZipOutputStream
 class DiagnosticsBundle(
     private val logs: File, private val out: File, private val userHome: String,
     private val about: () -> List<String>, private val clock: () -> Long, private val zone: ZoneId,
+    private val problems: () -> String = { "" },
 ) {
     /** <out>/mike-diagnostics-<yyyyMMdd-HHmmss>.zip holding logs/<each mike-*.log> through redactForSharing, and about.txt. Nothing else. */
     fun write(): File {
@@ -54,9 +55,15 @@ class DiagnosticsBundle(
                     val text = try { f.readBytes().toString(Charsets.UTF_8) } catch (_: IOException) { null }
                     if (text != null) {
                         zip.putNextEntry(ZipEntry("logs/${f.name}"))
-                        zip.write(Redactor.redactForSharing(text, userHome).toByteArray(Charsets.UTF_8))
+                        zip.write(Redactor.redactForSharing(LogForSharing.of(text), userHome).toByteArray(Charsets.UTF_8))
                         zip.closeEntry()
                     }
+                }
+                val report = problems()
+                if (report.isNotBlank()) {
+                    zip.putNextEntry(ZipEntry("problems.txt"))
+                    zip.write(Redactor.redactForSharing(report, userHome).toByteArray(Charsets.UTF_8))
+                    zip.closeEntry()
                 }
                 zip.putNextEntry(ZipEntry("about.txt"))
                 val lines = about().joinToString("\n", postfix = "\n")
@@ -75,4 +82,38 @@ class DiagnosticsBundle(
         val STAMP: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")
         val LOG_NAME = Regex("""mike-.*\.log""")
     }
+}
+
+/**
+ * A log without the words Mike did not write. An error's message, and what a library prints, can quote a chat
+ * or a file, so only Mike's own log lines, class names and stack frames go into a file made for sharing.
+ */
+internal object LogForSharing {
+    private val RECORD = Regex("""^\d{4}-\d\d-\d\dT\S+Z [A-Z]+ (\S*?): .*""")
+    /** The loggers whose lines Mike's own code writes. */
+    private const val OURS = "mike."
+    private val FRAME = Regex("""^\s*(?:at [\w.$<>/@-]+\(.*\)|\.\.\. \d+ (?:more|common frames omitted))\s*$""")
+    private val ERROR = Regex("""^(\s*(?:Caused by: |Suppressed: )?(?:[A-Za-z_$][\w$]*\.)+[A-Z][\w$]*(?:Exception|Error|Throwable|Failure))(?::.*)?$""")
+    private const val LEFT_OUT = "<left out>"
+
+    fun of(log: String): String = buildString {
+        var leftOut = false
+        // A line before the first record is not Mike's log format, so no message can run on into it.
+        var started = false
+        for (line in log.lineSequence()) {
+            val record = RECORD.find(line)
+            if (record != null) started = true
+            val kept = when {
+                !started -> line
+                record != null && !record.groupValues[1].startsWith(OURS) -> line.substringBefore(record.groupValues[1] + ": ") + record.groupValues[1] + ": " + LEFT_OUT
+                record != null -> line
+                FRAME.matches(line) || line.isBlank() -> line
+                else -> ERROR.find(line)?.groupValues?.get(1) ?: LEFT_OUT
+            }
+            // Many lines of one message become one mark.
+            if (kept == LEFT_OUT && leftOut) continue
+            leftOut = kept == LEFT_OUT
+            append(kept).append('\n')
+        }
+    }.removeSuffix("\n")
 }

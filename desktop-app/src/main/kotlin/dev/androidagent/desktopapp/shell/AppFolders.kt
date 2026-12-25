@@ -20,7 +20,9 @@
 
 package dev.androidagent.desktopapp.shell
 
+import dev.androidagent.desktopapp.AppVersion
 import dev.androidagent.desktopapp.LaunchArgs
+import dev.androidagent.problems.ProblemLog
 import dev.androidagent.runtime.desktop.DesktopPaths
 import java.io.File
 import java.io.IOException
@@ -43,6 +45,13 @@ class AppFolders(val paths: DesktopPaths) {
 
     /** `<root>\desktop\pastes`: the UI's scratch files (`AppEnvironment.tempDir`), a long paste before it is staged. */
     val pastes: File = File(desktop, "pastes")
+
+    private var problemLog: ProblemLog? = null
+
+    /** `<root>\problems`: what went wrong lately. One log for the process, so its writers share one lock. */
+    @Synchronized
+    fun problems(version: AppVersion): ProblemLog =
+        problemLog ?: ProblemLog(File(paths.root, "problems"), "${version.name} (${version.code})").also { problemLog = it }
 
     companion object {
         /**

@@ -62,6 +62,7 @@ import dev.androidagent.node.NodePhase
 import dev.androidagent.node.NodeState
 import dev.androidagent.node.RuntimeStage
 import dev.androidagent.node.local.NodeUpdater
+import dev.androidagent.problems.ProblemKind
 import dev.androidagent.remote.SecretBox
 import dev.androidagent.runtime.desktop.ClaudeLocator
 import dev.androidagent.runtime.desktop.SecretBoxes
@@ -133,6 +134,10 @@ object ProductApp {
         val lifecycle = deps.lifecycle { _ ->
             CrashDialog.show(ProductStrings.En, folders.paths.logs) { folder -> AwtPlatform().showInFolder(folder.path) }
         }
+        val problems = folders.problems(deps.version)
+        lifecycle.onUncaught = { error, fatal ->
+            problems.recordError(if (fatal) ProblemKind.CRASH else ProblemKind.BACKGROUND, if (fatal) "main thread" else "background thread", error)
+        }
         lifecycle.install()
         lifecycle.onStop("log") { MikeLog.flush() }
         // 5. One Mike per root.
@@ -165,7 +170,10 @@ object ProductApp {
                         folders.paths.logs, folders.diagnostics, System.getProperty("user.home").orEmpty(),
                         { aboutLines(deps.version, folders, holder.current.value.state.value) },
                         System::currentTimeMillis, ZoneId.systemDefault(),
+                        problems = { problems.report(emptyList()) },
                     ),
+                    problemLog = problems,
+                    about = { aboutLines(deps.version, folders, holder.current.value.state.value) },
                     terminal = deps.terminal,
                     claudeFound = { claudeFound(holder.current.value.state.value) },
                     platform = platform,
@@ -312,9 +320,9 @@ internal class ProductDeps(
             )
             val desktop = try {
                 if (factory != null) {
-                    DesktopNode.start(hosts, version, secrets(), updater, computerName(), factory, pairedNodes = devices.pairedNodes)
+                    DesktopNode.start(hosts, version, secrets(), updater, computerName(), factory, pairedNodes = devices.pairedNodes, problems = folders.problems(version))
                 } else {
-                    DesktopNode.start(hosts, version, secrets(), updater, computerName(), pairedNodes = devices.pairedNodes)
+                    DesktopNode.start(hosts, version, secrets(), updater, computerName(), pairedNodes = devices.pairedNodes, problems = folders.problems(version))
                 }
             } catch (failure: Throwable) {
                 devices.close()

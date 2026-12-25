@@ -80,6 +80,36 @@ class DiagnosticsBundleTest {
     }
 
     @Test
+    fun `no words of a chat reach the zip, by any way they get into the log`() {
+        val (logs, out) = folders()
+        val canary = "פגישה עם דנה canary-7"
+        try {
+            MikeLog.install(logs)
+            MikeLog.logger("mike.start").info("The node is ready: 3 chats")
+            MikeLog.logger("mike.session").log(
+                java.util.logging.Level.SEVERE, "Uncaught error on thread worker",
+                IllegalStateException("cannot parse {\"text\":\"$canary\"}\n$canary on a second line", java.io.IOException("a: $canary")),
+            )
+            println("a library prints $canary")
+            System.err.println("dev.lib.Client: $canary")
+            java.util.logging.Logger.getLogger("some.library").warning("sent $canary\nand $canary")
+            MikeLog.flush()
+        } finally {
+            MikeLog.uninstall()
+        }
+        assertTrue("the log on this computer keeps it", File(logs, "mike-0.log").readText().contains("canary-7"))
+        val e = entries(DiagnosticsBundle(logs, out, home, { listOf("Mike 1.0") }, clock, zone, { "a crash in Shell.kt:12" }).write())
+        for ((name, body) in e) assertFalse("$name: $body", body.contains("canary") || body.contains("דנה"))
+        val log = e["logs/mike-0.log"]!!
+        assertTrue(log, log.contains("INFO mike.start: The node is ready: 3 chats"))
+        assertTrue(log, log.contains("java.lang.IllegalStateException\n"))
+        assertTrue(log, log.contains("Caused by: java.io.IOException\n"))
+        assertTrue(log, log.contains("\tat org.junit.runners.ParentRunner.run(ParentRunner.java:"))
+        assertTrue(log, log.contains("WARNING some.library: <left out>"))
+        assertEquals("a crash in Shell.kt:12", e["problems.txt"])
+    }
+
+    @Test
     fun `the file name carries the local time`() {
         val (logs, out) = folders()
         val zip = DiagnosticsBundle(logs, out, home, { emptyList() }, clock, zone).write()

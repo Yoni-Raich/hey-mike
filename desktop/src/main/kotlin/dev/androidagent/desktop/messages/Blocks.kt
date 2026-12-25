@@ -61,8 +61,8 @@ import dev.androidagent.node.Submit
 
 /**
  * The error block of a failed turn (DESIGN §4.2, mockup 14 `.card.err`): `failed-bg`, radius
- * 12, `This turn failed`, the node's failure text left to right (one line until `Details`
- * unfolds it), then `Retry` (ruling 11: `Submit` with the last user message's text, only when
+ * 12, what failed as its title, what Mike did and what to do next (`Details` unfolds the raw
+ * text), then `Retry` (ruling 11: `Submit` with the last user message's text, only when
  * that message had no attachments, and only while the composer may submit), `Copy details` and
  * `Details`. Whether Details is open is [PaneModel.expanded] (`details:<run>`), so a picture can open it.
  */
@@ -73,14 +73,19 @@ internal fun TurnFailedBlock(row: Row.TurnFailed, chat: ChatState, pane: PaneMod
     val strings = LocalStrings.current
     val detailsKey = "details:${row.runId ?: chat.chatId}"
     val open = detailsKey in pane.expanded
-    Block(MessagesTags.turnFailed, strings.messages.turnFailed, modifier) {
+    Block(MessagesTags.turnFailed, row.problem.title, modifier) {
+        val problem = row.problem
         Text(
-            Bidi.safe(row.failure),
+            Bidi.safe(listOfNotNull(problem.said?.takeIf { it != problem.title }, problem.done, problem.next).joinToString("\n")),
             modifier = Modifier.testTag(MessagesTags.failureText).fillMaxWidth(),
             style = MikeType.body.copy(textDirection = TextDirection.Ltr, textAlign = TextAlign.Left),
             color = colors.text2,
-            maxLines = if (open) Int.MAX_VALUE else 1,
-            overflow = TextOverflow.Ellipsis,
+        )
+        if (open) Text(
+            Bidi.safe(problem.detail),
+            modifier = Modifier.testTag(MessagesTags.failureDetail).fillMaxWidth().padding(top = MikeDimens.space8),
+            style = MikeType.code.copy(textDirection = TextDirection.Ltr, textAlign = TextAlign.Left),
+            color = colors.text3,
         )
         FlowRow(
             Modifier.fillMaxWidth().padding(top = MikeDimens.space12),
@@ -98,7 +103,7 @@ internal fun TurnFailedBlock(row: Row.TurnFailed, chat: ChatState, pane: PaneMod
                 )
             }
             SecondaryButton(
-                strings.core.copyDetails, onClick = { actions.copy(row.failure) },
+                strings.core.copyDetails, onClick = { actions.copy(row.problem.detail) },
                 modifier = Modifier.testTag(MessagesTags.copyDetails), icon = MikeIcons.copy,
             )
             QuietButton(

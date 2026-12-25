@@ -34,8 +34,11 @@ import dev.androidagent.desktop.settings.settingsPages
 import dev.androidagent.desktop.testing.AppTest
 import dev.androidagent.desktop.testing.RecordingAppControl
 import dev.androidagent.desktop.testing.appTest
+import dev.androidagent.desktop.testing.bringIntoView
 import dev.androidagent.node.WithdrawConsent
 import dev.androidagent.node.testkit.SampleNodes
+import dev.androidagent.problems.ProblemEntry
+import dev.androidagent.problems.ProblemKind
 import kotlinx.coroutines.CoroutineScope
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -49,6 +52,16 @@ class AdvancedPageTest {
     private val en = SettingsStringsEn
     private val logs = """C:\Users\מיכל לוי\AppData\Local\HeyMike\logs"""
     private val bundle = """C:\Users\מיכל לוי\AppData\Local\HeyMike\diagnostics\mike-diagnostics.zip"""
+
+    /** The problems are read off the UI thread, so the page gets them a moment later. */
+    private fun AppTest.await(what: String, met: () -> Boolean) {
+        val end = System.nanoTime() + 10_000_000_000
+        while (!met()) {
+            assertTrue(what, System.nanoTime() < end)
+            Thread.sleep(5)
+            advance(0)
+        }
+    }
 
     private fun AppTest.openAdvanced() {
         ui.screen = Screen.Settings(SettingsSection.ADVANCED)
@@ -112,6 +125,25 @@ class AdvancedPageTest {
             assertEquals(1, control.diagnosticsWritten)
             assertEquals(en.diagnosticsFailed, textUnder(SettingsTags.diagnosticsFailed))
             assertTrue(ui.toasts.isEmpty())
+        }
+    }
+
+    @Test
+    fun `problems are listed in words, copied as a report and cleared`() {
+        val control = RecordingAppControl(
+            problemEntries = listOf(ProblemEntry("1-0", 1_765_000_000_000, ProblemKind.CRASH, "main thread", "1.0.0 (1)", detail = "raw words", times = 2)),
+        )
+        appTest(busy, control = control) {
+            openAdvanced()
+            await("the list") { has(SettingsTags.copyReport) }
+            val card = textUnder(SettingsTags.problems)
+            assertTrue(card, card.contains(en.problemTimes(2)))
+            assertFalse("raw text stays off the page", card.contains("raw words"))
+            bringIntoView(compose.onNodeWithTag(SettingsTags.copyReport))
+            tap(SettingsTags.copyReport)
+            await("the copy") { platform.copied.lastOrNull() == "report of 1" }
+            tap(SettingsTags.clearProblems)
+            await("the empty list") { textUnder(SettingsTags.problems).contains(en.noProblems) }
         }
     }
 

@@ -102,6 +102,8 @@ class DesktopNode private constructor(val node: LocalMikeNode, val desktop: Desk
             ),
             clock: () -> Long = System::currentTimeMillis,
             pairedNodes: StateFlow<List<PairedNode>> = MutableStateFlow<List<PairedNode>>(emptyList()).asStateFlow(),
+            /** Where runs that fail are kept for the Problems list. */
+            problems: dev.androidagent.problems.ProblemLog? = null,
         ): DesktopNode {
             // The node name is the node's own setting. The node does not exist while its engines are built, and its
             // settings are not read before it is READY, so until then the name saved by the last run is read
@@ -111,7 +113,7 @@ class DesktopNode private constructor(val node: LocalMikeNode, val desktop: Desk
                 holder.get()?.state?.value?.takeIf { it.phase == NodePhase.READY }?.settings?.nodeName
                     ?: savedNodeName(hosts.paths.node)
             }
-            val desktop = factory.build(hosts, version, secrets, updater, computerName, nodeName, clock, pairedNodes)
+            val desktop = factory.build(hosts, version, secrets, updater, computerName, nodeName, clock, pairedNodes, problems)
             try {
                 // Never fails the start: a folder it cannot remove stays for the next start.
                 runCatching {

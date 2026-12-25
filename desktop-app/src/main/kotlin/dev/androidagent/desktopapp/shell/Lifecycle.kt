@@ -58,6 +58,13 @@ class Lifecycle(
 
     val stopping: Boolean get() = stoppingFlag
 
+    /** Told of every uncaught error before anything else is done about it; `true` when Mike stops because of it. */
+    @Volatile var onUncaught: (Throwable, Boolean) -> Unit = { _, _ -> }
+
+    private fun report(error: Throwable, fatal: Boolean) {
+        try { onUncaught(error, fatal) } catch (_: Throwable) { /* The log below still has it. */ }
+    }
+
     /** Steps run in the reverse order they were added. */
     fun onStop(name: String, step: () -> Unit) {
         synchronized(lock) {
@@ -84,6 +91,7 @@ class Lifecycle(
             log.log(Level.SEVERE, "Fatal error while Mike stops", error)
             return
         }
+        report(error, fatal = true)
         log.log(Level.SEVERE, "Fatal error; Mike stops", error)
         val inTime = awaitSteps()
         try {
@@ -133,6 +141,7 @@ class Lifecycle(
             if (isUiThread(thread)) {
                 fatal(error)
             } else {
+                report(error, fatal = false)
                 log.log(Level.SEVERE, "Uncaught error on thread ${thread.name}; Mike goes on", error)
             }
         } catch (_: Throwable) {

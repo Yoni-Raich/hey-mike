@@ -141,6 +141,9 @@ object SettingsTags {
     // Advanced (plan 2E).
     const val logsPath = "settings:logsPath"
     const val openLogs = "settings:openLogs"
+    const val problems = "settings:problems"
+    const val copyReport = "settings:copyReport"
+    const val clearProblems = "settings:clearProblems"
     const val makeDiagnostics = "settings:makeDiagnostics"
     const val diagnosticsFailed = "settings:diagnosticsFailed"
     const val showFirstRun = "settings:showFirstRun"

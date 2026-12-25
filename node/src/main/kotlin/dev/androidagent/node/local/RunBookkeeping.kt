@@ -24,6 +24,7 @@ package dev.androidagent.node.local
 import dev.androidagent.core.ChatMeta
 import dev.androidagent.core.LiveRun
 import dev.androidagent.core.RunOutcome
+import dev.androidagent.core.RunPhase
 import dev.androidagent.core.RunState
 import dev.androidagent.core.SavedResult
 import dev.androidagent.node.MessageRole
@@ -114,6 +115,9 @@ internal class RunBookkeeping(private val core: NodeCore, private val previews: 
         val runId = end.runId ?: return
         val outcome = end.outcome ?: return
         recorded[chatId] = runId
+        if (end.phase == RunPhase.ERROR) {
+            core.platform.onRunFailed(end, core.platform.sessions.sessions.value.firstOrNull { it.id == chatId }?.engine)
+        }
         val failure = if (outcome == RunOutcome.FAILED || outcome == RunOutcome.UNKNOWN) sentence(end.status) else null
         edit(chatId) { meta ->
             // The result comes after every time the chat was marked seen so far, so it reads unread (ruling 22).

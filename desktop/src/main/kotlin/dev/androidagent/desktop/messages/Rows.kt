@@ -21,6 +21,7 @@
 
 package dev.androidagent.desktop.messages
 
+import dev.androidagent.desktop.attention.engineName
 import dev.androidagent.node.ChatMessageView
 import dev.androidagent.node.ChatState
 import dev.androidagent.node.MessageRole
@@ -28,6 +29,8 @@ import dev.androidagent.node.MessageState
 import dev.androidagent.node.RunResult
 import dev.androidagent.node.RunStage
 import dev.androidagent.node.RunView
+import dev.androidagent.problems.Problem
+import dev.androidagent.problems.Problems
 
 /**
  * What one message is drawn as. Roles and states are strings (a newer node may send others):
@@ -91,11 +94,11 @@ sealed interface Row {
     }
 
     /**
-     * The error block of a failed run (DESIGN §4.2, ruling 11): the node's [failure] text, and
+     * The error block of a failed run (DESIGN §4.2, ruling 11): the [problem] in words, with the raw text, and
      * [retryText], the last user message's text, when Retry may send it again (null when that
      * message had attachments, or there is none).
      */
-    data class TurnFailed(val runId: String?, val failure: String, val retryText: String?) : Row {
+    data class TurnFailed(val runId: String?, val problem: Problem, val retryText: String?) : Row {
         override val key: String get() = "failed"
     }
 
@@ -150,7 +153,14 @@ fun messageRows(chat: ChatState): List<Row> {
 
     if (!run.active) {
         when (run.result) {
-            RunResult.FAILED -> if (chat.limit?.stop == null) rows += Row.TurnFailed(run.runId, failureText(run), retryText(chat))
+            RunResult.FAILED -> if (chat.limit?.stop == null) {
+                // The run's own failure row says the same again: the block takes its place and its text.
+                val at = rows.indexOfLast { it is Row.Message && it.message.role != MessageRole.NOTE }
+                val told = (rows.getOrNull(at) as? Row.Message)?.takeIf { it.message.role == MessageRole.SYSTEM && it.kind == MessageKind.FAILED }
+                if (told != null) rows.removeAt(at)
+                val problem = Problems.ofRun(told?.message?.text ?: failureText(run), chat.summary?.engine?.let(::engineName))
+                rows += Row.TurnFailed(run.runId, problem, retryText(chat))
+            }
             RunResult.UNCERTAIN -> rows += Row.Uncertain(listOfNotNull(run.failure, run.status.takeIf { it.isNotBlank() }, run.runId).joinToString("\n"))
             RunResult.STOPPED -> rows += Row.Stopped
             RunResult.COMPLETED, RunResult.UNKNOWN, null -> Unit
