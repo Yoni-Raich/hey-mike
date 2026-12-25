@@ -80,6 +80,7 @@ internal class Helpers(private val core: NodeCore) {
             options = ::options,
             openChat = { chatId -> core.requests.send(UiRequest.OpenChat("open-${UUID.randomUUID()}", chatId)) },
             now = core.clock,
+            onError = { platform.onBackgroundError("child chats", it) },
         )
     }
 

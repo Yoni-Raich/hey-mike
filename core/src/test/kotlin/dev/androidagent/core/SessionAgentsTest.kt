@@ -427,11 +427,95 @@ class SessionAgentsTest {
         rig.close()
     }
 
+    @Test fun aFailedSaveDoesNotEndTheFollowingOfAnyChild() = runTest {
+        val rig = Rig(this); val events = mutableListOf<SessionAgentUpdate>()
+        rig.scope.launch { rig.agents.events.collect { events += it } }; runCurrent()
+        rig.agents.invoke("root", start("one")) { true }; rig.agents.invoke("root", start("two")) { true }; runCurrent()
+        val (first, second) = rig.agents.tasks.value
+        rig.store.brokenTasks += first.id
+        rig.runner.complete(first.sessionId!!, rig.store, "First result")
+        rig.runner.complete(second.sessionId!!, rig.store, "Second result"); runCurrent()
+        // The sibling is not held up by the child whose row cannot be written.
+        assertEquals("Second result", rig.agents.tasks.value.last().result)
+        assertEquals("running", rig.agents.tasks.value.first().status)
+        advanceTimeBy(20_000); runCurrent()
+        assertEquals("said once per outage", 1, rig.errors.size)
+        rig.store.brokenTasks.clear()
+        advanceTimeBy(60_000); runCurrent()
+        assertEquals("First result", rig.agents.tasks.value.first().result)
+        val told = events.filter { it.task.id == first.id && it.task.status == "completed" }
+        assertEquals("the parent hears the result once", 1, told.size)
+        assertEquals(1, events.filter { it.task.id == first.id }.flatMap { it.outputs }.count { it.text == "First result" })
+        rig.close()
+    }
+
+    @Test fun savedTasksThatCannotBeReadAreTriedAgainAndNothingStartsMeanwhile() = runTest {
+        val store = Store().apply { unreadable = true }
+        val rig = Rig(this, store); runCurrent()
+        assertFalse(rig.agents.invoke("root", start()) { true }.success)
+        assertTrue(rig.runner.sent.isEmpty())
+        store.unreadable = false
+        advanceTimeBy(10_000); runCurrent()
+        assertTrue(rig.agents.invoke("root", start()) { true }.success); runCurrent()
+        rig.runner.complete(rig.agents.tasks.value.single().sessionId!!, store, "Result"); runCurrent()
+        assertEquals("Result", rig.agents.tasks.value.single().result)
+        rig.close()
+    }
+
+    @Test fun aMessageThatWasNotSentLeavesTheChildAsItWasAndCanBeTriedAgain() = runTest {
+        val rig = Rig(this); runCurrent()
+        rig.agents.invoke("root", start()) { true }
+        val child = rig.agents.tasks.value.single().sessionId!!
+        rig.runner.complete(child, rig.store, "First result"); runCurrent()
+        val before = rig.agents.tasks.value.single()
+        val update = buildJsonObject { put("mode", "message"); put("sessionId", child); put("messageId", "m1"); put("message", "Go on") }
+        rig.runner.refuseNext = true
+        val refused = rig.agents.invoke("root", update) { true }
+        assertFalse(refused.success); assertTrue(refused.text, refused.text.contains("Nothing was dispatched"))
+        assertEquals(before, rig.agents.tasks.value.single())
+        assertTrue(rig.agents.invoke("root", update) { true }.success)
+        assertEquals("Go on", rig.runner.sent.last().second)
+        assertEquals("running", rig.agents.tasks.value.single().status)
+        rig.close()
+    }
+
+    @Test fun stopReachesTheChildEvenWhenItCannotBeWrittenDown() = runTest {
+        val rig = Rig(this); runCurrent()
+        rig.agents.invoke("root", start()) { true }; runCurrent()
+        val task = rig.agents.tasks.value.single()
+        rig.store.brokenTasks += task.id
+        assertFalse(rig.agents.invoke("root", operation("cancel", task.sessionId!!)) { true }.success)
+        assertEquals(listOf(task.sessionId), rig.runner.stopped)
+        rig.close()
+    }
+
+    @Test fun cancellingAChildThatNoRunHoldsSettlesIt() = runTest {
+        val rig = Rig(this); runCurrent()
+        rig.agents.invoke("root", start()) { true }; runCurrent()
+        val child = rig.agents.tasks.value.single().sessionId!!
+        rig.runner.live.remove(child)
+        assertTrue(rig.agents.invoke("root", operation("cancel", child)) { true }.success)
+        assertEquals("cancelled", rig.agents.tasks.value.single().status)
+        rig.close()
+    }
+
+    @Test fun oneChildsChangeDoesNotReadTheHistoryOfTheOthers() = runTest {
+        val rig = Rig(this); runCurrent()
+        repeat(10) { rig.agents.invoke("root", start("r$it")) { true } }; runCurrent()
+        val children = rig.agents.tasks.value.map { it.sessionId!! }
+        rig.store.reads.clear()
+        repeat(5) { rig.store.append(ChatMessage("p$it", children[0], "assistant", "Step $it", it.toLong())); runCurrent() }
+        rig.runner.tick(); runCurrent()
+        assertEquals("only the child that changed is read", setOf(children[0]), rig.store.reads.toSet() intersect children.toSet())
+        rig.close()
+    }
+
     private class Rig(test: TestScope, val store: Store = Store(), place: suspend () -> Unit = {}) {
+        val errors = mutableListOf<Throwable>()
         val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(test.testScheduler))
         val runner = Runner()
         val opened = mutableListOf<String>()
-        val agents = SessionAgents(store, scope, { runner }, prepareChild = { place() }, openChat = { opened += it })
+        val agents = SessionAgents(store, scope, { runner }, prepareChild = { place() }, openChat = { opened += it }, onError = { errors += it })
         fun close() = scope.cancel()
     }
     private class Runner : SessionAgentRunner {
@@ -444,6 +528,7 @@ class SessionAgentsTest {
         val models = mutableListOf<String?>()
         val efforts = mutableListOf<String?>()
         var failNext = false
+        var refuseNext = false
         val stopped = mutableListOf<String>()
         val links = mutableListOf<Pair<String, String>>()
         fun tick() { signals.value++ }
@@ -453,6 +538,7 @@ class SessionAgentsTest {
         override fun outcome(sessionId: String) = ended[sessionId]
         override fun dispatch(child: String, parent: String, message: String, model: String?, engine: EngineKind, first: Boolean, reasoningEffort: String?, allowed: () -> Boolean): String? {
             if (!allowed()) return null
+            if (refuseNext) { refuseNext = false; return null }
             sent += child to message
             engines += engine
             models += model; efforts += reasoningEffort
@@ -471,19 +557,22 @@ class SessionAgentsTest {
     private class Store : SessionStore {
         override val sessions = MutableStateFlow(listOf(ChatSession("root", "Root", 0, 0, engine = EngineKind.CLAUDE)))
         val receipts = mutableMapOf<String, SessionAgentTask>()
+        val brokenTasks = mutableSetOf<String>()
+        var unreadable = false
+        val reads = mutableListOf<String>()
         val history = mutableListOf<ChatMessage>()
         private val histories = mutableMapOf<String, MutableStateFlow<List<ChatMessage>>>()
         private fun publish(sessionId: String) { histories.getOrPut(sessionId) { MutableStateFlow(emptyList()) }.value = history.filter { it.sessionId == sessionId } }
         override suspend fun createSession(engine: EngineKind): ChatSession = error("Use child creation")
         override suspend fun createChildSession(parentSessionId: String, engine: EngineKind, title: String): ChatSession =
             ChatSession("child-${sessions.value.size}", title, 0, 0, engine = engine, parentSessionId = parentSessionId).also { sessions.value += it }
-        override suspend fun loadAgentTasks() = receipts.values.toList()
-        override suspend fun saveAgentTask(task: SessionAgentTask) { receipts[task.id] = task }
+        override suspend fun loadAgentTasks(): List<SessionAgentTask> { check(!unreadable) { "Disk" }; return receipts.values.toList() }
+        override suspend fun saveAgentTask(task: SessionAgentTask) { check(task.id !in brokenTasks) { "Disk" }; receipts[task.id] = task }
         override suspend fun setModelChoice(sessionId: String, model: String?, reasoningEffort: String?) {
             sessions.value = sessions.value.map { if (it.id == sessionId) it.copy(model = model, reasoningEffort = reasoningEffort) else it }
         }
         override suspend fun getSession(id: String) = sessions.value.firstOrNull { it.id == id }
-        override fun messages(sessionId: String) = histories.getOrPut(sessionId) { MutableStateFlow(history.filter { it.sessionId == sessionId }) }
+        override fun messages(sessionId: String): Flow<List<ChatMessage>> { reads += sessionId; return histories.getOrPut(sessionId) { MutableStateFlow(history.filter { it.sessionId == sessionId }) } }
         override suspend fun append(message: ChatMessage) { history += message; publish(message.sessionId) }
         override suspend fun updateMessage(id: String, text: String, state: String) { val i = history.indexOfFirst { it.id == id }; if (i >= 0) { history[i] = history[i].copy(text = text, state = state); publish(history[i].sessionId) } }
         override suspend fun setThread(sessionId: String, threadId: String) = Unit

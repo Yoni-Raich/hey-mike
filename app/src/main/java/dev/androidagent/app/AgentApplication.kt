@@ -746,6 +746,7 @@ class AgentGraph(private val app: Application) {
             runner = { dev.androidagent.core.RunsSessionAgentRunner(runCoordinator) },
             prepareChild = childSetup::prepare, options = childSetup::options,
             openChat = { child -> agentOpenRequests.value = child; bringAppForward() },
+            onError = { (app as AgentApplication).problems.recordError(dev.androidagent.problems.ProblemKind.BACKGROUND, "child chats", it) },
         )
         dev.androidagent.core.SessionAgentDelivery(scope, sessionAgents.events,
             changes = kotlinx.coroutines.flow.combine(runCoordinator.sessionStates, voice.state, voiceConversation.sessionId) { a, b, c -> Triple(a, b, c) },

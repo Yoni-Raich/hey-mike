@@ -35,6 +35,7 @@ import dev.androidagent.node.local.NodeEngine
 import dev.androidagent.node.local.NodePlatform
 import dev.androidagent.node.local.NodeUpdater
 import dev.androidagent.core.RunProblems
+import dev.androidagent.problems.ProblemKind
 import dev.androidagent.problems.ProblemLog
 import dev.androidagent.remote.SecretBox
 import dev.androidagent.store.JvmSessionStore
@@ -129,6 +130,7 @@ class DesktopNodeFactory(
                 closeWaitMillis = DesktopNode.CLOSE_WAIT_MILLIS,
                 pairedNodes = pairedNodes,
                 onRunFailed = problems?.let { log -> RunProblems(log)::ended } ?: { _, _ -> },
+                onBackgroundError = { part, error -> problems?.recordError(ProblemKind.BACKGROUND, part, error) },
             )
             return DesktopPlatform(platform, store, hosts)
         } catch (failure: Throwable) {

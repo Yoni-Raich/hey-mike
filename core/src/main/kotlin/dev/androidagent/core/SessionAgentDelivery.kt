@@ -34,7 +34,12 @@ class SessionAgentDelivery(
         }
         scope.launch { changes.collect { signals.trySend(Unit) } }
         scope.launch {
-            for (signal in signals) {
+            var retry = 0L
+            while (true) {
+                // A parent that waits for its user can wait for hours: ask again less and less often.
+                // Every real change is a signal of its own, and starts over.
+                if (retry == 0L) signals.receive()
+                else if (withTimeoutOrNull(retry) { signals.receive() } != null) retry = 0
                 delay(batchMs)
                 val parents = lock.withLock { pending.keys.toList() }
                 var waiting = false
@@ -65,11 +70,14 @@ class SessionAgentDelivery(
                             batch.forEach { list.remove(it) }
                             if (list.isEmpty()) pending.remove(parent)
                         } }
-                        failed(parent, error)
+                        // Telling can fail for the same reason. The other chats still get their updates.
+                        try { failed(parent, error) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) {}
                     }
                 }
-                if (waiting) signals.trySend(Unit)
+                retry = if (waiting) (retry * 2).coerceIn(batchMs, MAX_RETRY_MS) else 0
             }
         }
     }
+
+    private companion object { const val MAX_RETRY_MS = 30_000L }
 }

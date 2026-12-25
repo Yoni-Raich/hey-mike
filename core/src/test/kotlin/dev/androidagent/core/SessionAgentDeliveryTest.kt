@@ -57,6 +57,39 @@ class SessionAgentDeliveryTest {
         scope.cancel()
     }
 
+    @Test fun aFailureThatCannotBeToldDoesNotEndDeliveryToTheOtherChats() = runTest {
+        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val events = MutableSharedFlow<SessionAgentUpdate>()
+        val received = mutableListOf<String>()
+        SessionAgentDelivery(scope, events, MutableStateFlow(0), { true },
+            { parent, _, _ -> if (parent == "parent") error("Reply lost"); received += parent; true },
+            failed = { _, _ -> error("The disk is full") })
+        runCurrent()
+        events.emit(update("Done", "completed")); events.emit(update("Other", "completed").copy(parents = listOf("other")))
+        advanceTimeBy(501); runCurrent()
+        events.emit(update("Later", "completed").copy(parents = listOf("other")))
+        advanceTimeBy(1_001); runCurrent()
+        assertEquals(listOf("other", "other"), received)
+        scope.cancel()
+    }
+
+    @Test fun aParentThatWaitsForItsUserIsAskedLessAndLessOftenAndAtOnceAfterAChange() = runTest {
+        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val events = MutableSharedFlow<SessionAgentUpdate>(); val changes = MutableStateFlow(0)
+        var asked = 0; var ready = false
+        SessionAgentDelivery(scope, events, changes, { true }, { _, _, _ -> asked++; ready })
+        runCurrent()
+        events.emit(update("Done", "completed"))
+        advanceTimeBy(600_000); runCurrent()
+        assertTrue("asked $asked times in ten minutes", asked in 10..40)
+        ready = true; changes.value++
+        advanceTimeBy(501); runCurrent()
+        val delivered = asked
+        advanceTimeBy(600_000); runCurrent()
+        assertEquals(delivered, asked)
+        scope.cancel()
+    }
+
     @Test fun realtimeReceivesAllTextAsQuietContextAndRespectsStopBetweenPackets() = runTest {
         val long = "אבג🙂".repeat(6_000) + "TAIL_PRESERVED"
         val contexts = mutableListOf<Pair<String, String>>()

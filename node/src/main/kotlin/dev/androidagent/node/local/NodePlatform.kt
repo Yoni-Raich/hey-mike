@@ -99,6 +99,8 @@ class NodePlatform(
     val pairedNodes: StateFlow<List<PairedNode>> = MutableStateFlow<List<PairedNode>>(emptyList()).asStateFlow(),
     /** Told of each run that ended in an error, once, on the node's own dispatcher. */
     val onRunFailed: (RunState, EngineKind?) -> Unit = { _, _ -> },
+    /** Told when work behind the chats failed: which part, and the error. It is tried again by itself. */
+    val onBackgroundError: (String, Throwable) -> Unit = { _, _ -> },
 )
 
 /** One engine of the platform: the engine, its runtime, and what prepares and forgets for it. */
