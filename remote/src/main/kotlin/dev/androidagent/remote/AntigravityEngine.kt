@@ -741,7 +741,7 @@ class AntigravityEngine(
     override suspend fun answerTool(requestId: String, result: ToolResult) {
         toolReplies[requestId]?.complete(result)
     }
-    override suspend fun close() { peers.toList().forEach { it.dispose() }; scope.cancel() }
+    override suspend fun close() { peers.snapshot().forEach { it.dispose() }; scope.cancel() }
 
     companion object {
         const val PREFIX = "agy:"

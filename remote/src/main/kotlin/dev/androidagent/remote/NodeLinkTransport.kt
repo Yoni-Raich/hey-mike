@@ -7,6 +7,7 @@
 
 package dev.androidagent.remote
 
+import dev.androidagent.core.snapshot
 import dev.androidagent.core.GrantDecision
 import dev.androidagent.core.GrantDenialReason
 import dev.androidagent.core.NodeActiveWorkWire
@@ -238,7 +239,7 @@ class NodeLinkServer(
 
     private fun onAccessChanged(event: AccessChangeEvent) {
         val targets = if (event.peerDeviceId == null) {
-            activeSessions.values.toList()
+            activeSessions.values.snapshot()
         } else {
             listOfNotNull(activeSessions[event.peerDeviceId])
         }
@@ -284,7 +285,7 @@ class NodeLinkServer(
 
     override fun close() {
         unsubscribe()
-        val sessions = activeSessions.values.toList()
+        val sessions = activeSessions.values.snapshot()
         activeSessions.clear()
         sessions.forEach { it.close("server-closed") }
         publishConnected()

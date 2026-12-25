@@ -7,6 +7,7 @@
 
 package dev.androidagent.app
 
+import dev.androidagent.core.snapshot
 import dev.androidagent.core.NodeGrant
 import dev.androidagent.core.NodeWireEnvelope
 import dev.androidagent.core.NodeWireMessage
@@ -274,7 +275,7 @@ internal class PhoneNodeLink(
     }
 
     private fun closeAll(reason: String) {
-        val open = sessions.values.toList()
+        val open = sessions.values.snapshot()
         sessions.clear()
         open.forEach { it.close(reason) }
         mutableStates.update { states -> states.mapValues { (_, s) -> s.copy(connected = false, detail = "Open while Mike is open") } }

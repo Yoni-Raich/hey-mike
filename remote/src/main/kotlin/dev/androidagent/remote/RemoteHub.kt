@@ -1,5 +1,6 @@
 package dev.androidagent.remote
 
+import dev.androidagent.core.snapshot
 import dev.androidagent.core.AccountStatus
 import dev.androidagent.core.ClaudeProcessHost
 import dev.androidagent.core.EarlierWork
@@ -343,7 +344,7 @@ class RemoteHub(
 
     /** Foreground maintenance of connected computers only; live engines stay attached. */
     suspend fun checkCodexUpdates() {
-        for ((id, connection) in links.entries.toList()) {
+        for ((id, connection) in links.entries.snapshot()) {
             if (mutableSetup.value[id] is RemoteSetup.Ready) refreshCodex(id, connection)
         }
     }

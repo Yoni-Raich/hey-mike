@@ -20,6 +20,7 @@
 
 package dev.androidagent.engineclaude
 
+import dev.androidagent.core.snapshot
 import dev.androidagent.core.AccountStatus
 import dev.androidagent.core.ChatContext
 import dev.androidagent.core.EngineKind
@@ -848,7 +849,7 @@ class ClaudeCodeEngine(
     }
 
     override suspend fun close() {
-        val all = chatsLock.withLock { chats.values.toList().also { chats.clear() } }
+        val all = chatsLock.withLock { chats.values.snapshot().also { chats.clear() } }
         all.forEach { runCatching { it.shutdown() } }
         pendingTools.values.forEach { it.result.complete(STOPPED) }
         pendingTools.clear()
@@ -1306,7 +1307,7 @@ class ClaudeCodeEngine(
         }
 
         private fun failControls() {
-            val waiting = controls.values.toList()
+            val waiting = controls.values.snapshot()
             controls.clear()
             waiting.forEach { it.completeExceptionally(IllegalStateException("Claude stopped")) }
         }

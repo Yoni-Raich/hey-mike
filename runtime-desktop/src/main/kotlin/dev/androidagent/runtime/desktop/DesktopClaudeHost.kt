@@ -19,6 +19,7 @@
  */
 package dev.androidagent.runtime.desktop
 
+import dev.androidagent.core.snapshot
 import dev.androidagent.core.ClaudeProcessHost
 import dev.androidagent.core.RuntimePhase
 import dev.androidagent.core.RuntimeStatus
@@ -191,7 +192,7 @@ class DesktopClaudeHost internal constructor(
     override suspend fun stopAll() {
         withContext(NonCancellable) {
             startLock.withLock {
-                val running = processes.toList()
+                val running = processes.snapshot()
                 if (running.isNotEmpty()) withContext(Dispatchers.IO) { end(running) }
             }
         }

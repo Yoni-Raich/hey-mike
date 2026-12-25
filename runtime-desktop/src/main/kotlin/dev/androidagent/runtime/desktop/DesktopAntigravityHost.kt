@@ -6,6 +6,7 @@
  */
 package dev.androidagent.runtime.desktop
 
+import dev.androidagent.core.snapshot
 import dev.androidagent.core.AgentModel
 import dev.androidagent.core.EngineAccountState
 import dev.androidagent.core.EngineErrorException
@@ -193,7 +194,7 @@ class DesktopAntigravityHost internal constructor(
     suspend fun stopAll() {
         withContext(NonCancellable) {
             startLock.withLock {
-                val running = processes.toList()
+                val running = processes.snapshot()
                 if (running.isNotEmpty()) withContext(Dispatchers.IO) { end(running) }
             }
         }

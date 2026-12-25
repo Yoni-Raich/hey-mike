@@ -7,6 +7,7 @@
 
 package dev.androidagent.remote
 
+import dev.androidagent.core.snapshot
 import dev.androidagent.core.NodeFramePriority
 import dev.androidagent.core.NodeGrant
 import dev.androidagent.core.NodeWireEnvelope
@@ -274,7 +275,7 @@ class PreviewTunnelHost(
     private fun closeTunnel(tunnelId: String, reason: String, notifyPeer: Boolean) {
         val tunnel = tunnels.remove(tunnelId) ?: return
         if (!tunnel.closed.compareAndSet(false, true)) return
-        val sockets = tunnel.streams.values.toList()
+        val sockets = tunnel.streams.values.snapshot()
         tunnel.streams.clear()
         sockets.forEach { runCatching { it.close() } }
         if (notifyPeer && !tunnel.session.isClosed) {
@@ -296,7 +297,7 @@ class PreviewTunnelHost(
 
     override fun close() {
         unsubscribe()
-        tunnels.keys.toList().forEach { closeTunnel(it, "host-closed", notifyPeer = true) }
+        tunnels.keys.snapshot().forEach { closeTunnel(it, "host-closed", notifyPeer = true) }
     }
 
     companion object {
@@ -446,7 +447,7 @@ class PreviewTunnelClient : AutoCloseable {
     }
 
     fun onSessionClosed() {
-        tunnels.keys.toList().forEach { closeTunnel(it, "disconnected", notifyPeer = false) }
+        tunnels.keys.snapshot().forEach { closeTunnel(it, "disconnected", notifyPeer = false) }
     }
 
     private fun handleIncomingData(msg: NodeWireMessage.PreviewData) {
@@ -475,7 +476,7 @@ class PreviewTunnelClient : AutoCloseable {
         if (!tunnel.closed.compareAndSet(false, true)) return
         tunnel.handle.markClosed()
         runCatching { tunnel.serverSocket.close() }
-        val sockets = tunnel.streams.values.toList()
+        val sockets = tunnel.streams.values.snapshot()
         tunnel.streams.clear()
         sockets.forEach { runCatching { it.close() } }
         if (notifyPeer && !tunnel.session.isClosed) {
@@ -489,6 +490,6 @@ class PreviewTunnelClient : AutoCloseable {
     }
 
     override fun close() {
-        tunnels.keys.toList().forEach { closeTunnel(it, "client-closed", notifyPeer = true) }
+        tunnels.keys.snapshot().forEach { closeTunnel(it, "client-closed", notifyPeer = true) }
     }
 }
