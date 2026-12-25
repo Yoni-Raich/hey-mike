@@ -164,8 +164,10 @@ def scroll(p, a):
 def drawer(p, a):
     if not a.at: raise SystemExit('drawer needs --at X,Y: the open-chats button, read from a screenshot')
     x, y = a.at.split(','); p.start(synthetic_chat(1)); time.sleep(1.5)
+    # The strip of chat beside the open drawer closes it. Back does so only from build 1323 on.
+    wide, high = re.findall(r'(\d+)x(\d+)', p.sh('wm', 'size'))[-1]; beside = (str(int(wide) - 20), str(int(high) // 2))
     result = measured(p, a, lambda i: p.sh('input', 'tap', x, y), pause=.9,
-                      before=lambda i: (p.sh('input', 'keyevent', 'KEYCODE_BACK'), time.sleep(.7), p.require_front()) if i else None)
+                      before=lambda i: (p.sh('input', 'tap', *beside), time.sleep(.7), p.require_front()) if i else None)
     return {**result, 'action': 'open the drawer with 300 chats'}
 
 
