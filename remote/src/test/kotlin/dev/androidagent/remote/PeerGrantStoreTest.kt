@@ -32,6 +32,27 @@ class PeerGrantStoreTest {
         PeerGrantStore(SealedLinkFile(File(tmp.root, "$localId-grants.bin"), plainBox), localId, maxPeers = maxPeers)
 
     @Test
+    fun unreadablePermissionsGrantNothingAndAreKeptBeforeTheNextWrite() {
+        newStore("desk").recordSyncOnlyPairing("phone", "Mobile", PeerDeviceKind.PHONE)
+        val file = File(tmp.root, "desk-grants.bin")
+        val whole = file.readBytes()
+        var failures = 1
+        val flaky = object : SecretBox {
+            override fun seal(plain: ByteArray) = plain
+            override fun open(sealed: ByteArray) = if (failures-- > 0) error("Keystore is not ready") else sealed
+        }
+        fun open() = PeerGrantStore(SealedLinkFile(file, flaky), "desk")
+        // One failure is tried again.
+        assertEquals("phone", open().peers().single().peerDeviceId)
+        failures = 99
+        val blind = open()
+        assertTrue(blind.unreadable && blind.peers().isEmpty())
+        blind.recordSyncOnlyPairing("other", "Other", PeerDeviceKind.PHONE)
+        assertFalse(blind.unreadable)
+        assertTrue(whole.contentEquals(dev.androidagent.core.DamagedFiles.copiesOf(file).single().readBytes()))
+    }
+
+    @Test
     fun syncOnlyPairingCannotOpenLiveControlAndThirdDeviceIsRejected() {
         val desktopId = "desk-1111"
         val phone1 = "phone-1111"

@@ -1,5 +1,6 @@
 package dev.androidagent.remote
 
+import dev.androidagent.core.DamagedFiles
 import dev.androidagent.core.SyncPage
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -102,6 +103,8 @@ object ChatLink {
 
 class SealedLinkFile(private val file: File, private val box: SecretBox) {
     fun read(): ByteArray? = if (file.exists()) box.open(file.readBytes()) else null
+    /** Keep a copy, still sealed, of a file that could not be read; see [DamagedFiles]. */
+    fun keepDamaged() { if (file.exists()) DamagedFiles.keep(file) }
     @Synchronized fun write(bytes: ByteArray) {
         file.parentFile?.mkdirs()
         val tmp = Files.createTempFile(file.parentFile.toPath(), "link-", ".tmp")

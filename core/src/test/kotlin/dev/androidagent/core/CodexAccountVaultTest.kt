@@ -42,6 +42,21 @@ class CodexAccountVaultTest {
         assertTrue(vault.state().accounts.isEmpty())
     }
 
+    @Test fun `a damaged list keeps every saved sign-in`() {
+        live.writeText("token-a"); val a = vault.captureActive("a@example.com")!!
+        vault.detach()
+        live.writeText("token-b"); val b = vault.captureActive("b@example.com")!!
+        val list = File(a.id.let { id -> home.absoluteFile.parentFile.walk().first { it.name == "$id.auth.json" } }.parentFile, "accounts.json")
+        list.writeText("{\"active\": \"")
+
+        assertEquals(setOf(a.id, b.id), vault.state().accounts.map { it.id }.toSet())
+        live.writeText("token-c"); vault.captureActive("c@example.com")
+        assertEquals(3, vault.state().accounts.size)
+        assertEquals("token-a", File(list.parentFile, "${a.id}.auth.json").readText())
+        assertEquals("token-b", File(list.parentFile, "${b.id}.auth.json").readText())
+        assertEquals(listOf("{\"active\": \""), DamagedFiles.copiesOf(list).map { it.readText() })
+    }
+
     @Test fun `capturing the same email twice keeps one account`() {
         live.writeText("token-a1")
         val first = vault.captureActive("a@example.com")!!

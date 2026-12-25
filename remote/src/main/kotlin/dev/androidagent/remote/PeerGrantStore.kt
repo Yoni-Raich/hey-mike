@@ -50,6 +50,9 @@ class PeerGrantStore(
 ) {
     private val lock = Any()
     private val listeners = CopyOnWriteArrayList<(AccessChangeEvent) -> Unit>()
+    /** The saved permissions could not be read: every device has none until it is linked again. */
+    @Volatile var unreadable = false
+        private set
     private val mutableState: MutableStateFlow<PeerGrantState>
     val state: StateFlow<PeerGrantState>
 
@@ -393,13 +396,18 @@ class PeerGrantStore(
     }
 
     private fun loadOrEmpty(): PeerGrantState {
-        val raw = runCatching { file.read() }.getOrNull() ?: return PeerGrantState(localDeviceId = localDeviceId)
-        val decoded = runCatching { ConnectedNodesJson.decodeGrantState(raw) }.getOrNull()
-            ?: return PeerGrantState(localDeviceId = localDeviceId)
-        return decoded.copy(localDeviceId = localDeviceId)
+        // The Android Keystore can fail once and work a moment later.
+        repeat(READ_TRIES) {
+            val read = runCatching { file.read()?.let(ConnectedNodesJson::decodeGrantState) }
+            if (read.isSuccess) return (read.getOrNull() ?: PeerGrantState()).copy(localDeviceId = localDeviceId)
+        }
+        unreadable = true
+        return PeerGrantState(localDeviceId = localDeviceId)
     }
 
     private fun persist(next: PeerGrantState) {
+        // Nothing may replace permissions that could not be read before a copy of them is kept.
+        if (unreadable) { file.keepDamaged(); unreadable = false }
         file.write(ConnectedNodesJson.encodeGrantState(next))
         mutableState.value = next
     }
@@ -411,6 +419,7 @@ class PeerGrantStore(
     }
 
     companion object {
+        private const val READ_TRIES = 3
         private val PROJECT_SCOPED_GRANTS = setOf(
             NodeGrant.START_RUNS,
             NodeGrant.RUN_COMMANDS,

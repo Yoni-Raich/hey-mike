@@ -52,6 +52,24 @@ class AutomationPlacesTest {
         assertEquals(listOf("Home" to AutomationTrigger.PlaceTransition.ENTER), tracker.onFix(listOf(home), 32.0854, 34.7818, 20f))
     }
 
+    @Test fun savingOverADamagedFileKeepsACopyOfIt() {
+        val file = java.io.File(Files.createTempDirectory("places").toFile(), "automation-places.json")
+        val places = AutomationPlaces(file)
+        // One place this release cannot read, and one it can.
+        val mixed = "[{\"name\":\"Odd\"},${home.toJson()}]"
+        file.writeText(mixed)
+        places.save(AutomationPlace("Work", 32.1, 34.8, 150))
+        assertEquals(listOf("Home", "Work"), places.all().map { it.name })
+        file.writeText("[{\"name\":\"Ho")
+        places.save(home)
+        places.save(AutomationPlace("Work", 32.1, 34.8, 150))
+        assertEquals(listOf("Home", "Work"), places.all().map { it.name })
+        assertEquals(listOf(mixed, "[{\"name\":\"Ho"), DamagedFiles.copiesOf(file).map { it.readText() })
+        // Only the newest three stay.
+        repeat(4) { file.writeText("broken $it"); places.save(home) }
+        assertEquals(listOf("broken 1", "broken 2", "broken 3"), DamagedFiles.copiesOf(file).map { it.readText() })
+    }
+
     @Test fun aCoarseFixIsNotEvidence() {
         val tracker = PlaceTracker()
         tracker.onFix(listOf(home), 32.0853, 34.7818, 20f)
