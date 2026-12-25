@@ -510,6 +510,90 @@ class SessionAgentsTest {
         rig.close()
     }
 
+    @Test fun aSlowComputerHoldsUpOnlyItsOwnChild() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        var slow = false
+        val rig = Rig(this, place = { if (slow) gate.await() }); runCurrent()
+        rig.agents.invoke("root", start("quick")) { true }; runCurrent()
+        val quick = rig.agents.tasks.value.single().sessionId!!
+        slow = true
+        val starting = rig.scope.async { rig.agents.invoke("root", start("slow")) { true } }; runCurrent()
+        val waiting = rig.agents.tasks.value.last()
+        assertEquals("starting", waiting.status)
+        // The other child ends, is asked about and gets a message while the slow one still prepares.
+        rig.runner.complete(quick, rig.store, "Quick result"); runCurrent()
+        assertEquals("Quick result", rig.agents.tasks.value.first().result)
+        val status = rig.scope.async { rig.agents.invoke("root", operation("status", quick)) { true } }; runCurrent()
+        assertTrue(status.isCompleted && status.await().success)
+        val early = rig.scope.async { rig.agents.invoke("root", buildJsonObject {
+            put("mode", "message"); put("sessionId", waiting.sessionId!!); put("messageId", "early"); put("message", "Too soon") }) { true } }; runCurrent()
+        assertFalse(early.await().success)
+        // A retry finds the same child, and Stop does not wait for the computer.
+        val retry = rig.scope.async { rig.agents.invoke("root", start("slow")) { true } }; runCurrent()
+        assertTrue(retry.isCompleted); assertEquals(2, rig.agents.tasks.value.size)
+        val stop = rig.scope.async { rig.agents.invoke("root", operation("cancel", waiting.sessionId!!)) { true } }; runCurrent()
+        assertTrue(stop.isCompleted)
+        assertEquals("cancelled", rig.agents.tasks.value.last().status)
+        gate.complete(Unit); runCurrent()
+        assertTrue(starting.isCompleted)
+        assertEquals("cancelled", rig.agents.tasks.value.last().status)
+        assertEquals("only the first child was ever sent", listOf(quick), rig.runner.sent.map { it.first })
+        rig.close()
+    }
+
+    /** Ends the app at [at], starts it again on the same store, and gives back what the new one holds. */
+    private suspend fun TestScope.crash(at: String): Pair<Rig, Rig> {
+        val gate = CompletableDeferred<Unit>()
+        val first = Rig(this, place = { if (at == "start") gate.await() }); runCurrent()
+        if (at == "accept") first.store.noChildren = true
+        val call = first.scope.async { first.agents.invoke("root", start()) { true } }; runCurrent()
+        if (at == "result") { first.runner.complete(first.agents.tasks.value.single().sessionId!!, first.store, "Result"); runCurrent() }
+        // A killed process saves nothing more: the next one has what was on disk at that moment.
+        val disk = first.store.onDisk()
+        first.close(); call.cancel(); runCurrent()
+        val next = Rig(this, disk); runCurrent()
+        return first to next
+    }
+
+    @Test fun aCrashAtAnyPointNeitherLosesNorRepeatsAChild() = runTest {
+        for (at in listOf("accept", "start", "run", "result")) repeat(5) {
+            val (first, next) = crash(at)
+            val task = next.agents.tasks.value.single()
+            val sent = first.runner.sent.size
+            assertEquals(at, if (at == "run" || at == "result") 1 else 0, sent)
+            assertTrue("$at: ${task.status}", task.terminal)
+            if (at == "run") assertEquals("unknown", task.status)
+            if (at == "result") assertEquals("Result", task.result)
+            val again = next.agents.invoke("root", start()) { true }
+            assertTrue(at, again.success)
+            assertEquals("$at: the same request never runs twice", 0, next.runner.sent.size)
+            assertEquals(at, 1, next.agents.tasks.value.size)
+            next.close()
+        }
+    }
+
+    @Test fun aResultTheAppCouldNotTellIsToldOnceInTheParentsNextTurn() = runTest {
+        repeat(5) {
+            val (_, next) = crash("result")
+            val told = mutableListOf<SessionAgentUpdate>()
+            next.scope.launch { next.agents.events.collect { told += it } }; runCurrent()
+            next.runner.tick(); advanceTimeBy(5_000); runCurrent()
+            assertTrue("a restart never starts the parent's work", told.isEmpty())
+            assertTrue(next.agents.tasks.value.single().owed)
+            next.runner.live["root"] = RunState(RunPhase.THINKING, "root", "Working", runId = "user-turn")
+            next.runner.tick(); runCurrent(); next.runner.tick(); runCurrent()
+            assertEquals(1, told.size); assertTrue(told.single().quoted().contains("Result"))
+            next.agents.delivered("root", told)
+            next.close()
+            val third = Rig(this, next.store.onDisk()); runCurrent()
+            third.scope.launch { third.agents.events.collect { told += it } }; runCurrent()
+            third.runner.live["root"] = RunState(RunPhase.THINKING, "root", "Working", runId = "later-turn")
+            third.runner.tick(); runCurrent()
+            assertEquals("told once, not at every start", 1, told.size)
+            third.close()
+        }
+    }
+
     private class Rig(test: TestScope, val store: Store = Store(), place: suspend () -> Unit = {}) {
         val errors = mutableListOf<Throwable>()
         val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(test.testScheduler))
@@ -559,12 +643,14 @@ class SessionAgentsTest {
         val receipts = mutableMapOf<String, SessionAgentTask>()
         val brokenTasks = mutableSetOf<String>()
         var unreadable = false
+        var noChildren = false
+        fun onDisk() = Store().also { it.sessions.value = sessions.value; it.receipts += receipts; it.history += history }
         val reads = mutableListOf<String>()
         val history = mutableListOf<ChatMessage>()
         private val histories = mutableMapOf<String, MutableStateFlow<List<ChatMessage>>>()
         private fun publish(sessionId: String) { histories.getOrPut(sessionId) { MutableStateFlow(emptyList()) }.value = history.filter { it.sessionId == sessionId } }
         override suspend fun createSession(engine: EngineKind): ChatSession = error("Use child creation")
-        override suspend fun createChildSession(parentSessionId: String, engine: EngineKind, title: String): ChatSession =
+        override suspend fun createChildSession(parentSessionId: String, engine: EngineKind, title: String): ChatSession = if (noChildren) awaitCancellation() else
             ChatSession("child-${sessions.value.size}", title, 0, 0, engine = engine, parentSessionId = parentSessionId).also { sessions.value += it }
         override suspend fun loadAgentTasks(): List<SessionAgentTask> { check(!unreadable) { "Disk" }; return receipts.values.toList() }
         override suspend fun saveAgentTask(task: SessionAgentTask) { check(task.id !in brokenTasks) { "Disk" }; receipts[task.id] = task }

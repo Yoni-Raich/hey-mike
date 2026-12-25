@@ -118,6 +118,7 @@ internal class Helpers(private val core: NodeCore) {
                 } catch (_: Exception) {
                 }
             },
+            delivered = agents::delivered,
         )
     }
 

@@ -774,6 +774,7 @@ class AgentGraph(private val app: Application) {
                 java.util.UUID.randomUUID().toString(), source, "system",
                 "A child update could not be delivered automatically. Inspect its chat before continuing. ${error.message.orEmpty()}",
                 System.currentTimeMillis())) },
+            delivered = sessionAgents::delivered,
         )
         questions = QuestionNotifier(app, scope, runCoordinator, sessions, appInFront, openChat,
             conversationOwner = { child -> runCoordinator.ancestorsOf(child).lastOrNull() ?: child },

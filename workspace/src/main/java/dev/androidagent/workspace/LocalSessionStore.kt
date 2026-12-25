@@ -160,7 +160,7 @@ class LocalSessionStore(context: Context) : SessionStore, ChatSyncStore, AutoClo
     }
     override suspend fun loadAgentTasks(): List<SessionAgentTask> = mutate {
         db.rawQuery("SELECT payload FROM agent_tasks ORDER BY rowid", null).use { cursor ->
-            buildList { while (cursor.moveToNext()) add(Json.decodeFromString<SessionAgentTask>(cursor.getString(0))) }
+            buildList { while (cursor.moveToNext()) add(receipts.decodeFromString<SessionAgentTask>(cursor.getString(0))) }
         }
     }
     override suspend fun setModelChoice(sessionId: String, model: String?, reasoningEffort: String?) = mutate {
@@ -336,3 +336,6 @@ class LocalSessionStore(context: Context) : SessionStore, ChatSyncStore, AutoClo
         override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
     }
 }
+
+/** A field a later version wrote must not hide every child chat from this one. */
+private val receipts = Json { ignoreUnknownKeys = true }

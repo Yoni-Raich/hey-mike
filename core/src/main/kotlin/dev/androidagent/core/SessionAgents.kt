@@ -40,6 +40,10 @@ data class SessionAgentTask(
     val question: String? = null,
     val questionOptions: List<String> = emptyList(),
     val approvalPending: Boolean = false,
+    /** Certainly not sent to the engine yet. Older receipts lack it, so false says nothing. */
+    val unsent: Boolean = false,
+    /** Ended, and its parent has not been told. It outlives a restart, so a result is never lost with the app. */
+    val owed: Boolean = false,
 ) {
     val state: AgentTaskStatus get() = AgentTaskStatus.of(status)
     val terminal: Boolean get() = state.terminal
@@ -129,6 +133,8 @@ class SessionAgents(
     private val globalStop = AtomicLong()
     private val reported = mutableMapOf<String, MutableMap<String, ChatMessage>>()
     private val fences = mutableMapOf<String, (String) -> Boolean>()
+    /** Ends an earlier app process did not tell. They wait for the parent's next turn and never start one. */
+    private val owedFromBefore = mutableSetOf<String>()
 
     init {
         scope.launch {
@@ -157,14 +163,39 @@ class SessionAgents(
         mutable.value = saved
         sessions.sessions.value.forEach { chat -> chat.parentSessionId?.let { runner().link(chat.id, it) } }
         saved.forEach { task ->
-            save(if (task.terminal) task else task.at(AgentTaskStatus.UNKNOWN,
-                "App restarted. Inspect this chat before sending more work; the previous outcome is unknown."), publish = true)
+            save(when {
+                task.terminal -> task
+                task.unsent -> task.at(AgentTaskStatus.FAILED, "Mike was closed before this started. Nothing was sent.")
+                else -> task.at(AgentTaskStatus.UNKNOWN,
+                    "App restarted. Inspect this chat before sending more work; the previous outcome is unknown.")
+            }, publish = true)
             task.sessionId?.let { child ->
                 // Restored history is not a new event and cannot restart a parent's work.
                 reported[task.id] = sessions.messages(child).first().associateBy { it.id }.toMutableMap()
             }
         }
+        owedFromBefore += mutable.value.filter { it.owed }.map { it.id }
         restored = true
+    }
+
+    /** [parent] has these updates. What was not told yet stays on record, also across a restart. */
+    suspend fun delivered(parent: String, updates: List<SessionAgentUpdate>) = lock.withLock {
+        updates.map { it.task }.filter { it.parentSessionId == parent && it.terminal }.forEach { told ->
+            val task = mutable.value.firstOrNull { it.id == told.id } ?: return@forEach
+            if (task.owed && task.runId == told.runId && task.status == told.status) save(task.copy(owed = false), publish = false)
+        }
+    }
+
+    /** A parent that works again hears how the children ended that an earlier app process could not tell it. */
+    private suspend fun tellOwed() = lock.withLock {
+        owedFromBefore.toList().forEach { id ->
+            val task = mutable.value.firstOrNull { it.id == id && it.owed }
+            val child = task?.sessionId
+            if (child == null) { owedFromBefore -= id; return@forEach }
+            if (runner().state(task.parentSessionId)?.active != true) return@forEach
+            owedFromBefore -= id
+            mutableEvents.emit(SessionAgentUpdate(task, emptyList(), true, listOf(task.parentSessionId), deliveryFence(child)))
+        }
     }
 
     private suspend fun follow() = coroutineScope {
@@ -190,7 +221,7 @@ class SessionAgents(
                 wait = if (tryRefresh(null)) RETRY_MS else (wait * 2).coerceAtMost(MAX_RETRY_MS)
             }
         }
-        runner().changes.collect { tryRefresh(null) }
+        runner().changes.collect { tryRefresh(null); tellOwed() }
     }
 
     /** Synchronous Stop fence also covers a child whose chat is still being prepared. */
@@ -246,66 +277,96 @@ class SessionAgents(
         catch (error: Exception) { toolRefusal("session_agent_refused", error.message ?: "Session agent request failed.") }
     }
 
-    private suspend fun start(origin: String, args: JsonObject, allowed: () -> Boolean): ToolResult = lock.withLock {
+    private suspend fun start(origin: String, args: JsonObject, allowed: () -> Boolean): ToolResult {
         val key = args.required("requestId").also { require(it.length <= 200) { "requestId is too long." } }
         val prompt = args.required("task").also { require(it.length <= 64_000) { "Task is too long." } }
         val title = args.required("title").also { require(it.length <= 80) { "Title is too long." } }
-        val parent = sessions.getSession(origin) ?: error("Source chat no longer exists.")
-        val engine = args.string("engine")?.let { name -> EngineKind.entries.firstOrNull { it.name.equals(name, true) }
-            ?: error("Use ${EngineKind.entries.joinToString(", ") { it.name.lowercase() }}.") } ?: parent.engine
-        val model = args.string("model")
-        val effort = args.string("reasoningEffort")
-        val computer = args.string("computer")
-        val project = args.string("project")
-        require(effort == null || model != null) { "Choose a model with reasoningEffort. Use options for supported values." }
-        mutable.value.firstOrNull { it.parentSessionId == origin && it.requestId == key }?.let { old ->
-            require(old.task == prompt && old.title == title && old.engine == engine && old.model == model &&
-                old.reasoningEffort == effort && old.computer == computer && old.project == project) { "This requestId belongs to different work." }
-            return@withLock receipt(old)
-        }
-        var depth = 0
-        var ancestor: ChatSession? = parent
-        while (ancestor?.parentSessionId != null) { depth++; ancestor = sessions.getSession(ancestor.parentSessionId!!) }
-        require(depth < 4) { "At most four levels of child chats." }
-        val epoch = stops.getOrPut(origin) { AtomicLong() }.get()
-        val global = globalStop.get()
-        var childFence: Pair<String, Long>? = null
-        fun canDispatch() = allowed() && stops[origin]?.get() == epoch && globalStop.get() == global &&
-            childFence?.let { (id, accepted) -> stops[id]?.get() == accepted } != false
-        check(canDispatch()) { "Run stopped. Nothing was started." }
-        var task = SessionAgentTask(UUID.randomUUID().toString(), key, origin, title, prompt, engine, model, createdAt = now(),
-            reasoningEffort = effort, computer = computer, project = project)
-        save(task) // Reserve before creating a child, so retries cannot duplicate it.
-        var dispatchAttempted = false
-        try {
-            val child = sessions.createChildSession(origin, engine, title)
-            // Install the child's fence before exposing its clickable starting card.
-            childFence = child.id to stops.getOrPut(child.id) { AtomicLong() }.get()
-            task = task.copy(sessionId = child.id).at(AgentTaskStatus.STARTING, "Starting ${engine.label}")
-            save(task)
-            runner().link(child.id, origin)
-            fences[task.id] = deliveryFence(child.id)
-            prepareChild(task)
-            sessions.setModelChoice(child.id, model, effort)
-            sessions.append(ChatMessage(UUID.randomUUID().toString(), child.id, "note", "Delegated from ${parent.title}", now()))
-            if (!canDispatch()) task = task.at(AgentTaskStatus.CANCELLED, "Stopped before dispatch")
-            else {
-                dispatchAttempted = true
-                val run = runner().dispatch(child.id, origin, prompt, model, engine, true, effort, ::canDispatch)
-                task = if (run == null) task.at(AgentTaskStatus.CANCELLED, "Stopped before dispatch")
-                else task.copy(runId = run).at(AgentTaskStatus.RUNNING, "Starting ${engine.label}")
+        val (task, mayDispatch) = lock.withLock {
+            val parent = sessions.getSession(origin) ?: error("Source chat no longer exists.")
+            val engine = args.string("engine")?.let { name -> EngineKind.entries.firstOrNull { it.name.equals(name, true) }
+                ?: error("Use ${EngineKind.entries.joinToString(", ") { it.name.lowercase() }}.") } ?: parent.engine
+            val model = args.string("model")
+            val effort = args.string("reasoningEffort")
+            val computer = args.string("computer")
+            val project = args.string("project")
+            require(effort == null || model != null) { "Choose a model with reasoningEffort. Use options for supported values." }
+            mutable.value.firstOrNull { it.parentSessionId == origin && it.requestId == key }?.let { old ->
+                require(old.task == prompt && old.title == title && old.engine == engine && old.model == model &&
+                    old.reasoningEffort == effort && old.computer == computer && old.project == project) { "This requestId belongs to different work." }
+                return@withLock old to null
             }
-            save(task)
+            var depth = 0
+            var ancestor: ChatSession? = parent
+            while (ancestor?.parentSessionId != null) { depth++; ancestor = sessions.getSession(ancestor.parentSessionId!!) }
+            require(depth < 4) { "At most four levels of child chats." }
+            val epoch = stops.getOrPut(origin) { AtomicLong() }.get()
+            val global = globalStop.get()
+            var childFence: Pair<String, Long>? = null
+            val allowedNow = { allowed() && stops[origin]?.get() == epoch && globalStop.get() == global &&
+                childFence?.let { (id, accepted) -> stops[id]?.get() == accepted } != false }
+            check(allowedNow()) { "Run stopped. Nothing was started." }
+            var made = SessionAgentTask(UUID.randomUUID().toString(), key, origin, title, prompt, engine, model, createdAt = now(),
+                reasoningEffort = effort, computer = computer, project = project, unsent = true)
+            save(made) // Reserve before creating a child, so retries cannot duplicate it.
+            try {
+                val child = sessions.createChildSession(origin, engine, title)
+                // Install the child's fence before exposing its clickable starting card.
+                childFence = child.id to stops.getOrPut(child.id) { AtomicLong() }.get()
+                made = made.copy(sessionId = child.id).at(AgentTaskStatus.STARTING, "Starting ${engine.label}")
+                save(made)
+                runner().link(child.id, origin)
+                fences[made.id] = deliveryFence(child.id)
+            } catch (error: Throwable) { giveUp(made.id, error, allowedNow); throw error }
+            made to allowedNow
+        }
+        // A request made before: the same child, however far it got.
+        if (mayDispatch == null) return receipt(task)
+        return receipt(launch(task, mayDispatch))
+    }
+
+    /**
+     * Prepares and dispatches a reserved child. Preparing can wait on a slow computer, so it holds no
+     * lock: meanwhile every other child is still followed, answered for and stopped, and so is this one.
+     */
+    private suspend fun launch(reserved: SessionAgentTask, mayDispatch: () -> Boolean): SessionAgentTask {
+        val child = checkNotNull(reserved.sessionId)
+        try {
+            prepareChild(reserved)
+            return lock.withLock {
+                // Stopped while it was being prepared: that end stands.
+                val task = current(reserved.id)
+                if (task.terminal) return@withLock task
+                sessions.setModelChoice(child, task.model, task.reasoningEffort)
+                val parent = sessions.getSession(task.parentSessionId)?.title.orEmpty()
+                sessions.append(ChatMessage(UUID.randomUUID().toString(), child, "note", "Delegated from $parent", now()))
+                val run = if (!mayDispatch()) null else {
+                    // From here on the task may have been sent, also after a crash.
+                    save(task.copy(unsent = false))
+                    runner().dispatch(child, task.parentSessionId, task.task, task.model, task.engine, true, task.reasoningEffort, mayDispatch)
+                }
+                val next = if (run == null) task.at(AgentTaskStatus.CANCELLED, "Stopped before dispatch")
+                    else task.copy(runId = run, unsent = false).at(AgentTaskStatus.RUNNING, "Starting ${task.engine.label}")
+                save(next)
+                next
+            }
         } catch (error: Throwable) {
-            withContext(NonCancellable) { save(task.at(when {
-                dispatchAttempted -> AgentTaskStatus.UNKNOWN
-                error is CancellationException || !canDispatch() -> AgentTaskStatus.CANCELLED
-                else -> AgentTaskStatus.FAILED
-            }, error.message ?: "Could not start this child chat")) }
+            withContext(NonCancellable) { lock.withLock { giveUp(reserved.id, error, mayDispatch) } }
             throw error
         }
-        receipt(task)
     }
+
+    /** Settles a child that could not be started. Only one that was certainly never sent may say so. */
+    private suspend fun giveUp(id: String, error: Throwable, mayDispatch: () -> Boolean) {
+        val task = current(id)
+        if (task.terminal) return
+        save(task.at(when {
+            !task.unsent -> AgentTaskStatus.UNKNOWN
+            error is CancellationException || !mayDispatch() -> AgentTaskStatus.CANCELLED
+            else -> AgentTaskStatus.FAILED
+        }, error.message ?: "Could not start this child chat"))
+    }
+
+    private fun current(id: String): SessionAgentTask = mutable.value.first { it.id == id }
 
     private fun find(origin: String, args: JsonObject): SessionAgentTask {
         val id = args.string("taskId")
@@ -353,6 +414,7 @@ class SessionAgents(
                 val message = args.required("message").also { require(it.length <= 64_000) }
                 val old = task.messages.firstOrNull { it.requestId == key }
                 if (old != null) { require(old.message == message) { "This messageId belongs to another message." }; return@withLock receipt(task) }
+                check(!task.unsent || task.terminal) { "This child has not started yet. Nothing was dispatched; retry with the same messageId." }
                 check(runner().canMessage(child)) { "Wait for the child's current turn to start or stop, then retry with the same messageId. Nothing was dispatched." }
                 check(task.state != AgentTaskStatus.UNKNOWN) { "Previous outcome is unknown. Inspect the child chat and continue it there first." }
                 require(task.messages.size < 100) { "Continue this chat directly; it already has 100 delegated updates." }
@@ -421,6 +483,8 @@ class SessionAgents(
 
     private suspend fun refresh(task: SessionAgentTask, chatChanged: Boolean) {
         val child = task.sessionId ?: return
+        // A run before the task was sent is the user's own, in a chat that is still being prepared.
+        if (task.unsent) return
         val live = runner().state(child)
         val outcome = runner().outcome(child)
         val seen = live to outcome
@@ -482,8 +546,15 @@ class SessionAgents(
             versions.all { (id, accepted) -> stops[id]?.get() == accepted } }
     }
 
-    private suspend fun save(task: SessionAgentTask, publish: Boolean = true) {
-        val before = mutable.value.firstOrNull { it.id == task.id }
+    private suspend fun save(changed: SessionAgentTask, publish: Boolean = true) {
+        val before = mutable.value.firstOrNull { it.id == changed.id }
+        val ends = changed.terminal && (before?.status != changed.status || before.runId != changed.runId)
+        val task = when {
+            !changed.terminal -> if (changed.owed) changed.copy(owed = false) else changed
+            // Who stopped a child knows it.
+            ends && before != null -> changed.copy(owed = changed.state != AgentTaskStatus.CANCELLED)
+            else -> changed
+        }
         sessions.saveAgentTask(task)
         mutable.value = if (before == null) mutable.value + task else mutable.value.map { if (it.id == task.id) task else it }
         if (publish && sessions.getSession(task.parentSessionId) != null) {

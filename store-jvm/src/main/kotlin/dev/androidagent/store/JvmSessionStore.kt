@@ -285,7 +285,7 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable, 
     }
     override suspend fun loadAgentTasks(): List<SessionAgentTask> = mutate {
         query("SELECT payload FROM agent_tasks ORDER BY rowid") { rows ->
-            buildList { while (rows.next()) add(Json.decodeFromString<SessionAgentTask>(rows.getString(1))) }
+            buildList { while (rows.next()) add(receipts.decodeFromString<SessionAgentTask>(rows.getString(1))) }
         }
     }
     override suspend fun setModelChoice(sessionId: String, model: String?, reasoningEffort: String?) = mutate {
@@ -579,3 +579,6 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable, 
         fun isPlainId(id: String): Boolean = PLAIN_ID.matches(id) && !DEVICE_NAME.matches(id)
     }
 }
+
+/** A field a later version wrote must not hide every child chat from this one. */
+private val receipts = Json { ignoreUnknownKeys = true }

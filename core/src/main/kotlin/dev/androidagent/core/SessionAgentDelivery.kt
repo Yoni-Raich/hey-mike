@@ -16,6 +16,8 @@ class SessionAgentDelivery(
     private val deliver: suspend (String, List<SessionAgentUpdate>, () -> Boolean) -> Boolean,
     private val failed: suspend (String, Throwable) -> Unit = { _, _ -> },
     private val batchMs: Long = 500,
+    /** The chat has these updates: they need not be kept for it any longer. */
+    private val delivered: suspend (String, List<SessionAgentUpdate>) -> Unit = { _, _ -> },
 ) {
     private val lock = Mutex()
     private val pending = linkedMapOf<String, MutableList<SessionAgentUpdate>>()
@@ -62,6 +64,8 @@ class SessionAgentDelivery(
                                 batch.forEach { list.remove(it) }
                                 if (list.isEmpty()) pending.remove(parent)
                             } }
+                            // Not noted only means that it may be told once more after a restart.
+                            try { delivered(parent, batch) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) {}
                         } else waiting = true
                     } catch (cancelled: CancellationException) { throw cancelled }
                     catch (error: Exception) {
