@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import dev.androidagent.core.ChatSyncStore
 import dev.androidagent.core.EngineKind
+import dev.androidagent.core.NodeGrant
 import dev.androidagent.core.Onboarding
 import dev.androidagent.core.OnboardingProgress
 import dev.androidagent.core.QueuedTurn
@@ -19,6 +20,8 @@ import java.util.UUID
  * `op`: `script` with `on` (from the next process start), `ready` (skips the first-run
  * pages from the next start), `library` (300 synthetic chats, one of 500 messages, or `chats` and `big`; the chat list shows when it is done),
  * `ready` with `on` false brings the first-launch pages back, `look` with `text` "2.0 rtl" draws with that text size and direction from the next start (no `text` ends it),
+ * `pair` with `text` (what the desktop's QR says), `enroll` with `text` "VIEW_CHATS,…" (what this phone shares), `links` answers how both links are
+ * and `edit` with `chat` (a message id) and `text` corrects a finished message: the camera, and what an engine does later, for a run with two devices.
  * `stopall` is the "Stop all" of the notification, `crash` ends the app with an uncaught error, `send` with `chat` and `text` (a `qa:` prompt, and only while scripts are on, so no model is ever asked).
  */
 class QaScriptReceiver : BroadcastReceiver() {
@@ -43,6 +46,31 @@ class QaScriptReceiver : BroadcastReceiver() {
                     if (app.graph.coordinator.phaseOf(chat) == null) app.graph.stops.send(turn) else app.graph.stops.enqueue(turn)
                 }
             }
+            "pair", "enroll" -> {
+                val op = intent.getStringExtra("op"); val text = intent.getStringExtra("text").orEmpty(); val answer = pairFile(app)
+                answer.delete()
+                app.graph.scope.launch(Dispatchers.IO) {
+                    val said = runCatching {
+                        if (op == "pair") { app.graph.desktopChatSync.pair(text); "paired" }
+                        else app.graph.nodeLink.enroll(app.graph.desktopChatSync.computers.value.single().pin,
+                            text.split(',').filter { it.isNotEmpty() }.map(NodeGrant::valueOf).toSet()).let { if (it.accepted) "accepted" else "refused: ${it.detail}" }
+                    }.getOrElse { "failed: ${it::class.simpleName}: ${it.message}" }
+                    answer.writeText(said)
+                }
+            }
+            "links" -> {
+                val live = app.graph.nodeLink
+                resultCode = 1
+                resultData = "answer=" + pairFile(app).let { if (it.exists()) it.readText() else "" } +
+                    "; sync=" + app.graph.desktopChatSync.computers.value.joinToString { "${it.name}/${it.status}/${it.health.problem}/waiting ${it.health.waiting}" } +
+                    "; live=" + live.records.value.peers.joinToString { "${it.displayName}/confirmed ${it.confirmed}/on ${it.liveEnabled}/gives ${it.grants}/gets ${it.peerGrants}/${live.states.value[it.peerDeviceId]}" }
+                return
+            }
+            "edit" -> {
+                val id = intent.getStringExtra("chat"); val text = intent.getStringExtra("text")
+                if (id == null || text == null) { resultData = "refused: no message"; return }
+                app.graph.scope.launch(Dispatchers.IO) { app.graph.sessions.updateMessage(id, text, "complete") }
+            }
             "look" -> lookFile(app).let { file -> intent.getStringExtra("text")?.let(file::writeText) ?: file.delete() }
             // What "Stop all" on the notification sends.
             "stopall" -> context.startService(Intent(context, AgentService::class.java).setAction(AgentService.ACTION_STOP))
@@ -54,6 +82,9 @@ class QaScriptReceiver : BroadcastReceiver() {
         resultData = "ok"
     }
 }
+
+/** What the last `pair` or `enroll` came to. */
+private fun pairFile(context: Context) = java.io.File(context.noBackupFilesDir, "qa-pair.txt")
 
 /** The big chat of [syntheticLibrary], to open by id. */
 internal val BIG_CHAT: String = syntheticId("chat", 0)

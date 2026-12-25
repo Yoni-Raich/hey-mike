@@ -348,6 +348,7 @@ internal class ProductDeps(
                 throw failure
             }
             devices.forgetSyncPairing = link::forgetPhone
+            overrides.onLink(link)
             object : RunningNode {
                 override val node: MikeNode = desktop.node
                 override val manageChatSync = link::manage

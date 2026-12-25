@@ -133,6 +133,7 @@ private fun overrides(options: QaOptions): ProductOverrides {
         install = if (server != null) install else null,
         terminalSignIn = terminal,
         extraTrayEntries = QaHooks.entries,
+        onLink = { QaDriver.link = it },
     )
 }
 

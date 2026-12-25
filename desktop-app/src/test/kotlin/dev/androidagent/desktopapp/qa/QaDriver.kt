@@ -21,11 +21,13 @@
 
 package dev.androidagent.desktopapp.qa
 
+import dev.androidagent.desktopapp.shell.ChatSyncServer
 import java.awt.Component
 import java.awt.Container
 import java.awt.Dimension
 import java.awt.Frame
 import java.awt.Point
+import java.awt.Window
 import java.awt.event.InputEvent
 import java.awt.event.KeyEvent
 import java.awt.event.MouseEvent
@@ -33,7 +35,12 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicReference
 import javax.accessibility.Accessible
 import javax.accessibility.AccessibleState
+import javax.swing.AbstractButton
+import javax.swing.JDialog
+import javax.swing.JFileChooser
 import javax.swing.JFrame
+import javax.swing.JLabel
+import javax.swing.JToggleButton
 import javax.swing.SwingUtilities
 import kotlin.system.exitProcess
 import org.jetbrains.skia.EncodedImageFormat
@@ -48,6 +55,9 @@ import org.jetbrains.skiko.SkiaLayer
  *
  * `size W H` · `type text` · `key ctrl+n` · `click name` · `until text` · `gone text` · `wait ms` · `shot name` ·
  * `tab n` (press Tab, write down what has the focus) · `tree` · `quit`. `\n` in `type` is Shift+Enter.
+ * With a phone: `invite address file` writes the text of a pairing QR to a file, `press label` answers one of Mike's
+ * Windows dialogs (a button or a box to tick), `dialog` reads it, `folder path` answers its folder question, and
+ * `follow file` goes on with the lines another program adds to that file, up to `end`.
  */
 internal class QaDriver(private val script: File, private val out: File) {
     private val log = File(out.apply { mkdirs() }, "drive.txt").apply { writeText("") }
@@ -59,14 +69,32 @@ internal class QaDriver(private val script: File, private val out: File) {
 
     private fun run() {
         val window = await(60_000) { onUi { Frame.getFrames().filterIsInstance<JFrame>().firstOrNull { it.isShowing && layer(it) != null } } }
-        if (window == null) say("FAIL no window") else script.readLines(Charsets.UTF_8).map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.forEach { line ->
-            val result = runCatching { command(window, line.substringBefore(' '), line.substringAfter(' ', "")) }
-            val note = result.getOrElse { "${it::class.simpleName}: ${it.message}" }
-            if (result.isFailure) failed++
-            say((if (result.isSuccess) "PASS " else "FAIL ") + line + if (note.isEmpty()) "" else "  -> $note")
+        if (window == null) say("FAIL no window") else lines(script.readLines(Charsets.UTF_8)).forEach { line ->
+            if (line.startsWith("follow ")) follow(window, File(line.removePrefix("follow "))) else one(window, line)
         }
         say("END failed=$failed")
         exitProcess(if (failed == 0 && window != null) 0 else 3)
+    }
+
+    private fun lines(text: List<String>) = text.map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
+
+    private fun one(window: JFrame, line: String) {
+        val result = runCatching { command(window, line.substringBefore(' '), line.substringAfter(' ', "")) }
+        val note = result.getOrElse { "${it::class.simpleName}: ${it.message}" }
+        if (result.isFailure) failed++
+        say((if (result.isSuccess) "PASS " else "FAIL ") + line + if (note.isEmpty()) "" else "  -> $note")
+    }
+
+    private fun follow(window: JFrame, file: File) {
+        var done = 0
+        while (true) {
+            // A line counts once its line end is there.
+            val text = if (file.exists()) lines(file.readText(Charsets.UTF_8).substringBeforeLast('\n', "").lines()) else emptyList()
+            if (done == text.size) { Thread.sleep(100); continue }
+            val line = text[done++]
+            if (line == "end") return
+            one(window, line)
+        }
     }
 
     private fun say(line: String) = log.appendText(line + "\n", Charsets.UTF_8)
@@ -86,6 +114,19 @@ internal class QaDriver(private val script: File, private val out: File) {
         "shot" -> { shot(window, rest); "" }
         "tab" -> (1..rest.toInt()).joinToString(" | ") { key(window, "tab"); Thread.sleep(80); focused(window) }
         "focus" -> focused(window)
+        "invite" -> rest.split(' ', limit = 2).let { (address, file) -> File(file).writeText(checkNotNull(link) { "no phone link" }.invite(address)); "" }
+        "dialog" -> checkNotNull(await(10_000) { dialogs().lastOrNull() }) { "no dialog" }.let { box -> onUi { box.title + ": " + parts(box).mapNotNull(::label).joinToString(" | ") } }
+        "press" -> {
+            val button = checkNotNull(await(10_000) { dialogs().firstNotNullOfOrNull { box -> onUi { parts(box).filterIsInstance<AbstractButton>().firstOrNull { it.text == rest } } } }) { "no such button in a dialog" }
+            // Not awaited: the button may open the next dialog, which returns only when it closes.
+            SwingUtilities.invokeLater { button.doClick() }
+            Thread.sleep(300); ""
+        }
+        "folder" -> {
+            val chooser = checkNotNull(await(10_000) { dialogs().firstNotNullOfOrNull { box -> onUi { parts(box).filterIsInstance<JFileChooser>().firstOrNull() } } }) { "no folder question" }
+            SwingUtilities.invokeLater { chooser.selectedFile = File(rest); chooser.approveSelection() }
+            Thread.sleep(300); ""
+        }
         "quit" -> ""
         "tree" -> nodes(window).joinToString(" | ") { it.label() }
         else -> error("unknown command")
@@ -140,9 +181,23 @@ internal class QaDriver(private val script: File, private val out: File) {
 
     private fun focused(window: JFrame) = nodes(window).lastOrNull { it.focused }?.label() ?: "(nothing)"
 
+    // ---- Mike's Windows dialogs ----
+
+    private fun dialogs(): List<JDialog> = onUi { Window.getWindows().filterIsInstance<JDialog>().filter { it.isShowing } }
+
+    private fun parts(root: Container): List<Component> = root.components.flatMap { listOf(it) + if (it is Container) parts(it) else emptyList() }
+
+    private fun label(part: Component): String? = when (part) {
+        is JToggleButton -> (if (part.isSelected) "[x] " else "[ ] ") + part.text
+        is AbstractButton -> part.text?.ifEmpty { null }?.let { "<$it>" }
+        is JLabel -> part.text?.trim()?.ifEmpty { null }
+        else -> null
+    }
+
     // ---- What a person does ----
 
-    private fun click(window: JFrame, node: Node) = onUi {
+    /** Not awaited: a click that opens a dialog returns only when the dialog closes. */
+    private fun click(window: JFrame, node: Node) = SwingUtilities.invokeLater {
         val target = checkNotNull(layer(window)).canvas
         val at = Point(checkNotNull(node.at)).also { SwingUtilities.convertPointFromScreen(it, target) }
         fun send(id: Int, buttons: Int, button: Int, clicks: Int) =
@@ -196,5 +251,10 @@ internal class QaDriver(private val script: File, private val out: File) {
         val bitmap = checkNotNull(onUi { layer(window)?.screenshot() }) { "nothing drawn yet" }
         val png = checkNotNull(Image.makeFromBitmap(bitmap).encodeToData(EncodedImageFormat.PNG)) { "not encoded" }
         File(out, "$name.png").writeBytes(png.bytes)
+    }
+
+    companion object {
+        /** The product's phone link, once the node is up. */
+        @Volatile var link: ChatSyncServer? = null
     }
 }
