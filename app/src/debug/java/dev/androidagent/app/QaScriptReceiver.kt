@@ -18,6 +18,7 @@ import java.util.UUID
  * Prepares the separate test package for a scripted run. Refuses in any other package.
  * `op`: `script` with `on` (from the next process start), `ready` (skips the first-run
  * pages from the next start), `library` (300 synthetic chats, one of 500 messages, or `chats` and `big`; the chat list shows when it is done),
+ * `ready` with `on` false brings the first-launch pages back, `look` with `text` "2.0 rtl" draws with that text size and direction from the next start (no `text` ends it),
  * `stopall` is the "Stop all" of the notification, `crash` ends the app with an uncaught error, `send` with `chat` and `text` (a `qa:` prompt, and only while scripts are on, so no model is ever asked).
  */
 class QaScriptReceiver : BroadcastReceiver() {
@@ -27,7 +28,7 @@ class QaScriptReceiver : BroadcastReceiver() {
         val app = context.applicationContext as AgentApplication
         when (intent.getStringExtra("op")) {
             "script" -> scriptFlag(app).let { if (intent.getBooleanExtra("on", true)) it.writeText("on") else it.delete() }
-            "ready" -> ChatSettings(app.getSharedPreferences("ui", 0)).saveOnboarding(OnboardingProgress(
+            "ready" -> ChatSettings(app.getSharedPreferences("ui", 0)).saveOnboarding(if (!intent.getBooleanExtra("on", true)) OnboardingProgress() else OnboardingProgress(
                 welcomed = true, consentVersion = Onboarding.CONSENT_VERSION, consentAt = System.currentTimeMillis(), finished = true))
             "library" -> app.graph.scope.launch(Dispatchers.IO) {
                 syntheticLibrary(System.currentTimeMillis(), intent.getIntExtra("chats", 300).coerceIn(1, 2_000),
@@ -42,6 +43,7 @@ class QaScriptReceiver : BroadcastReceiver() {
                     if (app.graph.coordinator.phaseOf(chat) == null) app.graph.stops.send(turn) else app.graph.stops.enqueue(turn)
                 }
             }
+            "look" -> lookFile(app).let { file -> intent.getStringExtra("text")?.let(file::writeText) ?: file.delete() }
             // What "Stop all" on the notification sends.
             "stopall" -> context.startService(Intent(context, AgentService::class.java).setAction(AgentService.ACTION_STOP))
             // On its own thread, outside every catch: a real uncaught error, with a fake secret in its message.
