@@ -10,8 +10,11 @@ to continue from here. Rules and stages: [PLAN.md](PLAN.md). Work list:
 - **Stage:** 0, baseline.
 - **Done:** 0.1. PR #193 and PR #192 merged. `:ui-logic:test`, `ChatMarkdownTest`, `:adb:testDebugUnitTest` and the Python tools tests pass.
 - **Done:** 0.2. Baseline of 25 December, 16:15 to 16:28, log `1225-161514-mike-1.0.log`.
-- **Now:** 0.3 and 0.4 build in the worktree below. Stage 1 findings for 1.1, 1.2, 1.4 and 1.6 are already in BACKLOG.md.
-- **Next step:** finish 0.3 and 0.4, merge the worktree, then put the test package on the phone.
+- **Paused:** 25 December, about 16:35, because the usage limit was reached.
+- **Done:** 0.3 and 0.4 are built and unit tested (`1225-162806-phone-qa.log`, exit 0). `NoticesTest` and `DesktopNodeTest` pass (one run, not repeated under load).
+- **Not verified:** a release build has no scripted engine, a wrong `testIdSuffix` is refused, a normal build keeps its ID, and anything on the phone. Nothing is installed yet.
+- **Next step:** check those three points, then measure the uncommitted change in the worktree's `desktop/build.gradle.kts` (up to four processes for `:desktop:test`, never run) and commit or drop it. Then install the test package, run `perf_phone.py` (0.5), fill E2E_RESULTS.md (0.6) and take the "before" pictures (0.7).
+- **Stage 1 left:** 1.3 feature table, 1.5 component table, the rest of 1.4, then one ordered backlog.
 - **Phone installs:** only with `python D:/mike-1.0-run/bin/install.py <apk>`. The guard hook refuses anything else.
 - **Agents and worktrees opened by the run:** `D:\mike-1.0-wt\phone-qa`, branch `work/1.0-phone-qa` (test package and scripted engine).
 - **Phone:** Yoni's own Nothing A059 is connected, authorised and approved for this plan. Its serial is in `D:\mike-1.0-run\PHONE.txt`. The children's Redmi stays off limits. Work profile (user 11) and Private space (user 10) are not touched.
