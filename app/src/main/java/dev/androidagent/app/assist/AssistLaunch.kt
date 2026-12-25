@@ -27,8 +27,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.Settings
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import dev.androidagent.app.MainActivity
+import dev.androidagent.app.recordBackgroundError
 import dev.androidagent.core.Onboarding
 import dev.androidagent.core.AutomationVoiceRequest
 
@@ -57,6 +59,12 @@ object AssistLaunch {
             PackageManager.PERMISSION_GRANTED
         val consent = context.getSharedPreferences(UI_PREFERENCES, 0).getInt(KEY_CONSENT_VERSION, 0)
         return microphone && consent >= Onboarding.CONSENT_VERSION
+    }
+
+    /** The press opened nothing: say so, so it is not taken for a press that was missed. */
+    fun failed(context: Context, error: Throwable) {
+        context.recordBackgroundError("assistant press", error)
+        Toast.makeText(context, "Android did not let Mike open. Open Mike from its icon.", Toast.LENGTH_LONG).show()
     }
 
     // Written by AgentViewModel; the panel only reads them.

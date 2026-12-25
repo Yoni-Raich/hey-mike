@@ -49,6 +49,8 @@ class UsageLimitRecoveryTest {
         val switches = mutableListOf<LimitTarget>()
         val continued = mutableListOf<EngineKind>()
         val notes = mutableListOf<String>()
+        val unsaved = mutableListOf<Throwable>()
+        override fun notSaved(error: Throwable) { unsaved += error }
         val readings = mutableMapOf<String, List<UsageLimit>>()
         val unavailable = mutableSetOf<String>()
         var failSwitch = false
@@ -76,6 +78,21 @@ class UsageLimitRecoveryTest {
 
     private fun TestScope.recovery(host: FakeHost, scope: CoroutineScope = backgroundScope) =
         UsageLimitRecovery(scope, LimitBook(temp.root.resolve("limits.json")), host) { base + testScheduler.currentTime }
+
+    @Test fun aWaitThatCannotBeSavedSaysSoOnceAndStillContinues() = runTest {
+        val host = FakeHost(codexA)
+        val blocker = temp.newFile("not-a-folder")
+        val recovery = UsageLimitRecovery(backgroundScope, LimitBook(blocker.resolve("limits.json")), host) { base + testScheduler.currentTime }
+        recovery.setPlan("s", LimitPlan(continueAtReset = true))
+        recovery.finished("s", limited("r1", (base + 3_600_000L) / 1000))
+        recovery.setPlan("s", LimitPlan(continueAtReset = true))
+        runCurrent()
+        assertEquals(1, host.unsaved.size)
+        assertEquals(1, host.notes.count { it.startsWith("This wait could not be saved") })
+        assertEquals(LimitPhase.WAITING, recovery.stops.value.getValue("s").phase)
+        advanceTimeBy(3_700_000L); runCurrent()
+        assertEquals("the wait itself still ends", 1, host.continued.size)
+    }
 
     private fun limited(run: String, resetsAt: Long? = null) =
         RunState(phase = RunPhase.ERROR, runId = run, limit = LimitReached(resetsAt = resetsAt))

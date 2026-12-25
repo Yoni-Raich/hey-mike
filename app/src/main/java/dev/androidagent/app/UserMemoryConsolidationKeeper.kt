@@ -105,13 +105,12 @@ class UserMemoryConsolidationKeeper(
         MemoryConsolidationAlarm.arm(app, at)?.let { app.recordBackgroundError("memory alarm", it) }
     }
 
-    /** Start an immediate consolidation run under [MemoryConsolidationService]. */
-    fun startNow() {
+    /** Start an immediate consolidation run under [MemoryConsolidationService]. False when Android refused it. */
+    fun startNow(): Boolean {
         val intent = Intent(app, MemoryConsolidationService::class.java).putExtra(EXTRA_FORCE, true)
         val started = runCatching { ContextCompat.startForegroundService(app, intent) }
-        if (started.isFailure) {
-            Log.w(TAG, "Foreground start failed for manual memory sync: ${started.exceptionOrNull()?.message}")
-        }
+        started.exceptionOrNull()?.let { app.recordBackgroundError("memory sync", it) }
+        return started.isSuccess
     }
 
     /** Run consolidation now if due, or unconditionally when [force] is true. */

@@ -128,6 +128,8 @@ interface LimitRecoveryHost {
     /** Wake the app at [atMillis] in case it is not running then; null cancels. */
     fun wakeAt(atMillis: Long?)
     fun label(target: LimitTarget): String
+    /** The plans and waits could not be written; [error] says why. Called once until a save works again. */
+    fun notSaved(error: Throwable) = Unit
 }
 
 /**
@@ -460,8 +462,17 @@ class UsageLimitRecovery(
     }
 
     private suspend fun persist() {
-        runCatching { book.write(LimitBook.Saved(plansState.value, stopsState.value, exhausted.filterValues { it > clock() })) }
+        val error = runCatching { book.write(LimitBook.Saved(plansState.value, stopsState.value, exhausted.filterValues { it > clock() })) }.exceptionOrNull()
+        if (error == null) { unsaved = null; return }
+        val told = unsaved ?: mutableSetOf<String>().also { unsaved = it; host.notSaved(error) }
+        stopsState.value.values.filter { it.phase == LimitPhase.WAITING && told.add(it.sessionId) }.forEach { stop ->
+            // The note goes to the same storage, so it may fail too; the wait itself still runs.
+            runCatching { host.note(stop.sessionId, "This wait could not be saved. Keep Mike open, or it will not continue by itself.") }
+        }
     }
+
+    /** The chats told that their wait is not saved; null while saving works. Changed only under [lock]. */
+    private var unsaved: MutableSet<String>? = null
 
     companion object {
         /** A guess when nobody said when the limit resets: look again after this long. */
@@ -507,6 +518,8 @@ class LimitBook(private val file: File) {
 
     @Synchronized
     fun write(saved: Saved) {
+        // The shared writer skips a folder that cannot be made; a wait that is not kept must be known.
+        file.parentFile?.let { if (!it.isDirectory && !it.mkdirs() && !it.isDirectory) throw java.io.IOException("${it.name} cannot be created") }
         AtomicFiles.writeText(file, json.encodeToString(Saved.serializer(), saved))
     }
 }

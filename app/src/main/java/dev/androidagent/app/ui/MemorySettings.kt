@@ -135,8 +135,8 @@ internal fun MemorySettings(onOpenExactAlarmSettings: () -> Unit) {
             }
         },
         onRunNow = {
-            statusNote = null
-            graph.memoryConsolidation.startNow()
+            statusNote = if (graph.memoryConsolidation.startNow()) null
+                else "Android did not let the sync start. Keep Mike open and try again."
         },
         onRestoreBackup = { id ->
             scope.launch {

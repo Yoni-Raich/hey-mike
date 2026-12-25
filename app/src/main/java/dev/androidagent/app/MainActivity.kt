@@ -442,13 +442,18 @@ class MainActivity : ComponentActivity() {
         onAnswerPanel = { panelId, button, values -> model.graph.coordinator.answerPanel(panelId, button, values) },
         onPanelAction = { panelId, actionId, turnOn -> model.graph.coordinator.runPanelAction(panelId, actionId, turnOn) },
         onPanelSlider = { panelId, sliderId, value -> model.graph.coordinator.runPanelSlider(panelId, sliderId, value) },
+        onReloadSkills = model::reloadSkills,
         onApproveAlways = { requestId, scope ->
             val before = model.graph.sendGrants.grants.value.size
             model.graph.coordinator.approve(requestId, true, scope)
             // Say so either way: a standing permission that silently did not
             // take is how the demo run kept asking.
             val saved = model.graph.sendGrants.grants.value.size > before
-            model.editUi { it.copy(infoMessage = if (saved) "Saved. Mike won't ask again for these sends." else "Sent once. Nothing was saved to always allow.") }
+            model.editUi { it.copy(infoMessage = when {
+                !saved -> "Sent once. Nothing was saved to always allow."
+                !model.graph.sendGrants.kept -> "Mike won't ask again until it restarts. This phone could not save the answer for later."
+                else -> "Saved. Mike won't ask again for these sends."
+            }) }
         },
         onRemoveSendGrant = { grant -> model.graph.sendGrants.remove(grant) },
         onCheckForUpdates = { model.checkForUpdates(manual = true) },

@@ -91,6 +91,7 @@ internal class AppLimitRecoveryHost(private val app: Context, private val graph:
         val same = session.engine == engine
         // The app may have been woken by the alarm alone: the run needs the service to stay alive.
         runCatching { ContextCompat.startForegroundService(app, Intent(app, AgentService::class.java)) }
+            .onFailure { app.recordBackgroundError("limit wait service", it) }
         if (!allowed()) return
         graph.stops.send(QueuedTurn(
             sessionId = sessionId,
@@ -114,6 +115,8 @@ internal class AppLimitRecoveryHost(private val app: Context, private val graph:
         if (atMillis == null) alarms.cancel()
         else alarms.arm(atMillis)?.let { app.recordBackgroundError("limit reset alarm", it) }
     }
+
+    override fun notSaved(error: Throwable) = app.recordBackgroundError("limit wait", error)
 
     override fun label(target: LimitTarget): String = when (target.engine) {
         EngineKind.ANTIGRAVITY -> "Antigravity"
@@ -160,6 +163,7 @@ class LimitWakeReceiver : BroadcastReceiver() {
         val graph = (context.applicationContext as? AgentApplication)?.graph ?: return
         // The service keeps the process alive for the turn; an exact alarm may start it from the background.
         runCatching { ContextCompat.startForegroundService(context, Intent(context, AgentService::class.java)) }
+            .onFailure { context.recordBackgroundError("limit wake service", it) }
         val done = goAsync()
         val work = graph.scope.launch { graph.limitRecovery.dispatchDue() }
         // A broadcast has seconds, a switch of account may take longer: the work goes on in the app's scope.

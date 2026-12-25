@@ -110,7 +110,11 @@ internal class CodexAccounts(
     /** Keep the live sign-in in the saved list, under the email Codex reports. */
     suspend fun rememberAccount(status: AccountStatus) {
         if (!status.signedIn) return
-        runCatching { withContext(Dispatchers.IO) { graph.accounts.captureActive(status.label) } }
+        runCatching { withContext(Dispatchers.IO) { graph.accounts.captureActive(status.label) } }.onFailure { error ->
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            app.recordBackgroundError("saved accounts", error)
+            mutable.update { it.copy(errorMessage = "You are signed in, but this account was not added to your saved accounts: ${error.message ?: "it could not be saved"}") }
+        }
         refreshSavedAccounts()
     }
 

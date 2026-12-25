@@ -474,6 +474,8 @@ internal fun AgentComposer(
             engineLabel = engineLabel(state.activeEngine),
             engineCommandEnabled = engineCommandEnabled,
             loading = state.isLoadingSkills,
+            failed = state.skillsFailed,
+            onReload = actions.onReloadSkills,
             commandEnabled = commandEnabled,
             onSkill = { browsing = false; pickSkill(it) },
             onCommand = { browsing = false; runCommand(it) },
@@ -971,6 +973,15 @@ private fun engineLabel(engine: EngineKind): String = when (engine) {
     EngineKind.ANTIGRAVITY -> "Antigravity commands"
 }
 
+@Composable
+internal fun SkillsFailed(onReload: () -> Unit) = Row(
+    Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Text("Some skills or commands could not be loaded.", Modifier.weight(1f), fontSize = 13.sp, lineHeight = 18.sp, color = MutedInk)
+    TextButton(onClick = onReload) { Text("Try again") }
+}
+
 /** Every skill and command, with search; opened from the Skills chip. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -980,6 +991,8 @@ private fun SkillsSheet(
     engineLabel: String,
     engineCommandEnabled: Boolean,
     loading: Boolean,
+    failed: Boolean,
+    onReload: () -> Unit,
     commandEnabled: (ComposerCommand) -> Boolean,
     onSkill: (AgentSkill) -> Unit,
     onCommand: (ComposerCommand) -> Unit,
@@ -995,7 +1008,8 @@ private fun SkillsSheet(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             SearchField(search, { search = it }, Modifier.padding(horizontal = 16.dp))
-            if (skills.isEmpty() && query.isEmpty()) {
+            if (failed && !loading && query.isEmpty()) SkillsFailed(onReload)
+            else if (skills.isEmpty() && query.isEmpty()) {
                 Row(
                     Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,

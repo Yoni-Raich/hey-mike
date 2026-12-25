@@ -1826,21 +1826,28 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
      * only if that chat is still open on that engine when they arrive, so a
      * quick switch between Codex and Claude never shows the other one's list.
      */
+    fun reloadSkills() { viewModelScope.launch { runCatching { loadSlashCatalog() } } }
+
     private suspend fun loadSlashCatalog(sessionId: String? = current.value, forceReload: Boolean = true) {
         val id = sessionId ?: return
-        mutable.update { it.copy(isLoadingSkills = true) }
+        mutable.update { it.copy(isLoadingSkills = true, skillsFailed = false) }
+        var failed = true
         try {
             val workspace = graph.sessions.workspace(id)
             val kind = graph.sessions.getSession(id)?.engine
             val skills = graph.engine.skillCatalog(workspace, forceReload = forceReload)
             val commands = try {
-                graph.engine.commandCatalog(workspace, forceReload = forceReload)
+                graph.engine.commandCatalog(workspace, forceReload = forceReload).also { failed = false }
             } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { emptyList() }
             if (current.value == id && graph.sessions.getSession(id)?.engine == kind) {
                 mutable.update { it.copy(availableSkills = skills, availableCommands = commands) }
             }
+        } catch (cancelled: CancellationException) {
+            failed = false
+            throw cancelled
         } finally {
-            mutable.update { it.copy(isLoadingSkills = false) }
+            // Another chat may be open by now: its own load says how that went.
+            mutable.update { it.copy(isLoadingSkills = false, skillsFailed = failed && current.value == id) }
         }
     }
     /**

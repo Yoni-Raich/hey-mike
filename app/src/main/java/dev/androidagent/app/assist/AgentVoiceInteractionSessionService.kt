@@ -407,6 +407,7 @@ class AgentVoiceInteractionSession(private val context: Context) : VoiceInteract
             Log.w(TAG, "plain launch failed: ${plain.javaClass.simpleName}: ${plain.message}")
             runCatching { startAssistantActivity(intent) }.onFailure {
                 Log.e(TAG, "assistant launch failed too, the press opened nothing: ${it.javaClass.simpleName}: ${it.message}")
+                AssistLaunch.failed(app, it)
             }
         }
         // Hidden a moment later, not at once: ending the session before the

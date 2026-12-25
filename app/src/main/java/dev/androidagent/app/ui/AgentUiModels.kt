@@ -194,6 +194,8 @@ data class AgentUiState(
     val isRefreshingAccount: Boolean = false,
     val isLoadingModels: Boolean = false,
     val isLoadingSkills: Boolean = false,
+    /** The open chat's skills or commands could not be read, so a short list is not the whole list. */
+    val skillsFailed: Boolean = false,
     val isLoadingWorkspace: Boolean = false,
     val workspaceError: String? = null,
     val errorMessage: String? = null,
@@ -479,6 +481,7 @@ data class AgentUiActions(
     /** The user let go of a live slider: the app runs its tool call with this value. */
     val onPanelSlider: (panelId: String, sliderId: String, value: Double) -> Unit = { _, _, _ -> },
     /** Allow a send and remember it for this contact or this whole app. */
+    val onReloadSkills: () -> Unit = {},
     val onApproveAlways: (requestId: String, scope: dev.androidagent.core.ApprovalScope) -> Unit = { _, _ -> },
     val onRemoveSendGrant: (dev.androidagent.core.SendGrant) -> Unit = {},
     val onCheckForUpdates: () -> Unit = {},

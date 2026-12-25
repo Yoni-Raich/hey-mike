@@ -56,7 +56,8 @@ import javax.crypto.SecretKey
  * hardware and cannot be exported, and a list whose signature does not verify
  * is ignored entirely.
  */
-class KeystoreSendGrantStore(context: Context) : SendGrantStore {
+class KeystoreSendGrantStore internal constructor(context: Context, private val signer: ((String) -> String)?) : SendGrantStore {
+    constructor(context: Context) : this(context, null)
 
     private val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val state = MutableStateFlow(load())
@@ -64,13 +65,20 @@ class KeystoreSendGrantStore(context: Context) : SendGrantStore {
 
     @Synchronized
     override fun add(grant: SendGrant) {
-        save(state.value.filterNot { it == grant } + grant)
+        val list = state.value.filterNot { it == grant } + grant
+        // Without a signature the new list would be ignored after a restart, and the answers saved before with it.
+        kept = runCatching { sign(encode(list)) }.isSuccess
+        if (kept) save(list) else state.value = list
     }
 
     @Synchronized
     override fun remove(grant: SendGrant) {
         save(state.value.filterNot { it == grant })
     }
+
+    /** False when the last answer holds only until Mike closes, because this phone could not sign the list. */
+    @Volatile var kept = true
+        private set
 
     private fun save(list: List<SendGrant>) {
         val body = encode(list)
@@ -92,6 +100,7 @@ class KeystoreSendGrantStore(context: Context) : SendGrantStore {
     }
 
     private fun sign(body: String): String {
+        signer?.let { return it(body) }
         val mac = Mac.getInstance(KeyProperties.KEY_ALGORITHM_HMAC_SHA256)
         mac.init(key())
         return Base64.encodeToString(mac.doFinal(body.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)

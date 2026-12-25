@@ -137,6 +137,7 @@ internal fun chatMarkdown(context: Context, accent: Int, density: Float): Markwo
                         // Only user-tapped web links are opened. No file, intent, or script URLs.
                         if (android.net.Uri.parse(link).scheme in setOf("https", "http", "mailto")) {
                             runCatching { view.context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link))) }
+                                .onFailure { android.widget.Toast.makeText(view.context, "No app on this phone can open this link", android.widget.Toast.LENGTH_LONG).show() }
                         }
                     }
                 }
