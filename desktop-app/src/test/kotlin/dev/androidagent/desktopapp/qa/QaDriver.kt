@@ -42,6 +42,7 @@ import javax.swing.JFrame
 import javax.swing.JLabel
 import javax.swing.JToggleButton
 import javax.swing.SwingUtilities
+import javax.swing.Timer
 import kotlin.system.exitProcess
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
@@ -107,7 +108,11 @@ internal class QaDriver(private val script: File, private val out: File) {
         }
         "type" -> { type(window, rest.replace("\\n", "\n")); "" }
         "key" -> { key(window, rest); Thread.sleep(150); "" }
-        "click" -> { click(window, checkNotNull(await(10_000) { find(window, rest, exact = true) ?: find(window, rest, exact = false) }) { "not on screen" }); Thread.sleep(200); "" }
+        "click" -> {
+            val node = checkNotNull(await(10_000) { find(window, rest, exact = true) ?: find(window, rest, exact = false) }) { "not on screen" }
+            click(window, node); Thread.sleep(300)
+            "${node.role} \"${node.label().take(80)}\" at ${node.at?.x},${node.at?.y}, window at ${onUi { window.locationOnScreen }.let { "${it.x},${it.y}" }}"
+        }
         "until" -> { checkNotNull(await(30_000) { find(window, rest, exact = false) }) { "not on screen after 30 s" }; "" }
         "gone" -> { check(await(15_000) { if (find(window, rest, exact = false) == null) true else null } == true) { "still on screen" }; "" }
         "wait" -> { Thread.sleep(rest.toLong()); "" }
@@ -174,9 +179,13 @@ internal class QaDriver(private val script: File, private val out: File) {
         found
     }
 
-    /** The last match is the innermost, or the one drawn on top. */
-    private fun find(window: JFrame, text: String, exact: Boolean): Node? = nodes(window).lastOrNull { node ->
-        node.at != null && listOf(node.name, node.description).any { if (exact) it.trim() == text else text in it }
+    /** The last match in the window is the innermost, or the one drawn on top. A list also names rows scrolled far away. */
+    private fun find(window: JFrame, text: String, exact: Boolean): Node? {
+        val matches = nodes(window).filter { node ->
+            node.at != null && listOf(node.name, node.description).map { it.replace(MARKS, "").trim() }.any { if (exact) it == text else text in it }
+        }
+        val bounds = onUi { window.bounds }
+        return matches.lastOrNull { bounds.contains(it.at) } ?: matches.lastOrNull()
     }
 
     private fun focused(window: JFrame) = nodes(window).lastOrNull { it.focused }?.label() ?: "(nothing)"
@@ -202,9 +211,11 @@ internal class QaDriver(private val script: File, private val out: File) {
         val at = Point(checkNotNull(node.at)).also { SwingUtilities.convertPointFromScreen(it, target) }
         fun send(id: Int, buttons: Int, button: Int, clicks: Int) =
             target.dispatchEvent(MouseEvent(target, id, System.currentTimeMillis(), buttons, at.x, at.y, clicks, false, button))
+        // Each in its own frame, as a hand does it: a row or a menu that is drawn again under the pointer loses a click made in one.
+        fun later(millis: Int, block: () -> Unit) = Timer(millis) { block() }.apply { isRepeats = false }.start()
         send(MouseEvent.MOUSE_MOVED, 0, MouseEvent.NOBUTTON, 0)
-        send(MouseEvent.MOUSE_PRESSED, InputEvent.BUTTON1_DOWN_MASK, MouseEvent.BUTTON1, 1)
-        send(MouseEvent.MOUSE_RELEASED, 0, MouseEvent.BUTTON1, 1)
+        later(60) { send(MouseEvent.MOUSE_PRESSED, InputEvent.BUTTON1_DOWN_MASK, MouseEvent.BUTTON1, 1) }
+        later(120) { send(MouseEvent.MOUSE_RELEASED, 0, MouseEvent.BUTTON1, 1) }
     }
 
     private fun keyEvent(window: JFrame, id: Int, modifiers: Int, code: Int, char: Char) = onUi {
@@ -254,6 +265,9 @@ internal class QaDriver(private val script: File, private val out: File) {
     }
 
     companion object {
+        /** The invisible direction marks that Mike puts around a title. */
+        val MARKS = Regex("[\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]")
+
         /** The product's phone link, once the node is up. */
         @Volatile var link: ChatSyncServer? = null
     }

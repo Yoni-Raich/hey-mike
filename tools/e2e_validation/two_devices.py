@@ -32,6 +32,16 @@ def rows(database):
         db.close()
 
 
+def whole(database):
+    """Raises sqlite3.DatabaseError unless SQLite finds nothing wrong with the file."""
+    db = sqlite3.connect(database)
+    try:
+        said = db.execute('PRAGMA quick_check').fetchone()[0]
+        if said != 'ok': raise sqlite3.DatabaseError(said[:200])
+    finally:
+        db.close()
+
+
 def difference(left, right, skip=()):
     """What two stores do not share. [skip] are chats deleted on one side on purpose."""
     left = {i: r for i, r in left.items() if r[0] not in skip}
@@ -107,7 +117,17 @@ class TwoDevices:
     # ---- Both stores ----
 
     def stores(self):
-        """Copies of both databases; the phone's comes through the debug build's own `run-as`."""
+        """Both stores. A copy made while the app writes can hold two moments at once: such a copy is made again."""
+        for _ in range(10):
+            try:
+                self.copy()
+                for name in ('phone.db', 'desk.db'): whole(self.folder / name)
+                return rows(self.folder / 'phone.db'), rows(self.folder / 'desk.db')
+            except sqlite3.DatabaseError as torn: last = torn; time.sleep(.5)
+        raise RuntimeError(f'no whole copy in ten tries: {last}')
+
+    def copy(self):
+        """The phone's database comes through the debug build's own `run-as`."""
         for part in ('', '-wal'):
             here = self.folder / ('phone.db' + part); here.unlink(missing_ok=True)
             got = self.adb('exec-out', 'run-as', self.phone.package, 'cat', 'databases/sessions.db' + part).stdout
@@ -116,7 +136,6 @@ class TwoDevices:
             source = self.root / 'node' / ('mike.db' + part)
             if source.exists(): here.write_bytes(source.read_bytes())
         (self.folder / 'phone.db-shm').unlink(missing_ok=True); (self.folder / 'desk.db-shm').unlink(missing_ok=True)
-        return rows(self.folder / 'phone.db'), rows(self.folder / 'desk.db')
 
     def compare(self, skip=()): return difference(*self.stores(), skip=skip)
 
