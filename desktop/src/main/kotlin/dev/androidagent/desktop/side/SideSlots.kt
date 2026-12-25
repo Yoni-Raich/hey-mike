@@ -58,13 +58,13 @@ import dev.androidagent.node.NodeState
  */
 
 /**
- * The side area (DESIGN §4.3): Activity, Files, Details of the focused pane's chat. [chat] and
+ * The side area (DESIGN §4.3): Activity, Files, Details and Subagents of the focused pane's chat. [chat] and
  * [pane] are null when no pane is open, [chat] also until the state arrives. The shell docks it
  * or lays it over the panes; its tab and width are in `ui.side`.
  *
  * On `chrome`: the tab row (44, the tabs and Close at the end edge), then the tab. The tab is
  * remembered per pane: when the focused pane changes, the side area shows the tab that pane's
- * chat showed last ([SideScreen.tabs]); Ctrl+Shift+1/2/3 and a click change it for that pane.
+ * chat showed last ([SideScreen.tabs]); Ctrl+Shift+1/2/3/4 and a click change it for that pane.
  */
 @Composable
 fun SideArea(node: NodeState, chat: ChatState?, pane: PaneModel?, client: NodeClient, ui: AppState, env: AppEnvironment, modifier: Modifier = Modifier) {
@@ -92,7 +92,7 @@ fun SideArea(node: NodeState, chat: ChatState?, pane: PaneModel?, client: NodeCl
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Tabs(
-                listOf(Choice(strings.core.activity), Choice(strings.core.files), Choice(strings.core.details)),
+                listOf(Choice(strings.core.activity), Choice(strings.core.files), Choice(strings.core.details), Choice(strings.side.subagents)),
                 selected = ui.side.tab.ordinal,
                 onSelect = { ui.side.tab = SideTab.entries[it] },
                 modifier = Modifier.weight(1f),
@@ -111,6 +111,7 @@ fun SideArea(node: NodeState, chat: ChatState?, pane: PaneModel?, client: NodeCl
             SideTab.ACTIVITY -> ActivityTab(shown, client, ui, env, body)
             SideTab.FILES -> FilesTab(shown, client, ui, env, body)
             SideTab.DETAILS -> DetailsTab(node, shown, client, ui, env, body)
+            SideTab.SUBAGENTS -> SubagentsTab(node, chatId, client, ui, env, body)
         }
     }
 }

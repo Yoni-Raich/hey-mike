@@ -50,6 +50,12 @@ class SideScreen internal constructor() {
     /** The tab the side area showed last for a chat, by chat id: the tab is remembered per pane. */
     internal val tabs: HashMap<String, SideTab> = HashMap()
 
+    /** Subagents tab: all chats' (true) or this chat's; null until the user chose. */
+    internal var allSubagents: Boolean? by mutableStateOf(null)
+
+    /** The subagents whose detail is open, by `HelperView.id`. */
+    internal var openSubagents: Set<String> by mutableStateOf(emptySet())
+
     private val files: HashMap<String, FilesModel> = HashMap()
 
     /** The new-chat picker. It starts afresh each time it closes. */

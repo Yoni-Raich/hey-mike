@@ -50,7 +50,7 @@ Window
 │   ├── Messages (readable column, max 760)
 │   ├── Dock: approval / question / panel / limit / queue
 │   └── Composer: attachments · field · Steer|Queue · Stop · Send · chips
-├── Side area (end edge, optional) — tabs: Activity · Files · Details
+├── Side area (end edge, optional) — tabs: Activity · Files · Details · Subagents
 └── Overlays: command palette · model menu · slash menu · dialogs · toasts
 Outside the window: tray icon and menu · Windows notifications · taskbar badge
 ```
@@ -121,7 +121,7 @@ same arrangement. Nothing the user opened is lost by resizing.
 
 **Header (52).** Orb (20, tinted by the most urgent state of all chats: amber
 if anything needs you, teal working, grey idle) · "Mike" · spacer · New chat
-icon button (Ctrl+N) · list menu (⋯: Group by project, Show helpers, Mark all
+icon button (Ctrl+N) · list menu (⋯: Group by project, Show subagents, Mark all
 read). Below it a search field-shaped button "Search chats and actions · Ctrl K"
 (36 high) that opens the palette.
 
@@ -168,9 +168,9 @@ question the user rarely has; it is a badge and a filter instead.
   with ellipsis. Absent for general chats.
 - Place: absent for chats on this computer. Later: a 12 phone icon for chats
   whose home is the phone; grey hollow ring when that node is not reachable.
-- Helpers (subagents): a parent row shows "· 2 helpers" in its second line; the
-  list menu option "Show helpers" nests them under the parent (indent 20). A
-  helper's need rolls up to the parent ("A helper wants to run …").
+- Subagents: a parent row shows "· 2 subagents" in its second line; the
+  list menu option "Show subagents" nests them under the parent (indent 20). A
+  subagent's need rolls up to the parent ("A subagent wants to run …").
 - Hover: `hover` fill; shows pin and ⋯ buttons at the trailing edge in place
   of the time. Selected (open in a pane): `selected` fill. Open in another pane:
   a 2 dp `text-3` bar at the start edge.
@@ -308,7 +308,8 @@ See section 5.
 
 ### 4.3 Side area
 
-Tabs (36, underline style): **Activity · Files · Details**. Ctrl+Shift+1/2/3.
+Tabs (36, underline style): **Activity · Files · Details · Subagents**.
+Ctrl+Shift+1/2/3/4.
 
 - **Activity**: the run's steps as a list (same words as the group), newest at
   the bottom, followed live. The selected step expands below: full command
@@ -323,7 +324,14 @@ Tabs (36, underline style): **Activity · Files · Details**. Ctrl+Shift+1/2/3.
   message. A filter field at the top. Phone: `WorkspaceFiles.kt`.
 - **Details**: home (`This computer · DESKTOP-7Q3K`), folder, engine and its
   thread id, model, permission, created, tokens and context gauge (phone
-  `CompactAndContext.kt`), helpers with their status and Stop, chat ID (copy).
+  `CompactAndContext.kt`), chat ID (copy).
+- **Subagents** (added for 1.0): every subagent of this chat, or of all chats,
+  in the order Needs you, Working, Waiting, Ended (the last 20). A row has the
+  title, the state as a word and a shape, the engine, the current step or
+  question, the time and Stop. A click opens who started it, the task, the
+  model, the result, its files, its chat, and "Start again", which asks once
+  and makes a new subagent. The pane shows the three that matter most and
+  "Show all". Phone: `SubagentsSheet.kt`, with the same words.
 
 ### 4.4 New chat and the place picker
 
@@ -638,7 +646,7 @@ previous.
 | Ctrl+1 … Ctrl+9 | Open the 1st…9th chat of the list |
 | Ctrl+B | Show or hide the chat list |
 | Ctrl+J | Show or hide the side area |
-| Ctrl+Shift+1 / 2 / 3 | Side area: Activity / Files / Details |
+| Ctrl+Shift+1 / 2 / 3 / 4 | Side area: Activity / Files / Details / Subagents |
 | Ctrl+\ | Open a chat in a new pane (palette picks which) |
 | Ctrl+W | Close the focused pane |
 | F6 / Shift+F6 | Move focus: list → pane 1 → pane 2 … → side area |
@@ -693,7 +701,7 @@ previous.
 | U | Mark unread |
 | Del | Delete (confirms; refused while it works) |
 | Shift+F10, Menu | Context menu |
-| → / ← | Expand / collapse helpers (mirrored in RTL) |
+| → / ← | Expand / collapse subagents (mirrored in RTL) |
 
 All keys are listed and rebindable in Settings → Keyboard. Single-letter keys
 work only where no text field has focus.

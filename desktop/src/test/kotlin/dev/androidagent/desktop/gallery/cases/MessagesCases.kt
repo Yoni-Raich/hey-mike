@@ -100,7 +100,7 @@ object MessagesCases : CaseList {
             "messages/roles", listOf("P15", "P21"),
             listOf(
                 "The system line and the note are quiet `text-3` lines, centred between two rules.",
-                "The computer's and the helper's messages are quiet lines led by the role's name and an icon.",
+                "The computer's and the subagent's messages are quiet lines led by the role's name and an icon.",
                 "The message of a role no build knows is its text, plain; nothing breaks.",
             ),
             node = SampleNodes::edgeCases,

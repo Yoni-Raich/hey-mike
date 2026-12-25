@@ -118,7 +118,7 @@ val keyRows: List<KeyRow> = buildList {
     row(global, *Command.openChat.toTypedArray()) { rowOpenNth }
     row(global, Command.TOGGLE_LIST)
     row(global, Command.TOGGLE_SIDE)
-    row(global, Command.SIDE_ACTIVITY, Command.SIDE_FILES, Command.SIDE_DETAILS) { rowSideTabs }
+    row(global, Command.SIDE_ACTIVITY, Command.SIDE_FILES, Command.SIDE_DETAILS, Command.SIDE_SUBAGENTS) { rowSideTabs }
     row(global, Command.OPEN_IN_NEW_PANE)
     row(global, Command.CLOSE_PANE)
     row(global, Command.FOCUS_NEXT_REGION, Command.FOCUS_PREVIOUS_REGION) { rowRegions }

@@ -187,9 +187,9 @@ class ChatRowTest {
 
     @Test
     fun `L22 a parent row counts its helpers, and a helper's question rolls up`() {
-        assertLine("A helper asks: Do you make calls abroad? · 2 helpers", row(SampleIds.HELPERS), tone = LineTone.NEEDS)
+        assertLine("A subagent asks: Do you make calls abroad? · 2 subagents", row(SampleIds.HELPERS), tone = LineTone.NEEDS)
         val running = chat(SampleIds.WORKING).copy(statusDetail = "LiveCardView.kt", helperCount = 2)
-        assertLine("Running LiveCardView.kt · 2 helpers", row(running), isolated = "LiveCardView.kt")
+        assertLine("Running LiveCardView.kt · 2 subagents", row(running), isolated = "LiveCardView.kt")
     }
 
     @Test

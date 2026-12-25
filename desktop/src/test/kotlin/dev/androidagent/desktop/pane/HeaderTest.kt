@@ -33,8 +33,11 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.ResolvedTextDirection
+import dev.androidagent.desktop.side.stoppable
+import dev.androidagent.desktop.side.subagentState
 import dev.androidagent.desktop.text.CoreStringsEn
 import dev.androidagent.desktop.text.Formats
+import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.node.ChatFolder
 import dev.androidagent.node.Engine
 import dev.androidagent.node.HelperView
@@ -158,8 +161,9 @@ class HeaderTest {
         assertEquals("Unknown engine", engineName(Engine.UNKNOWN, s))
         assertEquals("Antigravity", engineName(Engine.ANTIGRAVITY, s))
         assertEquals("ultra", effortName("ultra", s))
-        assertEquals("Unknown", helperStatusText("hibernating", CoreStringsEn, s))
-        assertFalse(PaneActions.helperStoppable(HelperView("h", "c", "t", "task", status = "hibernating")))
+        val hibernating = HelperView("h", "c", "t", "task", status = "hibernating")
+        assertEquals("Status unknown", subagentState(hibernating, MikeStrings.English))
+        assertFalse(hibernating.stoppable)
         assertNull("an idle stage is not live", runPill(RunView(stage = RunStage.IDLE), 0, CoreStringsEn, s, Formats(ZoneId.of("UTC"))))
         // And on the screen: an unknown engine, an unknown effort, an unknown helper status, an unknown stage.
         paneTest {

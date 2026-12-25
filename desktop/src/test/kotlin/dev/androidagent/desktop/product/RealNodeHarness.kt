@@ -65,6 +65,7 @@ import dev.androidagent.node.NodeKind
 import dev.androidagent.node.NodePhase
 import dev.androidagent.node.NodeSettings
 import dev.androidagent.node.conformance.FakeAgentEngine
+import dev.androidagent.node.conformance.ToolCallingEngine
 import dev.androidagent.node.local.EngineSettingsFolders
 import dev.androidagent.node.local.LocalMikeNode
 import dev.androidagent.node.local.NodeEngine
@@ -325,8 +326,9 @@ private class RealNodeHarness(private val test: UiTest, signedIn: Boolean) : Rea
      * [fake] as an engine that takes a moment to answer: an interrupt or a compact answers after
      * [ENGINE_ANSWER_MS], and an interrupt it does not confirm never returns (core gives up on it
      * after its grace, and the stop stays unconfirmed), as the node's own harness has it.
+     * A script may call a tool of Mike (`tool("session_agents", …)`).
      */
-    private class EngineTimes(private val fake: FakeAgentEngine) : AgentEngine by fake {
+    private class EngineTimes(private val fake: FakeAgentEngine) : AgentEngine by ToolCallingEngine(fake) {
         override suspend fun interrupt(threadId: String, turnId: String) {
             delay(ENGINE_ANSWER_MS)
             fake.interrupt(threadId, turnId)

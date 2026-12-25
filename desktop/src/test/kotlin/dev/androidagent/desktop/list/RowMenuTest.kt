@@ -113,7 +113,7 @@ class RowMenuTest {
         advance(MikeMotion.menuOut.toLong())
         ui.open(Surface.ListMenu)
         advance(0)
-        item(ListTags.listMenu, "Show helpers").performClick()
+        item(ListTags.listMenu, "Show subagents").performClick()
         advance(0)
         assertTrue(ui.prefs.showHelpers)
         compose.onNodeWithTag(ListTags.chatRow(SampleIds.HELPER_B)).fetchSemanticsNode()

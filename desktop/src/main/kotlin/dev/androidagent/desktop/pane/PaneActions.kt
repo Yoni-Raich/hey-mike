@@ -45,10 +45,11 @@ import dev.androidagent.desktop.app.PaneModel
 import dev.androidagent.desktop.app.SideTab
 import dev.androidagent.desktop.app.Surface
 import dev.androidagent.desktop.env.AppEnvironment
+import dev.androidagent.desktop.side.sideScreen
+import dev.androidagent.desktop.side.stopIntent
 import dev.androidagent.node.ChatState
 import dev.androidagent.node.ChatSummary
 import dev.androidagent.node.Compact
-import dev.androidagent.node.HelperStatus
 import dev.androidagent.node.HelperView
 import dev.androidagent.node.PinChat
 import dev.androidagent.node.RenameChat
@@ -218,11 +219,15 @@ class PaneActions(val client: NodeClient, val ui: AppState, val env: AppEnvironm
         client.perform(SetChatFolder(env.newId(), summary.id, picked))
     }
 
-    /** A helper card's Stop: `StopChat` of the helper's own chat, while it is in progress. */
+    /** A subagent row's Stop: ends its own chat's run, or its wait for a usage limit. */
     fun stopHelper(helper: HelperView) {
-        val id = helper.chatId ?: return
-        if (!helperStoppable(helper) || !exists(id)) return
-        client.perform(StopChat(env.newId(), id))
+        if (helper.chatId?.let(::exists) == true) helper.stopIntent(env.newId())?.let(client::perform)
+    }
+
+    /** `Show all`: the side area's Subagents tab, on this chat's. */
+    fun showSubagents() {
+        ui.sideScreen.allSubagents = false
+        showSide(SideTab.SUBAGENTS)
     }
 
     /** Open the chat of [chatId] in this pane's place (a helper card, the parent banner). */
@@ -257,11 +262,6 @@ class PaneActions(val client: NodeClient, val ui: AppState, val env: AppEnvironm
     companion object {
         /** Two Esc presses this close stop the chat (DESIGN §5.4). */
         const val ESC_WINDOW_MILLIS = 1_500L
-
-        /** The helper statuses with a Stop: queued, starting, running, waiting for the user. */
-        fun helperStoppable(helper: HelperView): Boolean = helper.chatId != null && helper.status in STOPPABLE
-
-        private val STOPPABLE = setOf(HelperStatus.QUEUED, HelperStatus.STARTING, HelperStatus.RUNNING, HelperStatus.WAITING_FOR_USER)
 
         /** The folder holding [path] (either slash), or null for a root or a bare name. */
         internal fun parentOf(path: String): String? {

@@ -165,6 +165,7 @@ class KeyRouter(private val client: NodeClient, private val ui: AppState, privat
             Command.SIDE_ACTIVITY -> showSide(SideTab.ACTIVITY)
             Command.SIDE_FILES -> showSide(SideTab.FILES)
             Command.SIDE_DETAILS -> showSide(SideTab.DETAILS)
+            Command.SIDE_SUBAGENTS -> showSide(SideTab.SUBAGENTS)
             Command.FOCUS_NEXT_REGION -> moveFocus(+1)
             Command.FOCUS_PREVIOUS_REGION -> moveFocus(-1)
             Command.CLOSE_PANE -> ui.closePane(ui.focusedPane)
@@ -216,7 +217,7 @@ class KeyRouter(private val client: NodeClient, private val ui: AppState, privat
     /**
      * Ctrl+Shift+A (DESIGN §5.5): across all chats, the one whose own approval, question or panel
      * has waited longest (`statusSince`, the oldest first; the node's order between equals), a
-     * helper's own chat included; else the first chat of the list that needs the user.
+     * subagent's own chat included; else the first chat of the list that needs the user.
      */
     private fun oldestRequest(node: NodeState, ui: AppState): String? {
         val asking = node.chats.withIndex()

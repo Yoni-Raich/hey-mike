@@ -30,6 +30,8 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import dev.androidagent.desktop.app.SideTab
+import dev.androidagent.desktop.testing.SampleHelpers
 import dev.androidagent.desktop.testing.lastSent
 import dev.androidagent.node.ComposerBlock
 import dev.androidagent.node.SetChatFolder
@@ -91,6 +93,20 @@ class BannersTest {
         node.setChat(SampleIds.HELPERS) { it.copy(helpers = it.helpers.map { h -> if (h.id == "helper-b") h.copy(status = "completed") else h }) }
         advance(0)
         compose.onAllNodesWithTag(PaneTags.helperStop("helper-b")).assertCountEquals(0)
+    }
+
+    @Test
+    fun `twenty subagents show the three that matter most and a way to all`() = paneTest {
+        node.setChat(SampleIds.HELPERS) { it.copy(helpers = SampleHelpers.of(20)) }
+        ui.openChat(SampleIds.HELPERS)
+        advance(0)
+        assertTrue("two need the user", exists(PaneTags.helper("sub-2")) && exists(PaneTags.helper("sub-12")))
+        assertTrue("then the one that works longest", exists(PaneTags.helper("sub-1")))
+        assertFalse(exists(PaneTags.helper("sub-3")))
+        compose.onNodeWithTag(PaneTags.allHelpers).performClick()
+        advance(0)
+        assertTrue(ui.side.open)
+        assertEquals(SideTab.SUBAGENTS, ui.side.tab)
     }
 
     @Test

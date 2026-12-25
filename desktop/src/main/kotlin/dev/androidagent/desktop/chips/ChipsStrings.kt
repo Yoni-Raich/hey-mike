@@ -176,9 +176,9 @@ object ChipsStringsEn : ChipsStrings {
 
     override val permissions = "Permissions"
     override val askFirstNote = "Mike asks before a command or change the engine marks as needing approval."
-    override val fullAccessNote = "Mike does all of it without asking, in this chat and the helpers it starts."
+    override val fullAccessNote = "Mike does all of it without asking, in this chat and the subagents it starts."
     override val fullAccessTitle = "Give this chat full access?"
-    override val fullAccessText = "Mike will run commands and change files without asking first, in this chat and in the helpers it starts."
+    override val fullAccessText = "Mike will run commands and change files without asking first, in this chat and in the subagents it starts."
     override val fullAccessBack = "You can go back to Ask first at any time."
     override val allowFullAccess = "Allow full access"
 

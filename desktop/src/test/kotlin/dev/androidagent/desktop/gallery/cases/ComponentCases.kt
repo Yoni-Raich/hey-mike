@@ -444,7 +444,7 @@ private fun CaseScope.Switches() = Sheet {
         Toggle(false, {}, notify, enabled = false)
     }
     Line("checkbox: on, off, disabled") {
-        Checkbox(true, {}, "Show helpers")
+        Checkbox(true, {}, "Show subagents")
         Checkbox(false, {}, "Group by project")
         Checkbox(true, {}, "Start with Windows", enabled = false)
     }
@@ -509,7 +509,7 @@ private fun CaseScope.MenuSheet() = OverlayHost {
             Menu(
                 listOf(
                     MenuItem("Group by project", {}, checked = true),
-                    MenuItem("Show helpers", {}, checked = false),
+                    MenuItem("Show subagents", {}, checked = false),
                     MenuItem(core.openInNewPane, {}, checked = false, enabled = false),
                     MenuDivider,
                     MenuItem(core.rename, {}, key = "F2"),

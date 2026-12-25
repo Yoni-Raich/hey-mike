@@ -108,7 +108,7 @@ object ListCases : CaseList {
             listOf(
                 "Mockup 04-A: every glyph shape and its words; amber lines for needs (Wants to run rm -r build/old, Asks: …, Waiting for your answer, Codex limit reached · resets 15:35, Stop not confirmed, 2 messages held · Resume), red Failed: … with the title bold.",
                 "Working: Starting…, Running <Hebrew step>, Stopping… in amber, Continues at 14:40; elapsed times 0:00, 1:00, 3:00.",
-                "Compare three phone plans: A helper asks: … · 2 helpers.",
+                "Compare three phone plans: A subagent asks: … · 2 subagents.",
                 "Today: Done · 45 min in teal with a bold title, Stopped grey, previews in text-3, the old-site row with the quiet Folder missing mark.",
                 "Commands and times are isolated left to right.",
             ),
@@ -120,7 +120,7 @@ object ListCases : CaseList {
             listOf(
                 "A run with no step yet says Thinking in blue.",
                 "A seen failure: no glyph, Failed in red, then the preview in text-3.",
-                "Show helpers is on: Read plan A and Read plan B sit under their parent, indented 20.",
+                "Show subagents is on: Read plan A and Read plan B sit under their parent, indented 20.",
             ),
             frame = tall,
             arrange = {
@@ -175,7 +175,7 @@ object ListCases : CaseList {
         ),
         appCase(
             "list/list-menu", listOf("L30"),
-            listOf("Mockup 04-B: the list menu under ⋯ (its button lit): Group by project checked, Show helpers, | Mark all read."),
+            listOf("Mockup 04-B: the list menu under ⋯ (its button lit): Group by project checked, Show subagents, | Mark all read."),
             frame = half,
             arrange = {
                 ui.prefs = ui.prefs.copy(groupByProject = true)

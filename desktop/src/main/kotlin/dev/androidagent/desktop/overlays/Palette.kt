@@ -171,6 +171,7 @@ internal fun paletteCommands(withPane: Boolean): List<Command> = buildList {
     add(Command.SIDE_ACTIVITY)
     add(Command.SIDE_FILES)
     add(Command.SIDE_DETAILS)
+    add(Command.SIDE_SUBAGENTS)
     add(Command.FOCUS_NEXT_REGION)
     add(Command.SETTINGS)
     add(Command.KEY_MAP)
@@ -610,7 +611,7 @@ private fun actionIcon(command: Command): ImageVector = when (command) {
     Command.PLAN_MODE -> MikeIcons.thought
     Command.ATTACH_FILES -> MikeIcons.attach
     Command.CLOSE_PANE -> MikeIcons.close
-    Command.TOGGLE_SIDE, Command.SIDE_ACTIVITY, Command.SIDE_FILES, Command.SIDE_DETAILS -> MikeIcons.sideArea
+    Command.TOGGLE_SIDE, Command.SIDE_ACTIVITY, Command.SIDE_FILES, Command.SIDE_DETAILS, Command.SIDE_SUBAGENTS -> MikeIcons.sideArea
     Command.SETTINGS -> MikeIcons.settings
     Command.QUIT -> MikeIcons.openExternal
     else -> MikeIcons.keyboard

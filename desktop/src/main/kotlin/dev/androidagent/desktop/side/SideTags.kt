@@ -52,13 +52,23 @@ object SideTags {
     fun fileMark(path: String): String = "side:fileMark:$path"
     const val filesRetry = "side:filesRetry"
 
-    /** The Details tab, its copy buttons, a helper's row and its Stop. */
+    /** The Subagents tab: this chat or all, the counts, Stop all working; a row by `HelperView.id`, its Stop, its detail and that one's buttons. */
+    const val subagents = "side:subagents"
+    const val subagentsScope = "side:subagentsScope"
+    const val subagentsSummary = "side:subagentsSummary"
+    const val subagentsStopAll = "side:subagentsStopAll"
+    fun helper(helperId: String): String = "side:helper:$helperId"
+    fun helperStop(helperId: String): String = "side:helperStop:$helperId"
+    fun subagentDetail(helperId: String): String = "side:subagentDetail:$helperId"
+    fun subagentOpen(helperId: String): String = "side:subagentOpen:$helperId"
+    fun subagentFiles(helperId: String): String = "side:subagentFiles:$helperId"
+    fun subagentRepeat(helperId: String): String = "side:subagentRepeat:$helperId"
+
+    /** The Details tab and its copy buttons. */
     const val details = "side:details"
     const val copyNodeName = "side:copyNodeName"
     const val copyThreadId = "side:copyThreadId"
     const val copyChatId = "side:copyChatId"
-    fun helper(helperId: String): String = "side:helper:$helperId"
-    fun helperStop(helperId: String): String = "side:helperStop:$helperId"
 
     /** The root of [NewChatPicker]. */
     const val newChatPicker = "newChat:picker"

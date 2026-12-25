@@ -41,6 +41,7 @@ import dev.androidagent.desktop.app.Refusal
 import dev.androidagent.desktop.app.Screen
 import dev.androidagent.desktop.app.SettingsSection
 import dev.androidagent.desktop.app.ShellTags
+import dev.androidagent.desktop.app.SideTab
 import dev.androidagent.desktop.app.Surface
 import dev.androidagent.desktop.chips.ChipsTags
 import dev.androidagent.desktop.components.ComponentTags
@@ -53,6 +54,7 @@ import dev.androidagent.desktop.messages.MessagesTags
 import dev.androidagent.desktop.overlays.OverlaysTags
 import dev.androidagent.desktop.pane.PaneTags
 import dev.androidagent.desktop.settings.SettingsTags
+import dev.androidagent.desktop.side.SideTags
 import dev.androidagent.desktop.testing.bringIntoView
 import dev.androidagent.desktop.theme.MikeMotion
 import dev.androidagent.node.AcceptConsent
@@ -73,8 +75,11 @@ import dev.androidagent.node.SignIn
 import dev.androidagent.node.StartSignIn
 import dev.androidagent.node.StopChat
 import dev.androidagent.node.Submit
+import dev.androidagent.node.conformance.tool
 import dev.androidagent.node.testkit.ScriptedRun
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -263,6 +268,57 @@ class RealNodeAppTest {
             state.messages.any { it.role == MessageRole.USER && it.text == "todo.txt" },
         )
         assertEquals("Reading it now", state.messages.last { it.role == MessageRole.ASSISTANT }.text)
+        endsClean()
+    }
+
+    /** One turn that starts a subagent for each of [titles], then goes on. */
+    private fun starts(vararg titles: String) = ScriptedRun.build {
+        for (title in titles) {
+            tool("session_agents", buildJsonObject {
+                put("mode", "start"); put("title", title); put("task", "Do this: $title"); put("requestId", "req-$title")
+            })
+        }
+        reply("They are at work")
+    }
+
+    @Test
+    fun `subagents are followed, answered, stopped and started again from one place`() = realNodeTest {
+        val parent = newGeneralChat()
+        codex.script(null, starts("Slow", "Asks", "Fails"))
+        codex.script(null, ScriptedRun.build { step("Counting files", 600_000); reply("never") })
+        codex.script(null, ScriptedRun.build { question("Which folder?", listOf("one", "two")); reply("Folder one has 3 files") })
+        codex.script(null, ScriptedRun.build { fail("The disk is gone") })
+        send("Split this up")
+        fun id(title: String) = node.state.value.helpers.first { it.title == title }.id
+
+        // In the parent's pane, then all of them in the side area.
+        assertTrue(text(PaneTags.helper(id("Slow"))).contains("Working"))
+        key(Key.Four, ctrl = true, shift = true)
+        assertEquals(SideTab.SUBAGENTS, ui.side.tab)
+        assertEquals("1 needs you · 1 working", text(SideTags.subagentsSummary))
+        assertTrue(text(SideTags.helper(id("Asks"))).contains("Which folder?"))
+        assertTrue(text(SideTags.helper(id("Fails"))).contains("Failed"))
+
+        // Answer: its own chat opens on the question.
+        click(SideTags.helper(id("Asks")))
+        click(SideTags.subagentOpen(id("Asks")))
+        assertEquals(node.state.value.helpers.first { it.title == "Asks" }.chatId, ui.focused?.chatId)
+        click(DockTags.option(1))
+        pass(1_000)
+        assertTrue(text(SideTags.helper(id("Asks"))).contains("Folder one has 3 files"))
+
+        // Stop one; it stays as stopped and can be asked for again.
+        click(SideTags.helperStop(id("Slow")))
+        pass(1_000)
+        assertTrue(text(SideTags.helper(id("Slow"))).contains("Stopped"))
+        val failed = id("Fails")
+        click(SideTags.helper(failed))
+        codex.script(null, ScriptedRun.build { reply("It worked this time") })
+        click(SideTags.subagentRepeat(failed))
+        pass(1_000)
+        val again = node.state.value.helpers.filter { it.title == "Fails" }
+        assertEquals("the failed one stays and a new one ran", listOf("failed", "completed"), again.sortedBy { it.createdAt }.map { it.status })
+        assertEquals(setOf<String?>(parent), again.map { it.parentChatId }.toSet())
         endsClean()
     }
 

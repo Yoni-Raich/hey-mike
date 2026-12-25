@@ -95,10 +95,7 @@ interface PaneStrings {
 
     /** The heading of the helper cards in a parent chat. */
     fun helpers(n: Int): String
-    val helperQueued: String
-    val helperRunning: String
-    val helperWaiting: String
-    val helperUnknown: String
+    fun showAllHelpers(n: Int): String
 
     /** Stop of one helper, for a screen reader; [title] is wrapped. */
     fun stopHelper(title: String): String
@@ -148,13 +145,10 @@ object PaneStringsEn : PaneStrings {
     override fun folderGone(path: String) = "The folder $path is gone."
     override val cannotWorkHere = "Mike cannot work in this chat."
     override val chooseNewFolder = "Choose a new folder"
-    override fun helperOf(title: String) = "Helper of $title"
+    override fun helperOf(title: String) = "Subagent of $title"
     override val openParent = "Open"
-    override fun helpers(n: Int) = if (n == 1) "1 helper" else "$n helpers"
-    override val helperQueued = "Queued"
-    override val helperRunning = "Running"
-    override val helperWaiting = "Waiting for you"
-    override val helperUnknown = "Unknown"
+    override fun helpers(n: Int) = if (n == 1) "1 subagent" else "$n subagents"
+    override fun showAllHelpers(n: Int) = "Show all $n"
     override fun stopHelper(title: String) = "Stop $title"
 
     override val findField = "Find in chat"

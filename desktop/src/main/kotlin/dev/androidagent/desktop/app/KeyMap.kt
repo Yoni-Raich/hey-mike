@@ -199,6 +199,7 @@ enum class Command(val scope: KeyScope, val default: Chord) {
     SIDE_ACTIVITY(KeyScope.GLOBAL, ctrl(Key.One, shift = true)),
     SIDE_FILES(KeyScope.GLOBAL, ctrl(Key.Two, shift = true)),
     SIDE_DETAILS(KeyScope.GLOBAL, ctrl(Key.Three, shift = true)),
+    SIDE_SUBAGENTS(KeyScope.GLOBAL, ctrl(Key.Four, shift = true)),
     OPEN_IN_NEW_PANE(KeyScope.GLOBAL, ctrl(Key.Backslash)),
     CLOSE_PANE(KeyScope.GLOBAL, ctrl(Key.W)),
     FOCUS_NEXT_REGION(KeyScope.GLOBAL, plain(Key.F6)),

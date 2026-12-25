@@ -83,7 +83,7 @@ object MessagesStringsEn : MessagesStrings {
     override val expired = "Expired, not sent."
     override val expiredAfterTaps = "Expired, not sent. Choices already made stay done."
     override val roleComputer = "Computer"
-    override val roleHelper = "Helper"
+    override val roleHelper = "Subagent"
     override val thinking = "Thinking…"
     override fun running(what: String) = "Running ${Bidi.ltr(what, false)}"
     override val stepsShown = "Steps shown"

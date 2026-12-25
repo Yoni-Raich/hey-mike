@@ -132,14 +132,14 @@ object OverlaysStringsEn : OverlaysStrings {
 
     override val rowNextPreviousChat = "Next / previous chat"
     override val rowOpenNth = "Nth chat in the list"
-    override val rowSideTabs = "Activity / Files / Details"
+    override val rowSideTabs = "Activity / Files / Details / Subagents"
     override val rowRegions = "Next / previous region"
     override val rowZoom = "Zoom in / out / reset"
     override val rowScroll = "Top / latest"
     override val rowOptions = "Pick an option"
     override val rowListMove = "Move up / down"
     override val rowListEnds = "First / last"
-    override val rowListHelpers = "Show / hide helpers"
+    override val rowListHelpers = "Show / hide subagents"
 
     override fun stopAllTitle(n: Int) = if (n == 1) "Stop 1 working chat?" else "Stop $n working chats?"
     override fun deleteTitle(title: String) = "Delete \"${Bidi.auto(title, false)}\"?"
@@ -178,6 +178,7 @@ object OverlaysStringsEn : OverlaysStrings {
         Command.SIDE_ACTIVITY -> "Side area: Activity"
         Command.SIDE_FILES -> "Side area: Files"
         Command.SIDE_DETAILS -> "Side area: Details"
+        Command.SIDE_SUBAGENTS -> "Side area: Subagents"
         Command.OPEN_IN_NEW_PANE -> "Open a chat in a new pane"
         Command.CLOSE_PANE -> "Close pane"
         Command.FOCUS_NEXT_REGION -> "Next region"
@@ -228,7 +229,7 @@ object OverlaysStringsEn : OverlaysStrings {
         Command.LIST_MARK_UNREAD -> "Mark unread"
         Command.LIST_DELETE -> "Delete"
         Command.LIST_MENU, Command.LIST_MENU_KEY -> "Context menu"
-        Command.LIST_EXPAND -> "Show helpers"
-        Command.LIST_COLLAPSE -> "Hide helpers"
+        Command.LIST_EXPAND -> "Show subagents"
+        Command.LIST_COLLAPSE -> "Hide subagents"
     }
 }

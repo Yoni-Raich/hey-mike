@@ -31,18 +31,15 @@ import androidx.compose.ui.test.performClick
 import dev.androidagent.desktop.app.SideTab
 import dev.androidagent.desktop.testing.AppTest
 import dev.androidagent.desktop.testing.appTest
-import dev.androidagent.desktop.testing.lastSent
 import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.node.Engine
 import dev.androidagent.node.EngineState
 import dev.androidagent.node.FileChange
-import dev.androidagent.node.HelperStatus
 import dev.androidagent.node.MessageRole
 import dev.androidagent.node.NodeKind
 import dev.androidagent.node.RuntimeStage
 import dev.androidagent.node.RuntimeView
 import dev.androidagent.node.SignIn
-import dev.androidagent.node.StopChat
 import dev.androidagent.node.testkit.SampleIds
 import dev.androidagent.node.testkit.SampleNodes
 import org.junit.Assert.assertEquals
@@ -78,26 +75,9 @@ class DetailsTabTest {
     }
 
     @Test
-    fun `a helper's Stop sends StopChat with the helper's id and is absent for a finished helper`() = appTest(busy) {
-        showDetails(SampleIds.HELPERS)
-        compose.onNodeWithTag(SideTags.helper("helper-a")).assertIsDisplayed()
-        compose.onNodeWithTag(SideTags.helperStop("helper-a")).performClick()
-        advance(0)
-        assertEquals(SampleIds.HELPER_A, lastSent<StopChat>().chatId)
-        node.setChat(SampleIds.HELPERS) { chat ->
-            chat.copy(helpers = chat.helpers.map { if (it.id == "helper-a") it.copy(status = HelperStatus.COMPLETED, active = false) else it })
-        }
-        advance(0)
-        compose.onNodeWithTag(SideTags.helper("helper-a")).assertIsDisplayed()
-        compose.onNodeWithTag(SideTags.helperStop("helper-a")).assertDoesNotExist()
-        compose.onNodeWithTag(SideTags.helperStop("helper-b")).assertIsDisplayed()
-    }
-
-    @Test
     fun `every enum's UNKNOWN and an unknown string draws the neutral branch`() = appTest(busy) {
         val en = MikeStrings.English
         assertNull(changeMark(FileChange.UNKNOWN))
-        assertEquals(en.side.statusUnknown, helperStatusText("a status from a newer node", en))
         assertEquals(en.side.engineUnknown, engineName(Engine.UNKNOWN, en))
         assertEquals("Antigravity", engineName(Engine.ANTIGRAVITY, en))
         assertEquals(en.side.notReady, engineReason(EngineState(Engine.CODEX, runtime = RuntimeView(stage = RuntimeStage.UNKNOWN)), en))
@@ -110,11 +90,10 @@ class DetailsTabTest {
         assertEquals("Extra High", en.side.effort("xhigh"))
         assertTrue(activityTurns(listOf(message("x", "a-role-from-later", "?"))).isEmpty())
 
-        // Drawn: an engine no picker offers, a helper status no build knows, a message state no build knows.
+        // Drawn: an engine no picker offers, a message state no build knows.
         node.setChat(SampleIds.HELPERS) { chat ->
             chat.copy(
                 selection = chat.selection.copy(engine = Engine.UNKNOWN),
-                helpers = chat.helpers.map { it.copy(status = "paused-by-later-build", active = true) },
                 messages = chat.messages + message("odd", MessageRole.TOOL, "A step in a later state", state = "later-state"),
             )
         }
@@ -122,7 +101,6 @@ class DetailsTabTest {
         compose.onNode(
             hasText(en.side.engineUnknown) and hasAnyAncestor(hasTestTag(SideTags.details)),
         ).assertIsDisplayed()
-        compose.onNodeWithTag(SideTags.helperStop("helper-a")).assertDoesNotExist()
         ui.side.tab = SideTab.ACTIVITY
         advance(0)
         assertNotNull(compose.onNodeWithTag(SideTags.step("odd")).assertIsDisplayed())

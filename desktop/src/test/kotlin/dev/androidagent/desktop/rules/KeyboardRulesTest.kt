@@ -151,7 +151,8 @@ class KeyboardRulesTest {
         }
         row(Command.SIDE_ACTIVITY) { press(Command.SIDE_FILES); press(Command.SIDE_ACTIVITY); assertEquals(SideTab.ACTIVITY, ui.side.tab); assertTrue(ui.side.open) }
         row(Command.SIDE_FILES) { press(Command.SIDE_FILES); assertEquals(SideTab.FILES, ui.side.tab) }
-        row(Command.SIDE_DETAILS) { press(Command.SIDE_DETAILS); assertEquals(SideTab.DETAILS, ui.side.tab); press(Command.TOGGLE_SIDE) }
+        row(Command.SIDE_DETAILS) { press(Command.SIDE_DETAILS); assertEquals(SideTab.DETAILS, ui.side.tab) }
+        row(Command.SIDE_SUBAGENTS) { press(Command.SIDE_SUBAGENTS); assertEquals(SideTab.SUBAGENTS, ui.side.tab); press(Command.TOGGLE_SIDE) }
         row(Command.FOCUS_NEXT_REGION) {
             assertTrue("the composer starts with the focus", focused(ComposerTags.field(0)))
             press(Command.FOCUS_NEXT_REGION)

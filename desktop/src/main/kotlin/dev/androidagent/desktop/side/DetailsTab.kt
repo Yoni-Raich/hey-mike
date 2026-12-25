@@ -24,7 +24,6 @@ package dev.androidagent.desktop.side
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -50,28 +49,23 @@ import dev.androidagent.desktop.app.AppState
 import dev.androidagent.desktop.app.NodeClient
 import dev.androidagent.desktop.components.IconButton
 import dev.androidagent.desktop.components.ScrollArea
-import dev.androidagent.desktop.components.SecondaryButton
 import dev.androidagent.desktop.env.AppEnvironment
 import dev.androidagent.desktop.text.Bidi
 import dev.androidagent.desktop.text.Formats
 import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
-import dev.androidagent.desktop.theme.MikeColors
 import dev.androidagent.desktop.theme.MikeDimens
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.node.ChatState
 import dev.androidagent.node.Engine
 import dev.androidagent.node.EngineState
-import dev.androidagent.node.HelperStatus
-import dev.androidagent.node.HelperView
 import dev.androidagent.node.LocalNode
 import dev.androidagent.node.NodeKind
 import dev.androidagent.node.NodeState
 import dev.androidagent.node.RuntimeStage
 import dev.androidagent.node.SignIn
-import dev.androidagent.node.StopChat
 import java.time.Instant
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -114,31 +108,6 @@ fun engineReason(state: EngineState?, strings: MikeStrings): String? {
     }
 }
 
-/** A helper's status in words; a value no build knows is `Status unknown`. */
-fun helperStatusText(status: String, strings: MikeStrings): String = when (status) {
-    HelperStatus.QUEUED -> strings.side.queued
-    HelperStatus.STARTING -> strings.core.starting
-    HelperStatus.RUNNING -> strings.side.running
-    HelperStatus.WAITING_FOR_USER -> strings.side.waitingForYou
-    HelperStatus.STOPPING -> strings.core.stopping
-    HelperStatus.COMPLETED -> strings.core.done
-    HelperStatus.FAILED -> strings.core.failed
-    HelperStatus.CANCELLED -> strings.core.stopped
-    else -> strings.side.statusUnknown
-}
-
-/** A helper still in progress, with a chat to stop: it offers Stop. A status no build knows offers nothing. */
-private fun HelperView.canStop(): Boolean =
-    chatId != null && status in setOf(HelperStatus.QUEUED, HelperStatus.STARTING, HelperStatus.RUNNING, HelperStatus.WAITING_FOR_USER)
-
-private fun helperColor(status: String, colors: MikeColors): Color = when (status) {
-    HelperStatus.QUEUED, HelperStatus.STARTING, HelperStatus.RUNNING -> colors.working
-    HelperStatus.WAITING_FOR_USER -> colors.needs
-    HelperStatus.COMPLETED -> colors.done
-    HelperStatus.FAILED -> colors.failed
-    else -> colors.text3
-}
-
 /** `Today 14:20`, else `5 Dec, 14:20`. */
 private fun whenText(at: Long, now: Long, formats: Formats, strings: MikeStrings): String {
     val day = Instant.ofEpochMilli(at).atZone(formats.zone).toLocalDate()
@@ -148,9 +117,8 @@ private fun whenText(at: Long, now: Long, formats: Formats, strings: MikeStrings
 
 /**
  * The Details tab (DESIGN §4.3): where the chat runs (`This computer · Desk`), its folder, its
- * engine and model, the engine's thread id, the chat id, when it was made and last active, and its
- * helpers with their status and Stop for one in progress. Ids are mono and left to right, each
- * with Copy.
+ * engine and model, the engine's thread id, the chat id, when it was made and last active. Ids
+ * are mono and left to right, each with Copy.
  */
 @Composable
 internal fun DetailsTab(node: NodeState, chat: ChatState?, client: NodeClient, ui: AppState, env: AppEnvironment, modifier: Modifier = Modifier) {
@@ -210,14 +178,6 @@ internal fun DetailsTab(node: NodeState, chat: ChatState?, client: NodeClient, u
                 Field(strings.side.created) { Value(whenText(summary.createdAt, now, formats, strings), Modifier.weight(1f)) }
                 Field(strings.side.lastActive, last = true) { Value(whenText(summary.lastActivityAt, now, formats, strings), Modifier.weight(1f)) }
             }
-            if (chat.helpers.isNotEmpty()) {
-                Card {
-                    Overline(strings.side.helpers, Modifier.padding(bottom = MikeDimens.space4))
-                    for (helper in chat.helpers) {
-                        HelperRow(helper) { helper.chatId?.let { client.perform(StopChat(env.newId(), it)) } }
-                    }
-                }
-            }
         }
     }
 }
@@ -267,26 +227,4 @@ private fun Value(text: String, modifier: Modifier = Modifier, color: Color? = n
 @Composable
 private fun CopyButton(label: String, tag: String, onClick: () -> Unit) {
     IconButton(MikeIcons.copy, label, onClick, Modifier.testTag(tag), size = MikeDimens.buttonSmall)
-}
-
-/** A helper: a status dot, its title, its status and progress, and Stop while it is in progress. */
-@Composable
-private fun HelperRow(helper: HelperView, onStop: () -> Unit) {
-    val colors = LocalMikeColors.current
-    val strings = LocalStrings.current
-    Row(
-        Modifier.testTag(SideTags.helper(helper.id)).fillMaxWidth().padding(vertical = MikeDimens.space4),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8),
-    ) {
-        Box(Modifier.size(MikeDimens.space8).background(helperColor(helper.status, colors), MikeDimens.radiusFull))
-        Column(Modifier.weight(1f)) {
-            Text(Bidi.auto(helper.title), style = MikeType.label, color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val line = listOfNotNull(helperStatusText(helper.status, strings), helper.progress?.let { Bidi.auto(it) }).joinToString(" · ")
-            Text(line, style = MikeType.caption, color = colors.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        if (helper.canStop()) {
-            SecondaryButton(strings.core.stop, onStop, Modifier.testTag(SideTags.helperStop(helper.id)), icon = MikeIcons.stop, small = true)
-        }
-    }
 }

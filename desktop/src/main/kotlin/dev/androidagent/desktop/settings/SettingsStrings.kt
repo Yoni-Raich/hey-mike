@@ -522,6 +522,7 @@ private fun englishName(command: Command): String = when (command) {
     Command.SIDE_ACTIVITY -> "Side area: Activity"
     Command.SIDE_FILES -> "Side area: Files"
     Command.SIDE_DETAILS -> "Side area: Details"
+    Command.SIDE_SUBAGENTS -> "Side area: Subagents"
     Command.OPEN_IN_NEW_PANE -> "Open a chat in a new pane"
     Command.CLOSE_PANE -> "Close the pane"
     Command.FOCUS_NEXT_REGION -> "Next region"
@@ -574,6 +575,6 @@ private fun englishName(command: Command): String = when (command) {
     Command.LIST_DELETE -> "Delete"
     Command.LIST_MENU -> "Context menu"
     Command.LIST_MENU_KEY -> "Context menu, Menu key"
-    Command.LIST_EXPAND -> "Show helpers"
-    Command.LIST_COLLAPSE -> "Hide helpers"
+    Command.LIST_EXPAND -> "Show subagents"
+    Command.LIST_COLLAPSE -> "Hide subagents"
 }

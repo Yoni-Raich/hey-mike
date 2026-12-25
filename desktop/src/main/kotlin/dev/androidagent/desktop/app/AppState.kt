@@ -374,7 +374,7 @@ class ListModel(width: Int = UiPrefs.DEFAULT_LIST_WIDTH) {
 }
 
 /** The tabs of the side area (DESIGN §4.3). */
-enum class SideTab { ACTIVITY, FILES, DETAILS }
+enum class SideTab { ACTIVITY, FILES, DETAILS, SUBAGENTS }
 
 /** The side area: open or not, its tab, its width, the selected step of the Activity tab. */
 @Stable

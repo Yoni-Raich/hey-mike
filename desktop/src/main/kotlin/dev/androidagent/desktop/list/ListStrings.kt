@@ -95,13 +95,13 @@ object ListStringsEn : ListStrings {
     override val generalChats = "General chats"
 
     override val groupByProject = "Group by project"
-    override val showHelpers = "Show helpers"
+    override val showHelpers = "Show subagents"
     override val markAllRead = "Mark all read"
 
     override fun wantsToRun(command: String) = "Wants to run $command"
-    override fun helperWantsToRun(command: String) = "A helper wants to run $command"
+    override fun helperWantsToRun(command: String) = "A subagent wants to run $command"
     override fun asks(question: String) = "Asks: $question"
-    override fun helperAsks(question: String) = "A helper asks: $question"
+    override fun helperAsks(question: String) = "A subagent asks: $question"
     override fun limitReached(engine: String) = "$engine limit reached"
     override fun limitResets(engine: String, time: String) = "$engine limit reached · resets $time"
     override val usageLimitReached = "Usage limit reached"
@@ -112,7 +112,7 @@ object ListStringsEn : ListStrings {
     override val thinking = "Thinking"
     override fun continuesAt(time: String) = "Continues at $time"
     override fun doneAgo(time: String) = "Done · $time"
-    override fun helpers(n: Int) = if (n == 1) "1 helper" else "$n helpers"
+    override fun helpers(n: Int) = if (n == 1) "1 subagent" else "$n subagents"
     override val notStarted = "New chat · not started"
     override val folderMissing = "Folder missing"
 
