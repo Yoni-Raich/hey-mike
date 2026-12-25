@@ -7,11 +7,11 @@ to continue from here. Rules and stages: [PLAN.md](PLAN.md). Work list:
 ## Now
 
 - **State:** running. Started by Yoni on 25 December 2026 (explicit go-ahead). The resume prompt is the start.
-- **Stage:** 0, 1 and 2 are done. Stage 3 is running in `D:/mike-1.0-wt/design` (branch `work/1.0-design`), by [DESIGN.md](DESIGN.md). Order: tokens, chat, settings, chat list, large text, desktop, the rest. Exit check: measure again against build 1330.
-- **Test app on the phone:** build `D:/mike-1.0-run/apk/mike-1.0-test-16.apk`, versionCode 1330, the last one with the old look.
+- **Stage:** 0 to 3 are done. Stage 4 is running in `D:/mike-1.0-wt/subagents` (branch `work/1.0-subagents`): 4.1, 4.2 and 4.3 are committed, the phone's overview of subagents is written, next are its pictures, then the desktop.
+- **Test app on the phone:** package `dev.androidagent.app.v1`. `D:/mike-1.0-run/apk/new-1338.apk` is the end of stage 3.
 - **Helpers outside the repository:** `D:/mike-1.0-run/bin/` `states.py` (scripted states), `cases.py` (chat, steer and Stop cases, read from the test database), `tour.py` (taps and pictures), `shot.sh` (one picture, refused when another app or a notification banner is in front), `ship.sh` (build and install), `stops.py` and `recover.py` (Stop and recovery, several rounds), `ab.sh` (measure one build), `dbtrace.py` (main-thread database use).
 - **Phone installs:** only with `python D:/mike-1.0-run/bin/install.py <apk>`. The guard hook refuses anything else.
-- **Agents and worktrees opened by the run:** worktree `D:/mike-1.0-wt/design`. No agent.
+- **Agents and worktrees opened by the run:** worktree `D:/mike-1.0-wt/subagents`. No agent.
 - **Phone:** Yoni's own Nothing A059 is connected, authorised and approved for this plan. Its serial is in `D:\mike-1.0-run\PHONE.txt`. The children's Redmi stays off limits. Work profile (user 11) and Private space (user 10) are not touched.
 
 ## Stage results
@@ -21,8 +21,8 @@ to continue from here. Rules and stages: [PLAN.md](PLAN.md). Work list:
 | 0 Baseline | done | Full baseline 772 s, 5,398 test results, 2 failures, both fixed. Numbers in [PERFORMANCE.md](PERFORMANCE.md), all 67 P0 cases have a status in [E2E_RESULTS.md](E2E_RESULTS.md) (3 PASS, 22 PART, 2 FAIL, 35 BLOCKED, 5 not verified), pictures in [BEFORE_PICTURES.md](BEFORE_PICTURES.md). |
 | 1 Research | done | BACKLOG.md: themes, 13 ideas, feature table, 24 silent failures, component table, 7 child failures, one ordered list. The failures are read from the code. Each gets a failing test when it is fixed. |
 | 2 Stability, errors, performance | done | Items 1 to 10 of the ordered list, a test for each. On the phone with the scripted engine: Stop and queue 3 of 3, recovery from offline, sign-in, limit, dead engine, failure and killed process 5 of 5 each. Opening a long chat about 43% shorter, running task from 115% to 34% of a core, cold start 18% shorter (goal 25%, not reached). Numbers in [PERFORMANCE.md](PERFORMANCE.md). |
-| 3 Design | doing | Tokens, chat, chat list and settings are done and looked at on the phone. Next: desktop, then onboarding, voice and panels. |
-| 4 Subagents | not started | |
+| 3 Design | done | One table of colours, corners and text sizes. Code in its own frame, a list on one side, "Stopped." for an empty run, state or time on each chat row, settings from 17 rows to 9. Looked at on the phone: chat, settings, chat list and first start in English, Hebrew and 200% text; the desktop in rendered pictures. The app, core and desktop tests of the changed parts pass, and `:app:lintDevDebug`. Speed against stage 2: a streamed reply drops fewer frames, a long chat opens about 10 ms slower ([PERFORMANCE.md](PERFORMANCE.md)). |
+| 4 Subagents | doing | |
 | 5 Desktop parity | not started | |
 | 6 Full sync | not started | |
 | 7 Freeze and report | not started | |
@@ -58,6 +58,8 @@ to continue from here. Rules and stages: [PLAN.md](PLAN.md). Work list:
 | 25 Dec | A list that mixes Hebrew and English stands on the side of most of its items, a tie goes right | One edge is easier to read than bullets on both sides | `listReadsRtl` |
 | 25 Dec | A run stopped before it wrote anything says "Stopped." | An empty turn looks like a loss | Revert `9e83f4c3` |
 | 25 Dec | Settings is a full page and no longer a sheet | It showed a strip of the chat's buttons | Revert `2ced4481` |
+| 25 Dec | English pages stay left to right on a phone set to Hebrew; only what a person or a model wrote follows its own language | The app's text is English only | The layout direction in the theme |
+| 25 Dec | The main button in onboarding is white | One main button per page, the same as in the chat | Revert `b19b7e07` |
 
 ## Findings while working
 
@@ -78,5 +80,12 @@ to continue from here. Rules and stages: [PLAN.md](PLAN.md). Work list:
 - A native crash and a real hang were not forced.
 - The line for skills that could not be loaded, and the Back test in
   `androidTest`, were not run on a phone.
+- Stage 3: the voice page needs a sign-in, so its new text was not seen on the
+  phone. The Accounts page was not pictured, it can show an account's address.
+  The engine part of About was not pictured.
+- Stage 3: one full test run had one failure,
+  `NodeLinkTransportTest.controlFramesOvertakeQueuedDataFrames`. The test was
+  wrong about timing and now reads the order off the wire (`2a19954a`). The
+  full run was not repeated; stage 7 does it.
 - `PhoneHostAndSharedControlsTest.disconnectDuringStop…` failed once in a
   parallel run and has passed since. The cause is not known.

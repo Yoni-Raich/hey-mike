@@ -68,6 +68,28 @@ the longest frame per action, 20 actions (stream: 5).
 
 Not measured: the library at the real size (1,200 chats).
 
+## Phone, after stage 3 (25 December 2026)
+
+Old = the end of stage 2, new = the end of the design stage. Both are debug
+builds with version code 1338, installed in turn on the same phone: old, new,
+old, new, new, old. Each cell is p50 / p95 of the longest frame per action, 20
+actions (stream: 5), in milliseconds.
+
+| Part | Old | New | Reading |
+| --- | --- | --- | --- |
+| Open the 500 message chat | 70/106, 83/104, 81/123 | 80/106, 96/140, 92/113 | new is about 10 ms slower in each pair |
+| Fling | 18/27, 17/31, 18/36 | 19/38, 20/40, 21/38 | 1 to 3 ms, under two frames at 120 Hz |
+| Drawer | 31/61, 36/46, 39/63 | 37/53, 43/62, 40/53 | mixed |
+| Streamed reply | 54/79, 61/66, 57/64 | 57/71, 56/57, 59/64 | no change |
+
+- Late frames, old against new: streamed reply 72, 82, 86 against 62, 72, 69 of
+  about 594, fewer in each pair. Opening 94, 102, 99 against 89, 102, 96 of
+  about 145. Fling 19, 18, 21 against 19, 32, 22 of about 2,370.
+- Opening a long chat lost about 10 of the 57 ms that stage 2 won. It is still
+  about a third shorter than at the baseline. The cause was not traced. The new
+  code frame and list layout are the likely ones, because opening composes them
+  all at once.
+
 ## Desktop, before (25 December 2026)
 
 Packaged `Mike.exe` from this branch on an empty root, no build running.
