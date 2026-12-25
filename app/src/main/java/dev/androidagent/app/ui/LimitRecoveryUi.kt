@@ -94,6 +94,7 @@ import dev.androidagent.core.LimitStop
 import dev.androidagent.core.LimitTarget
 import kotlinx.coroutines.delay
 import java.util.Locale
+import dev.androidagent.uilogic.LimitWords
 import dev.androidagent.uilogic.limitTimeLeft
 import dev.androidagent.uilogic.resetClock
 
@@ -214,7 +215,7 @@ internal fun LimitCard(stop: LimitStop, limits: ChatLimits, actions: AgentUiActi
                 if (!switching) Column(Modifier.padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (waiting) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = actions.onContinueNow, modifier = Modifier.weight(1f)) { Text("Continue now") }
+                            OutlinedButton(onClick = actions.onContinueNow, modifier = Modifier.weight(1f)) { Text(LimitWords.CONTINUE_NOW) }
                             TextButton(onClick = actions.onCancelLimitWait) { Text("Cancel") }
                         }
                     } else {
@@ -233,12 +234,12 @@ internal fun LimitCard(stop: LimitStop, limits: ChatLimits, actions: AgentUiActi
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (!waiting) TextButton(onClick = actions.onContinueNow) { Text("Try again now") }
+                        if (!waiting) TextButton(onClick = actions.onContinueNow) { Text(LimitWords.TRY_NOW) }
                         Spacer(Modifier.weight(1f))
                         TextButton(onClick = actions.onOpenLimitPlan) {
                             Icon(Icons.Outlined.Autorenew, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(if (limits.plan.active) "Edit plan" else "Set up for next time")
+                            Text(LimitWords.openPlan(limits.plan.active))
                         }
                     }
                 }
@@ -341,9 +342,9 @@ internal fun LimitPlanSheet(limits: ChatLimits, onSave: (LimitPlan) -> Unit, onD
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("When this chat hits a usage limit", style = MikeType.titleLg, fontWeight = FontWeight.SemiBold)
+                Text(LimitWords.TITLE, style = MikeType.titleLg, fontWeight = FontWeight.SemiBold)
                 Text(
-                    "Mike picks the task up where it stopped. Nothing that already ran is run again.",
+                    LimitWords.NOTHING_TWICE,
                     style = MikeType.body,
                     color = LimitMuted,
                 )
@@ -351,10 +352,10 @@ internal fun LimitPlanSheet(limits: ChatLimits, onSave: (LimitPlan) -> Unit, onD
             current?.let {
                 Text("Now on ${it.title()}", style = MikeType.caption, color = LimitMuted)
             }
-            SectionLabel("Move to, in this order")
+            SectionLabel(LimitWords.MOVE_TO)
             if (choices.isEmpty()) {
                 Text(
-                    "Add another Codex account or set up Claude in Settings to have somewhere to move to.",
+                    LimitWords.NOWHERE,
                     style = MikeType.body,
                     color = LimitMuted,
                 )
@@ -385,10 +386,10 @@ internal fun LimitPlanSheet(limits: ChatLimits, onSave: (LimitPlan) -> Unit, onD
                 ) {
                     Icon(Icons.Outlined.Timer, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(20.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("Continue when usage resets", style = MikeType.body, fontWeight = FontWeight.Medium)
+                        Text(LimitWords.WAIT, style = MikeType.body, fontWeight = FontWeight.Medium)
                         Text(
                             if (picked.isEmpty()) "Waits for the reset, then goes on by itself, even with the app closed."
-                            else "If none of the above has usage, waits for the first reset and goes on by itself.",
+                            else LimitWords.WAIT_AFTER,
                             style = MikeType.caption,
                             color = LimitMuted,
                         )
@@ -398,14 +399,14 @@ internal fun LimitPlanSheet(limits: ChatLimits, onSave: (LimitPlan) -> Unit, onD
             }
             if (picked.any { key -> choices.firstOrNull { it.target.key == key }?.target?.engine != current?.target?.engine }) {
                 Text(
-                    "Moving to another provider tells it what was said in this chat first.",
+                    LimitWords.TOLD_FIRST,
                     style = MikeType.caption,
                     color = LimitMuted,
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (limits.plan.active) {
-                    TextButton(onClick = { onSave(LimitPlan()); onDismiss() }) { Text("Turn off") }
+                    TextButton(onClick = { onSave(LimitPlan()); onDismiss() }) { Text(LimitWords.TURN_OFF) }
                 }
                 Spacer(Modifier.weight(1f))
                 Button(
@@ -453,7 +454,7 @@ private fun PlanRow(
                 order?.let { OrderBadge(it) }
             }
             Text(
-                listOfNotNull(option.account, if (freeAt == null) "has usage" else "out until ${resetClock(freeAt, now)}").joinToString(" · "),
+                listOfNotNull(option.account, if (freeAt == null) LimitWords.HAS_USAGE else "out until ${resetClock(freeAt, now)}").joinToString(" · "),
                 style = MikeType.caption,
                 color = if (freeAt == null) LimitMuted else LimitAmber,
                 maxLines = 1,

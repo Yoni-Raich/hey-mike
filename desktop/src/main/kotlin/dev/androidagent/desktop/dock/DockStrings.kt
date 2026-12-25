@@ -99,6 +99,14 @@ interface DockStrings {
     val continuing: String
     val limitUnknown: String
     val closeLimit: String
+
+    /** The limit plan: the account the chat is on, and the order buttons of [name]. */
+    fun nowOn(name: String): String
+    fun moveUp(name: String): String
+    fun moveDown(name: String): String
+
+    /** Under the wait choice when it is the only one: Mike must keep running for it, unlike on the phone. */
+    val waitAlone: String
     val stopNotConfirmedBody: String
     val forceEnd: String
 
@@ -176,6 +184,10 @@ object DockStringsEn : DockStrings {
     override val continuing = "Continuing…"
     override val limitUnknown = "This limit is in a state this version does not know."
     override val closeLimit = "Close"
+    override fun nowOn(name: String) = "Now on $name"
+    override fun moveUp(name: String) = "Move $name up"
+    override fun moveDown(name: String) = "Move $name down"
+    override val waitAlone = "Waits for the reset, then goes on by itself while Mike is running."
     override val stopNotConfirmedBody = "Mike sent Stop but could not confirm it. The agent may finish its current step."
     override val forceEnd = "Force end"
     override fun heldByStop(n: Int) = "Stop held ${messages(n)}. Resume runs them in order."

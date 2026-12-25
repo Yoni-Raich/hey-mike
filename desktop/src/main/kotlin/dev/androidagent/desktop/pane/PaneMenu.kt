@@ -33,6 +33,7 @@ import dev.androidagent.desktop.components.Menu
 import dev.androidagent.desktop.components.MenuDivider
 import dev.androidagent.desktop.components.MenuEntry
 import dev.androidagent.desktop.components.MenuItem
+import dev.androidagent.desktop.dock.LimitPlanDialog
 import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeIcons
@@ -42,7 +43,7 @@ import dev.androidagent.node.NodeState
 
 /**
  * The pane menu (⋯ in the header, DESIGN §4.2, the brief's list):
- * Rename · Pin or Unpin · Open in new pane · Find in chat · | · Compact · Open folder in Explorer
+ * Rename · Pin or Unpin · Open in new pane · Find in chat · | · Compact · Usage limit plan · Open folder in Explorer
  * (a folder chat) · Copy chat ID · | · Delete.
  *
  * - Open in new pane opens the palette whose pick opens beside this pane (Ctrl+\); disabled,
@@ -62,6 +63,7 @@ internal fun paneMenuItems(summary: ChatSummary, chat: ChatState?, pane: PaneMod
         MenuItem(s.find, onClick = { actions.openFind(pane) }, key = "Ctrl F", icon = MikeIcons.search),
         MenuDivider,
         MenuItem(s.compact, onClick = { actions.compact(chat) }, enabled = chat?.composer?.canCompact == true),
+        MenuItem(s.limitPlan, onClick = { ui.open(Surface.Dialog(LimitPlanDialog(summary.id))) }, icon = MikeIcons.clock),
     )
     val folder = summary.folder
     if (folder != null) {

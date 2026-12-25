@@ -27,6 +27,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import dev.androidagent.desktop.app.Chord
 import dev.androidagent.desktop.app.Command
 import dev.androidagent.desktop.app.DeleteChatDialog
+import dev.androidagent.desktop.dock.LimitPlanDialog
 import dev.androidagent.desktop.app.QuitDialog
 import dev.androidagent.desktop.app.StopAllDialog
 import dev.androidagent.desktop.app.Surface
@@ -148,6 +149,14 @@ object OverlaysCases : CaseList {
                 "`This removes the chat and its messages from this computer.`; `Cancel` focused, `Delete` in failed outline.",
             ),
             arrange = { dialog(DeleteChatDialog(SampleIds.QUESTION)) },
+        ),
+        appCase(
+            "overlays/limit-plan", listOf("X02"),
+            listOf(
+                "`When this chat hits a usage limit`, `Now on Codex · personal`, `Codex · work` and `Claude` as checkboxes with `Has usage` at the end.",
+                "`Continue when usage resets` with its sentence; `Cancel` then `Save`, filled and focused.",
+            ),
+            arrange = { dialog(LimitPlanDialog(SampleIds.LIMIT)) },
         ),
         appCase(
             "overlays/quit", listOf("X03"),

@@ -237,7 +237,7 @@ windows, reset times, refresh, switch account; phone `ChatTopBar` status sheet,
   the chat runs. Tooltip: "Stop this chat (Ctrl+.). Steps that already ran are
   not undone." While stopping: disabled, `Stopping…`.
 - ⋯ menu: Rename · Pin · Open in new pane · Open folder in Explorer · Open
-  terminal here · Copy chat ID · Compact · Delete.
+  terminal here · Copy chat ID · Compact · Usage limit plan… · Delete.
 
 **Messages.** A centred column, max 760, 24 between turns, 12 within.
 
@@ -786,7 +786,7 @@ stay done." `Quit` · `Cancel`.
 | Failed turn | Chat; list (Needs you until seen) | 4.2 error block, Edit and send again |
 | Engine process crashed | Chat; list | "Codex stopped unexpectedly during this turn. Its outcome is unknown — check the files before you continue." `Restart Codex` · `Copy details`. Never retries by itself. |
 | Offline | Thin bar under the title bar (`needs-bg`) | "You are offline. Nothing is sent until you are back, and nothing is sent by itself then." Send disabled with that tooltip. |
-| Usage limit | Limit card in dock; chip; list | "Codex 5-hour limit reached. Resets at 14:20." Options (phone `LimitRecoveryUi`): `Continue at 14:20 automatically` · `Switch account` · `Use Claude for this chat`. |
+| Usage limit | Limit card in dock; chip; list | "Codex 5-hour limit reached. Resets at 14:20." Options (phone `LimitRecoveryUi`): `Continue at 14:20 automatically` · `Switch account` · `Use Claude for this chat`, then `Try again now` and `Set up for next time` (`Edit plan` when there is one): where the chat moves at its next limit, in order, and whether it waits. |
 | Update available | Pill in list footer | "Update 0.10.0 ready" → dialog "Restart to update? 1 chat is working." `Restart when chats finish` · `Restart now` (stops them, says so) · `Later` |
 | Stop not confirmed | 5.4 | |
 | Delete refused | Toast | "This chat is working. Stop it first." |

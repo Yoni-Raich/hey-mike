@@ -74,6 +74,9 @@ interface PaneStrings {
     val unpin: String
     val find: String
     val compact: String
+
+    /** Opens what the chat does at a usage limit. */
+    val limitPlan: String
     val deleteWhileWorking: String
     val folderIsGone: String
 
@@ -136,6 +139,7 @@ object PaneStringsEn : PaneStrings {
     override val unpin = "Unpin"
     override val find = "Find in chat"
     override val compact = "Compact"
+    override val limitPlan = "Usage limit plan…"
     override val deleteWhileWorking = "Stop the chat before deleting it"
     override val folderIsGone = "The folder is gone"
 
