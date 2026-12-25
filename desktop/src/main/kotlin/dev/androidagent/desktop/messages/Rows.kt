@@ -177,6 +177,11 @@ fun messageRows(chat: ChatState): List<Row> {
     val last = rows.lastOrNull()
     if (run.active && last is Row.Activity) rows[rows.lastIndex] = last.copy(live = true)
     val waitsOnUser = run.approval != null || run.question != null || run.panel != null || run.stopConfirmed == false
+    // The store's own "Stopped." is written when Stop is pressed. A confirmed stop says it better, and a stop
+    // that is not confirmed, or a run with an unknown end, must not say it at all.
+    val ownWord = (rows.lastOrNull() as? Row.Message)?.let { it.kind == MessageKind.INTERRUPTED && it.message.text == "Stopped." } == true
+    if (ownWord && (run.active || run.result == RunResult.STOPPED || run.result == RunResult.UNCERTAIN)) rows.removeAt(rows.lastIndex)
+
     // A stage this build does not know is live, but what it does cannot be said.
     if (run.active && !waitsOnUser && run.stage != RunStage.UNKNOWN) {
         val streaming = (last as? Row.Message)?.kind == MessageKind.STREAMING
@@ -197,11 +202,7 @@ fun messageRows(chat: ChatState): List<Row> {
                 Problems.ofRun(run.failure.orEmpty(), chat.summary?.engine?.let(::engineName), uncertain = true),
                 listOfNotNull(run.failure, run.status.takeIf { it.isNotBlank() }, run.runId).joinToString("\n"),
             )
-            RunResult.STOPPED -> {
-                // The run's own "Stopped." says the same with less.
-                if ((rows.lastOrNull() as? Row.Message)?.let { it.kind == MessageKind.INTERRUPTED && it.message.text == "Stopped." } == true) rows.removeAt(rows.lastIndex)
-                rows += Row.Stopped
-            }
+            RunResult.STOPPED -> rows += Row.Stopped
             RunResult.COMPLETED, RunResult.UNKNOWN, null -> Unit
         }
     }

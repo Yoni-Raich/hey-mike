@@ -108,6 +108,10 @@ class RowsTest {
     fun `a stopped run says so once`() {
         val stored = reply(2).copy(text = "Stopped.", state = MessageState.INTERRUPTED)
         assertEquals(listOf("m1", Row.Stopped.key), messageRows(chat(user(1), stored, run = RunView(result = RunResult.STOPPED))).map { it.key })
+        // A stop the engine did not confirm, and a run whose end is not known, never read as stopped.
+        val waiting = messageRows(chat(user(1), stored, run = RunView(stage = RunStage.STOPPING, stopConfirmed = false)))
+        val unknown = messageRows(chat(user(1), stored, run = RunView(result = RunResult.UNCERTAIN)))
+        for (rows in listOf(waiting, unknown)) assertTrue(rows.toString(), rows.none { it is Row.Stopped || (it as? Row.Message)?.message?.text == "Stopped." })
         // Opened again later, with no result to go by, the stored word stays.
         assertEquals(listOf("m1", "m2"), messageRows(chat(user(1), stored)).map { it.key })
     }
