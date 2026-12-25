@@ -129,8 +129,8 @@ class MenuHeader(val text: String) : MenuEntry
  *   always scrolled into view.
  * - **Keys:** Down and Up move over the reachable items and wrap; Home and End go to the first
  *   and the last; a letter (Latin or Hebrew) goes to the next item that starts with it; Enter or
- *   Space runs the focused item; Esc and Tab close the menu. Running an item calls its
- *   `onClick`, then [onDismiss].
+ *   Space runs the focused item; Esc and Tab close the menu. Running an item calls
+ *   [onDismiss], then its `onClick`: an item may open a dialog, which must not close with the menu.
  * - **One highlight:** the focused row has the `tint`; the pointer moving over a row moves the
  *   focus, and so the highlight, there, and the keyboard goes on from there.
  * - It opens with the focus on the first checked enabled item, else the first enabled one.
@@ -207,8 +207,8 @@ fun Menu(
                                 .testTag(ComponentTags.menuItem(index, tag))
                                 .onFocusChanged { if (it.isFocused) focused = index },
                             run = {
-                                entry.onClick()
                                 onDismiss()
+                                entry.onClick()
                             },
                         )
                     }
