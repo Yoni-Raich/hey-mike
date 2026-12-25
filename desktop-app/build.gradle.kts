@@ -15,6 +15,7 @@ dependencies {
     implementation(project(":node"))
     implementation(project(":runtime-desktop"))
     implementation(project(":store-jvm"))
+    implementation(project(":text-rules"))
     implementation("com.squareup.okhttp3:okhttp-tls:4.12.0")
     implementation("com.google.zxing:core:3.5.3")
     implementation(compose.desktop.currentOs)

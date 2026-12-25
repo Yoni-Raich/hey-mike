@@ -18,7 +18,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-package dev.androidagent.desktopapp.shell
+package dev.androidagent.problems
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

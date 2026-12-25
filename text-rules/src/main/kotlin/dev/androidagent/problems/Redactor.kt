@@ -18,13 +18,14 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-package dev.androidagent.desktopapp.shell
+package dev.androidagent.problems
 
 import java.util.regex.Matcher
 import java.util.regex.Pattern
 
 /**
- * Takes secrets out of text before it reaches a log or a diagnostics bundle (facts §10, ruling 18).
+ * Takes secrets out of text before it reaches a log, a problem record or a diagnostics bundle (facts §10, ruling 18).
+ * Used by both apps. It does not take out chat text: a report must not hold any, so see [ProblemLog.report].
  *
  * Every row of facts §10 is here, widened where the row as written let a secret through (each widening is
  * named at its rule), plus a few rows facts §10 does not have: a private key block, a password in a URL, a
@@ -151,7 +152,7 @@ object Redactor {
         }
 
     /** [redact], or null when a pattern failed; the log writes such a record as `<unredactable record>`. */
-    internal fun redactOrNull(text: String): String? =
+    fun redactOrNull(text: String): String? =
         try {
             var out = text
             for (r in rules) out = apply(r, out)

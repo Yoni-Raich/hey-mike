@@ -69,7 +69,7 @@ adding a test helper module, include it in `testModules` in the root build.
 | Module | Owns | Direct dependencies |
 | --- | --- | --- |
 | `:core` | Run lifecycle, Stop, approvals, engine events and chat sync contracts | :connect-protocol |
-| `:text-rules` | Shared text and direction rules | — |
+| `:text-rules` | Text both apps share: direction, redaction, and how a problem is told and kept | — |
 | `:ui-logic` | Chat presentation and state mapping shared by both apps | :core, :remote, :text-rules |
 | `:engine-codex` | Codex protocol, threads and turn events | :core |
 | `:engine-claude` | Claude protocol, threads and turn events | :core |
@@ -98,7 +98,7 @@ adding a test helper module, include it in `testModules` in the root build.
 | `:node-contract` | Windows UI contract for state and actions | — |
 | `:node` | Local node, chat actions and engine coordination | :core, :node-contract, :remote, :ui-logic |
 | `:desktop` | Desktop screens, keyboard and focus | :node-contract, :text-rules |
-| `:desktop-app` | Windows startup, tray, sync server and wiring | :desktop, :node, :runtime-desktop, :store-jvm |
+| `:desktop-app` | Windows startup, tray, sync server and wiring | :desktop, :node, :runtime-desktop, :store-jvm, :text-rules |
 | `:runtime-desktop` | Windows engine processes and local secret protection | :core, :remote |
 | `:store-jvm` | Desktop sessions, database and files | :core |
 
