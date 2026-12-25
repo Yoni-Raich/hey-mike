@@ -115,7 +115,7 @@ internal fun DevicesPage(ctx: SettingsContext) {
     ctx.env.manageChatSync?.let { manage -> PrimaryButton("Phone chat sync", manage, Modifier) }
     val pairedPhone = ctx.env.pairedPhone?.collectAsState()?.value == true
     if (pairedPhone && ctx.node.nodes.isEmpty()) Text("Paired phone", style = MikeType.body, color = colors.text)
-    if (pairedPhone) ctx.env.syncHealth?.collectAsState()?.value?.let { SyncHealthLines(it) }
+    if (pairedPhone) ctx.env.syncHealth?.collectAsState()?.value?.let { SyncHealthLines(it, ctx.env.clock) }
     if (ctx.node.nodes.isEmpty() && !pairedPhone) {
         Text(s.noDevices, style = MikeType.body, color = colors.text, modifier = Modifier.testTag(SettingsTags.noDevices))
         Text(s.pairedNote, style = MikeType.note, color = colors.text3, modifier = Modifier.padding(top = MikeDimens.space4))
@@ -125,11 +125,11 @@ internal fun DevicesPage(ctx: SettingsContext) {
 
 /** When chats last synced with the phone, what waits, and for a failure what it is and what to do. */
 @Composable
-internal fun SyncHealthLines(health: SyncHealth, clock: () -> Long = System::currentTimeMillis) {
+internal fun SyncHealthLines(health: SyncHealth, clock: () -> Long) {
     val colors = LocalMikeColors.current
     var now by remember { mutableStateOf(clock()) }
     LaunchedEffect(health) { while (true) { now = clock(); delay(60_000) } }
-    Column(Modifier.fillMaxWidth().testTag("settings-sync-health"), verticalArrangement = Arrangement.spacedBy(MikeDimens.space4)) {
+    Column(Modifier.fillMaxWidth().padding(bottom = MikeDimens.space12).testTag("settings-sync-health"), verticalArrangement = Arrangement.spacedBy(MikeDimens.space4)) {
         Text("Chat sync · ${health.summary(now)}", style = MikeType.note, color = colors.text2)
         health.problem?.let {
             Text(it.what("your phone").replaceFirstChar(Char::uppercase), style = MikeType.body, color = colors.failed)

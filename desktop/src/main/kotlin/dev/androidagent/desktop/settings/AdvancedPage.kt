@@ -46,7 +46,7 @@ import dev.androidagent.desktop.theme.MikeDimens
 import dev.androidagent.problems.ProblemEntry
 import java.time.Instant
 import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -140,7 +140,7 @@ private fun ProblemsCard(ctx: SettingsContext) {
     var version by remember { mutableIntStateOf(0) }
     var entries by remember { mutableStateOf(emptyList<ProblemEntry>()) }
     LaunchedEffect(version) { entries = withContext(Dispatchers.IO) { control.problems() } }
-    val time = remember { DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT) }
+    val time = remember { DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.ENGLISH) }
 
     SettingCard(Modifier.testTag(SettingsTags.problems)) {
         Text(s.problemsTitle, style = MikeType.listTitle, color = colors.text)

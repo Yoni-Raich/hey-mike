@@ -47,6 +47,11 @@ import dev.androidagent.node.RuntimeStage
 import dev.androidagent.node.RuntimeView
 import dev.androidagent.node.UpdatePhase
 import dev.androidagent.node.testkit.SampleNodes
+import dev.androidagent.problems.ProblemEntry
+import dev.androidagent.problems.ProblemKind
+import dev.androidagent.problems.SyncHealth
+import dev.androidagent.problems.SyncProblem
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * The pictures of Settings (task B11), DESIGN §4.6 and mockup 12. Every case is the whole window,
@@ -242,6 +247,16 @@ object SettingsCases : CaseList {
             },
         ),
         appCase(
+            "settings/devices-sync-problem", listOf("G07"),
+            listOf("A paired phone whose sync is stuck: when it last worked, how many messages wait, and what to do."),
+            arrange = {
+                node.setState { it.copy(nodes = listOf(PairedNode("p1", "Pixel", NodeKind.PHONE, true))) }
+                env.pairedPhone = MutableStateFlow(true)
+                env.syncHealth = MutableStateFlow(SyncHealth(SampleNodes.NOW - 40 * MINUTE, waiting = 4, problem = SyncProblem.SAVE_HERE))
+                page(SettingsSection.DEVICES)
+            },
+        ),
+        appCase(
             "settings/privacy", listOf("G08"),
             frameLook + listOf(
                 "Privacy: the agreement card with the three statements and checks, `Accepted` with the date and the text version, Withdraw consent in `failed` outline,",
@@ -310,6 +325,21 @@ object SettingsCases : CaseList {
                 "Diagnostics file with its note (no chat text, no sign-in details) and `Make the file`; First-run steps with `Show again`.",
             ),
             control = { RecordingAppControl(logsFolder = "C:\\Users\\מיכל לוי\\AppData\\Local\\HeyMike\\logs") },
+            arrange = { page(SettingsSection.ADVANCED) },
+        ),
+        appCase(
+            "settings/advanced-problems", listOf("G09"),
+            listOf(
+                "Advanced with four problems: each has a title, the time, the engine, how often when more than once, and what to do; no raw text.",
+                "Copy report and Clear under the list.",
+            ),
+            control = {
+                RecordingAppControl().apply {
+                    problemEntries = listOf(ProblemKind.NETWORK, ProblemKind.ENGINE, ProblemKind.STORAGE, ProblemKind.SIGN_IN).mapIndexed { index, kind ->
+                        ProblemEntry("problem-$index", SampleNodes.NOW - index * 3 * 60 * MINUTE, kind, "run", "1.0.0", "Codex".takeIf { kind != ProblemKind.STORAGE }, times = if (index == 0) 3 else 1)
+                    }
+                }
+            },
             arrange = { page(SettingsSection.ADVANCED) },
         ),
     )

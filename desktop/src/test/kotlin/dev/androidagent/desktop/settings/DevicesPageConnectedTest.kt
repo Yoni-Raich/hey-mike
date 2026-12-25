@@ -44,7 +44,7 @@ import org.junit.Test
 class DevicesPageConnectedTest {
     @Test
     fun `a paired phone shows its last sync what waits and what to do about a failure`() {
-        val health = kotlinx.coroutines.flow.MutableStateFlow(SyncHealth(System.currentTimeMillis(), waiting = 4, problem = SyncProblem.SAVE_HERE))
+        val health = kotlinx.coroutines.flow.MutableStateFlow(SyncHealth(SampleNodes.NOW, waiting = 4, problem = SyncProblem.SAVE_HERE))
         appTest(node = { SampleNodes.busy() }) {
             env.pairedPhone = kotlinx.coroutines.flow.MutableStateFlow(true)
             env.syncHealth = health
@@ -53,7 +53,7 @@ class DevicesPageConnectedTest {
             assertTrue(shown, shown.contains("Last synced just now · 4 messages wait"))
             assertTrue(shown, shown.contains(SyncProblem.SAVE_HERE.what("your phone")))
             assertTrue(shown, shown.contains(SyncProblem.SAVE_HERE.next("your phone")))
-            health.value = SyncHealth(System.currentTimeMillis())
+            health.value = SyncHealth(SampleNodes.NOW)
             advance(100)
             assertFalse(textOf("settings-sync-health").contains("Free some space"))
         }

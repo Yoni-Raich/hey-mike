@@ -196,7 +196,7 @@ object MessagesCases : CaseList {
         appCase(
             "messages/failed-turn", listOf("P16"),
             listOf(
-                "Under the last row: the error block, `failed-bg`, radius 12, a warning and `This turn failed` in `failed`.",
+                "Under the last row: the error block, `failed-bg`, radius 12, a warning and what failed in words, in `failed`, then what stays done and what to do.",
                 "Details is open: the node's failure text in full, left to right.",
                 "`Retry` (primary), `Copy details` and `Details`; Retry sends the last user message again.",
             ),

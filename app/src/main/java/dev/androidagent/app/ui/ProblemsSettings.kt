@@ -46,8 +46,9 @@ import androidx.compose.ui.unit.dp
 import dev.androidagent.app.AgentApplication
 import dev.androidagent.app.BuildConfig
 import dev.androidagent.problems.ProblemEntry
-import java.text.DateFormat
+import java.text.SimpleDateFormat
 import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -77,7 +78,7 @@ internal fun ColumnScope.ProblemsSettings(onShare: (String) -> Unit) {
             }
             Explanation("The report holds times, versions, kinds of errors and places in Mike's code. It holds no chat text, file names or sign-ins.")
             shown.forEach { entry ->
-                val at = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(entry.at))
+                val at = SimpleDateFormat("d MMM yyyy, HH:mm", Locale.ENGLISH).format(Date(entry.at))
                 ProblemLine(
                     title = entry.problem.title + (if (entry.times > 1) " (${entry.times} times)" else "") + "\n" + at,
                     detail = listOf(entry.problem.done + " " + entry.problem.next, entry.detail).filter { it.isNotBlank() }.joinToString("\n\n"),
