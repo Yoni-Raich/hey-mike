@@ -40,10 +40,12 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.*
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.androidagent.app.assist.AssistLaunch
 import dev.androidagent.app.ui.*
 import dev.androidagent.core.KeepAwakePolicy
+import kotlinx.coroutines.launch
 import java.io.File
 import java.util.UUID
 import dev.androidagent.uilogic.mimeTypeFor
@@ -165,7 +167,7 @@ class MainActivity : ComponentActivity() {
         // user already ended.
         val fromAssistant = savedInstanceState == null && handleAssistantPress(intent)
         if (savedInstanceState == null) { openAskedChat(intent); handleEntry(intent) }
-        dev.androidagent.app.entry.LauncherShortcuts.publish(applicationContext)
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) { dev.androidagent.app.entry.LauncherShortcuts.publish(applicationContext) }
         val fromCapabilityRequest = intent.getBooleanExtra(RuntimePermissionBroker.EXTRA_CAPABILITY_PERMISSION_REQUEST, false)
         intent.removeExtra(RuntimePermissionBroker.EXTRA_CAPABILITY_PERMISSION_REQUEST)
         // First launch asks for this on its own screen, with a reason; asking
