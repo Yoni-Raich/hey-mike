@@ -57,8 +57,14 @@ object AdbReconnectPolicy {
      */
     const val REJECTED_RETRY_MS = 5 * 60_000L
 
+    /**
+     * Shown when adbd refuses Mike's key. The hint names the Developer options
+     * switch (Android 11+) that stops the 7-day revocation, so the user can
+     * keep the next pairing for good.
+     */
     const val PAIRING_REJECTED_MESSAGE =
-        "Android no longer trusts this pairing. It drops pairings after 7 days without a connection. Pair again."
+        "Android no longer trusts this pairing. It drops pairings after 7 days without a connection. " +
+            "Pair again. To keep the pairing, turn on Developer options > Disable adb authorization timeout."
 
     private val REJECTION_WORDS = listOf(
         "certificate_unknown", "certificate_required", "unknown_ca", "access_denied",
