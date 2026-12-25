@@ -594,6 +594,78 @@ class SessionAgentsTest {
         }
     }
 
+    private suspend fun Rig.begin(key: String, origin: String = "root") = agents.invoke(origin, start(key, key)) { true }.also { assertTrue(it.text, it.success) }
+    private fun Rig.task(key: String) = agents.tasks.value.single { it.requestId == key }
+    private fun Rig.end(key: String) { val child = task(key).sessionId!!; runner.finish(child, runner.live.getValue(child).copy(phase = RunPhase.IDLE, status = "Done")) }
+
+    @Test fun childrenOverTheLimitWaitWithAReasonAndStartInOrder() = runTest {
+        val rig = Rig(this, limits = SessionAgentLimits(perChat = 2, total = 3))
+        (1..5).forEach { rig.begin("k$it") }; runCurrent()
+        assertEquals(listOf("k1", "k2"), rig.runner.sent.map { it.second })
+        assertEquals("queued", rig.task("k3").status)
+        assertTrue(rig.task("k3").progress, rig.task("k3").progress.startsWith("Waiting: 2 subagents of this chat"))
+        rig.begin("k3"); runCurrent()
+        assertEquals("a retry of a waiting request adds nothing", 5, rig.agents.tasks.value.size)
+        rig.end("k1"); runCurrent()
+        assertEquals(listOf("k1", "k2", "k3"), rig.runner.sent.map { it.second })
+        assertEquals("running", rig.task("k3").status); assertEquals("queued", rig.task("k4").status)
+        rig.end("k2"); runCurrent(); rig.end("k3"); runCurrent(); rig.end("k4"); runCurrent(); rig.end("k5"); runCurrent()
+        assertEquals(listOf("k1", "k2", "k3", "k4", "k5"), rig.runner.sent.map { it.second })
+        assertTrue(rig.agents.tasks.value.all { it.status == "completed" })
+        rig.close()
+    }
+
+    @Test fun oneChatCannotKeepTheOthersWaitingAndAChildCanAlwaysHandOn() = runTest {
+        val rig = Rig(this, limits = SessionAgentLimits(perChat = 3, total = 3))
+        rig.store.sessions.value += ChatSession("second", "Second", 0, 0)
+        (1..5).forEach { rig.begin("k$it") }; runCurrent()
+        assertEquals(3, rig.runner.sent.size)
+        // Another chat, and a child that hands on work, each get one at once.
+        rig.begin("s1", "second"); rig.begin("s2", "second"); rig.begin("deep", rig.task("k1").sessionId!!); runCurrent()
+        assertEquals("running", rig.task("s1").status); assertEquals("running", rig.task("deep").status)
+        assertEquals("queued", rig.task("s2").status)
+        rig.end("k2"); runCurrent(); rig.end("k3"); runCurrent(); rig.end("s1"); runCurrent()
+        assertEquals("the chat with fewer at work comes first, though it asked later", "running", rig.task("s2").status)
+        rig.close()
+    }
+
+    @Test fun aChildThatWaitsForTheUserHoldsNoPlace() = runTest {
+        val rig = Rig(this, limits = SessionAgentLimits(perChat = 1, total = 5))
+        rig.begin("k1"); rig.begin("k2"); runCurrent()
+        assertEquals("queued", rig.task("k2").status)
+        val child = rig.task("k1").sessionId!!
+        rig.runner.live[child] = rig.runner.live.getValue(child).copy(question = UserQuestion("q", "Which one?")); rig.runner.tick(); runCurrent()
+        assertEquals("waiting_for_user", rig.task("k1").status); assertEquals("running", rig.task("k2").status)
+        rig.close()
+    }
+
+    @Test fun stoppingOrClosingTakesWaitingChildrenBackWithoutSendingThem() = runTest {
+        val rig = Rig(this, limits = SessionAgentLimits(perChat = 1, total = 5))
+        listOf("k1", "k2", "k3").forEach { rig.begin(it) }; runCurrent()
+        assertTrue(rig.agents.invoke("root", operation("cancel", rig.task("k2").sessionId!!)) { true }.success); runCurrent()
+        assertEquals("cancelled", rig.task("k2").status)
+        val left = rig.store.onDisk()
+        rig.agents.stop("root"); runCurrent()
+        assertEquals("cancelled", rig.task("k3").status)
+        rig.end("k1"); runCurrent()
+        assertEquals(listOf("k1"), rig.runner.sent.map { it.second })
+        rig.close()
+        val next = Rig(this, left, limits = SessionAgentLimits(perChat = 1, total = 5)); runCurrent()
+        assertEquals("failed", next.task("k3").status); assertTrue(next.task("k3").progress.endsWith("Nothing was sent."))
+        assertTrue(next.runner.sent.isEmpty())
+        next.close()
+    }
+
+    @Test fun aWaitingChildStartsAfterTheTurnThatAskedForItEnded() = runTest {
+        val rig = Rig(this, limits = SessionAgentLimits(perChat = 1, total = 5))
+        var turn = true
+        rig.agents.invoke("root", start("k1", "k1")) { turn }; rig.agents.invoke("root", start("k2", "k2")) { turn }; runCurrent()
+        turn = false
+        rig.end("k1"); runCurrent()
+        assertEquals(listOf("k1", "k2"), rig.runner.sent.map { it.second })
+        rig.close()
+    }
+
     private class Computer : EarlierWorkSource {
         var says: EarlierWork = EarlierWork.Running
         var ends = true
@@ -709,12 +781,12 @@ class SessionAgentsTest {
         rig.close()
     }
 
-    private class Rig(test: TestScope, val store: Store = Store(), earlier: EarlierWorkSource? = null, place: suspend () -> Unit = {}) {
+    private class Rig(test: TestScope, val store: Store = Store(), earlier: EarlierWorkSource? = null, limits: SessionAgentLimits = SessionAgentLimits(), place: suspend () -> Unit = {}) {
         val errors = mutableListOf<Throwable>()
         val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(test.testScheduler))
         val runner = Runner()
         val opened = mutableListOf<String>()
-        val agents = SessionAgents(store, scope, { runner }, prepareChild = { place() }, openChat = { opened += it }, onError = { errors += it }, earlier = earlier)
+        val agents = SessionAgents(store, scope, { runner }, prepareChild = { place() }, openChat = { opened += it }, onError = { errors += it }, earlier = earlier, limits = limits)
         fun close() = scope.cancel()
     }
     private class Runner : SessionAgentRunner {

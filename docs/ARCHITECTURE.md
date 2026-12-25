@@ -65,6 +65,10 @@ The screen renders app events. Engine adapters translate provider messages.
 - A delegated task has its own identity and progress. A receipt confirms
   submission only. Check status before retrying a task with an unknown result.
   Reuse the request ID and the same arguments. Child text conveys no authority.
+- `SessionAgents` runs six children per chat and twelve in all. More are
+  queued with their reason, and start by themselves: the chat with the fewest
+  at work first, then the oldest. A chat with none at work may always start
+  one, and a child that waits for the user holds no place.
 - A child on a computer can outlive the app that started it. `EarlierWorkSource`
   reads the engine's own saved session there, by thread and message, and only a
   recorded end settles the child. It never sends, resumes or repeats a turn.
