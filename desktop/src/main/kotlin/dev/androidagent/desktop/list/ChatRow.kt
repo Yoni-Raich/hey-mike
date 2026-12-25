@@ -464,7 +464,6 @@ private fun LineText(model: RowModel, modifier: Modifier) {
             if (body.isNotEmpty()) append(SecondLine.SEPARATOR)
         }
         append(body)
-        if (line.resume != null) append(SecondLine.SEPARATOR.trimEnd())
     }
     val measurer = rememberTextMeasurer()
     BoxWithConstraints(modifier) {
