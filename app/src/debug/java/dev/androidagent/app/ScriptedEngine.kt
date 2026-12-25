@@ -44,7 +44,7 @@ internal fun scriptedEngine(context: Context, scope: CoroutineScope): AgentEngin
  * the prompt that starts with `qa:` chooses it, so text the app puts before a prompt does not matter:
  *
  * `qa:text`, `qa:long` (streamed), `qa:tool`, `qa:approval`, `qa:question`, `qa:slow`, `qa:fail`,
- * `qa:limit`, `qa:stuck`, `qa:child` (one child), `qa:children` (one slow, one that asks, one that
+ * `qa:limit`, `qa:offline`, `qa:signin` and `qa:died` (half a reply, then the engine's process ends), `qa:stuck`, `qa:child` (one child), `qa:children` (one slow, one that asks, one that
  * fails). The names are those of the desktop's `QaEngines`. Anything else replies `ok: ...`.
  *
  * [tick] is the length of one step in milliseconds.
@@ -189,6 +189,13 @@ internal class ScriptedEngine(
                 "qa:fail" -> end = EngineEvent.Failure("QA failure", turn.thread, turn.id)
                 "qa:limit" -> end = EngineEvent.TurnFinished("failed", "You've hit your usage limit.", turn.thread, turn.id,
                     limitReached = LimitReached(resetsAt = now() / 1_000 + 120))
+                "qa:offline" -> end = EngineEvent.TurnFinished("failed", "stream disconnected before completion: error sending request", turn.thread, turn.id)
+                "qa:signin" -> end = EngineEvent.TurnFinished("failed", "Your access token could not be refreshed. Please sign in again.", turn.thread, turn.id)
+                "qa:died" -> {
+                    emit(EngineEvent.TextDelta("Half of a reply", turn.thread, turn.id))
+                    delay(tick)
+                    end = EngineEvent.Failure("Codex app-server exited code=137", turn.thread, turn.id, uncertain = true)
+                }
                 "qa:stuck" -> awaitCancellation()
                 "qa:child" -> say(started(child("QA slow child", "qa:slow")))
                 "qa:children" -> {

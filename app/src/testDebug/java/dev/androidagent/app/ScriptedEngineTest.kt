@@ -98,6 +98,18 @@ class ScriptedEngineTest {
         assertEquals(1_120L, end.limitReached?.resetsAt)
     }
 
+    @Test fun lostNetworkExpiredSignInAndADeadEngineReadAsWhatTheyAre() = rig {
+        fun kind(text: String) = dev.androidagent.problems.Problems.ofRun(text, "Codex").kind
+        start("qa:offline")
+        assertEquals(dev.androidagent.problems.ProblemKind.NETWORK, kind(next<EngineEvent.TurnFinished>().error!!))
+        start("qa:signin")
+        assertEquals(dev.androidagent.problems.ProblemKind.SIGN_IN, kind(next<EngineEvent.TurnFinished>().error!!))
+        start("qa:died")
+        val died = next<EngineEvent.Failure>()
+        assertTrue(died.uncertain)
+        assertEquals(dev.androidagent.problems.ProblemKind.ENGINE, kind(died.message))
+    }
+
     @Test fun stuckTurnEndsOnlyWithItsProcess() = rig {
         start("qa:stuck")
         next<EngineEvent.TurnStarted>()
