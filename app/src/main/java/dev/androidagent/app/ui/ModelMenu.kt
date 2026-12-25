@@ -154,6 +154,7 @@ internal fun ModelMenu(
                     leadingIcon = { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = MenuMuted) },
                     onClick = { page = ModelPage.MAIN },
                 )
+                Text("New chats start with your choice too.", style = MikeType.caption, color = MenuMuted, modifier = Modifier.padding(horizontal = 16.dp))
                 val groups = modelGroups(state.modelCatalog)
                 val setup = offersClaudeSetup(state)
                 groups.forEach { (kind, models) ->

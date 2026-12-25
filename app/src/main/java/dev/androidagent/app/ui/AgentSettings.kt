@@ -412,12 +412,6 @@ private fun SettingsHub(state: AgentUiState, onOpen: (SettingsRoute) -> Unit) {
             onClick = { context.startActivity(dev.androidagent.app.panels.SavedPanelsActivity.intent(context, null)) },
         )
         SettingsHubRow(
-            icon = SettingsRoute.MODEL.icon(),
-            title = SettingsRoute.MODEL.title(),
-            summary = state.selectedModel?.let { claudeModelName(state, it) ?: it } ?: "Not chosen yet",
-            onClick = { onOpen(SettingsRoute.MODEL) },
-        )
-        SettingsHubRow(
             icon = SettingsRoute.ASSISTANT.icon(),
             title = SettingsRoute.ASSISTANT.title(),
             summary = if (state.isDefaultAssistant) "Hold the power button to talk to Mike" else "Gemini still answers the power button",
@@ -593,7 +587,7 @@ private fun SettingsDetail(route: SettingsRoute, state: AgentUiState, actions: A
             SettingsRoute.NOTIFICATIONS -> NotificationSettings(state, actions)
             SettingsRoute.INSTALL_UPDATES -> InstallUpdatesSettings(state, actions)
             SettingsRoute.MICROPHONE -> MicrophoneSettings(state, actions)
-            SettingsRoute.MODEL -> ModelSettings(state, actions)
+            SettingsRoute.MODEL -> Unit
             SettingsRoute.USAGE -> UsageSettings(state, actions)
             SettingsRoute.UPDATES -> UpdateSettings(state, actions)
             SettingsRoute.PROBLEMS -> ProblemsSettings(actions.onShareText)
