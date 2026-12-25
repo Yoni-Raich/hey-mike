@@ -481,9 +481,12 @@ internal class ClaudeStreamMapper(
     }
 
     private fun builtinDetail(input: JsonObject): String {
+        // What a search looks for says more than where it looks.
+        val pattern = input.string("pattern")
+        if (pattern.isNotBlank()) return pattern
         val path = input.string("file_path").ifBlank { input.string("path") }
         if (path.isNotBlank()) return relative(path)
-        return input.string("pattern").ifBlank { input.string("skill") }.ifBlank { input.string("command").take(MAX_COMMAND_SHOWN) }
+        return input.string("skill").ifBlank { input.string("command").take(MAX_COMMAND_SHOWN) }
     }
 
     private fun relative(path: String): String {

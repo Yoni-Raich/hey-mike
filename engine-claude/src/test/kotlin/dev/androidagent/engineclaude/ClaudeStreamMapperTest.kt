@@ -387,6 +387,17 @@ class ClaudeStreamMapperTest {
         assertEquals(null, events.filterIsInstance<EngineEvent.TurnFinished>().single().limitReached)
     }
 
+    @Test fun aSearchShowsWhatItLooksForNotTheFolder() {
+        val mapper = ClaudeStreamMapper(thread)
+        mapper.begin("turn-1", "a")
+        val events = mapper.feed(listOf(
+            line("""{"type":"assistant","message":{"id":"m1","model":"claude-sonnet-5-5","content":[{"type":"tool_use","id":"toolu_1","name":"Grep","input":{"pattern":"rememberNow","path":"C:/work/app"}}]},"parent_tool_use_id":null}"""),
+        )).events()
+        val step = events.filterIsInstance<EngineEvent.ItemActivity>().first()
+        assertEquals("Search files", step.title)
+        assertEquals("rememberNow", step.detail)
+    }
+
     @Test fun mcpToolUseIsLeftToTheToolBridge() {
         val mapper = ClaudeStreamMapper(thread)
         mapper.begin("turn-1", "a")

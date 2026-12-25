@@ -222,7 +222,6 @@ private fun RoleLine(message: ChatMessageView, highlights: Highlights) {
 /** The role's name on a quiet line; none for a role that shows no name. */
 @Composable
 private fun roleName(role: String): String? = when (role) {
-    MessageRole.REMOTE_ACTIVITY -> LocalStrings.current.messages.roleComputer
     MessageRole.SUBAGENT -> LocalStrings.current.messages.roleHelper
     else -> null
 }

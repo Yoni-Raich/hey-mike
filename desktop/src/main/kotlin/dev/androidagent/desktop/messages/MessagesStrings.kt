@@ -45,19 +45,22 @@ interface MessagesStrings {
     /** After the title of a panel that closed after the user used it (`EXPIRED_AFTER_TAPS`). */
     val expiredAfterTaps: String
 
-    /** The role names on the quiet lines of remote activity and helper messages. */
-    val roleComputer: String
+    /** The role name on the quiet lines of helper messages. */
     val roleHelper: String
 
-    /** The thinking line while the run's stage is THINKING. */
+    /** The run line while the engine thinks, and while it writes its reply. */
     val thinking: String
+    val writing: String
 
-    /** The line of the step that runs now; [what] is the node's text, shown left to right. */
+    /** The run line while a tool runs; [what] is the node's text, shown left to right. */
     fun running(what: String): String
 
     /** The header of an activity group says whether its steps show, for a screen reader. */
     val stepsShown: String
     val stepsHidden: String
+
+    /** Over the newest steps of a live group: how many came before them. */
+    fun earlierSteps(n: Int): String
 
     /** The error block of a failed turn (DESIGN §4.2). */
     val turnFailed: String
@@ -82,12 +85,13 @@ object MessagesStringsEn : MessagesStrings {
     override val interrupted = "Interrupted"
     override val expired = "Expired, not sent."
     override val expiredAfterTaps = "Expired, not sent. Choices already made stay done."
-    override val roleComputer = "Computer"
     override val roleHelper = "Subagent"
     override val thinking = "Thinking…"
+    override val writing = "Writing…"
     override fun running(what: String) = "Running ${Bidi.ltr(what, false)}"
     override val stepsShown = "Steps shown"
     override val stepsHidden = "Steps hidden"
+    override fun earlierSteps(n: Int) = if (n == 1) "1 earlier step" else "$n earlier steps"
     override val turnFailed = "This turn failed"
     override val outcomeUnknown = "Ended. The outcome of the last step is unknown."
     override val copyAsMarkdown = "Copy as Markdown"

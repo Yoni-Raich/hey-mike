@@ -20,10 +20,8 @@
 
 package dev.androidagent.uilogic
 
-import dev.androidagent.core.ChatMessage
-
-/** What one Codex item was doing. The engine names each in English; the kind comes from that name. */
-enum class ActivityKind { THINKING, COMMAND, FILES, TOOL, SEARCH, OTHER }
+/** What one step of an engine was doing. Each engine names its steps in English; the kind comes from that name. */
+enum class ActivityKind { THINKING, COMMAND, READ, FILES, TOOL, SEARCH, OTHER }
 
 /** [STOPPED] is a step that never reported an end because its run did. */
 enum class StepState { RUNNING, DONE, FAILED, STOPPED }
@@ -45,28 +43,34 @@ data class ActivityHeader(val text: String, val failed: String?) {
 
 private const val LABEL_LIMIT = 160
 
+private const val LOAD_SKILL = "Load skill"
+private val FILE_SEARCHES = setOf("Find files", "Search files")
+
 /**
- * One `remote_activity` message as a step. The message text is
- * "title\n\ndetail", and [live] says whether its run is still going: a step
- * left "streaming" by a run that ended was stopped, not still running.
+ * One stored `remote_activity` row as a step, the same on the phone and on the
+ * computer. [text] is "title\n\ndetail", and [live] says whether its run is
+ * still going: a step left "streaming" by a run that ended was stopped, not
+ * still running.
  */
-fun activityStep(message: ChatMessage, live: Boolean): ActivityStep {
-    val title = message.text.substringBefore("\n\n").trim()
-    val detail = message.text.substringAfter("\n\n", "").trim()
-    val state = when (message.state.lowercase()) {
+fun activityStep(id: String, text: String, storedState: String, live: Boolean): ActivityStep {
+    val title = text.substringBefore("\n\n").trim()
+    val detail = text.substringAfter("\n\n", "").trim()
+    val state = when (storedState.lowercase()) {
         "streaming" -> if (live) StepState.RUNNING else StepState.STOPPED
-        "failed", "interrupted" -> StepState.FAILED
+        "failed", "interrupted", "error" -> StepState.FAILED
         else -> StepState.DONE
     }
     val kind = when {
         title == "Thinking" -> ActivityKind.THINKING
-        title == "Command execution" -> ActivityKind.COMMAND
-        title == "File change" -> ActivityKind.FILES
-        title.startsWith("Tool: ") -> ActivityKind.TOOL
-        title == "Web search" -> ActivityKind.SEARCH
+        // Codex names a command and an edit one way, Claude Code another.
+        title == "Command execution" || title == "Run command" -> ActivityKind.COMMAND
+        title == "Read file" -> ActivityKind.READ
+        title == "File change" || title == "Edit file" || title == "Write file" -> ActivityKind.FILES
+        title.startsWith("Tool: ") || title == LOAD_SKILL -> ActivityKind.TOOL
+        title == "Web search" || title in FILE_SEARCHES -> ActivityKind.SEARCH
         else -> ActivityKind.OTHER
     }
-    return ActivityStep(message.id, kind, stepLabel(kind, title, detail, state), detail, state)
+    return ActivityStep(id, kind, stepLabel(kind, title, detail, state), detail, state)
 }
 
 private fun stepLabel(kind: ActivityKind, title: String, detail: String, state: StepState): String {
@@ -86,6 +90,10 @@ private fun stepLabel(kind: ActivityKind, title: String, detail: String, state: 
                 by("Ran $command", "Running $command", "Failed: $command", "Stopped: $command")
             }
         }
+        ActivityKind.READ -> {
+            val what = folderName(detail).ifEmpty { "a file" }
+            by("Read $what", "Reading $what", "Could not read $what", "Stopped reading $what")
+        }
         ActivityKind.FILES -> {
             val paths = detail.lines().map { it.trim() }.filter { it.isNotEmpty() }
             val what = when (paths.size) {
@@ -95,13 +103,22 @@ private fun stepLabel(kind: ActivityKind, title: String, detail: String, state: 
             }
             by("Changed $what", "Changing $what", "Could not change $what", "Stopped changing $what")
         }
-        ActivityKind.TOOL -> {
+        ActivityKind.TOOL -> if (title == LOAD_SKILL) {
+            val skill = if (detail.isEmpty()) "a skill" else "the $detail skill"
+            by("Loaded $skill", "Loading $skill", "Could not load $skill", "Stopped loading $skill")
+        } else {
             val tool = title.removePrefix("Tool: ").trim().ifEmpty { "a tool" }
             by("Used $tool", "Using $tool", "$tool failed", "Stopped using $tool")
         }
         ActivityKind.SEARCH -> {
             val query = detail.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
-            if (query.isEmpty()) {
+            if (title in FILE_SEARCHES) {
+                if (query.isEmpty()) {
+                    by("Searched the files", "Searching the files", "The file search failed")
+                } else {
+                    by("Searched files for $query", "Searching files for $query", "The file search failed: $query", "Stopped searching files for $query")
+                }
+            } else if (query.isEmpty()) {
                 by("Searched the web", "Searching the web", "The web search failed")
             } else {
                 by("Searched for $query", "Searching for $query", "The web search failed: $query", "Stopped searching for $query")
@@ -122,7 +139,7 @@ private fun commandOf(detail: String): String {
 }
 
 // `bash -lc '...'`, `powershell.exe -NoProfile -Command "..."`, `cmd /c ...`:
-// the shell Codex wraps every command in says nothing about what it did.
+// the shell an engine wraps a command in says nothing about what it did.
 private val SHELL_WRAPPER = Regex(
     // The shell, with or without its folder (quoted, as Windows paths with spaces are) ...
     "^(?:\"[^\"]*[\\\\/]|\\S*[\\\\/])?(?:bash|zsh|sh|dash|powershell|pwsh|cmd)(?:\\.exe)?\"?\\s+" +
@@ -159,6 +176,7 @@ fun activityHeader(steps: List<ActivityStep>, where: String?, live: Boolean): Ac
     val parts = listOfNotNull(
         counted(steps, ActivityKind.COMMAND, "command", "commands"),
         counted(steps, ActivityKind.FILES, "file change", "file changes"),
+        counted(steps, ActivityKind.READ, "file read", "files read"),
         counted(steps, ActivityKind.TOOL, "tool call", "tool calls"),
         counted(steps, ActivityKind.SEARCH, "search", "searches"),
     )

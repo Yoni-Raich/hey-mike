@@ -123,10 +123,13 @@ class QaEnginesTest {
         turn(rig, "qa:slow")
         advanceTimeBy(19_999)
         runCurrent()
-        assertEquals(10, rig.events.filterIsInstance<EngineEvent.ItemActivity>().size)
+        val steps = { state: String -> rig.events.filterIsInstance<EngineEvent.ItemActivity>().filter { it.state == state }.map { it.itemId } }
+        assertEquals("ten steps started", 10, steps("streaming").distinct().size)
+        assertEquals("the last one still runs", steps("streaming").dropLast(1), steps("completed"))
         assertEquals(emptyList<String>(), rig.messages())
         advanceTimeBy(1)
         runCurrent()
+        assertEquals("every step that started has ended", steps("streaming"), steps("completed"))
         assertEquals(1, rig.messages().size)
         assertEquals("completed", rig.finished().single().status)
     }

@@ -349,8 +349,7 @@ private fun RowContent(
         }
         // Steps and run lines are controls and live status, not what was said: a selection skips them.
         is Row.Activity -> DisableSelection { ActivityGroup(row, pane, ui) }
-        is Row.Running -> DisableSelection { RunningLine(row.text) }
-        Row.Thinking -> DisableSelection { ThinkingLine() }
+        is Row.Running -> DisableSelection { RunLine(row, env) }
         is Row.TurnFailed -> TurnFailedBlock(row, chat, pane, actions)
         is Row.Uncertain -> UncertainBlock(row, actions)
         Row.Stopped -> StoppedNote()

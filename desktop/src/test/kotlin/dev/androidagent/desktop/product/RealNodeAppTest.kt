@@ -219,6 +219,26 @@ class RealNodeAppTest {
     }
 
     @Test
+    fun `a run's steps stay in the chat, under them the run line until it ends`() = realNodeTest {
+        val chat = newGeneralChat()
+        codex.script(null, ScriptedRun.build {
+            step("Read notes.txt", 1_000)
+            step("Read plan.txt", 1_000)
+            reply("Read both")
+        })
+        send("Read the notes")
+        assertTrue("the run line: ${text(MessagesTags.running)}", text(MessagesTags.running).contains("Read notes.txt"))
+        pass(5_000)
+        val messages = chatStates().single { it.chatId == chat }.messages
+        assertEquals(listOf(MessageRole.USER, MessageRole.REMOTE_ACTIVITY, MessageRole.REMOTE_ACTIVITY, MessageRole.ASSISTANT), messages.map { it.role })
+        assertTrue("the run line is gone", !exists(MessagesTags.running))
+        assertTrue("the finished group is closed", !exists(MessagesTags.step(messages[1].id)))
+        click(MessagesTags.groupHeader(messages[1].id))
+        assertTrue(text(MessagesTags.step(messages[2].id)).contains("Read plan.txt"))
+        endsClean()
+    }
+
+    @Test
     fun `an approval shows its card Allow reaches the engine and the reply follows`() = realNodeTest {
         val chat = newGeneralChat()
         codex.script(null, ScriptedRun.build {

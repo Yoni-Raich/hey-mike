@@ -394,7 +394,7 @@ sealed interface EngineEvent {
     data class Activity(val text: String, val threadId: String? = null, val turnId: String? = null,
         /** Transport progress may span turns, but must be scoped to its own threads. */
         val connectionStatus: Boolean = false) : EngineEvent
-    /** One Codex item. The router marks it remote before it reaches chat history. */
+    /** One step of an engine. A router marks it [remote] when the chat is to keep it: steps on a computer are kept, the phone's own are not. */
     data class ItemActivity(
         val itemId: String, val title: String, val detail: String, val state: String,
         val threadId: String, val turnId: String, val remote: Boolean = false,
