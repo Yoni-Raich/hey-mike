@@ -113,13 +113,29 @@ public static class MikeCodexRelay {
 
     public static void Host(string exe, string args, string token, string metadata, int leaseSeconds,
                             string cwd, IDictionary environment) {
+        Host(exe, args, token, metadata, leaseSeconds, cwd, environment, WorkSeconds);
+    }
+
+    // An open turn outlives a lost client by this much. The cap ends a turn that
+    // waits for an answer only that client could give.
+    const int WorkSeconds = 2 * 60 * 60;
+
+    // Quotes inside a JSON string are escaped, so none of these can come from what the engine wrote.
+    static int Turns(string line, int open) {
+        if (line.Contains("\"method\":\"turn/started\"")) return open + 1;
+        if (line.Contains("\"method\":\"turn/completed\"")) return Math.Max(0, open - 1);
+        return line.StartsWith("{\"type\":\"result\"") ? 0 : open; // Claude Code
+    }
+
+    public static void Host(string exe, string args, string token, string metadata, int leaseSeconds,
+                            string cwd, IDictionary environment, int workSeconds) {
         var gate = new object();
         var inputs = new object();
         var backlog = new List<Event>();
         var receipts = new Dictionary<long, string>();
         long outputSeq = 0, inputSeq = 0, acknowledged = 0, backlogBytes = 0;
         Exception terminal = null;
-        int readers = 2;
+        int readers = 2, turns = 0;
         var lastContact = DateTime.UtcNow;
         var child = new Process { StartInfo = new ProcessStartInfo(exe, args) {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
@@ -150,7 +166,13 @@ public static class MikeCodexRelay {
                         if (bytes.Length > MaxBytes) throw new IOException("Codex output exceeded relay limit");
                         lock (gate) {
                             backlogBytes += bytes.Length;
-                            if (backlogBytes > MaxBacklog) throw new IOException("Unread Codex output exceeded relay limit");
+                            if (backlogBytes > MaxBacklog) {
+                                if ((DateTime.UtcNow - lastContact).TotalSeconds < leaseSeconds) throw new IOException("Unread Codex output exceeded relay limit");
+                                // Nobody has read for a whole lease. The engine's own record keeps the work; a late
+                                // client is told that its place is gone.
+                                backlog.Clear(); backlogBytes = bytes.Length; acknowledged = outputSeq;
+                            }
+                            if (kind == "O") turns = Turns(line, turns);
                             long seq = ++outputSeq;
                             backlog.Add(new Event { Seq = seq, Line = Frame(kind, seq, bytes), Bytes = bytes.Length });
                         }
@@ -161,7 +183,13 @@ public static class MikeCodexRelay {
             new Thread(() => collect("O", child.StandardOutput)) { IsBackground = true }.Start();
             new Thread(() => collect("D", child.StandardError)) { IsBackground = true }.Start();
             bool stop = false;
-            while (!Volatile.Read(ref stop) && Volatile.Read(ref terminal) == null && (DateTime.UtcNow - lastContact).TotalSeconds < leaseSeconds) {
+            var idleSince = lastContact;
+            while (!Volatile.Read(ref stop) && Volatile.Read(ref terminal) == null) {
+                // Without a client: work goes on up to the cap, and its end starts the ordinary lease.
+                var now = DateTime.UtcNow;
+                if (Volatile.Read(ref turns) > 0 && !child.HasExited) idleSince = now;
+                else if (idleSince < lastContact) idleSince = lastContact;
+                if ((now - idleSince).TotalSeconds >= leaseSeconds || (now - lastContact).TotalSeconds >= Math.Max(leaseSeconds, workSeconds)) break;
                 if (!listener.Pending()) { Thread.Sleep(25); continue; }
                 using (var socket = listener.AcceptTcpClient()) {
                     socket.NoDelay = true;
@@ -225,6 +253,8 @@ public static class MikeCodexRelay {
                                                     if (seq != inputSeq + 1) throw new IOException("Input sequence gap");
                                                     // If this write is uncertain, end THIS broker; never replay to a replacement child.
                                                     delivering = true;
+                                                    // Claude Code announces no start: its turn opens with the message.
+                                                    if (text.StartsWith("{\"type\":\"user\"")) lock (gate) { turns = 1; }
                                                     child.StandardInput.Write(text);
                                                     child.StandardInput.Flush();
                                                     inputSeq = seq;
@@ -250,7 +280,8 @@ public static class MikeCodexRelay {
                                 lock (gate) { events = backlog.FindAll(e => e.Seq > cursor).ToArray(); }
                                 foreach (var e in events) { send(e.Line); cursor = e.Seq; }
                                 if (child.HasExited && readers == 0) { send("E " + child.ExitCode); stop = true; break; }
-                                if ((DateTime.UtcNow - lastContact).TotalSeconds >= leaseSeconds) { stop = true; break; }
+                                // A silent client is a lost one. Whether the child goes on is decided above.
+                                if ((DateTime.UtcNow - lastContact).TotalSeconds >= leaseSeconds) break;
                                 Thread.Sleep(20);
                             }
                             socket.Close();

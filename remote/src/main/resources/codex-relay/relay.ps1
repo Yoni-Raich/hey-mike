@@ -1,6 +1,6 @@
 # Hey Mike. Copyright (C) 2026 Yoni Raich. SPDX-License-Identifier: AGPL-3.0-only
 param([string]$Mode, [string]$Executable, [string]$Arguments = '--listen stdio://',
-      [string]$Token, [string]$Metadata, [int]$Port, [long]$After = 0, [int]$LeaseSeconds = 300,
+      [string]$Token, [string]$Metadata, [int]$Port, [long]$After = 0, [int]$LeaseSeconds = 300, [int]$WorkSeconds = 7200,
       [string]$LaunchConfig, [string]$Owner)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -64,10 +64,10 @@ if ($Mode -eq 'host') {
             }
             [MikeCodexRelay]::Host([string]$config.executable,
                 [MikeCodexRelay]::Arguments([string[]]$config.arguments), $Token, $Metadata,
-                $LeaseSeconds, [string]$config.cwd, $environment)
+                $LeaseSeconds, [string]$config.cwd, $environment, $WorkSeconds)
         } else {
             if ($Owner) { $ownerLock = Open-Owner $Owner }
-            [MikeCodexRelay]::Host($Executable, $Arguments, $Token, $Metadata, $LeaseSeconds)
+            [MikeCodexRelay]::Host($Executable, $Arguments, $Token, $Metadata, $LeaseSeconds, '', $null, $WorkSeconds)
         }
     }
     finally { if ($ownerLock) { $ownerLock.Dispose() }; $lease.Dispose() }
