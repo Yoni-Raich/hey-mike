@@ -267,7 +267,8 @@ windows, reset times, refresh, switch account; phone `ChatTopBar` status sheet,
   phone's `RunStatusLine`.
 - Jump to latest: a round 36 button at the bottom end of the column when the
   user scrolled up; shows a count of new items. End also jumps.
-- Message hover actions (top end of the message): Copy · Copy as Markdown ·
+- Message hover actions (top end of the message; beside a short bubble of the
+  user, never over its words): Copy · Copy as Markdown ·
   Quote in reply. Text is selectable across messages.
 
 **Dock** (between messages and composer, same width as the composer, radius

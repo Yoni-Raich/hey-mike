@@ -175,6 +175,21 @@ class MessageListTest {
     }
 
     @Test
+    fun `the hover bar of a short message of the user lies beside it, level with its top`() = appTest(busy) {
+        node.setChat(SampleIds.IDLE) { chat -> chat.copy(messages = listOf(chat.messages.first().copy(id = "short", text = "Fix this\nplease"))) }
+        open(SampleIds.IDLE)
+        compose.onNodeWithTag(MessagesTags.bubble("short")).performMouseInput { moveTo(center) }
+        advance(0)
+        val bar = compose.onNodeWithTag(MessagesTags.actions("short")).fetchSemanticsNode().boundsInRoot
+        val bubble = compose.onNodeWithTag(MessagesTags.bubble("short")).fetchSemanticsNode().boundsInRoot
+        assertTrue("the bar ($bar) covers the bubble ($bubble)", bar.right <= bubble.left)
+        assertEquals(bubble.top, bar.top, 1f)
+        // The way to the bar stays inside the row, so the bar does not go away under the pointer.
+        compose.onNodeWithTag(MessagesTags.copy("short")).performClick()
+        assertTrue(ui.toasts.any { it.text == "Copied" })
+    }
+
+    @Test
     fun `Copy puts the plain text on the clipboard and shows Copied`() = appTest(busy) {
         open(SampleIds.WORKING)
         val id = "${SampleIds.WORKING}-m2"

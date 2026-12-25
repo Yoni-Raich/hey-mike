@@ -22,6 +22,8 @@
 package dev.androidagent.desktop.messages
 
 import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.layout.onSizeChanged
 import dev.androidagent.desktop.theme.LocalMessageTextSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -65,9 +67,9 @@ import dev.androidagent.node.ChatMessageView
 import dev.androidagent.node.FileRef
 import dev.androidagent.node.MessageRole
 import dev.androidagent.node.MessageState
+import dev.androidagent.uilogic.plainText
 import dev.androidagent.uilogic.rtlLineStarts
 import dev.androidagent.uilogic.withRtlLines
-import dev.androidagent.uilogic.plainText
 
 /**
  * What a picture forces that the pointer would otherwise decide (ruling 4 keeps everything a
@@ -113,11 +115,13 @@ private fun UserMessage(message: ChatMessageView, client: NodeClient, env: AppEn
             DisableSelection { AttachmentChips(message.attachments, client, env, Modifier.fillMaxWidth(MikeDimens.bubbleMaxFraction).padding(bottom = MikeDimens.gapIconText), onPicture) }
         }
         if (message.text.isNotEmpty()) {
+            val report = LocalBubbleWidth.current
             Box(Modifier.fillMaxWidth(MikeDimens.bubbleMaxFraction), contentAlignment = Alignment.TopEnd) {
                 Text(
                     highlighted(message.text, highlights, rtlLines = true),
                     modifier = Modifier
                         .testTag(MessagesTags.bubble(message.id))
+                        .onSizeChanged { if (message.attachments.isEmpty()) report(it.width) }
                         .background(colors.bubble, RoundedCornerShape(MikeDimens.bubbleRadius))
                         .padding(horizontal = MikeDimens.bubblePaddingHorizontal, vertical = MikeDimens.bubblePaddingVertical),
                     style = MikeType.forMessage(MikeType.bodyLg, LocalMessageTextSize.current),
@@ -263,6 +267,9 @@ internal fun highlighted(text: String, highlights: Highlights, rtlLines: Boolean
         }
     }
 }
+
+/** Told the width of the user's bubble in pixels, so the row can put its hover actions beside it. */
+internal val LocalBubbleWidth = compositionLocalOf<(Int) -> Unit> { {} }
 
 /** The messages whose hover actions are offered: what the user and the agent wrote. */
 internal fun hasActions(kind: MessageKind): Boolean =

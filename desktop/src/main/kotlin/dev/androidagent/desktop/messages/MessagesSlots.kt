@@ -21,6 +21,7 @@
 
 package dev.androidagent.desktop.messages
 
+import androidx.compose.ui.layout.layout
 import dev.androidagent.desktop.theme.LocalMessageTextSize
 import dev.androidagent.desktop.components.SelectableArea
 import androidx.compose.runtime.CompositionLocalProvider
@@ -108,8 +109,8 @@ import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.node.ChatState
 import dev.androidagent.node.MessageRole
-import kotlinx.coroutines.flow.drop
 import dev.androidagent.uilogic.plainText
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 /*
@@ -299,6 +300,7 @@ private fun RowFrame(row: Row, gap: Dp, side: Dp, pane: PaneModel, actions: AppA
     val hovered by source.collectIsHoveredAsState()
     var focused by remember { mutableStateOf(false) }
     val shown = message != null && (hovered || focused || forced == message.id)
+    var bubble by remember { mutableIntStateOf(0) }
     Box(
         Modifier
             .testTag(MessagesTags.row(row.key))
@@ -311,21 +313,30 @@ private fun RowFrame(row: Row, gap: Dp, side: Dp, pane: PaneModel, actions: AppA
     ) {
         Box(Modifier.widthIn(max = MikeDimens.messageColumnMax).fillMaxWidth().padding(horizontal = side)) {
             Box(if (message != null) Modifier.fillMaxWidth().focusRing(RoundedCornerShape(MikeDimens.radius12)).focusable() else Modifier.fillMaxWidth()) {
-                content()
+                CompositionLocalProvider(LocalBubbleWidth provides { bubble = it }) { content() }
             }
             if (shown) {
                 // Raised into this row's own gap, never over the message above it (task W, B5), at the end of the
                 // message's own direction: the side its first line does not start from, so it never lies over that
                 // line's words (a Hebrew reply keeps its bar at the left; task C4).
-                // A bubble keeps it at the window's end, the bubble's own side.
+                // A bubble has it beside it, before its first line; a bubble too wide for that has it at its own end.
                 val side = when {
                     (row as? Row.Message)?.kind == MessageKind.USER -> Alignment.TopEnd
                     firstStrongIsRtl(message.text) -> AbsoluteAlignment.TopLeft
                     else -> AbsoluteAlignment.TopRight
                 }
-                HoverActions(message, pane, actions, Modifier.align(side).offset(y = -gap))
+                HoverActions(message, pane, actions, Modifier.align(side).then(if ((row as? Row.Message)?.kind == MessageKind.USER) Modifier.besideBubble({ bubble }, gap) else Modifier.offset(y = -gap)))
             }
         }
+    }
+}
+
+/** Puts the bar at the row's end in front of a bubble [width] wide, level with its top; with no room there, over its end and [gap] higher. */
+private fun Modifier.besideBubble(width: () -> Int, gap: Dp): Modifier = layout { measurable, constraints ->
+    val bar = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+    layout(bar.width, bar.height) {
+        val before = width() + MikeDimens.space8.roundToPx()
+        if (width() > 0 && before + bar.width <= constraints.maxWidth) bar.placeRelative(-before, 0) else bar.placeRelative(0, -gap.roundToPx())
     }
 }
 
