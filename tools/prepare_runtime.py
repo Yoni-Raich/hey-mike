@@ -95,10 +95,12 @@ MUSL_LOADER_SIZE = 723480
 MUSL_LOADER_LIB_NAME = "libld_musl.so"
 MUSL_LOADER_ABIS = ("arm64-v8a",)
 # The Alpine package carries no licence file, so ship upstream's COPYRIGHT for
-# the same musl release (MIT).
+# the same musl release (MIT). The pinned text is kept in the repository: it never
+# changes for v1.2.5, and git.musl-libc.org being down failed CI (2026-12-20).
+# The URL is its source, used only if the file is missing.
 MUSL_LICENSE_URL = "https://git.musl-libc.org/cgit/musl/plain/COPYRIGHT?h=v1.2.5"
 MUSL_LICENSE_SHA256 = "f9bc4423732350eb0b3f7ed7e91d530298476f8fec0c6c427a1c04ade22655af"
-DEFAULT_MUSL_LICENSE = os.path.join(".codex-work", "runtime", "musl-1.2.5-COPYRIGHT")
+DEFAULT_MUSL_LICENSE = os.path.join("research", "runtime", "musl-1.2.5-COPYRIGHT")
 MUSL_LICENSE_ASSET = "musl-COPYRIGHT"
 MAX_EXTRACTED_MEMBER_BYTES = 64 * 1024 * 1024
 

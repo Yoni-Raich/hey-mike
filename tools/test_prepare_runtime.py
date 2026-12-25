@@ -16,10 +16,13 @@ from tools.prepare_runtime import (
     EM_AARCH64,
     EM_X86_64,
     LIB_MAPPING,
+    DEFAULT_MUSL_LICENSE,
     MUSL_LICENSE_ASSET,
+    MUSL_LICENSE_SHA256,
     MUSL_LOADER_ABIS,
     MUSL_LOADER_LIB_NAME,
     MUSL_LOADER_MEMBER,
+    REPO_ROOT,
     download_package,
     ensure_pinned_download,
     extract_archive_member,
@@ -147,6 +150,12 @@ class MuslLoaderTest(unittest.TestCase):
         self.assertTrue(is_extractable_lib_name(MUSL_LOADER_LIB_NAME))
         self.assertEqual(MUSL_LOADER_LIB_NAME, "libld_musl.so")
         self.assertEqual(MUSL_LICENSE_ASSET, "musl-COPYRIGHT")
+
+    def test_licence_is_in_the_repository_with_the_pinned_bytes(self):
+        # No network for the licence: a checkout must already hold the exact text.
+        path = Path(REPO_ROOT) / DEFAULT_MUSL_LICENSE
+        self.assertTrue(path.is_file(), path)
+        self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), MUSL_LICENSE_SHA256)
 
     def test_extracts_member_from_concatenated_gzip_streams(self):
         loader = fake_elf(EM_AARCH64)

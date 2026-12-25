@@ -1,5 +1,6 @@
 package dev.androidagent.app.ui
 
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -166,9 +166,6 @@ private fun TransferCard(transfer: FileTransfer) {
 /** Where from and where to, with a dot travelling along the arrow while it moves. */
 @Composable
 private fun Route(from: String, to: String, done: Boolean, failed: Boolean) {
-    val travel by rememberInfiniteTransition(label = "route").animateFloat(
-        0f, 1f, infiniteRepeatable(tween(900), RepeatMode.Restart), label = "route-dot",
-    )
     Box(Modifier.size(width = 64.dp, height = 36.dp).background(Color(0xFF26241F), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
         when {
             done -> Icon(Icons.Outlined.Check, null, tint = TransferDone, modifier = Modifier.size(20.dp))
@@ -176,7 +173,12 @@ private fun Route(from: String, to: String, done: Boolean, failed: Boolean) {
             else -> Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(placeIcon(from), null, Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Box(Modifier.width(22.dp).height(15.dp), contentAlignment = Alignment.CenterStart) {
-                    Box(Modifier.offset(x = (travel * 16).dp).size(5.dp).background(TransferInk, RoundedCornerShape(3.dp)))
+                    val travel by rememberInfiniteTransition(label = "route").animateFloat(
+                        0f, 1f, infiniteRepeatable(tween(900), RepeatMode.Restart), label = "route-dot",
+                    )
+                    // Moved in its layer, not by placement, so each frame redraws only the dot.
+                    Box(Modifier.graphicsLayer { translationX = (travel * 16).dp.toPx() }
+                        .size(5.dp).background(TransferInk, RoundedCornerShape(3.dp)))
                 }
                 Icon(placeIcon(to), null, Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurface)
             }

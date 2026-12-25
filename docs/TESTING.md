@@ -194,6 +194,54 @@ CI runs `:app:lintDevDebug` and it is expected to pass. Do not claim that
 project-wide lint is green because scoped tests or `:voice:lintDebug` pass;
 run `:app:lintDevDebug` itself.
 
+## Android chat frame checks
+
+Use an idle QA phone on Android 12 or newer, with animations on. Use the
+same screen refresh setting, power mode and build type for both revisions.
+Keep the phone unlocked. Use the safe install steps below. Run this test
+on the measurement commit first and then on the candidate.
+
+```powershell
+$since = (adb -s <serial> shell date +%s).Trim() + ".000"
+adb -s <serial> shell am instrument -w -e class dev.androidagent.app.ui.ChatFramesTest dev.androidagent.app.dev.test/androidx.test.runner.AndroidJUnitRunner
+adb -s <serial> logcat -d -T $since -s MikeChatFrames:I
+```
+
+Match each summary to the phase lines that follow it. Each line reports
+median/p95 in ms for frames that met or missed the deadline. A group
+with no frames has no line. Delay means time waiting for the UI thread.
+Animation includes frame callbacks, which can also run Compose work.
+Phase times can overlap, so do not add them. Repeat three times and compare
+the median of each case. The test opens a synthetic chat with 1,000 turns.
+It scrolls eight viewports in three seconds or follows 60 reply updates
+about 50 ms apart. A missing reply, no scroll or lost frame reports fails
+the test. Compare p95 frame time and the share of frames over Android's
+deadline. Aim for under 1% late frames. Investigate a rise in either metric.
+
+Window frames per second count app rendering during the measured interval.
+They include any running animation. They do not measure physical display
+presentation, input latency or model speed. Check the actual app on the
+target phone before claiming 60 or 120 FPS.
+
+For an isolated comparison, give the QA app a separate application ID.
+Check the test APK targets it. Keep that ID for both builds. The Redmi
+12 run used a temporary Gradle override to set the dev suffix to
+`.dev.fps` and `debuggable = false` on the debug build type. After each
+install, run `adb -s <serial> shell cmd package compile -m speed -f <id>`
+for each QA package. Run a warmup pair before the three measured pairs.
+Keep debuggable samples separate.
+
+If HyperOS rejects the background activity start (result 102), bring
+the test window to the foreground while the runner waits. Check the
+exported component in the debug manifest first.
+
+```powershell
+adb -s <serial> shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n <qa-id>/androidx.activity.ComponentActivity
+```
+
+On a shared test device, arrange a timed return to its original mode
+before starting. Verify the lock and network policy after the run.
+
 ## Protecting a configured phone
 
 Do not run `connectedDevDebugAndroidTest` against a phone whose app data matters.

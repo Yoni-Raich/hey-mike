@@ -46,12 +46,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -72,18 +71,18 @@ import dev.androidagent.core.SetupState
  */
 @Composable
 fun StatusDot(color: Color, modifier: Modifier = Modifier, size: Dp = 9.dp, pulsing: Boolean = false) {
-    val alpha = if (pulsing && animationsEnabled()) {
+    val pulse = if (pulsing && animationsEnabled()) {
         val transition = rememberInfiniteTransition(label = "status-dot")
         transition.animateFloat(
             initialValue = 1f,
             targetValue = 0.35f,
             animationSpec = infiniteRepeatable(tween(durationMillis = 900), RepeatMode.Reverse),
             label = "status-dot-alpha",
-        ).value
-    } else {
-        1f
-    }
-    Box(modifier.size(size).alpha(alpha).clip(CircleShape).background(color))
+        )
+    } else null
+    val dot = modifier.size(size)
+    val animated = if (pulse == null) dot else dot.graphicsLayer { alpha = pulse.value }
+    Box(animated.clip(CircleShape).background(color))
 }
 
 /** Teal when done, white while working, red when the system blocked it, grey when untouched. */
