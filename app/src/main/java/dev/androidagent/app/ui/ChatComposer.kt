@@ -333,7 +333,7 @@ internal fun AgentComposer(
         if (state.runState.active && !active) {
             RunStatusRow(state.runState, showStop = !voiceActive, onStop = actions.onStop)
         }
-        if (state.queuedTurns.isNotEmpty()) QueuedTurns(state, actions)
+        queueHeading(state)?.let { QueuedTurns(state, it, actions) }
         if (query != null) {
             SlashMenu(
                 skills = menuSkills,
@@ -692,7 +692,7 @@ private fun DeliveryChoice(delivery: Delivery, steerEnabled: Boolean, note: Stri
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // The field is narrow beside Stop and Send: the note gives way, the action does not.
-        Text(note, Modifier.weight(1f, fill = false), style = MikeType.caption, color = MutedInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(note, Modifier.weight(1f, fill = false), style = MikeType.caption, color = MutedInk, maxLines = 3, overflow = TextOverflow.Ellipsis)
         switchTo?.let { other ->
             Text(" · ", style = MikeType.caption, color = MutedInk)
             Text(
@@ -722,35 +722,31 @@ internal fun queuedTurnDetail(state: AgentUiState, turn: dev.androidagent.core.Q
     if (pictures > 0) add(if (pictures == 1) "1 picture" else "$pictures pictures")
 }.joinToString(" · ")
 
-/** The words over the queue: [title], the line on [others], and whether the title tells of a hold that Resume ends. */
-internal data class QueueHeading(val title: String, val held: Boolean, val others: String?)
+/** The words over the open chat's queue, and whether they tell of a hold that Resume ends. */
+internal data class QueueHeading(val title: String, val held: Boolean)
 
-/** Resume speaks for the open chat when it has queued messages, else for the other chats. */
-internal fun queueHeading(state: AgentUiState): QueueHeading {
-    val (here, others) = state.queuedTurns.partition { it.sessionId == state.activeSessionId }
-    val heldElsewhere = others.count { it.sessionId in state.queueHolds }
-    val elsewhere = if (heldElsewhere > 0) "$heldElsewhere held in other chats" else "${others.size} queued in other chats"
-    if (here.isEmpty()) return QueueHeading(elsewhere, heldElsewhere > 0, null)
+/** Null when nothing waits in the open chat. Another chat's messages are a state on its row in the list. */
+internal fun queueHeading(state: AgentUiState): QueueHeading? {
+    val here = state.queuedTurns.count { it.sessionId == state.activeSessionId }
+    if (here == 0) return null
     val hold = state.queueHolds[state.activeSessionId]
     val title = when (hold) {
         dev.androidagent.core.QueueHold.STOPPED -> "Held by Stop"
         dev.androidagent.core.QueueHold.RESTARTED -> "Waiting since Mike restarted"
         null -> "Up next"
-    } + if (here.size > 1) " · ${here.size}" else ""
-    return QueueHeading(title, hold != null, if (others.isEmpty()) null else "+ $elsewhere")
+    } + if (here > 1) " · $here" else ""
+    return QueueHeading(title, hold != null)
 }
 
 /**
  * The open chat's queued messages, in the order they will run, each with its
- * model and a cancel. Other chats' queues show as one line, and with nothing
- * queued here Resume there is reachable too. A section on the canvas, not a
- * bordered card; the prompts are a shade dimmer than sent messages, as they
- * are not sent yet. A held queue is the one state marked, in amber.
+ * model and a cancel. A section on the canvas, not a bordered card; the prompts
+ * are a shade dimmer than sent messages, as they are not sent yet. A held queue
+ * is the one state marked, in amber.
  */
 @Composable
-private fun QueuedTurns(state: AgentUiState, actions: AgentUiActions) {
+private fun QueuedTurns(state: AgentUiState, heading: QueueHeading, actions: AgentUiActions) {
     val here = state.queuedTurns.filter { it.sessionId == state.activeSessionId }
-    val heading = queueHeading(state)
     Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 0.dp)) {
         Row(Modifier.heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -759,25 +755,13 @@ private fun QueuedTurns(state: AgentUiState, actions: AgentUiActions) {
                 style = MikeType.body,
                 fontWeight = FontWeight.Medium,
                 color = if (heading.held) SkillsAccent else MutedInk,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             if (heading.held) TextButton(onClick = actions.onResumeQueue) { Text("Resume queue", style = MikeType.body, color = ChipInk) }
         }
-        if (here.isNotEmpty()) {
-            Column(Modifier.heightIn(max = 176.dp).verticalScroll(rememberScrollState())) {
-                here.forEachIndexed { index, queued -> QueuedTurnRow(index + 1, queued, queuedTurnDetail(state, queued)) {
-                    actions.onCancelQueued(queued.id)
-                } }
-            }
-            heading.others?.let { others ->
-                Text(
-                    others,
-                    Modifier.padding(top = 2.dp, bottom = 2.dp),
-                    style = MikeType.caption,
-                    color = TagInk,
-                )
-            }
+        Column(Modifier.heightIn(max = 176.dp).verticalScroll(rememberScrollState())) {
+            here.forEachIndexed { index, queued -> QueuedTurnRow(index + 1, queued, queuedTurnDetail(state, queued)) {
+                actions.onCancelQueued(queued.id)
+            } }
         }
     }
 }
@@ -1318,7 +1302,8 @@ private fun ModelChip(state: AgentUiState, enabled: Boolean, next: Boolean = fal
                 style = MikeType.caption,
                 fontWeight = FontWeight.Medium,
                 color = ink,
-                maxLines = 1,
+                // Two lines, for large text: the model's name is the point of the chip.
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.widthIn(max = 220.dp),
             )

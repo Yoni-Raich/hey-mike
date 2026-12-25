@@ -88,6 +88,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -322,9 +323,8 @@ internal fun ChatLibraryDrawer(state: AgentUiState, actions: AgentUiActions, clo
                             items(group.sessions, key = { it.id }, contentType = { "chat" }) { stub ->
                                 val row = byKey.getValue(stub.id)
                                 val owner = state.computers.firstOrNull { it.id == row.computerId }
-                                // Only what the title does not already say: the
-                                // day headings carry the time, and a line under
-                                // every row doubled its height for a clock.
+                                // Only what the title does not already say. The time stands
+                                // at the row's end: a line under every row doubled its height.
                                 val detail = listOfNotNull(
                                     if (everywhere && owner != null) row.project?.name?.takeIf { !it.equals(row.entry.title, true) } else null,
                                     if (row.entry is PcChatEntry.OnComputer) "In Codex" else null,
@@ -644,16 +644,17 @@ private fun LibraryChatRow(
         SessionRow(
             session = local, onComputer = false, selected = local.id == state.activeSessionId,
             running = running,
+            state = chatRowState(state, local.id),
+            time = rowTime(local.updatedAt),
             onSelect = { dismiss(); actions.onSelectSession(local.id) },
             onRename = { actions.onRenameSession(local.id, it) },
             onDelete = { actions.onDeleteSession(local.id) },
             pinned = pinned,
             onTogglePin = onTogglePin,
-            subtitle = listOfNotNull(if (running) "Running" else null,
+            subtitle = listOfNotNull(
                 local.parentSessionId?.let { parent -> "From ${state.sessions.firstOrNull { it.id == parent }?.title ?: "parent chat"}" },
                 detail.takeIf { it.isNotBlank() }).joinToString(" · ").ifBlank { null },
             leading = leading,
-            subtitleColor = if (running) LibraryAmber else null,
         )
     } else {
         var menuOpen by remember { mutableStateOf(false) }
@@ -676,12 +677,19 @@ private fun LibraryChatRow(
                         Text(detail, style = MikeType.caption, color = LibraryMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                if (pinned) Icon(Icons.Outlined.PushPin, "Pinned", Modifier.size(14.dp), tint = LibraryFaint)
+                if (pinned) Icon(Icons.Outlined.PushPin, "Pinned", Modifier.padding(start = 8.dp).size(14.dp), tint = LibraryFaint)
+                ChatRowEnd(null, rowTime(entry.updatedAt))
             }
         }
         Box(Modifier.align(Alignment.TopEnd)) { PinMenu(menuOpen, pinned, { menuOpen = false }, onTogglePin) }
         }
     }
+}
+
+@Composable
+private fun rowTime(updatedAt: Long): String {
+    val hours24 = android.text.format.DateFormat.is24HourFormat(LocalContext.current)
+    return remember(updatedAt, hours24) { chatRowTime(updatedAt, System.currentTimeMillis(), hours24) }
 }
 
 /** The one action a computer chat or a project offers on a long press. */

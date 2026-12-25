@@ -143,6 +143,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
@@ -298,6 +299,8 @@ fun AndroidAgentScreen(
                 snackbars.showSnackbar(message)
                 actions.onDismissInfo()
             }
+            // The chat steps back on the drawer's own ground: the window behind it showed as grey patches.
+            Box(Modifier.fillMaxSize().drawBehind { if (drawerPush.value > 0f) drawRect(LibraryGround) })
             Scaffold(
                 modifier = Modifier
                     .fillMaxSize()
@@ -471,6 +474,8 @@ internal fun SessionRow(
     subtitleIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     leading: (@Composable () -> Unit)? = null,
     subtitleColor: Color? = null,
+    state: ChatRowState? = null,
+    time: String? = null,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
@@ -501,7 +506,7 @@ internal fun SessionRow(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 leading?.let { it(); Spacer(Modifier.width(12.dp)) }
-                if (running && leading == null) {
+                if (running && leading == null && state == null) {
                     StatusDot(color = MikeColors.warm, size = 8.dp, pulsing = true, modifier = Modifier.padding(end = 10.dp))
                 }
                 if (onComputer) {
@@ -531,7 +536,8 @@ internal fun SessionRow(
                         }
                     }
                 }
-                if (pinned) Icon(Icons.Outlined.PushPin, "Pinned", Modifier.size(14.dp), tint = MikeColors.text3)
+                if (pinned) Icon(Icons.Outlined.PushPin, "Pinned", Modifier.padding(start = 8.dp).size(14.dp), tint = MikeColors.text3)
+                ChatRowEnd(state, time)
             }
         }
         Box(Modifier.align(Alignment.TopEnd)) {
@@ -704,16 +710,16 @@ internal fun AgentChatContent(
     val view = chatRunView(state)
     val rowCache = remember(state.activeSessionId) { ChatRowCache() }
     val rows = remember(rowCache, state.messages, view.ownRun) { rowCache.project(state.messages, view) }
+    val onlyEngine = remember(state.sessions, state.activeSessionId, state.activeEngine) {
+        // A chat that has changed engine does not say which one ran an older turn.
+        state.activeEngine.label.takeIf { state.sessions.none { it.id == state.activeSessionId && it.parked.isNotEmpty() } }
+    }
     val failure = remember(state.messages, view.ownRun) { currentFailure(state.messages, view.ownRun) }
 
     Box(modifier = modifier) {
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-    val onlyEngine = remember(state.sessions, state.activeSessionId, state.activeEngine) {
-        // A chat that has changed engine does not say which one ran an older turn.
-        state.activeEngine.label.takeIf { state.sessions.none { it.id == state.activeSessionId && it.parked.isNotEmpty() } }
-    }
         verticalArrangement = Arrangement.spacedBy(22.dp),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 24.dp),
     ) {
@@ -1211,6 +1217,19 @@ internal fun MessageBubble(message: ChatMessage, copyText: String? = null, showC
                 }
             }
         }
+    }
+}
+
+/** The end of a chat's row: what is open there, else when it was last active. */
+@Composable
+internal fun ChatRowEnd(state: ChatRowState?, time: String?) {
+    if (state != null) {
+        Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            StatusDot(color = state.color, size = 8.dp, pulsing = state == ChatRowState.WORKING)
+            Text(state.word, style = MikeType.caption, color = state.color, maxLines = 1)
+        }
+    } else if (time != null) {
+        Text(time, Modifier.padding(start = 12.dp), style = MikeType.caption, color = MikeColors.text3, maxLines = 1)
     }
 }
 

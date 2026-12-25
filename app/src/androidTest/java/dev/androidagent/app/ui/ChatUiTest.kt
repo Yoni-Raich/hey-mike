@@ -200,7 +200,7 @@ class ChatUiTest {
         compose.onNodeWithText("Queued work").assertIsDisplayed()
         compose.onNodeWithText("5.6 Luna · High").assertIsDisplayed()
         compose.onNodeWithText("Other chat's work").assertDoesNotExist()
-        compose.onNodeWithText("+ 1 queued in other chats").assertIsDisplayed()
+        compose.onNodeWithText("queued in other chats", substring = true).assertDoesNotExist()
         compose.onNodeWithContentDescription("Cancel task").performClick()
         compose.runOnIdle { assertEquals("queued", cancelled) }
         screenshot("rich-markdown-queue")

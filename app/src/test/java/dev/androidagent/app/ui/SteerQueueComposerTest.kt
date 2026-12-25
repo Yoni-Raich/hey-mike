@@ -29,18 +29,17 @@ import org.junit.Test
 
 /** What a message typed while the chat runs turns into, and how a queued one reads. */
 class SteerQueueComposerTest {
-    @Test fun theQueueSaysWhoHoldsItAndResumeSpeaksForTheOpenChatFirst() {
+    @Test fun theQueueSpeaksOnlyInTheChatThatHoldsAMessage() {
         val here = QueuedTurn(sessionId = "open", prompt = "a")
         val there = QueuedTurn(sessionId = "other", prompt = "b")
         fun heading(turns: List<QueuedTurn>, vararg holds: Pair<String, QueueHold>) =
             queueHeading(AgentUiState(activeSessionId = "open", queuedTurns = turns, queueHolds = mapOf(*holds)))
-        assertEquals(QueueHeading("Up next", false, "+ 1 held in other chats"), heading(listOf(here, there), "other" to QueueHold.STOPPED))
-        assertEquals(QueueHeading("Held by Stop · 2", true, null), heading(listOf(here, here), "open" to QueueHold.STOPPED))
-        assertEquals(QueueHeading("Waiting since Mike restarted", true, "+ 1 queued in other chats"), heading(listOf(here, there), "open" to QueueHold.RESTARTED))
-        assertEquals(QueueHeading("1 held in other chats", true, null), heading(listOf(there), "other" to QueueHold.RESTARTED))
-        assertEquals(QueueHeading("1 queued in other chats", false, null), heading(listOf(there), "open" to QueueHold.STOPPED))
+        assertEquals(QueueHeading("Up next", false), heading(listOf(here, there), "other" to QueueHold.STOPPED))
+        assertEquals(QueueHeading("Held by Stop · 2", true), heading(listOf(here, here), "open" to QueueHold.STOPPED))
+        assertEquals(QueueHeading("Waiting since Mike restarted", true), heading(listOf(here, there), "open" to QueueHold.RESTARTED))
+        assertEquals(null, heading(listOf(there), "other" to QueueHold.RESTARTED))
+        assertEquals(null, heading(listOf(there), "open" to QueueHold.STOPPED))
     }
-
 
     @Test fun aQueuedTurnNamesTheModelItWillRunWith() {
         val state = AgentUiState(
