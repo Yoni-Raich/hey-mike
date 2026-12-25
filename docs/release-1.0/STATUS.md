@@ -9,7 +9,8 @@ to continue from here. Rules and stages: [PLAN.md](PLAN.md). Work list:
 - **State:** started by Yoni on 25 December 2026 (explicit go-ahead). The resume prompt is the start.
 - **Stage:** 0, baseline.
 - **Done:** 0.1. PR #193 and PR #192 merged. `:ui-logic:test`, `ChatMarkdownTest`, `:adb:testDebugUnitTest` and the Python tools tests pass.
-- **Now:** 0.2, full build and test baseline in the background (log in `D:\mike-1.0-run\gradle-logs`). At the same time 0.3 and 0.4 in the worktree below.
+- **Done:** 0.2. Baseline of 25 December, 16:15 to 16:28, log `1225-161514-mike-1.0.log`.
+- **Now:** 0.3 and 0.4 build in the worktree below. Stage 1 findings for 1.1, 1.2, 1.4 and 1.6 are already in BACKLOG.md.
 - **Next step:** finish 0.3 and 0.4, merge the worktree, then put the test package on the phone.
 - **Phone installs:** only with `python D:/mike-1.0-run/bin/install.py <apk>`. The guard hook refuses anything else.
 - **Agents and worktrees opened by the run:** `D:\mike-1.0-wt\phone-qa`, branch `work/1.0-phone-qa` (test package and scripted engine).
@@ -19,7 +20,7 @@ to continue from here. Rules and stages: [PLAN.md](PLAN.md). Work list:
 
 | Stage | State | Result and evidence |
 | --- | --- | --- |
-| 0 Baseline | doing | 0.1 done |
+| 0 Baseline | doing | 0.1 and 0.2 done. Full baseline 772 s, 5,398 test results, 2 failures, both explained below. |
 | 1 Research | not started | |
 | 2 Stability, errors, performance | not started | |
 | 3 Design | not started | |
@@ -43,6 +44,10 @@ to continue from here. Rules and stages: [PLAN.md](PLAN.md). Work list:
 | 25 Dec | Test package is `dev.androidagent.app.v1` with its own empty data | It must stay apart from the installed Mike | Change the suffix in task 0.3 |
 
 ## Findings while working
+
+- Baseline failure 1, `NoticesTest`: three shipped libraries (Authlete CBOR, Gson, Bouncy Castle) were not named in the notices. Added.
+- Baseline failure 2, `DesktopNodeTest`, line 238: the test sent a message before the chat could take one. The window offers Send only when `composer.canSubmit` is true, so the test now waits for that too. That this was the cause is a reading of the code: the refusal text was not captured.
+- `:desktop:test` took over 8 of the 13 minutes in one process.
 
 - `:adb` tests failed on Java 17 because Kadb is Java 21 bytecode, and CI never runs them. Fixed by running them on Java 21.
 - `tools/e2e_validation/runner.py` and `measure_ui.py` read the screen with a tool the plan bans and default to Yoni's Dev package. Do not run them on the phone as they are.
