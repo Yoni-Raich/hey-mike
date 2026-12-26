@@ -1,5 +1,24 @@
 # Progress
 
+## 2026-12-27 - Build 1360: going back in a chat, on the desktop and between devices
+
+- `1.0.0-rc.6`, version code 1360, on `build/1.0-with-send-motion`. Not on a phone when
+  this was written.
+- 1359 was installed over 1358 on the owner's phone. The owner changed the second of
+  three messages in an older chat with Claude on the PC, one without turn points. Its two
+  last turns went away, the chat got a new Claude thread whose file holds only the first
+  turn, and the old thread file is untouched. Asked afterwards which made-up words it
+  knows, Claude named only the first one.
+- A removal by going back is now sent to paired devices (`cb1c8929`).
+- The desktop has both actions as icons beside a message. While a message is edited its
+  text is in the field, the draft waits, and the rows that will go are dimmed. Esc or the
+  cross leaves the edit. Tests: `EditEarlierTest`, `RowsTest` and three gallery cases.
+- The bar beside the first message of a chat lay over its words in a narrow pane. It now
+  uses the free space above.
+- Not checked yet: "Continue in a new chat" with a real engine through the app, a restart
+  between the cut and the next turn, an engine on the phone itself, Codex (usage limit
+  until 27 December), a real pair of devices for the removal, TalkBack.
+
 ## 2026-12-26 - Build 1359: go back to an earlier message
 
 - `1.0.0-rc.5`, version code 1359, on `build/1.0-with-send-motion`. Not on a phone when
