@@ -60,7 +60,7 @@ enum class SyncProblem {
 
     /** What the user can do. Nothing is lost in any of these cases: the sender keeps what was not confirmed. */
     fun next(peer: String): String = when (this) {
-        OFFLINE -> "Open Mike on $peer and check that both devices are connected. Mike keeps trying."
+        OFFLINE -> "Open Mike on $peer and check that both devices are connected. Mike keeps trying. If you unpaired this device there, pair again."
         REFUSED -> "Pair the two devices again."
         IDENTITY -> "If Mike was installed again on $peer, pair again. If not, check your network before you pair."
         ROUTE -> "Open Manage sync and choose how to reach $peer."
