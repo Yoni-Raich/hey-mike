@@ -22,6 +22,7 @@ package dev.androidagent.core
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import java.io.File
@@ -134,6 +135,8 @@ interface SessionStore {
     /** Keep where the engine's thread stood after the turn that ended with this message. */
     suspend fun saveTurnPoint(point: TurnPoint) {}
     suspend fun turnPoints(sessionId: String): List<TurnPoint> = emptyList()
+    /** The last message an engine is told about ([ChatBranch.said]): where a turn that ends now is kept. */
+    suspend fun lastSaid(sessionId: String): String? = messages(sessionId).first().lastOrNull(ChatBranch::said)?.id
     /**
      * Put [replacement] in the place of the user's message [messageId] and
      * delete everything after it. The chat's next turn goes on from before it;
@@ -487,6 +490,24 @@ interface AgentEngine {
      */
     suspend fun openSession(chat: ChatContext, workspace: File, threadId: String?, model: String?, tools: List<ToolDefinition>): String =
         openSession(workspace, threadId, model, tools)
+    /**
+     * Start a new thread for [chat] that holds what [sourceThreadId] held up
+     * to [point], one of its [turnPoint]s, and return its id. The source stays
+     * as it is, also while it runs. Null only when it is certain that this
+     * engine cannot: it has no such call, or the thread or the point is gone.
+     * Anything that may pass, such as a lost connection, throws, so the caller
+     * can try again instead of going on without what the thread knew.
+     */
+    suspend fun forkSession(chat: ChatContext, workspace: File, sourceThreadId: String, point: String, model: String?,
+                            tools: List<ToolDefinition>): String? = null
+    /** Where [threadId] stands now that [turnId] has ended, as [forkSession] takes it; null when not known. */
+    suspend fun turnPoint(threadId: String, turnId: String): String? = null
+    /**
+     * The chat went back to before this thread's end and will not use it
+     * again: end what still runs for it. The thread itself is kept, because it
+     * is what the chat goes on from.
+     */
+    suspend fun retireThread(threadId: String) {}
     /** Persist a name where the engine keeps the thread, when supported. */
     suspend fun renameThread(threadId: String, title: String) {}
     /** An explicitly saved name, excluding the engine's first-message preview. */

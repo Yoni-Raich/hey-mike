@@ -48,6 +48,12 @@ data class QueuedTurn(
      * Null keeps the chat's own engine.
      */
     val engine: EngineKind? = null,
+    /**
+     * The user's earlier message this one takes the place of: that message and
+     * everything after it are deleted as the turn starts. Such a turn is only
+     * started in an idle chat; it never steers and never waits in the queue.
+     */
+    val replaces: String? = null,
     /** The user's original text when [prompt] also carries app-supplied context. */
     val displayPrompt: String? = null,
     /**

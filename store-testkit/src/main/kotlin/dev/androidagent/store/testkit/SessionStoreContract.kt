@@ -430,6 +430,7 @@ abstract class SessionStoreContract {
         store.append(ChatMessage("a1", chat, "assistant", "uno", 20))
         store.saveTurnPoint(TurnPoint("a1", EngineKind.CLAUDE, "thread-1", "p1"))
         store.append(ChatMessage("s1", chat, "system", "Run summary", 21))
+        assertEquals("the app's own rows do not end a turn", "a1", store.lastSaid(chat))
         store.append(ChatMessage("u2", chat, "user", "two", 30))
         store.append(ChatMessage("a2", chat, "assistant", "dos", 40))
         store.saveTurnPoint(TurnPoint("a2", EngineKind.CLAUDE, "thread-1", "p2"))
@@ -447,7 +448,8 @@ abstract class SessionStoreContract {
         val session = store.getSession(chat)!!
         assertEquals(ForkPoint("p1", listOf("thread-1")), session.fork)
         assertNull(session.engineThreadId)
-        assertNull("the thread knew all that is kept", session.catchUpFrom)
+        assertEquals("only what is said after the point is owed", 20L, session.catchUpFrom)
+        assertEquals("u2b", store.lastSaid(chat))
         assertEquals(listOf("a1"), store.turnPoints(chat).map { it.messageId })
         assertEquals(listOf("one", "uno", "Run summary", "two again"), store.messages(chat).first().map { it.text })
         // The new thread was given its first turn.

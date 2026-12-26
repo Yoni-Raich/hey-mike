@@ -148,7 +148,7 @@ class VoiceConversation(
         try {
             val session = sessions.getSession(sessionId) ?: error("Chat no longer exists.")
             val workspace = sessions.workspace(sessionId)
-            val threadId = engine.openSession(workspace, session.engineThreadId, model, tools.definitions)
+            val threadId = engine.openSession(workspace, session.engineThreadId.takeIf { session.fork == null }, model, tools.definitions)
             sessions.setThread(sessionId, threadId)
             callEpoch++
             voice.childUpdates.reset()
@@ -215,7 +215,8 @@ class VoiceConversation(
             }
             // What the chat said on its own engine, which this thread never saw.
             val lostThread = session.engineThreadId != null && session.engineThreadId != threadId
-            val missedSince = if (lostThread) 0L else session.catchUpFrom
+            // A chat that was to go on from an earlier point talks on a thread that holds nothing yet.
+            val missedSince = if (lostThread || session.fork != null) 0L else session.catchUpFrom
             if (missedSince != null) {
                 ChatHandoff.build(sessions.messages(sessionId).first().filter { it.createdAt > missedSince })
                     ?.let { addContext(HANDOFF_GUIDANCE, it) }

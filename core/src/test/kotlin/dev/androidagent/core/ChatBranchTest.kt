@@ -40,9 +40,9 @@ class ChatBranchTest {
         assertEquals(20L, next.catchUpFrom)
     }
 
-    @Test fun `the app's own rows after the point owe nothing`() {
+    @Test fun `with a point the time is always kept so a turn that never started is owed`() {
         val next = ChatBranch.continueAt(session, listOf(message("a", 10), message("n", 20, "system")), listOf(point("a")), 50)
-        assertNull(next.catchUpFrom)
+        assertEquals(10L, next.catchUpFrom)
     }
 
     @Test fun `without a point everything kept is owed`() {
@@ -65,7 +65,7 @@ class ChatBranchTest {
         assertEquals(5L, next.catchUpFrom)
         // No thread and no fork: that number belongs to a thread that never was.
         val fresh = session.copy(engineThreadId = null, catchUpFrom = 0)
-        assertNull(ChatBranch.continueAt(fresh, listOf(message("a", 10)), listOf(point("a")), 50).catchUpFrom)
+        assertEquals(10L, ChatBranch.continueAt(fresh, listOf(message("a", 10)), listOf(point("a")), 50).catchUpFrom)
     }
 
     @Test fun `a parked thread that saw a removed message is let go`() {

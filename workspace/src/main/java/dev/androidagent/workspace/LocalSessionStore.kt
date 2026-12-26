@@ -98,6 +98,7 @@ class LocalSessionStore(context: Context) : SessionStore, ChatSyncStore, AutoClo
     private val branches = ChatBranchStore(sync)
 
     override suspend fun saveTurnPoint(point: TurnPoint) = branches.save(point)
+    override suspend fun lastSaid(sessionId: String) = branches.lastSaid(sessionId)
     override suspend fun turnPoints(sessionId: String): List<TurnPoint> = branches.points(sessionId)
     override suspend fun replaceFrom(messageId: String, replacement: ChatMessage) {
         branches.replaceFrom(messageId, replacement)

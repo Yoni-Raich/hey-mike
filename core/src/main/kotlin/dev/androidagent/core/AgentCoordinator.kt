@@ -266,7 +266,7 @@ class AgentCoordinator(
 
     private fun sendTurn(turn: QueuedTurn, steerIfRunning: Boolean) = sendRequest(turn.sessionId, turn.prompt,
         turn.imagePaths.map(::File), turn.model, turn.effort, turn.skill, turn.planMode, turn.engine, turn.displayPrompt,
-        turn.agentContext, steerIfRunning)
+        turn.agentContext, steerIfRunning && turn.replaces == null, turn.replaces)
 
     /**
      * Start a run, or, with [steerIfRunning], steer this chat's run. True when
@@ -276,7 +276,7 @@ class AgentCoordinator(
     private fun sendRequest(
         sessionId: String, prompt: String, images: List<File>, model: String?, reasoningEffort: String?,
         skill: AgentSkill?, planMode: Boolean, engineKind: EngineKind?, displayPrompt: String?, agentContext: Boolean = false,
-        steerIfRunning: Boolean = true,
+        steerIfRunning: Boolean = true, replaces: String? = null,
     ): Boolean {
         if (prompt.isBlank() && images.isEmpty()) return true
         synchronized(lifecycleLock) {
@@ -310,7 +310,7 @@ class AgentCoordinator(
             unsaved = null
             runWorkspace = null
             screenSticky = false
-            runJob = scope.launch { run(token, runCompletion, sessionId, prompt, images, model, reasoningEffort, skill, planMode, engineKind, displayPrompt, agentContext) }
+            runJob = scope.launch { run(token, runCompletion, sessionId, prompt, images, model, reasoningEffort, skill, planMode, engineKind, displayPrompt, agentContext, replaces) }
             return true
         }
     }
@@ -565,6 +565,7 @@ class AgentCoordinator(
         engineKind: EngineKind?,
         displayPrompt: String?,
         agentContext: Boolean,
+        replaces: String?,
     ) {
         try {
             traceFailureReported.set(false)
@@ -575,7 +576,8 @@ class AgentCoordinator(
             val before = sessions.getSession(sessionId) ?: error("Chat no longer exists")
             if (engineKind != null && before.engine != engineKind) sessions.setEngine(sessionId, engineKind)
             val sent = message(sessionId, if (agentContext) "note" else "user", displayPrompt ?: prompt, attachments = images.map { it.absolutePath })
-            sessions.append(sent)
+            // After the engine is set, so the chat goes on from a point that engine knows.
+            if (replaces == null) sessions.append(sent) else sessions.replaceFrom(replaces, sent)
             // The chat's level for this turn, read once: given to the engine when the
             // thread opens and written here, so it can be found afterwards. A level
             // that cannot be read is ASK, never FULL.
@@ -585,6 +587,7 @@ class AgentCoordinator(
                 displayPrompt?.let { put("displayText", it) }
                 put("attachments", buildJsonArray { images.forEach { add(it.absolutePath) } })
                 put("fullAccess", full)
+                replaces?.let { put("replaces", it) }
             })
             if (!agentContext) chatTitles.seed(sessionId, displayPrompt ?: prompt)
             val session = sessions.getSession(sessionId) ?: error("Chat no longer exists")
@@ -597,8 +600,15 @@ class AgentCoordinator(
             engine.connect(kind, work)
             check(engine.account(kind, work).signedIn) { "Sign in to ${kind.label} in Settings first." }
             ensureCurrent(token)
+            // What the old thread still does belongs to messages that are gone.
+            if (replaces != null) before.engineThreadId?.let { old -> runCatching { engine.retireThread(old) } }
             // The engine learns the chat and its level each time a turn opens the thread.
-            val openedThread = engine.openSession(ChatContext(sessionId, kind, full), work, session.engineThreadId, model, tools.definitions)
+            val context = ChatContext(sessionId, kind, full)
+            // Until its first turn has begun, a chat that goes on from an earlier
+            // point starts over from that point: a thread made by an attempt that
+            // failed may hold nothing.
+            val forked = session.fork?.let { fork(context, work, it, model) }
+            val openedThread = forked ?: engine.openSession(context, work, session.engineThreadId.takeIf { session.fork == null }, model, tools.definitions)
             synchronized(lifecycleLock) {
                 ensureCurrentLocked(token)
                 thread = openedThread
@@ -609,16 +619,19 @@ class AgentCoordinator(
             // last used in this chat, or the whole chat for a thread that is
             // new although the chat is not (first time on this engine, or a
             // thread the engine lost).
-            val lostThread = session.engineThreadId != null && session.engineThreadId != openedThread
+            val lostThread = if (session.fork != null) forked == null
+                else session.engineThreadId != null && session.engineThreadId != openedThread
             val missedSince = if (lostThread) 0L else session.catchUpFrom
             val handoff = missedSince?.let { since ->
                 val missed = sessions.messages(sessionId).first().filter { it.createdAt > since && it.id != sent.id }
                 // Into the engine's own history where it can take it, as a
                 // model switch within one engine; text before the prompt where not.
-                if (!engine.seedHistory(openedThread, ChatHandoff.turns(missed))) ChatHandoff.build(missed)
+                if (missed.none(ChatBranch::said)) null
+                else if (!engine.seedHistory(openedThread, ChatHandoff.turns(missed))) ChatHandoff.build(missed)
                 else {
                     // Given once: a turn that then fails to start must not add it again.
-                    if (session.catchUpFrom != null) sessions.markCaughtUp(sessionId)
+                    // A fork is made anew then, so it must be given again.
+                    if (session.catchUpFrom != null && session.fork == null) sessions.markCaughtUp(sessionId)
                     null
                 }
             }
@@ -645,7 +658,7 @@ class AgentCoordinator(
                 }
                 return
             }
-            if (session.catchUpFrom != null) sessions.markCaughtUp(sessionId)
+            if (session.catchUpFrom != null || session.fork != null) sessions.markCaughtUp(sessionId)
             ensureCurrent(token)
             if (session.engineThreadId != openedThread) chatTitles.nameNewThread(sessionId, openedThread)
             ensureCurrent(token)
@@ -668,6 +681,25 @@ class AgentCoordinator(
             }
         } finally {
             finalizeRun(token, sessionId)
+        }
+    }
+
+    /** A thread that goes on from [from], or null when no engine thread holds that point any more. */
+    private suspend fun fork(chat: ChatContext, workspace: File, from: ForkPoint, model: String?): String? =
+        from.threads.firstNotNullOfOrNull { source -> engine.forkSession(chat, workspace, source, from.point, model, tools.definitions) }
+
+    /**
+     * Keep where the engine's thread stands after this turn, so the chat can
+     * later go on from here. Said after the turn's last words are kept. Without
+     * it only the engine's own memory of this place is lost, never the turn.
+     */
+    private suspend fun keepTurnPoint(sessionId: String, kind: EngineKind, threadId: String?, turnId: String?) {
+        if (threadId == null || turnId == null) return
+        runCatching {
+            withTimeout(TURN_POINT_WAIT_MS) {
+                val point = engine.turnPoint(threadId, turnId) ?: return@withTimeout
+                sessions.lastSaid(sessionId)?.let { sessions.saveTurnPoint(TurnPoint(it, kind, threadId, point)) }
+            }
         }
     }
 
@@ -1080,6 +1112,7 @@ class AgentCoordinator(
             val toolsInFlight = toolQueue.cancelJobs()
             val flush = response.cancelFlush()
             val result = StopContext(
+                engine = runEngine,
                 stoppingEpoch = stoppingEpoch,
                 snapshot = snapshot,
                 threadId = thread,
@@ -1145,6 +1178,7 @@ class AgentCoordinator(
                     // Stopped before it wrote a word: without a row the chat ends on the person's message, as if it still ran.
                     else context.snapshot.sessionId?.let { keep(message(it, "assistant", STOPPED_REPLY).copy(state = "interrupted")) }
                 }
+                context.snapshot.sessionId?.let { keepTurnPoint(it, context.engine, context.threadId, context.turnId) }
                 runCatching { overlay.setCaptureHidden(false) }
                 var recheck = false
                 val keptUnconfirmed = synchronized(lifecycleLock) {
@@ -2458,7 +2492,7 @@ class AgentCoordinator(
                 val flush = response.cancelFlush()
                 startup.reset()
                 voiceMode = false
-                AssistantFinal(response.id, response.text, response.outcome, flush, deviceHeld.also { deviceHeld = false })
+                AssistantFinal(response.id, response.text, response.outcome, flush, deviceHeld.also { deviceHeld = false }, runEngine, thread, turn)
             }
         } ?: return
         final.flush?.let { job -> runCatching { withTimeout(1_000) { job.join() } } }
@@ -2487,6 +2521,7 @@ class AgentCoordinator(
             keep(message(sessionId, "assistant", text))
             trace(sessionId, "assistant", buildJsonObject { put("text", text); put("phase", final.outcome) })
         }
+        withContext(NonCancellable) { keepTurnPoint(sessionId, final.engine, final.threadId, final.turnId) }
         // Said last: the words above may be the ones that did not fit.
         val lost = synchronized(lifecycleLock) { unsaved.also { unsaved = null } }
         if (lost != null && final.outcome != "error" && epoch.get() == token) {
@@ -2664,8 +2699,10 @@ class AgentCoordinator(
         /** What the taps did, for Mike. Guarded by the coordinator's lifecycle lock. */
         val log = mutableListOf<PanelActionLog>()
     }
-    private data class AssistantFinal(val id: String?, val text: String, val outcome: String, val flush: Job?, val device: Boolean)
+    private data class AssistantFinal(val id: String?, val text: String, val outcome: String, val flush: Job?, val device: Boolean,
+        val engine: EngineKind, val threadId: String?, val turnId: String?)
     private data class StopContext(
+        val engine: EngineKind,
         val stoppingEpoch: Long,
         val snapshot: RunState,
         val threadId: String?,
@@ -2722,6 +2759,8 @@ class AgentCoordinator(
         const val STOP_FORCED = "Stopped; what the last step did is not known"
         /** How long [forceStop] waits for the engine to end its process. */
         const val FORCE_WAIT_MS = 2_000L
+        /** How long a run's end waits for the engine to say where its thread stands. */
+        const val TURN_POINT_WAIT_MS = 2_000L
         /** The longest [trySteer] waits for the engine before it answers false. */
         const val TRY_STEER_BOUND_MS = 5_000L
 

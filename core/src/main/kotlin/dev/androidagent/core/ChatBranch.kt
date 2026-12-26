@@ -72,7 +72,8 @@ object ChatBranch {
             fork = point?.let { ForkPoint(it.point, listOfNotNull(it.threadId, session.engineThreadId).distinct() +
                 session.fork?.threads.orEmpty().filter { old -> old != it.threadId && old != session.engineThreadId }) },
             parked = session.parked.filterValues { firstRemoved == null || it.seenUntil < firstRemoved },
-            catchUpFrom = from.takeIf { kept.any { m -> said(m) && m.createdAt > from } },
+            // With a point it is always kept: should the next turn fail to start, its words are owed too.
+            catchUpFrom = from.takeIf { point != null || kept.any { m -> said(m) && m.createdAt > from } },
             hasMessages = kept.isNotEmpty(),
         )
     }
@@ -86,6 +87,12 @@ class ChatBranchStore(private val db: SyncDatabase) {
     suspend fun save(point: TurnPoint) = db.atomic {
         // The message can be gone: its chat was deleted or cut while the turn ended.
         if (rows("SELECT 1 FROM messages WHERE id=?", point.messageId).isNotEmpty()) savePoint(point)
+    }
+
+    /** The last message an engine is told about, which is where a finished turn ends. */
+    suspend fun lastSaid(sessionId: String): String? = db.atomic {
+        rows("SELECT id FROM messages WHERE session=? AND lower(role) IN ('user','assistant','tool') ORDER BY created DESC,rowid DESC LIMIT 1", sessionId)
+            .firstOrNull()?.get(0) as String?
     }
 
     suspend fun points(sessionId: String): List<TurnPoint> = db.atomic { pointsOf(sessionId) }
@@ -189,7 +196,8 @@ class ChatBranchStore(private val db: SyncDatabase) {
         const val dropFork = "DELETE FROM chat_forks WHERE session=?"
 
         // An unreadable value loses only the engine's own memory of the kept
-        // part; the chat still opens.
-        fun readFork(stored: String?): ForkPoint? = stored?.let { runCatching { Json.decodeFromString<ForkPoint>(it) }.getOrNull() }
+        // part: a fork from nowhere, whose words are then given as text.
+        fun readFork(stored: String?): ForkPoint? =
+            stored?.let { runCatching { Json.decodeFromString<ForkPoint>(it) }.getOrElse { ForkPoint("", emptyList()) } }
     }
 }
