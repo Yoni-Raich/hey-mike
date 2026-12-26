@@ -107,6 +107,46 @@ class SessionAgentDeliveryTest {
         assertEquals(1, contexts.size)
     }
 
+    private fun piece(text: String, offset: Int, state: String = "streaming", status: String = "running", replace: Boolean = false) =
+        update(status = status).copy(statusChanged = false,
+            outputs = listOf(SessionAgentOutput("message", "assistant", text, state, offset, replace)))
+
+    @Test fun aTypedParentReadsAFinishedMessageOnceNotEveryPieceOfIt() = runTest {
+        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val events = MutableSharedFlow<SessionAgentUpdate>()
+        val received = mutableListOf<List<SessionAgentUpdate>>()
+        SessionAgentDelivery(scope, events, MutableStateFlow(0), { true }, { _, batch, _ -> received += batch; true },
+            finishedOnly = { true })
+        runCurrent()
+        repeat(20) { events.emit(piece("ab", it * 2)); advanceTimeBy(600); runCurrent() }
+        assertTrue(received.isEmpty())
+        events.emit(piece("", 40, state = "complete"))
+        advanceTimeBy(501); runCurrent()
+        assertEquals(1, received.size)
+        val said = SessionAgentUpdate.merged(received.single()).single().outputs.single()
+        assertEquals("ab".repeat(20), said.text)
+        assertEquals("complete", said.state)
+        // A child that is stopped half way still hands over what it wrote.
+        events.emit(piece("half", 0)); events.emit(update(status = "cancelled").copy(outputs = emptyList()))
+        advanceTimeBy(501); runCurrent()
+        assertEquals(listOf("half"), SessionAgentUpdate.merged(received.last()).single().outputs.map { it.text })
+        scope.cancel()
+    }
+
+    @Test fun joiningPiecesKeepsQuestionsCorrectionsAndOtherChildrenApart() {
+        val asked = update().let { it.copy(task = it.task.copy(status = "waiting_for_user", question = "Which?"), outputs = emptyList()) }
+        val other = piece("x", 0).let { it.copy(task = it.task.copy(id = "second")) }
+        // The words before a question stay with it; nothing after it is joined to it.
+        val kept = SessionAgentUpdate.merged(listOf(piece("a", 0), asked, piece("b", 1), other, piece("c", 2)))
+        assertEquals(listOf("task", "task", "second", "task"), kept.map { it.task.id })
+        assertEquals(listOf("Which?", null, null, null), kept.map { it.task.question })
+        assertEquals(listOf("a", "b", "x", "c"), kept.map { it.outputs.single().text })
+        val unseen = SessionAgentUpdate.merged(listOf(piece("wrong", 0), piece("right", 0, replace = true))).single().outputs.single()
+        assertEquals("right", unseen.text); assertFalse(unseen.replace)
+        val seen = SessionAgentUpdate.merged(listOf(piece("wrong", 9), piece("right", 0, replace = true))).single().outputs.single()
+        assertTrue(seen.replace)
+    }
+
     @Test fun siblingResultsReachTheRightParentsWithoutRespondingToQueuedOnlyStatus() = runTest {
         val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
         val events = MutableSharedFlow<SessionAgentUpdate>(); val changes = MutableStateFlow(0)

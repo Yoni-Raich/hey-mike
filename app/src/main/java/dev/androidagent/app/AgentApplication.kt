@@ -785,6 +785,8 @@ class AgentGraph(private val app: Application) {
                 "A child update could not be delivered automatically. Inspect its chat before continuing. ${error.message.orEmpty()}",
                 System.currentTimeMillis())) },
             delivered = sessionAgents::delivered,
+            // A voice call decides for itself what to say; a typed chat reads finished messages.
+            finishedOnly = { voiceConversation.sessionId.value != it },
         )
         questions = QuestionNotifier(app, scope, runCoordinator, sessions, appInFront, openChat,
             conversationOwner = { child -> runCoordinator.ancestorsOf(child).lastOrNull() ?: child },

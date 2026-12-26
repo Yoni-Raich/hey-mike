@@ -30,6 +30,10 @@ data class SessionAgentUpdate(
     val wake: Boolean get() = task.terminal || task.state == AgentTaskStatus.WAITING_FOR_USER ||
         outputs.any { it.text.isNotBlank() || it.offset > 0 || it.attachments.isNotEmpty() }
 
+    /** Finished words or a state the parent must know about, not a piece of a sentence still being written. */
+    val settled: Boolean get() = task.terminal || task.state == AgentTaskStatus.WAITING_FOR_USER ||
+        task.approvalPending || task.question != null || outputs.any { it.state != "streaming" }
+
     /** JSON keeps child text separate from the app's instructions. Never clip a child's words. */
     fun quoted(): String = buildJsonObject {
         put("taskId", task.id); put("sessionId", task.sessionId); put("title", task.title)
@@ -81,6 +85,37 @@ data class SessionAgentUpdate(
             "Use session_agents to inspect or update the same child; never replay unknown work."
 
         fun prompt(updates: List<SessionAgentUpdate>): String = GUIDANCE + "\n\n" +
-            updates.joinToString("\n") { it.quoted() }
+            merged(updates).joinToString("\n") { it.quoted() }
+
+        /**
+         * Neighbouring updates of one run as one update, with the pieces of a
+         * message joined. No word is dropped. A question or an approval keeps
+         * its own place in the order.
+         */
+        fun merged(updates: List<SessionAgentUpdate>): List<SessionAgentUpdate> =
+            updates.fold(emptyList()) { done, next ->
+                val last = done.lastOrNull()
+                if (last == null || last.task.id != next.task.id || last.task.runId != next.task.runId ||
+                    last.task.question != null || last.task.approvalPending) done + next
+                else done.dropLast(1) + next.copy(outputs = joined(last.outputs + next.outputs),
+                    statusChanged = last.statusChanged || next.statusChanged)
+            }
+
+        private fun joined(outputs: List<SessionAgentOutput>): List<SessionAgentOutput> {
+            val result = mutableListOf<SessionAgentOutput>()
+            outputs.forEach { next ->
+                val at = result.indexOfLast { it.messageId == next.messageId }
+                val old = result.getOrNull(at)
+                when {
+                    old == null -> result += next
+                    !next.replace && next.offset == old.offset + old.text.length ->
+                        result[at] = old.copy(text = old.text + next.text, state = next.state, attachments = next.attachments)
+                    // The parent has not seen the replaced words unless an earlier part went out before.
+                    next.replace -> result[at] = next.copy(replace = old.replace || old.offset > 0)
+                    else -> result += next
+                }
+            }
+            return result
+        }
     }
 }

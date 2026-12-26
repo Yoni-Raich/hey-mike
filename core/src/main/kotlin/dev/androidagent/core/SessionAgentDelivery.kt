@@ -18,6 +18,12 @@ class SessionAgentDelivery(
     private val batchMs: Long = 500,
     /** The chat has these updates: they need not be kept for it any longer. */
     private val delivered: suspend (String, List<SessionAgentUpdate>) -> Unit = { _, _ -> },
+    /**
+     * True for a parent that takes finished messages only. Each delivery to a
+     * typed chat is a new input its model must read, so half sentences wait
+     * until the message, the question or the run is complete.
+     */
+    private val finishedOnly: (String) -> Boolean = { false },
 ) {
     private val lock = Mutex()
     private val pending = linkedMapOf<String, MutableList<SessionAgentUpdate>>()
@@ -50,6 +56,7 @@ class SessionAgentDelivery(
                         val list = pending[parent] ?: return@withLock emptyList()
                         list.removeAll { !it.allowed(parent) }
                         if (list.isEmpty()) { pending.remove(parent); emptyList() }
+                        else if (finishedOnly(parent) && list.none { it.settled }) emptyList()
                         else if (active(parent) || list.any { it.wake }) list.toList()
                         else emptyList()
                     }
