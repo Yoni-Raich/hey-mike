@@ -8,8 +8,8 @@ to continue from here. Rules and stages: [PLAN.md](PLAN.md). Work list:
 
 - **State:** running. Started by Yoni on 25 December 2026 (explicit go-ahead). The resume prompt is the start.
 - **Stage:** 0 to 6 are done and merged. Stage 7 (freeze) began early, on Saturday at about 04:00: no new feature and no redesign from here on. Reason: the phone is Yoni's own and is free at night, and the soak alone takes two hours.
-- **Test app on the phone:** package `dev.androidagent.app.v1`, versionCode 1349, `D:/mike-1.0-run/apk/mike-1.0-test-49.apk`. The next free versionCode is 1350.
-- **Helpers outside the repository:** `D:/mike-1.0-run/bin/` `states.py` (scripted states), `cases.py` (chat, steer and Stop cases, read from the test database), `tour.py` (taps and pictures), `shot.sh` (one picture, refused when another app or a notification banner is in front), `ship.sh` (build and install), `stops.py` and `recover.py` (Stop and recovery, several rounds), `ab.sh` (measure one build), `dbtrace.py` (main-thread database use), `desk.py` (a desktop with test data to pair with the phone), `ask.py` (questions and notification answers), `canary.py` (looks for a made-up key in the log and files of the test app).
+- **Test app on the phone:** package `dev.androidagent.app.v1`, versionCode 1354, `D:/mike-1.0-run/apk/mike-1.0-test-54.apk`. The next free versionCode is 1355.
+- **Helpers outside the repository:** `D:/mike-1.0-run/bin/` `states.py` (scripted states), `cases.py` (chat, steer and Stop cases, read from the test database), `tour.py` (taps and pictures), `shot.sh` (one picture, refused when another app or a notification banner is in front), `ship.sh` (build and install), `stops.py` and `recover.py` (Stop and recovery, several rounds), `ab.sh` (measure one build), `dbtrace.py` (main-thread database use), `desk.py` (a desktop with test data to pair with the phone), `ask.py` (questions and notification answers), `canary.py` (looks for a made-up key in the log and files of the test app), `gate.sh` (the full gate in parts), `final.sh` (all phone measurements), `soak.py` (the two hours), `webrest.py` (a page nobody uses).
 - **Phone installs:** only with `python D:/mike-1.0-run/bin/install.py <apk>`. The guard hook refuses anything else.
 - **Agents and worktrees opened by the run:** none.
 - **Phone:** Yoni's own Nothing A059 is connected, authorised and approved for this plan. Its serial is in `D:\mike-1.0-run\PHONE.txt`. The children's Redmi stays off limits. Work profile (user 11) and Private space (user 10) are not touched.
@@ -129,6 +129,8 @@ Each of these was seen in a picture of the window, fixed, and has a test:
 | 25 Dec | "Start again" makes a new child with the same task and leaves the old one | The old one stays as evidence; it asks once, because the work may act twice | Revert `9c40d858` and `a4fa00e4` |
 | 25 Dec | The desktop says "subagent" and no longer "helper". The list moves from Details to its own tab, Ctrl+Shift+4, and a pane shows at most three | The phone already says subagent. With 20 of them the old cards filled the pane | Revert the desktop commit of task 4.4 |
 | 26 Dec | Windows stays awake while a chat works. There is no setting. A chat that waits for a person or for a usage reset does not keep it awake | A long run should not end in sleep; the phone already does this | Revert the commit "keep the computer awake while Mike works" |
+| 26 Dec | A web page Mike opened stops drawing after a minute without a step and off the screen | An animated page kept two cores busy and the phone hot, for days. Music or a video in such a page may pause too, that was not tried | Revert "a hidden page nobody uses stops drawing" |
+| 26 Dec | The version stays 1.0.0-rc.1. Before a pull request to `main`, set plain `1.0.0` and a higher versionCode | `tools/workflow.py preflight --base main` accepts only a plain version | `version.properties` |
 | 26 Dec | The test app's notification channels are silent for good. Notifications were on for some minutes at 03:17 and are off again | The phone was on vibrate at night. An app can lower its channels, not raise them | Android settings, Mike 1.0 Test, Notifications |
 
 ## Findings while working
@@ -153,9 +155,23 @@ with a test that failed first where a test can show it:
 - Text typed under a question went into the queue on an engine that cannot steer.
 - The usage card promised a reset time that had passed.
 
+Found in the freeze, each fixed:
+
+- A message that could not be sent was lost: the field was already empty.
+- An error stood above the first message, so nobody saw it in a long chat.
+- "Stop not confirmed" was wiped by the next update from the computer. This was
+  the cause of the failure of `disconnectDuringStop…` (`8d4acb39`).
+- The O key for an own answer also typed an "o" on the desktop.
+- A web page left open in its hidden window kept drawing for ever.
+- The test app ended twice: its debug command did not catch "The queue is full".
+  The shipped callers do.
+
+`python tools/workflow.py audit` lists the branches and then stops at a worktree
+that is not from this run (`C:\Users\SHIRA\.codex\worktrees\chat-fps-20261219`).
+It was left as it is.
+
 ## Not verified
 
-- A complete release APK of this branch was not built. The release code compiles with the empty script stub.
 - `DesktopNodeTest` passed once after its fix, not under load.
 - What is not verified on the phone is listed per case in E2E_RESULTS.md.
 - Every case with a real engine: the test app is not signed in.
@@ -171,8 +187,6 @@ with a test that failed first where a test can show it:
   `NodeLinkTransportTest.controlFramesOvertakeQueuedDataFrames`. The test was
   wrong about timing and now reads the order off the wire (`2a19954a`). The
   full run was not repeated; stage 7 does it.
-- `PhoneHostAndSharedControlsTest.disconnectDuringStop…` failed once in a
-  parallel run and has passed since. The cause is not known.
 - Stage 4: a real paired computer and a real account (REMOTE-03 to 06,
   AGENT-01). On the phone, "Answer in its chat" and "Files" of the overview
   were not tapped. The new Compose tests in `androidTest` only compile.

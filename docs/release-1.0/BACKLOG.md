@@ -221,6 +221,8 @@ key change of a member, and the adapters that show shared records in the apps.
 
 ## After 1.0
 
+- At most 32 messages wait in all chats together. When they do, a chat that is
+  idle refuses a message too. It says so and keeps the text.
 - Windows with a user name outside the system code page (Japanese on a Hebrew
   Windows, Hebrew on an English one). Measured on a Hebrew Windows: a data folder
   with a Japanese name fails the self-check for JNA, DPAPI and SQLite, and the app
