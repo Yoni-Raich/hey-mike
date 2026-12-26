@@ -52,6 +52,7 @@ import java.util.logging.LogRecord
 class ProductStartTest {
     private val root = TestRoots.make()
     private val version = AppVersion("0.17.0", 1700, "0.17.1700")
+    private val awake = mutableListOf<Boolean>()
     private val events: MutableList<String> = Collections.synchronizedList(mutableListOf())
     private val boxes: MutableList<Pair<String, String>> = Collections.synchronizedList(mutableListOf())
     private val lifecycles = mutableListOf<Lifecycle>()
@@ -104,7 +105,7 @@ class ProductStartTest {
                 prefs = ShellPrefs { events += "prefs saved" }, tempDir = File(root, "pastes"),
                 control = inputs.control(ShellPlatform()),
             )
-            ShellParts(env, FakeTrayPort(), notifier = null, lightTaskbar = MutableStateFlow(false))
+            ShellParts(env, FakeTrayPort(), notifier = null, lightTaskbar = MutableStateFlow(false), keepAwake = { awake += it; true })
         },
         window = { session ->
             events += "window"
@@ -264,6 +265,19 @@ class ProductStartTest {
         assertEquals(false, shownBefore)
         assertEquals(true, shownAfter)
         assertEquals(false, shownAgain)
+    }
+
+    @Test
+    fun `a working chat keeps the computer awake, from the node's state`() {
+        ProductApp.start(
+            LaunchArgs(root = root),
+            deps(onWindow = { session ->
+                val ready = SampleNodes.busy().state.value.copy(phase = NodePhase.READY)
+                session.onState(ready)
+                session.onState(ready.copy(chats = emptyList()))
+            }),
+        )
+        assertEquals(listOf(true, false), awake)
     }
 
     @Test

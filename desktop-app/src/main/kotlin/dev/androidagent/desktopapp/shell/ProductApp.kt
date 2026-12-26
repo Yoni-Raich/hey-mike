@@ -234,6 +234,8 @@ class ShellParts(
     val tray: TrayPort,
     val notifier: TrayNotifier?,
     val lightTaskbar: StateFlow<Boolean>,
+    /** Asks the computer to stay awake, or lets go ([KeepAwake]); called on the UI thread. */
+    val keepAwake: (Boolean) -> Boolean = { true },
 )
 
 /** What step 6 is made from. [control] makes the product's [AppControl] on the platform of the environment. */
@@ -398,7 +400,7 @@ internal class ProductDeps(
                 tempDir = inputs.folders.pastes,
                 control = inputs.control(platform),
             )
-            return ShellParts(env, tray, notifier, look.lightTaskbar)
+            return ShellParts(env, tray, notifier, look.lightTaskbar, WinApi::keepSystemAwake)
         }
 
         private val log = MikeLog.logger("mike.start")
@@ -438,6 +440,7 @@ class ProductSession internal constructor(
     private var tasks: StartupTasks? = null
     private var failureShown = false
     private var readyLogged = false
+    private val awake = KeepAwake(parts.keepAwake)
 
     /**
      * Starts the real node: the updater, `DesktopNode.start`, then the node is shown; a failure shows the failed
@@ -525,6 +528,7 @@ class ProductSession internal constructor(
             shell.bringToFront()
         }
         if (state.phase != NodePhase.READY) return
+        awake.onState(state)
         if (!readyLogged) {
             readyLogged = true
             log.info("The node is ready: phase ${state.phase}, ${state.chats.size} chats, consent ${state.consent.accepted}")
