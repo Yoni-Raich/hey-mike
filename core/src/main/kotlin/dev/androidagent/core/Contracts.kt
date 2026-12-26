@@ -91,6 +91,8 @@ data class ChatSession(
     /** Explicit choices belong to this session, including delegated sessions. */
     val model: String? = null,
     val reasoningEffort: String? = null,
+    /** The next turn starts from here instead of from [engineThreadId]; see [ChatBranch]. */
+    val fork: ForkPoint? = null,
 )
 
 /** An engine's thread for a chat that now runs on another engine, and the time up to which it saw the chat. */
@@ -127,8 +129,23 @@ interface SessionStore {
      * [EngineSwitch]. Nothing changes when the chat already runs on [engine].
      */
     suspend fun setEngine(sessionId: String, engine: EngineKind) {}
-    /** The chat's engine has now been given everything said so far. */
+    /** The chat's engine has now been given everything said so far, on a thread of its own. */
     suspend fun markCaughtUp(sessionId: String) {}
+    /** Keep where the engine's thread stood after the turn that ended with this message. */
+    suspend fun saveTurnPoint(point: TurnPoint) {}
+    suspend fun turnPoints(sessionId: String): List<TurnPoint> = emptyList()
+    /**
+     * Put [replacement] in the place of the user's message [messageId] and
+     * delete everything after it. The chat's next turn goes on from before it;
+     * see [ChatBranch]. Nothing changes when this fails.
+     */
+    suspend fun replaceFrom(messageId: String, replacement: ChatMessage) { error("This store cannot change a sent message.") }
+    /**
+     * A new chat that goes on from [messageId] of [sessionId], with that
+     * message when [inclusive]. The first chat stays as it is.
+     */
+    suspend fun copySession(sessionId: String, messageId: String, inclusive: Boolean, title: String): ChatCopy =
+        error("This store cannot continue a chat from an earlier message.")
     suspend fun rename(sessionId: String, title: String)
     /** Update a provisional name only; manual and finished names are protected. */
     suspend fun setAutomaticTitle(sessionId: String, title: String, complete: Boolean): Boolean = false

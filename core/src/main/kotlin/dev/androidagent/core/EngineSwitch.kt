@@ -35,7 +35,8 @@ package dev.androidagent.core
 object EngineSwitch {
     fun switch(session: ChatSession, to: EngineKind, now: Long): ChatSession {
         if (session.engine == to) return session
-        val leaving = session.engineThreadId?.let { ParkedThread(it, session.catchUpFrom ?: now) }
+        // With a fork still to come, the thread it has holds nothing of the chat.
+        val leaving = session.engineThreadId?.takeIf { session.fork == null }?.let { ParkedThread(it, session.catchUpFrom ?: now) }
         val returning = session.parked[to]
         val parked = session.parked - to - session.engine
         return session.copy(
@@ -50,6 +51,7 @@ object EngineSwitch {
                 session.hasMessages -> 0L
                 else -> null
             },
+            fork = null,
         )
     }
 
