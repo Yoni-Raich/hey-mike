@@ -1,5 +1,24 @@
 # Progress
 
+## 2026-12-26 - Build 1358: the field stays in view, subagents on the field
+
+- `1.0.0-rc.4`, version code 1358, on `build/1.0-with-send-motion`. Not on a phone when
+  this was written. It takes the place of 1357, which was never installed.
+- The owner showed a question whose card covered the field. `ChatDockTest` reproduced it
+  on the old code: with the keyboard up the field was 0 dp high, at normal and large text.
+  The card was measured first and the field got what was left. Now it is the other way.
+- Questions and approvals share one card. Subagents at work are the top line of the field,
+  and are gone from the drawer and the top bar. Rules in `docs/release-1.0/DESIGN.md`.
+- `ChatDockTest` draws the real chat screen in a JVM test, 12 scenes: keyboard up and down,
+  text at 1.5, a long draft, one, several and no subagents.
+- A rule whose wait for the screen ran out could take the screen just then and keep it
+  (`f86de4b3`).
+- The full gate passed: tests, lint, module map, API checks, the packaged self-check and
+  the Python checks. The first run failed in `ChatDockTest`, which only laid the screen
+  out when it also wrote pictures. The test now always draws.
+- Not checked: the new look with a real keyboard on a phone, and with TalkBack. The
+  changed `ChildAgentsUiTest` was compiled, not run.
+
 ## 2026-12-26 - Build 1357: chats no longer wait for each other's screen
 
 - `1.0.0-rc.3`, version code 1357, on `build/1.0-with-send-motion`. Not on a

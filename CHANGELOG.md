@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A question from Mike no longer pushes the text field behind the keyboard. Questions
+  and approvals have one calmer card, and its buttons stay in view.
+- Subagents at work are a line on top of the text field, only while there are any. They
+  left the chat list and the top bar, and take one line each in the chat.
+
 - Mike Desktop, the first release: a Windows program (`Mike.exe`, installed
   per user from an MSI, no administrator) for chats with Codex and Claude Code
   on your computer. English and Hebrew, dark and light, a tray icon with

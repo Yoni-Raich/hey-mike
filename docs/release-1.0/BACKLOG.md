@@ -140,7 +140,7 @@ Counted on 25 December: literal colours, corner shapes and text sizes.
 | `ChatLibraryDrawer`, `PcDrawerSection` | Chats, projects, search | Grey bands (P3). A row shows no state, time or engine. | 3.3 |
 | `ComputersSheet`, `ComputerClaudeSetup`, `DesktopSyncControls`, `ConnectedDeviceSettings` | Computers, links, sync | Three places for one subject, 45 text sizes in the first | One device page with sync health (2.4, 3.5) |
 | `RichMessage` | Markdown | Mixed Hebrew and English lists (P2). A dead link is silent (S22). | 2.5, 3.2 |
-| `QuestionCard`, approvals in `AndroidAgentScreen` | Ask the user | Two different designs for "needs you" | One card frame (3.2) |
+| `QuestionCard`, approvals in `AndroidAgentScreen` | Ask the user | Two different designs for "needs you" | One card frame (3.2). Done: `NeedsYouCard`. |
 | `LimitRecoveryUi`, `CompactAndContext`, `AutomationStrip`, `TransferBanner` | Banners above the composer | Four banner designs, with own colours and corners | One banner (3.2) |
 | `ChildAgents` | Card per child | 11 own colours. No overview of all children. | 4.4 |
 | `AgentPulse`, `AgentOrb`, `VoiceSphere`, `OverlayOrbView` | Status and identity | Draw on every frame while a task runs (P8) | Fewer frames for small orbs (2.7) |
@@ -249,6 +249,8 @@ key change of a member, and the adapters that show shared records in the apps.
 - The same for a Linux computer, where the end of a lost task stays unknown.
 - On the phone: edit or send now a queued message, find in one chat, search in the
   text of messages (today only in titles). The desktop has them.
+- On the desktop: the subagents row on the field and the quiet question card of the phone.
+  The desktop still shows a banner for its helpers.
 - On the desktop: interactive cards and video in a reply, voice. The phone has them.
 - On the desktop: a failed chat that was seen shows an empty second line in the list
   after a restart. The chat itself still says why it failed.

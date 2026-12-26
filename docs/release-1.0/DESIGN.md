@@ -139,6 +139,21 @@ Space: 4, 8, 12, 16, 20, 24, 32. Page edge 16. Between cards 12. Inside a card
 | Failure | newest (card with actions), older (one line that opens) |
 | Child | starting, working, needs you, done, failed, stopped, unknown |
 
+### The foot of a chat on the phone
+
+- The field always shows whole. Whatever stands above it (a question, an approval, a
+  panel) takes only the room that is left, and scrolls inside. `ChatDockTest` measures
+  this with the keyboard up and with large text.
+- A question and an approval share one frame, `NeedsYouCard`: a dot and a label in
+  `needs`, the words, then the choices. The label, Skip, Deny and Allow never scroll away.
+  Words that go on below fade out at the edge, so nobody allows what they did not see.
+  While the keyboard is up, the chips under the field and the subagents row make room.
+- Subagents at work are the top line of the field itself, as in Codex (a panel above the
+  field) and Claude Code (below it). One is shown by name, more by count. A tap opens the
+  overview, with Stop. The line is gone when nothing is left to do.
+- In the chat, a subagent is one quiet line where it was started. The overview of all of
+  them, ended ones too, is also in the status sheet of the top bar. The drawer has none.
+
 ## Motion
 
 Kept as it is: 180 to 340 ms, the app's one easing. Loops only while something
