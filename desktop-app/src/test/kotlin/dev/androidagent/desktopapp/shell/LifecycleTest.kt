@@ -122,7 +122,8 @@ class LifecycleTest {
     fun `fatal logs, runs the steps, shows the notice and exits 1`() {
         val l = lifecycle()
         l.onStop("a") { events += "a" }
-        l.onUncaught = { t, stops -> events += "kept ${t.javaClass.simpleName} $stops"; error("a broken problem log") }
+        // Slow on purpose: the steps must still wait until the error is kept.
+        l.onUncaught = { t, stops -> Thread.sleep(100); events += "kept ${t.javaClass.simpleName} $stops"; error("a broken problem log") }
         val error = IllegalStateException("the UI broke with Bearer SECRET-1")
         l.fatal(error)
         assertEquals(listOf("kept IllegalStateException true", "a", "notice", "exit 1"), events.toList())
