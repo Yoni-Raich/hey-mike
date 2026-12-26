@@ -22,6 +22,7 @@ package dev.androidagent.workspace
 
 import android.content.ContentValues
 import android.content.Context
+import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import dev.androidagent.core.*
@@ -60,22 +61,28 @@ class LocalSessionStore(context: Context) : SessionStore, ChatSyncStore, AutoClo
 
     override fun close() = database.close()
 
-    val joins: SyncJoinStore = object : SyncJoinStore() {
-        private val sql = object : Sql {
-            override fun column(sql: String, vararg args: String) =
+    /** The tables of full sync, for the shared rules in `:core`. */
+    val sync: SyncDatabase = object : SyncDatabase {
+        private val sql = object : SyncDatabase.Sql {
+            override fun rows(sql: String, vararg args: String) =
                 db.rawQuery(sql, args).use { rows -> buildList {
-                    while (rows.moveToNext()) add(rows.getString(0))
+                    while (rows.moveToNext()) add(List(rows.columnCount) { i ->
+                        when (rows.getType(i)) {
+                            Cursor.FIELD_TYPE_NULL -> null
+                            Cursor.FIELD_TYPE_INTEGER -> rows.getLong(i)
+                            Cursor.FIELD_TYPE_BLOB -> rows.getBlob(i)
+                            else -> rows.getString(i)
+                        }
+                    })
                 } }
 
-            override fun execute(sql: String, vararg args: String) {
+            override fun change(sql: String, vararg args: Any?): Int {
                 db.execSQL(sql, args)
-                db.rawQuery("SELECT changes()", null).use {
-                    check(it.moveToFirst() && it.getInt(0) == 1) { "Join journal write failed" }
-                }
+                return db.rawQuery("SELECT changes()", null).use { it.moveToFirst(); it.getInt(0) }
             }
         }
 
-        override suspend fun <T> atomic(block: Sql.() -> T): T = mutate {
+        override suspend fun <T> atomic(block: SyncDatabase.Sql.() -> T): T = mutate {
             db.beginTransaction()
             try {
                 block(sql).also { db.setTransactionSuccessful() }
@@ -84,6 +91,8 @@ class LocalSessionStore(context: Context) : SessionStore, ChatSyncStore, AutoClo
             }
         }
     }
+
+    val joins = SyncJoinStore(sync)
 
     override suspend fun page(after: Long): SyncPage = mutate {
         var cursor = after

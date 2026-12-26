@@ -7,6 +7,7 @@
 
 package dev.androidagent.core
 
+import dev.androidagent.core.SyncDatabase.Sql
 import dev.androidagent.core.SyncJoin.Desktop
 import dev.androidagent.core.SyncJoin.Phone
 import dev.androidagent.core.SyncJoin.State
@@ -20,7 +21,7 @@ import kotlinx.serialization.json.Json
  * One profile per database. The coordinator serializes admissions for its one library.
  * Only verified peer events reach the reducer. Private keys stay with the adapter.
  */
-abstract class SyncJoinStore {
+class SyncJoinStore(private val db: SyncDatabase) {
     companion object {
         // Keep closed rows and both unique keys. A replay must not open a new attempt.
         val schema = listOf(
@@ -33,13 +34,7 @@ abstract class SyncJoinStore {
         )
     }
 
-    protected interface Sql {
-        fun column(sql: String, vararg args: String): List<String>
-        fun execute(sql: String, vararg args: String)
-    }
-
-    /** The block runs on one connection under the store lock. Return only after commit. */
-    protected abstract suspend fun <T> atomic(block: Sql.() -> T): T
+    private suspend fun <T> atomic(block: Sql.() -> T): T = db.atomic(block)
 
     @Serializable
     data class Roster(val version: Long, val reservedBy: String? = null) {

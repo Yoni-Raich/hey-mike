@@ -21,6 +21,7 @@
 package dev.androidagent.store
 
 import dev.androidagent.core.ChatSyncStore
+import dev.androidagent.core.SyncDatabase
 import dev.androidagent.core.SyncJoinStore
 import dev.androidagent.core.SyncPage
 import dev.androidagent.core.SharedMessage
@@ -125,21 +126,27 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable, 
         }
     }
 
-    val joins: SyncJoinStore = object : SyncJoinStore() {
-        private val sql = object : Sql {
-            override fun column(sql: String, vararg args: String) = query(sql, *args) { rows ->
-                buildList { while (rows.next()) add(rows.getString(1)) }
+    /** The tables of full sync, for the shared rules in `:core`. */
+    val sync: SyncDatabase = object : SyncDatabase {
+        private val sql = object : SyncDatabase.Sql {
+            override fun rows(sql: String, vararg args: String) = query(sql, *args) { rows ->
+                val width = rows.metaData.columnCount
+                buildList {
+                    while (rows.next()) add(List(width) { i ->
+                        rows.getObject(i + 1).let { if (it is Number) it.toLong() else it }
+                    })
+                }
             }
 
-            override fun execute(sql: String, vararg args: String) {
-                check(exec(sql, *args) == 1) { "Join journal write failed" }
-            }
+            override fun change(sql: String, vararg args: Any?) = exec(sql, *args)
         }
 
-        override suspend fun <T> atomic(block: Sql.() -> T): T = mutate {
+        override suspend fun <T> atomic(block: SyncDatabase.Sql.() -> T): T = mutate {
             transaction { block(sql) }
         }
     }
+
+    val joins = SyncJoinStore(sync)
 
     private fun openDatabase(file: File): Connection {
         val connection = DriverManager.getConnection("jdbc:sqlite:" + file.path)
