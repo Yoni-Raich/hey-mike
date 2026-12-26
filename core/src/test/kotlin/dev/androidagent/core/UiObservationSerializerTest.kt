@@ -308,6 +308,14 @@ class UiObservationSerializerTest {
         assertTrue(UiQuery.from(buildJsonObject {}).isEmpty)
     }
 
+    @Test fun aSearchFieldIsFoundWhenATextFieldIsAskedFor() {
+        val field = node(className = "android.widget.AutoCompleteTextView")
+        assertTrue(UiQuery(className = "EditText").matches(field))
+        assertTrue(UiQuery(className = "android.widget.EditText").matches(field))
+        assertFalse(UiQuery(className = "Button").matches(field))
+        assertFalse(UiQuery(className = "EditText").matches(node(className = "android.widget.TextView")))
+    }
+
     @Test fun queryClampsRatherThanRejectsOutOfRangeNumbers() {
         // A bad number should still return the screen. Failing the call would
         // make the model recover from its own typo instead of reading the UI.

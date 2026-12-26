@@ -872,7 +872,7 @@ class WorkflowRunner(
                 // Worth enough to put the Switch ahead of the row title that
                 // carries the same label; it can no longer match on its own.
                 actual.equals(wanted, ignoreCase = true) -> 50
-                !selector.exact && actual.contains(wanted, ignoreCase = true) -> 40
+                !selector.exact && uiClassMatches(actual, wanted) -> 40
                 else -> 0
             }
             if (points > 0) matched++

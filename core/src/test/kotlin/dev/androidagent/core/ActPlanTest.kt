@@ -60,6 +60,8 @@ class ActPlanTest {
 
     private var activePackage: String? = "com.whatsapp"
 
+    private var fieldClass = "android.widget.EditText"
+
     /** Tool names that must report failure, for the half-ran cases. */
     private var failing: Set<String> = emptySet()
 
@@ -102,7 +104,7 @@ class ActPlanTest {
                 addJsonObject {
                     put("nodeId", "n4")
                     put("text", "Message")
-                    put("class", "android.widget.EditText")
+                    put("class", fieldClass)
                     put("clickable", true)
                     put("enabled", true)
                 }
@@ -162,6 +164,12 @@ class ActPlanTest {
         // Each step acted on the node it resolved, in order, by handle.
         assertEquals(listOf("tap_node", "set_text", "tap_node"), dispatched().filter { it != "read_ui" && it != "wait_for_change" })
         assertEquals("on my way", calls.single { it.first == "set_text" }.second["text"]!!.jsonPrimitive.content)
+    }
+
+    @Test fun aSearchFieldCountsAsATextField() {
+        fieldClass = "android.widget.AutoCompleteTextView"
+        val reply = plan(buildJsonObject { put("steps", sendSteps()) })
+        assertEquals(reply.toString(), "true", reply["ok"].toString())
     }
 
     @Test fun theReplyEndsOnTheScreenItLandedOn() {
