@@ -35,6 +35,7 @@ import dev.androidagent.core.AutomationEvent
 import dev.androidagent.core.AutomationHistory
 import dev.androidagent.core.AutomationLibrary
 import dev.androidagent.core.AutomationRunReport
+import dev.androidagent.core.AutomationLastOutcome
 import dev.androidagent.core.AutomationRunWords
 import dev.androidagent.core.AutomationRunner
 import dev.androidagent.core.AutomationSummaries
@@ -110,6 +111,11 @@ class AutomationHost(
     private val placeSource = AutomationPlaceSource(context)
     private val placeTracker = dev.androidagent.core.PlaceTracker()
     private val runLock = Mutex()
+
+    private val outcomes = java.util.concurrent.ConcurrentHashMap<String, AutomationLastOutcome>()
+
+    /** What last came of a rule since Mike started, for its row and for `mode:"describe"`. */
+    fun lastOutcome(ruleId: String): AutomationLastOutcome? = outcomes[ruleId]
 
     @Volatile private var started = false
 
@@ -219,8 +225,19 @@ class AutomationHost(
                 runLock.withLock {
                     val context = snapshot(event.at)
                     evaluator.evaluate(library.all(), event, context).map { outcome ->
+                        val id = outcome.rule.id
+                        if (outcome is AutomationEvaluator.Outcome.Skipped) {
+                            AutomationLastOutcome.of(nowMs(), outcome, asked = event is AutomationEvent.Manual)?.let { outcomes[id] = it }
+                        }
                         if (outcome !is AutomationEvaluator.Outcome.Fired) return@map Result(outcome)
-                        val report = runner.run(outcome)
+                        outcomes[id] = AutomationLastOutcome.running(nowMs())
+                        val report = try {
+                            runner.run(outcome)
+                        } catch (error: Throwable) {
+                            outcomes.remove(id)
+                            throw error
+                        }
+                        outcomes[id] = AutomationLastOutcome.of(nowMs(), report)
                         onReport(report)
                         if (!report.ok) Log.w(TAG, "Rule ${report.ruleId} stopped: ${report.errorType} ${report.message.orEmpty()}")
                         Result(outcome, report)
@@ -263,6 +280,8 @@ class AutomationHost(
             })
         }
     }
+
+    private fun nowMs() = ZonedDateTime.now(zone()).toInstant().toEpochMilli()
 
     private class Result(val outcome: AutomationEvaluator.Outcome, val report: AutomationRunReport? = null)
 

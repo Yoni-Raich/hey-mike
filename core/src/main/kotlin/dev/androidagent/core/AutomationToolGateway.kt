@@ -92,6 +92,8 @@ class AutomationToolGateway(
     private val currentLocation: (() -> Pair<Double, Double>?)? = null,
     /** Names the phone is inside now, from the host's tracker. */
     private val insidePlaces: () -> Set<String> = { emptySet() },
+    /** What last came of a rule since Mike started, by id. A fire is not proof that its actions worked. */
+    private val lastOutcome: (String) -> AutomationLastOutcome? = { null },
 ) : DeviceToolGateway {
 
     @Volatile private var revoked = true
@@ -346,6 +348,13 @@ class AutomationToolGateway(
                 put("maxPerDay", rule.guard.maxPerDay)
                 put("cooldownMinutes", rule.guard.cooldownMs / 60_000L)
                 last?.let { put("lastFiredAt", it) }
+                lastOutcome(rule.id)?.let { outcome ->
+                    put("lastOutcome", buildJsonObject {
+                        put("state", outcome.state.wire)
+                        put("at", java.time.Instant.ofEpochMilli(outcome.at).atZone(zone()).toOffsetDateTime().toString())
+                        put("message", outcome.text)
+                    })
+                }
                 rule.trigger.schedule?.let { put("nextRunAt", it.nextRunAt(now(), last, rule.savedAt).toString()) }
             }.toString(),
         )
@@ -469,7 +478,7 @@ class AutomationToolGateway(
                 AutomationConnection.parse(it.jsonObject)
             } ?: if (simulated) emptyList() else live.connections,
         )
-        val named = arguments.str("rule")
+        val named = ruleName(arguments)
         val rules = (
             if (named == null) library.all() else listOf(lookup(arguments) ?: return notFound(arguments))
         ).map {
@@ -519,6 +528,20 @@ class AutomationToolGateway(
                 "\"${rule.id}\" is turned off. Enable it first with mode:\"enable\".",
             )
         }
+        // The limits need nothing but the journal, so a run they refuse is answered here
+        // instead of "started" for something that will do nothing.
+        val limits = evaluator.evaluate(
+            listOf(rule.copy(conditions = emptyList())),
+            AutomationEvent.Manual(rule.id, now()),
+            AutomationContext(now()),
+        ).single() as? AutomationEvaluator.Outcome.Skipped
+        if (limits != null && (limits.reason == AutomationEvaluator.Skip.COOLDOWN || limits.reason == AutomationEvaluator.Skip.DAILY_LIMIT)) {
+            return toolRefusal(
+                limits.reason.wire,
+                "\"${rule.id}\" did not run. ${limits.detail} Its \"guard\" sets this; change it with mode:\"update\" " +
+                    "only if the user wants the rule to run more often.",
+            )
+        }
         fire(rule.id)
         return ToolResult(
             buildJsonObject {
@@ -529,10 +552,9 @@ class AutomationToolGateway(
                 put("willDo", JsonArray(rule.actions.map { JsonPrimitive(it.describe()) }))
                 put(
                     "note",
-                    "Started. Naming the rule supplied its trigger; its conditions, cooldown and " +
-                        "daily limit still applied, so it may have decided not to run — check " +
-                        "mode:\"describe\" for whether the count went up. This run counts against " +
-                        "its quota.",
+                    "Started, not finished. Its conditions still apply, and a workflow waits while a chat " +
+                        "uses the screen. Read what came of it in \"lastOutcome\" of mode:\"describe\" " +
+                        "before saying that it worked. This run counts against its quota.",
                 )
             }.toString(),
         )
@@ -544,8 +566,12 @@ class AutomationToolGateway(
         if (lines.isNotEmpty()) put("problemsOnThisPhone", JsonArray(lines.map { JsonPrimitive(it) }))
     }
 
+    /** The rule's id as text, or inside the object that "rule" is for create: callers mix the two. */
+    private fun ruleName(arguments: JsonObject): String? =
+        ruleObject(arguments["rule"])?.str("id") ?: arguments.str("rule") ?: arguments.str("id") ?: arguments.str("name")
+
     private fun lookup(arguments: JsonObject): AutomationRule? {
-        val name = arguments.str("rule") ?: arguments.str("id") ?: arguments.str("name") ?: return null
+        val name = ruleName(arguments) ?: return null
         return (library.find(name) as? AutomationLibrary.Lookup.Found)?.definition
     }
 
@@ -554,12 +580,12 @@ class AutomationToolGateway(
      * A near miss is answered by [notFound] with the candidates, never acted on.
      */
     private fun exact(arguments: JsonObject): AutomationRule? {
-        val name = arguments.str("rule") ?: arguments.str("id") ?: arguments.str("name") ?: return null
+        val name = ruleName(arguments) ?: return null
         return library.get(name)
     }
 
     private fun notFound(arguments: JsonObject): ToolResult {
-        val name = arguments.str("rule") ?: arguments.str("id") ?: arguments.str("name")
+        val name = ruleName(arguments)
         if (name == null) {
             return toolRefusal("rule_required", "\"rule\" is required: name the rule by its id. " + known())
         }

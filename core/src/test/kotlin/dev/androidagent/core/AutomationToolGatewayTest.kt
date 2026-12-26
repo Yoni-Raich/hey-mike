@@ -57,6 +57,7 @@ class AutomationToolGatewayTest {
         deviceState: () -> Map<String, String> = { emptyMap() },
         deviceSignals: Set<String> = AutomationDeviceStates.values.keys,
         snapshot: (() -> AutomationDeviceSnapshot)? = null,
+        lastOutcome: (String) -> AutomationLastOutcome? = { null },
     ) = AutomationToolGateway(
         library = library(),
         history = history,
@@ -69,6 +70,7 @@ class AutomationToolGatewayTest {
         deviceState = deviceState,
         supportedDeviceStates = { deviceSignals },
         liveDeviceSnapshot = snapshot,
+        lastOutcome = lastOutcome,
     ).also { it.beginRun("run", temp.root) }
 
     private fun call(gateway: AutomationToolGateway, json: String): JsonObject = runBlocking {
@@ -346,6 +348,30 @@ class AutomationToolGatewayTest {
         assertEquals(listOf("dad-after-seven"), fired)
         assertEquals("model", reply["attention"]!!.jsonPrimitive.content)
         assertTrue(reply["willDo"]!!.jsonArray.single().jsonPrimitive.content.contains("agent_turn"))
+    }
+
+    @Test fun runSaysThatALimitHoldsTheRuleInsteadOfStarted() {
+        val gateway = gateway()
+        create(gateway, """{"id":"one","when":{"type":"manual"},"then":[{"type":"notify","text":"Hi"}],
+            "guard":{"cooldownMinutes":0,"maxPerDay":1}}""")
+        assertEquals("true", call(gateway, """{"mode":"run","rule":"one"}""")["started"]!!.jsonPrimitive.content)
+        history.record("one", now)
+        val second = call(gateway, """{"mode":"run","rule":"one"}""")
+        assertEquals("daily_limit_reached", second.str("errorType"))
+        // The id inside an object names the rule too: "rule" is an object for create.
+        val changed = call(gateway, """{"mode":"update","rule":{"id":"one"},"changes":{"guard":{"cooldownMinutes":30,"maxPerDay":5}}}""")
+        assertEquals("at most 1 a day, 0 min apart", changed["before"]!!.jsonObject.str("limits"))
+        assertEquals("at most 5 a day, 30 min apart", changed["after"]!!.jsonObject.str("limits"))
+        assertEquals("cooling_down", call(gateway, """{"mode":"run","rule":"one"}""").str("errorType"))
+        assertEquals(listOf("one"), fired)
+    }
+
+    @Test fun describeSaysWhatCameOfTheLastRun() {
+        val gateway = gateway(lastOutcome = { AutomationLastOutcome(now.toInstant().toEpochMilli(), AutomationLastOutcome.State.STOPPED, "The phone was busy.") })
+        create(gateway)
+        val last = call(gateway, """{"mode":"describe","rule":"dad-after-seven"}""")["lastOutcome"]!!.jsonObject
+        assertEquals("stopped", last.str("state"))
+        assertEquals("The phone was busy.", last.str("message"))
     }
 
     @Test fun runRefusesADisabledRuleRatherThanFiringIt() {

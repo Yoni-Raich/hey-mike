@@ -49,6 +49,34 @@ class AutomationTroubles(
     fun lines(): List<String> = synchronized(failing) { failing.sorted().map { it.line } }
 }
 
+/**
+ * The latest thing that came of one rule: it is running (or waiting for the phone), it ran, a step
+ * stopped it, or its own limits held it back. [text] is a sentence without the rule's name.
+ */
+data class AutomationLastOutcome(val at: Long, val state: State, val text: String) {
+    enum class State(val wire: String) { RUNNING("running"), RAN("ran"), STOPPED("stopped"), HELD("held") }
+
+    companion object {
+        fun running(at: Long) = AutomationLastOutcome(at, State.RUNNING, "It is running, or waiting for a chat to finish with the phone.")
+
+        fun of(at: Long, report: AutomationRunReport) = if (report.ok) {
+            AutomationLastOutcome(at, State.RAN, "Every action ran.")
+        } else {
+            AutomationLastOutcome(at, State.STOPPED, report.message?.trim()?.takeIf { it.isNotEmpty() } ?: "A step failed.")
+        }
+
+        /**
+         * A rule held back by itself, or null when there is nothing to say: another event was not
+         * meant for it. A condition that did not hold is only news to the person who asked.
+         */
+        fun of(at: Long, skipped: AutomationEvaluator.Outcome.Skipped, asked: Boolean): AutomationLastOutcome? = when (skipped.reason) {
+            AutomationEvaluator.Skip.TRIGGER, AutomationEvaluator.Skip.DISABLED -> null
+            AutomationEvaluator.Skip.CONDITION -> if (asked) AutomationLastOutcome(at, State.HELD, skipped.detail) else null
+            else -> AutomationLastOutcome(at, State.HELD, skipped.detail)
+        }
+    }
+}
+
 /** What came of asking for one rule now, as one sentence for the person who asked. */
 object AutomationRunWords {
     fun ran(name: String, report: AutomationRunReport): String = when {

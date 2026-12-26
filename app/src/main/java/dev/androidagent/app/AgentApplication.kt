@@ -493,6 +493,7 @@ class AgentGraph(private val app: Application) {
         places = automationPlaces,
         currentLocation = { if (::automationHost.isInitialized) automationHost.currentLocation() else null },
         insidePlaces = { if (::automationHost.isInitialized) automationHost.insidePlaces() else emptySet() },
+        lastOutcome = { id -> if (::automationHost.isInitialized) automationHost.lastOutcome(id) else null },
     )
     /** What the computers tool asks the screen to show; the view model clears it. */
     val computerRequests = kotlinx.coroutines.flow.MutableStateFlow<dev.androidagent.remote.ComputerUiRequest?>(null)

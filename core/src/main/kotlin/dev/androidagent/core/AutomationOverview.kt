@@ -127,10 +127,11 @@ data class AutomationOverview(
             supported: Set<AutomationTriggerKind>,
             now: ZonedDateTime,
             supportedDeviceStates: Set<String> = AutomationDeviceStates.values.keys,
+            lastOutcome: (String) -> AutomationLastOutcome? = { null },
             appLabel: (String) -> String? = { null },
         ): AutomationOverview {
             val summaries = rules
-                .map { rule -> AutomationSummaries.of(rule, history, supported, now, supportedDeviceStates, appLabel) }
+                .map { rule -> AutomationSummaries.of(rule, history, supported, now, supportedDeviceStates, lastOutcome(rule.id), appLabel) }
                 .sortedWith(compareBy({ it.status.ordinal.sortKey() }, { it.name.lowercase(Locale.ROOT) }))
 
             val blocked = summaries.filter { it.status == AutomationSummary.Status.BLOCKED }
@@ -188,12 +189,15 @@ data class AutomationOverview(
 /** Turns one rule into the strings a person reads. Pure; every branch is testable. */
 object AutomationSummaries {
 
+    private const val MAX_REASON_CHARS = 140
+
     fun of(
         rule: AutomationRule,
         history: AutomationHistory,
         supported: Set<AutomationTriggerKind>,
         now: ZonedDateTime,
         supportedDeviceStates: Set<String> = AutomationDeviceStates.values.keys,
+        lastOutcome: AutomationLastOutcome? = null,
         appLabel: (String) -> String? = { null },
     ): AutomationSummary {
         val chipName = chipName(rule.id)
@@ -216,7 +220,7 @@ object AutomationSummaries {
             trigger = triggerLine(rule, appLabel),
             status = status,
             attention = rule.attention,
-            detail = detailLine(rule, status, history, now, blockedReason),
+            detail = detailLine(rule, status, history, now, blockedReason, lastOutcome),
             blockedReason = blockedReason,
             whenLine = whenLine(rule, appLabel),
             conditions = rule.conditions.map { conditionLine(it).replaceFirstChar { c -> c.titlecase(Locale.ROOT) } },
@@ -409,6 +413,7 @@ object AutomationSummaries {
         history: AutomationHistory,
         now: ZonedDateTime,
         blockedReason: String?,
+        lastOutcome: AutomationLastOutcome?,
     ): String {
         if (status == AutomationSummary.Status.OFF) return "Turned off"
         val last = history.lastFiredAt(rule.id)
@@ -420,9 +425,14 @@ object AutomationSummaries {
                 reason.replaceFirstChar { it.titlecase(Locale.ROOT) } + ", so it has stopped running"
             }
         }
-        rule.trigger.schedule?.let { schedule ->
-            return "Next run " + relativeFuture(schedule.nextRunAt(now, last, rule.savedAt), now)
+        val next = rule.trigger.schedule?.let { "Next run " + relativeFuture(it.nextRunAt(now, last, rule.savedAt), now) }
+        // "Ran 5 min ago" for a run that stopped on its first action would be untrue.
+        if (lastOutcome?.state == AutomationLastOutcome.State.STOPPED) {
+            val stopped = "Stopped " + relativePast(java.time.Instant.ofEpochMilli(lastOutcome.at).atZone(now.zone), now) +
+                ": " + lastOutcome.text.lineSequence().first().take(MAX_REASON_CHARS)
+            return if (next == null) stopped else "$stopped · $next"
         }
+        if (next != null) return next
         if (last == null) return "Waiting for its moment"
         val today = history.firedOn(rule.id, now.toLocalDate())
         val ran = "Ran " + relativePast(java.time.Instant.ofEpochMilli(last).atZone(now.zone), now)

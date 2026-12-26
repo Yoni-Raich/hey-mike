@@ -157,6 +157,24 @@ class AutomationOverviewTest {
         assertTrue(summary.detail, summary.detail.startsWith("Ran yesterday at 21:40"))
     }
 
+    @Test fun aRunThatStoppedIsNotShownAsRan() {
+        history.record("dad-after-seven", now.minusMinutes(5))
+        val at = now.minusMinutes(5).toInstant().toEpochMilli()
+        val stopped = AutomationLastOutcome(at, AutomationLastOutcome.State.STOPPED, "The phone was busy.")
+        val event = AutomationSummaries.of(dad, history, everything, now, lastOutcome = stopped).detail
+        assertTrue(event, event.startsWith("Stopped ") && event.endsWith(": The phone was busy."))
+        val scheduled = AutomationSummaries.of(evening, history, everything, now, lastOutcome = stopped).detail
+        assertTrue(scheduled, scheduled.contains("The phone was busy.") && scheduled.contains("Next run in 6 hours"))
+        val ran = AutomationSummaries.of(evening, history, everything, now, lastOutcome = stopped.copy(state = AutomationLastOutcome.State.RAN))
+        assertEquals("Next run in 6 hours", ran.detail)
+    }
+
+    @Test fun aFailedToolIsSaidByItsOwnSentence() {
+        assertEquals("No such step.", toolFailureText("""{"ok":false,"errorType":"x","message":"No such step."}"""))
+        assertEquals("plain words", toolFailureText("plain words"))
+        assertEquals("""{"ok":false}""", toolFailureText("""{"ok":false}"""))
+    }
+
     @Test fun severalRunsTodayAreCounted() {
         history.record("dad-after-seven", now.minusHours(3))
         history.record("dad-after-seven", now.minusHours(1))

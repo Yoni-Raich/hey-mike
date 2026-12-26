@@ -1810,6 +1810,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                 now = java.time.ZonedDateTime.now(),
                 appLabel = ::appLabel,
                 supportedDeviceStates = host.supportedDeviceStates(),
+                lastOutcome = host::lastOutcome,
             )
         }.getOrDefault(dev.androidagent.core.AutomationOverview.EMPTY)
         mutable.update { state ->

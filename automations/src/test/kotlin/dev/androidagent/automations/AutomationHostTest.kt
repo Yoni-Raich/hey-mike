@@ -148,6 +148,13 @@ class AutomationHostTest {
         assertTrue(said[1], said[1].contains("did not run") && said[1].contains("turned off"))
         assertTrue(said[2], said[2].contains("no longer exists"))
         assertTrue(said[3], said[3].contains("stopped") && said[3].contains("Notifications are off."))
+        assertEquals("ran", host.lastOutcome("evening")?.state?.wire)
+        assertEquals(null, host.lastOutcome("off"))
+        assertEquals("stopped", host.lastOutcome("second")?.state?.wire)
+        assertTrue(host.lastOutcome("second")!!.text.contains("Notifications are off."))
+        // The rule fired moments ago, so its own cooldown holds the next one.
+        host.runNow("evening", said::add)
+        assertEquals("held", host.lastOutcome("evening")?.state?.wire)
     }
 
     @Test fun anErrorInACheckIsRecordedAndTheNextCheckStillRuns() {
