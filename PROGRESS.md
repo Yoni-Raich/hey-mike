@@ -33,8 +33,10 @@
 - The dev release APK is aligned and signed (v3, debug key), with the same
   certificate, 42 permissions and 15 native files as 1356. SHA-256
   `67193abc9da4e8b640e16a9918b79102ba1977365e0c1168856dfc8af85da423`.
-- Not checked: the six fixes on a phone; whether a background command of Claude
-  on a computer ends with Stop.
+- Claude on Pc, driven from 1356: Stop ended a command in front and one in the
+  background; none was left about five seconds later (one run each). Claude on
+  the Linux Server was not tried.
+- Not checked: the six fixes on a phone.
 
 ## 2026-12-26 - Build 1356: the fixes of 1355 and four more
 
