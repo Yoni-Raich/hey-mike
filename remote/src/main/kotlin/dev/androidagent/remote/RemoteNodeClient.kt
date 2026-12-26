@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import java.io.IOException
 import java.util.UUID
@@ -391,62 +392,55 @@ class RemoteNodeClient(
         )
     }
 
+    // Updates arrive in parallel with a Stop. Each one is worked out inside `update`, from the view it
+    // replaces: an older copy would put back "no Stop is waiting".
     private suspend fun applySnapshot(hostName: String, snapshot: NodeWireMessage.ChatSnapshot): RemoteChatView {
-        val prev = mutableWatched.value[snapshot.chatId]
-        val stopStillUnconfirmed = (prev?.stopUnconfirmed == true) &&
-            snapshot.runStatus in ACTIVE_STATUSES
-        val view = RemoteChatView(
-            hostDeviceId = snapshot.hostDeviceId,
-            hostDisplayName = hostName,
-            chatId = snapshot.chatId,
-            title = snapshot.title,
-            engine = snapshot.engine,
-            projectPath = snapshot.projectPath,
-            runId = snapshot.runId,
-            runStatus = snapshot.runStatus,
-            lastSeq = snapshot.runSeq,
-            messages = snapshot.messages,
-            streamingText = snapshot.streamingText,
-            queuedCount = snapshot.queuedCount,
-            pendingApproval = snapshot.pendingApproval,
-            stopUnconfirmed = stopStillUnconfirmed,
-            outcomeUnknownRequestId = prev?.outcomeUnknownRequestId,
-            gone = snapshot.gone,
-        )
-        mutableWatched.update { it + (snapshot.chatId to view) }
+        val view = mutableWatched.updateAndGet { map ->
+            val prev = map[snapshot.chatId]
+            map + (snapshot.chatId to RemoteChatView(
+                hostDeviceId = snapshot.hostDeviceId,
+                hostDisplayName = hostName,
+                chatId = snapshot.chatId,
+                title = snapshot.title,
+                engine = snapshot.engine,
+                projectPath = snapshot.projectPath,
+                runId = snapshot.runId,
+                runStatus = snapshot.runStatus,
+                lastSeq = snapshot.runSeq,
+                messages = snapshot.messages,
+                streamingText = snapshot.streamingText,
+                queuedCount = snapshot.queuedCount,
+                pendingApproval = snapshot.pendingApproval,
+                stopUnconfirmed = prev?.stopUnconfirmed == true && snapshot.runStatus in ACTIVE_STATUSES,
+                outcomeUnknownRequestId = prev?.outcomeUnknownRequestId,
+                gone = snapshot.gone,
+            ))
+        }.getValue(snapshot.chatId)
         mergeCompletedToSyncStore(view, snapshot.messages)
         return view
     }
 
     private suspend fun applyDelta(session: NodeMuxSession, delta: NodeWireMessage.ChatDelta) {
-        val existing = mutableWatched.value[delta.chatId]
-        if (existing == null) {
-            scope.launch { runCatching { watchChat(session, delta.hostDeviceId, delta.chatId) } }
-            return
+        var updated: RemoteChatView? = null
+        var refresh = false
+        mutableWatched.update { map ->
+            val existing = map[delta.chatId]
+            // Unknown chat or a gap: ask the host for the whole chat. A duplicate or stale delta is ignored.
+            refresh = existing == null || (existing.lastSeq > 0L && delta.runSeq > existing.lastSeq + 1L)
+            updated = if (existing == null || refresh || delta.runSeq <= existing.lastSeq) null else existing.copy(
+                runId = delta.runId ?: existing.runId,
+                runStatus = delta.runStatus,
+                lastSeq = delta.runSeq,
+                messages = mergeMessagesById(existing.messages, delta.appendedMessages),
+                streamingText = delta.streamingText,
+                queuedCount = delta.queuedCount,
+                pendingApproval = delta.pendingApproval,
+                stopUnconfirmed = existing.stopUnconfirmed && delta.runStatus in ACTIVE_STATUSES,
+            )
+            updated?.let { map + (delta.chatId to it) } ?: map
         }
-        // Ignore duplicates or out-of-order stale deltas.
-        if (delta.runSeq <= existing.lastSeq) return
-        // Gap detected: refresh full snapshot from host.
-        if (existing.lastSeq > 0L && delta.runSeq > existing.lastSeq + 1L) {
-            scope.launch { runCatching { watchChat(session, delta.hostDeviceId, delta.chatId) } }
-            return
-        }
-        val mergedMessages = mergeMessagesById(existing.messages, delta.appendedMessages)
-        val stopConfirmedNow = existing.stopUnconfirmed && delta.runStatus !in ACTIVE_STATUSES
-        val updated = existing.copy(
-            runId = delta.runId ?: existing.runId,
-            runStatus = delta.runStatus,
-            lastSeq = delta.runSeq,
-            messages = mergedMessages,
-            streamingText = delta.streamingText,
-            queuedCount = delta.queuedCount,
-            pendingApproval = delta.pendingApproval,
-            stopUnconfirmed = if (stopConfirmedNow) false else existing.stopUnconfirmed,
-        )
-        mutableWatched.update { it + (delta.chatId to updated) }
-        if (delta.appendedMessages.isNotEmpty()) {
-            mergeCompletedToSyncStore(updated, delta.appendedMessages)
-        }
+        if (refresh) scope.launch { runCatching { watchChat(session, delta.hostDeviceId, delta.chatId) } }
+        updated?.takeIf { delta.appendedMessages.isNotEmpty() }?.let { mergeCompletedToSyncStore(it, delta.appendedMessages) }
     }
 
     private suspend fun mergeCompletedToSyncStore(view: RemoteChatView, incoming: List<NodeChatMessageWire>) {

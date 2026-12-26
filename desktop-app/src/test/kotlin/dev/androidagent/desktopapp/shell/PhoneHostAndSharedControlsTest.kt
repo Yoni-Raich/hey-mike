@@ -498,7 +498,10 @@ class PhoneHostAndSharedControlsTest {
             val stop1 = pcPeerClient.stopPhoneRun(phoneId, chatId, run1.runId)
             assertFalse("Stop must remain unconfirmed when link drops before reply", stop1.confirmed)
             assertTrue(stop1.detail.contains("Stop not confirmed"))
-            assertTrue(pcPeerClient.watchedChats.value[chatId]?.stopUnconfirmed == true)
+            // The phone may report the end of run 1 just before the link drops. Only that clears the mark.
+            pcPeerClient.watchedChats.value.getValue(chatId).let { view ->
+                assertTrue("shown: $view", view.stopUnconfirmed || view.runStatus in setOf("STOPPED", "IDLE"))
+            }
 
             // Meanwhile phone STILL stopped run 1 locally!
             withTimeout(5_000) { runs.sessionStates.first { it[chatId]?.active != true } }
