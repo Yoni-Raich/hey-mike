@@ -1,5 +1,24 @@
 # Progress
 
+## 2026-12-26 - Mike 1.0 joined with send motion (`build/1.0-with-send-motion`)
+
+- Merged `release/1.0.0` with the send motion, voice experiment and scrolling
+  work that ran on the owner's phone as 1309. Version 1355,
+  `1.0.0-rc.1.1355-send-motion`, package `dev.androidagent.app.dev`.
+- Unit tests, 0 failed: core 1316, app 195, ui-logic 104, voice 19.
+  `:checkModuleMap` and `:app:lintDevDebug` pass. The first app test run
+  failed to compile because the theme had moved package; the import in
+  `SendMotionTest` was fixed and the suite ran again.
+- The release APK is aligned and signed (v3, debug key). It has the same
+  certificate, permissions and native file list as the installed 1309 APK.
+- Upgrade on an x86_64 emulator with made-up data: 1309, then 1355 over it.
+  60 chats, 1108 messages, 2 held messages, the draft and the preferences
+  were unchanged. Sending, a first message in a new chat, changing chat,
+  Settings and two restarts worked with no app crash.
+- Not verified: a real engine turn (the x86_64 engine exits 159), accounts,
+  accessibility, voice and camera, paired computers, and the owner's own
+  data. The APK has not been installed on a phone.
+
 ## 26 December 2026 · Mike 1.0.0-rc.1, the unattended run
 
 - Seven stages on `release/1.0.0`: stability, one chat design on phone and

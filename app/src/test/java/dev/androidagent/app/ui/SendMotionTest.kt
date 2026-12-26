@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import dev.androidagent.app.ui.theme.AndroidAgentTheme
 import dev.androidagent.core.ChatMessage
 import dev.androidagent.core.RunPhase
 import dev.androidagent.core.RunState
