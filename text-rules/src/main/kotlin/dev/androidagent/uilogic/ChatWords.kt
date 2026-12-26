@@ -37,6 +37,20 @@ object ChatWords {
 
     /** Puts the message of a failed run back into the composer; it never sends by itself. */
     const val USE_AGAIN = "Edit and send again"
+
+    /** On an earlier message of the user's: it goes back into the composer, and sending replaces it and what followed. */
+    const val EDIT_EARLIER = "Edit and run again"
+    const val EDITING = "Editing an earlier message"
+    const val EDITING_NOTE = "Sending deletes everything after it. What Mike already did stays done."
+    const val CANCEL_EDITING = "Cancel editing"
+
+    /** On any message: the chat up to there goes on in a new one. */
+    const val CONTINUE_FROM = "Continue in a new chat"
+    fun continuedFrom(title: String): String = "Continued from “$title”. The first chat stays as it was."
+    /** Files too large to copy into the new chat. */
+    fun leftOut(files: List<String>): String = "Too large to copy here: " +
+        files.take(3).joinToString(", ") + (if (files.size > 3) " and ${files.size - 3} more" else "") + "."
+
     const val DETAILS = "Details"
     const val HIDE_DETAILS = "Hide details"
     const val COPY_DETAILS = "Copy details"

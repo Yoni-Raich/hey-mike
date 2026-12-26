@@ -73,6 +73,7 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DriveFileRenameOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
@@ -107,6 +108,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -124,7 +127,9 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -147,6 +152,7 @@ import dev.androidagent.uilogic.rtlLineStarts
 import dev.androidagent.uilogic.runClock
 import dev.androidagent.uilogic.runLine
 import dev.androidagent.uilogic.ComposerAction
+import dev.androidagent.uilogic.ChatWords
 import dev.androidagent.uilogic.ComposerCommand
 import dev.androidagent.uilogic.Delivery
 import dev.androidagent.uilogic.brandArgb
@@ -223,6 +229,12 @@ internal fun AgentComposer(
     // Steer or queue, for what is typed while this chat runs. Steer again once it is done.
     var chosenDelivery by rememberSaveable(state.activeSessionId) { mutableStateOf(Delivery.STEER) }
     val voiceActive = voiceHere(state)
+    // An earlier message is in the field: it is sent in its place, and nothing else can be sent meanwhile.
+    val edited = state.activeSessionId?.let(state.editing::get)
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(state.activeSessionId, edited?.messageId) {
+        if (edited != null) { skill = null; renaming = false; focus.requestFocus() }
+    }
     val running = remember(state.childAgents, state.activeSessionId) {
         state.activeSessionId?.let { id -> subagentsOf(id, state.childAgents).filter { it.live } }.orEmpty()
     }
@@ -257,7 +269,7 @@ internal fun AgentComposer(
         runActive = state.runState.active,
         voiceActive = voiceActive,
         voiceAllowed = !state.voiceState.active && ChatEngines.hasVoice(state.activeEngine, codexSignedIn = state.accountStatus?.signedIn == true),
-    ).let { if ((waiting && hasDraft) || (it == ComposerAction.STEER && delivery == Delivery.QUEUE)) ComposerAction.QUEUE else it }
+    ).let { if (edited != null) ComposerAction.SEND else if ((waiting && hasDraft) || (it == ComposerAction.STEER && delivery == Delivery.QUEUE)) ComposerAction.QUEUE else it }
     val runCommand: (ComposerCommand) -> Unit = { command ->
         updateDraft("")
         when (command) {
@@ -284,7 +296,7 @@ internal fun AgentComposer(
         renaming = false
     }
     val commandEnabled: (ComposerCommand) -> Boolean = { command ->
-        when (command) {
+        if (edited != null) command == ComposerCommand.MODEL && !compacting else when (command) {
             ComposerCommand.COMPACT -> !state.runState.active && !voiceActive && !compacting && state.activeEngine.capabilities.supportsCompact
             ComposerCommand.PLAN -> state.selectedEngine.capabilities.supportsPlanMode || state.planMode
             ComposerCommand.MODEL -> !voiceActive && !compacting
@@ -294,11 +306,11 @@ internal fun AgentComposer(
         }
     }
     // The engine's commands answer between turns, never inside a running one.
-    val engineCommandEnabled = !active && !voiceActive && state.activeSessionId != null && !loading &&
+    val engineCommandEnabled = edited == null && !active && !voiceActive && state.activeSessionId != null && !loading &&
         state.activeSessionId !in state.compacting
     val submit: () -> Unit = {
         val text = draft
-        val command = if (skill == null && !renaming) exactCommand(text.trim()) else null
+        val command = if (skill == null && !renaming && edited == null) exactCommand(text.trim()) else null
         when {
             compacting -> Unit
             renaming -> if (text.isNotEmpty()) {
@@ -314,6 +326,7 @@ internal fun AgentComposer(
                 updateDraft("")
                 skill = null
                 when {
+                    edited != null -> actions.onSend(message, files)
                     waiting -> actions.onQueue(message, files)
                     !active -> actions.onSend(message, files)
                     delivery == Delivery.QUEUE -> actions.onQueue(message, files)
@@ -328,7 +341,7 @@ internal fun AgentComposer(
     val ime = WindowInsets.ime
     val typing by remember(density, ime) { derivedStateOf { ime.getBottom(density) > 0 } }
     val tight = typing && (state.runState.pendingQuestion != null || state.runState.pendingApproval != null)
-    val query = if (renaming) null else menuQuery(draft)
+    val query = if (renaming || edited != null) null else menuQuery(draft)
     val menuSkills = remember(query, state.availableSkills) {
         query?.let { q -> state.availableSkills.filter { it.matches(q.text) } }.orEmpty()
     }
@@ -376,7 +389,13 @@ internal fun AgentComposer(
                 // The row keeps its last words while it leaves.
                 var shown by remember { mutableStateOf(running) }
                 if (running.isNotEmpty()) shown = running
-                AnimatedVisibility(visible = running.isNotEmpty() && query == null && !tight) {
+                AnimatedVisibility(visible = edited != null) {
+                    Column {
+                        EditingEarlier { state.activeSessionId?.let(actions.onCancelEdit) }
+                        HorizontalDivider(color = MikeColors.lineRaised)
+                    }
+                }
+                AnimatedVisibility(visible = running.isNotEmpty() && query == null && !tight && edited == null) {
                     Column {
                         RunningSubagents(shown) { actions.onOpenSubagents(state.activeSessionId) }
                         HorizontalDivider(color = MikeColors.lineRaised)
@@ -411,6 +430,7 @@ internal fun AgentComposer(
                         onValueChange = { updateDraft(it) },
                         enabled = state.activeSessionId != null,
                         placeholder = when {
+                            edited != null -> "Your message"
                             renaming -> "New name for this chat"
                             skill != null -> "Add details…"
                             waiting -> "Queue after this task…"
@@ -419,8 +439,9 @@ internal fun AgentComposer(
                             else -> "Message, or type / for skills"
                         },
                         interaction = interaction,
+                        focus = focus,
                     )
-                    AnimatedVisibility(visible = (active || waiting) && hasDraft && !renaming) {
+                    AnimatedVisibility(visible = (active || waiting) && hasDraft && !renaming && edited == null) {
                         DeliveryChoice(
                             delivery = if (waiting) Delivery.QUEUE else delivery,
                             steerEnabled = !waiting && !steerBlocked && !stopping,
@@ -436,7 +457,7 @@ internal fun AgentComposer(
                         )
                     }
                 }
-                if (!waiting && (action == ComposerAction.STEER || action == ComposerAction.QUEUE)) {
+                if (!waiting && (action == ComposerAction.STEER || action == ComposerAction.QUEUE || edited != null && active)) {
                     ComposerButton(ComposerAction.STOP, enabled = !stopping, onClick = actions.onStop, outlined = true)
                 }
                 ComposerButton(
@@ -444,7 +465,7 @@ internal fun AgentComposer(
                     enabled = when (action) {
                         ComposerAction.VOICE -> state.activeSessionId != null && !loading && !voiceStopping && !compacting
                         ComposerAction.STOP -> !stopping
-                        ComposerAction.SEND, ComposerAction.STEER -> canSend
+                        ComposerAction.SEND, ComposerAction.STEER -> canSend && (edited == null || !active && !waiting)
                         ComposerAction.QUEUE -> canQueue
                     },
                     onClick = when (action) {
@@ -529,7 +550,11 @@ private fun MessageField(
     enabled: Boolean,
     placeholder: String,
     interaction: MutableInteractionSource,
+    focus: FocusRequester,
 ) {
+    // Text that was not typed here (a draft, an earlier message) is continued at its end.
+    var typed by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    val field = if (typed.text == value) typed else TextFieldValue(value, TextRange(value.length))
     val style = MikeType.bodyLg.copy(
         color = MaterialTheme.colorScheme.onSurface,
         // Each line takes its own direction, as in the chat; RtlLines makes
@@ -537,8 +562,8 @@ private fun MessageField(
         textDirection = TextDirection.Content,
     )
     BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
+        value = field,
+        onValueChange = { typed = it; if (it.text != value) onValueChange(it.text) },
         enabled = enabled,
         textStyle = style,
         cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
@@ -548,8 +573,9 @@ private fun MessageField(
         visualTransformation = RtlLines,
         modifier = Modifier
             .fillMaxWidth()
+            .focusRequester(focus)
             .semantics { contentDescription = "Message input" },
-        decorationBox = { field ->
+        decorationBox = { input ->
             // Full width, and handed down to the text itself: a Box otherwise
             // lets the text shrink to its own width, so a right-to-left line
             // would end mid-field instead of at the field's edge.
@@ -562,10 +588,29 @@ private fun MessageField(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                field()
+                input()
             }
         },
     )
+}
+
+/** The top line of the field while an earlier message is in it: what sending will do, and the way out. */
+@Composable
+private fun EditingEarlier(onCancel: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 18.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp), tint = MikeColors.text2)
+        Column(Modifier.weight(1f)) {
+            Text(ChatWords.EDITING, style = MikeType.body, color = MikeColors.text)
+            Text(ChatWords.EDITING_NOTE, style = MikeType.caption, color = MikeColors.text2)
+        }
+        IconButton(onClick = onCancel) {
+            Icon(Icons.Outlined.Close, ChatWords.CANCEL_EDITING, Modifier.size(18.dp), tint = MikeColors.text2)
+        }
+    }
 }
 
 /**

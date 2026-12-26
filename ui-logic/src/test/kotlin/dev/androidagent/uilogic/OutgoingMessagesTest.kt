@@ -71,6 +71,25 @@ class OutgoingMessagesTest {
         steps.forEach { messages -> assertEquals(chatListRows(messages, view), cache.project(messages, view)) }
     }
 
+    @Test fun aChangedMessageStandsAloneFromTheTap() {
+        val before = listOf(message("a", "Hi"), message("r", "Hello", "assistant"), message("b", "Next"), message("s", "On it", "assistant"))
+        val out = listOf(sent("out", "Other").copy(replaces = "b"))
+        val shown = withOutgoing(before, out, "chat")
+        assertEquals(listOf("a", "r", "out"), shown.map { it.id })
+        // Cut in the store too now, then answered.
+        val stored = before.take(2) + message("n", "Other")
+        val settled = settleOutgoing(out, "chat", stored)
+        assertEquals(stored, withOutgoing(stored, settled, "chat"))
+        val view = ChatRunView(ownRun = true, busy = true, statusLine = true)
+        val cache = ChatRowCache()
+        listOf(before, shown, stored, stored + message("t", "Yes", "assistant")).forEach { messages ->
+            assertEquals(chatListRows(messages, view), cache.project(messages, view))
+        }
+        // Refused before anything was cut: the chat is whole again, with the reason under it.
+        val refused = before + message("e", "Run failed", role = "system")
+        assertEquals(refused, withOutgoing(refused, settleOutgoing(out.map { it.copy(handedOver = true) }, "chat", refused), "chat"))
+    }
+
     @Test fun theSameWordsSentTwiceStayTwoRows() {
         val outgoing = listOf(sent("one", "yes"), sent("two", "yes"))
         val old = message("old", "yes", at = 9)

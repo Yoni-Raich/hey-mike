@@ -55,6 +55,20 @@ data class PendingAttachment(
     val path: String? = null,
     val mimeType: String? = null,
     val sizeBytes: Long? = null,
+    /** Where the agent already has the file, from the message it first went with. Then there is no [path]. */
+    val sentPath: String? = null,
+)
+
+/**
+ * An earlier message of the user's, back in the composer. Sending replaces it and everything after it.
+ * [draft] and [attachments] are what stood there before and return afterwards.
+ */
+data class EditedMessage(
+    val messageId: String,
+    val draft: String,
+    val attachments: List<PendingAttachment> = emptyList(),
+    /** Its own files, kept here while another chat is open. */
+    val files: List<PendingAttachment> = emptyList(),
 )
 
 data class WorkspaceFileItem(
@@ -262,6 +276,8 @@ data class AgentUiState(
     val composerSeeds: Map<String, String> = emptyMap(),
     /** Only an explicit incoming draft advances this; local draft echoes do not. */
     val composerDraftVersions: Map<String, Long> = emptyMap(),
+    /** The earlier message being changed in a chat, by chat id. */
+    val editing: Map<String, EditedMessage> = emptyMap(),
     /**
      * The engine the open chat runs on now. [selectedModel] and [usageLimits]
      * are this engine's. [modelCatalog] holds every engine's models the chat
@@ -378,6 +394,11 @@ data class AgentUiActions(
     val onSend: (String, List<PendingAttachment>) -> Unit = { _, _ -> },
     /** Put a message whose run failed back into the composer of its chat. */
     val onUseAgain: (chat: String, text: String) -> Unit = { _, _ -> },
+    /** Change an earlier message in the composer; the next send replaces it and what came after. */
+    val onEditMessage: (chat: String, message: String) -> Unit = { _, _ -> },
+    val onCancelEdit: (chat: String) -> Unit = {},
+    /** Go on in a new chat that holds this one up to a message. */
+    val onContinueFrom: (chat: String, message: String) -> Unit = { _, _ -> },
     val onSteer: (String) -> Unit = {},
     /** A message for after the running turn, as a turn of its own, with its attachments. */
     val onQueue: (String, List<PendingAttachment>) -> Unit = { _, _ -> },

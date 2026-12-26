@@ -21,6 +21,7 @@
 package dev.androidagent.uilogic
 
 import dev.androidagent.core.ChatMessage
+import dev.androidagent.core.PromptFiles
 
 /**
  * A message the user just sent, shown from the tap on. The chat stores it only
@@ -39,13 +40,12 @@ data class OutgoingMessage(
     /** The chat's run has it now, so an error line from here on is about it. */
     val handedOver: Boolean = false,
     val messageId: String? = null,
+    /** The earlier message this one takes the place of: it and what came after it are out of view from the tap on. */
+    val replaces: String? = null,
 ) {
     val pending: Boolean get() = messageId == null
     internal fun shown() = ChatMessage(id, sessionId, "user", text, sentAt, attachmentPaths = attachmentPaths)
 }
-
-/** What a stored prompt adds after the typed words when files went with it. */
-private const val ATTACHED_FILES = "\n\nAttached files "
 
 /**
  * [outgoing] after the open chat [sessionId] stored [messages]: each pending
@@ -60,7 +60,7 @@ fun settleOutgoing(outgoing: List<OutgoingMessage>, sessionId: String, messages:
         val stored = messages.firstOrNull { message ->
             // The same words from before the tap are another message.
             message.role.equals("user", true) && message.createdAt >= sent.sentAt && message.id !in taken &&
-                (message.text == sent.text || message.text.startsWith(sent.text + ATTACHED_FILES))
+                (message.text == sent.text || message.text.startsWith(sent.text + PromptFiles.MARK))
         }
         when {
             stored != null -> { taken += stored.id; sent.copy(messageId = stored.id) }
@@ -70,10 +70,12 @@ fun settleOutgoing(outgoing: List<OutgoingMessage>, sessionId: String, messages:
     }
 }
 
-/** [messages] with the open chat's pending sends under them. */
+/** [messages] with the open chat's pending sends under them, and without what a pending send replaces. */
 fun withOutgoing(messages: List<ChatMessage>, outgoing: List<OutgoingMessage>, sessionId: String?): List<ChatMessage> {
     val pending = outgoing.filter { it.pending && it.sessionId == sessionId }
-    return if (pending.isEmpty()) messages else messages + pending.map { it.shown() }
+    if (pending.isEmpty()) return messages
+    val cut = messages.indexOfFirst { message -> pending.any { it.replaces == message.id } }
+    return (if (cut < 0) messages else messages.subList(0, cut)) + pending.map { it.shown() }
 }
 
 /** Stored message id to the row key its bubble has had since the tap. */

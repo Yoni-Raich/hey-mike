@@ -46,6 +46,7 @@ import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.util.UUID
 import dev.androidagent.uilogic.ChatEngines
+import dev.androidagent.uilogic.ChatWords
 import dev.androidagent.uilogic.ModelChoice
 import dev.androidagent.uilogic.OutgoingMessage
 import dev.androidagent.uilogic.PcChats
@@ -185,7 +186,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                     val ready = withTimeoutOrNull(OPEN_AT_ONCE_MS) { history.filterNotNull().first() }
                     // The skills and commands of the chat just left belong to its engine, not to this one.
                     val draft = savedDraft.await().orEmpty()
-                    mutable.update { it.copy(composerSeeds = if (id in it.composerSeeds) it.composerSeeds else it.composerSeeds + (id to draft), activeSessionId = id, messages = ready.orEmpty(), outgoing = settleOutgoing(it.outgoing.filter { sent -> sent.pending }, id, ready.orEmpty()), attachments = emptyList(), isDrawerOpen = false, isLoadingMessages = ready == null, availableSkills = emptyList(), availableCommands = emptyList()) }
+                    mutable.update { it.copy(composerSeeds = if (id in it.composerSeeds) it.composerSeeds else it.composerSeeds + (id to draft), activeSessionId = id, messages = ready.orEmpty(), outgoing = settleOutgoing(it.outgoing.filter { sent -> sent.pending }, id, ready.orEmpty()), attachments = it.editing[id]?.files.orEmpty(), editing = it.keptEdit(), isDrawerOpen = false, isLoadingMessages = ready == null, availableSkills = emptyList(), availableCommands = emptyList()) }
                     updateTitle()
                     project()
                     refreshModels()
@@ -983,7 +984,144 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
 
     fun composerDraftChanged(id: String, text: String) {
         mutable.update { it.copy(composerSeeds = it.composerSeeds + (id to text)) }
-        draftWrites.trySend(id to text)
+        // The saved draft stays the one that comes back after the edit.
+        if (id !in mutable.value.editing) draftWrites.trySend(id to text)
+    }
+
+    /** The open chat's edit with the files that are in the composer now, before another chat takes the composer. */
+    private fun AgentUiState.keptEdit(): Map<String, EditedMessage> {
+        val open = activeSessionId ?: return editing
+        val edit = editing[open] ?: return editing
+        return editing + (open to edit.copy(files = attachments))
+    }
+
+    /** [text] in [id]'s composer, over whatever is there. */
+    private fun AgentUiState.withDraft(id: String, text: String) = copy(
+        composerSeeds = composerSeeds + (id to text),
+        composerDraftVersions = composerDraftVersions + (id to ((composerDraftVersions[id] ?: 0L) + 1L)),
+    )
+
+    /** Put an earlier message of [id] in its composer, to be sent in place of [messageId]. What stands there now returns after. */
+    private fun openEdit(id: String, messageId: String, words: String, files: List<PendingAttachment>) = mutable.update {
+        val open = it.activeSessionId == id
+        val before = it.editing[id] ?: EditedMessage(messageId, it.composerSeeds[id].orEmpty(), if (open) it.attachments else emptyList())
+        it.withDraft(id, words).copy(
+            editing = it.editing + (id to before.copy(messageId = messageId, files = files)),
+            attachments = if (open) files else it.attachments,
+        )
+    }
+
+    private fun closeEdit(id: String) = mutable.update {
+        val edit = it.editing[id] ?: return@update it
+        it.withDraft(id, edit.draft).copy(editing = it.editing - id, attachments = if (it.activeSessionId == id) edit.attachments else it.attachments)
+    }
+
+    fun cancelEdit(id: String) { closeEdit(id) }
+
+    /** Why nothing in [id] can be taken back now, in words for the user; null when it can. */
+    private fun whyNoEdit(id: String): String? {
+        val state = mutable.value
+        return when {
+            id in state.compacting -> "Wait for compaction to finish first."
+            id in state.pcSyncing || id in state.pcDesktopOpening -> "Wait for the computer history to finish loading first."
+            graph.voice.state.value.active && id == graph.voiceConversation.sessionId.value -> "End voice first."
+            graph.coordinator.phaseOf(id) != null -> "Mike is working in this chat. Stop it first, or continue in a new chat."
+            graph.queue.turns.value.any { it.sessionId == id } -> "Remove the queued messages of this chat first."
+            graph.limitRecovery.stops.value[id]?.let { it.phase != dev.androidagent.core.LimitPhase.STOPPED } == true ->
+                "This chat waits for its usage limit. Cancel the wait first."
+            state.childAgents.any { it.parentSessionId == id && !it.terminal } ||
+                graph.computers.state.value.tasks.values.any { it.originSessionId == id && !it.terminal } -> "Stop this chat's subagents first."
+            else -> null
+        }
+    }
+
+    /** "Edit and run again" on one of the user's messages: it goes back into the composer. Nothing changes in the chat until it is sent. */
+    fun editMessage(id: String, messageId: String) {
+        whyNoEdit(id)?.let { error(it); return }
+        val message = mutable.value.messages.firstOrNull { it.id == messageId && it.sessionId == id } ?: return
+        val prompt = PromptFiles.read(message.text)
+        openEdit(id, messageId, prompt.words, sentPictures(message.attachmentPaths) + sentFiles(prompt.files))
+        mutable.update { it.copy(errorMessage = null) }
+    }
+
+    /** Files of a message that was sent, as they stand in the composer again. One that is gone cannot go once more. */
+    private fun sentPictures(paths: List<String>) = paths.map(::File).filter { it.isFile }.map {
+        PendingAttachment(UUID.randomUUID().toString(), it.name.replace(STORED_NAME, ""), it.path,
+            java.net.URLConnection.guessContentTypeFromName(it.name) ?: "image/*", it.length())
+    }
+
+    private fun sentFiles(paths: List<String>) = paths.map {
+        PendingAttachment(UUID.randomUUID().toString(), folderName(it).replace(STORED_NAME, ""), sentPath = it)
+    }
+
+    /** Send what was changed in place of the earlier message. The chat is cut only once its engine can go on from there. */
+    private fun sendEdited(id: String, edit: EditedMessage, text: String, attachments: List<PendingAttachment>) {
+        fun back() = openEdit(id, edit.messageId, text, attachments)
+        whyNoEdit(id)?.let { back(); error(it); return }
+        val draft = draftTurn(id, text, attachments) ?: run { back(); return }
+        closeEdit(id)
+        val sent = showSent(id, text, (draft.images + draft.otherFiles).map { it.absolutePath }, replaces = edit.messageId)
+        task {
+            var started = false
+            try {
+                if (computerChatFree(draft, putBack = false)) {
+                    applyNextPick(id)
+                    prepareTurn(draft)?.copy(replaces = edit.messageId)?.let { turn ->
+                        graph.queue.ifIdle(id) { started = graph.coordinator.start(turn) }
+                        if (!started) error("Something else started in this chat. Your message is back in the composer.")
+                    }
+                }
+            } finally {
+                if (!started) takeBack(sent, attachments)
+            }
+            if (!started) return@task
+            mutable.update { if (it.activeSessionId == id) it.copy(errorMessage = null) else it }
+            awaitStored(sent, attachments = attachments)
+        }
+    }
+
+    /**
+     * Go on in a new chat that holds [id] up to [messageId]: with a reply, or up to one of the user's
+     * own messages, whose words wait in the new composer. The first chat is not touched, also while it runs.
+     */
+    fun continueFrom(id: String, messageId: String) = task {
+        val source = graph.sessions.getSession(id) ?: return@task
+        if (graph.coordinator.phaseOf(id) != null) {
+            val stored = graph.sessions.messages(id).first()
+            check(stored.indexOfFirst { it.id == messageId } <= stored.indexOfLast { it.role == "user" }) {
+                "This answer is not finished. Wait for it, or stop it first."
+            }
+        }
+        mutable.update { it.copy(infoMessage = "Opening a new chat from here…", errorMessage = null) }
+        try {
+            val next = EarlierMessages(graph.sessions, graph.engine).continueFrom(id, messageId)
+            val chat = next.copy.session.id
+            try {
+                graph.computers.binding(id)?.let { from ->
+                    withContext(Dispatchers.IO) { graph.computers.bind(chat, RemoteBinding(from.computerId, from.cwd, engine = source.engine)) }
+                }
+                graph.permissions.continueChat(id, chat)
+                val left = next.copy.leftOut
+                note(chat, ChatWords.continuedFrom(source.title) + if (left.isEmpty()) "" else "\n" + ChatWords.leftOut(left))
+            } catch (failure: Throwable) {
+                // Half a copy is of no use, and would run in the wrong place.
+                withContext(NonCancellable) { graph.permissions.forget(chat); graph.sessions.deleteSession(chat) }
+                throw failure
+            }
+            if (next.draft.isNotEmpty()) {
+                mutable.update { it.withDraft(chat, next.draft) }
+                draftWrites.trySend(chat to next.draft)
+            }
+            select(chat)
+            val files = sentPictures(next.pictures) + sentFiles(next.files)
+            if (files.isNotEmpty()) {
+                // Opening a chat empties the composer's files.
+                withTimeoutOrNull(OPEN_WAIT_MS) { mutable.first { it.activeSessionId == chat } }
+                mutable.update { if (it.activeSessionId == chat) it.copy(attachments = files + it.attachments) else it }
+            }
+        } finally {
+            mutable.update { it.copy(infoMessage = null) }
+        }
     }
 
     /** "Edit and send again" on a failed run: the request goes back into the composer, after what is typed there. Nothing is sent. */
@@ -1033,6 +1171,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun send(text: String, attachments: List<PendingAttachment>) {
         val id = current.value ?: return
+        mutable.value.editing[id]?.let { sendEdited(id, it, text, attachments); return }
         // The composer is empty by now: whatever does not go out is put back in it.
         if (id in mutable.value.compacting) { restoreDraft(id, text); error("Wait for compaction to finish before sending a message."); return }
         // A subagent's existing gate is also answerable in its source chat.
@@ -1071,8 +1210,8 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Show [text] in [id] at the tap. The chat stores it later: see [awaitStored]. */
-    private fun showSent(id: String, text: String, files: List<String> = emptyList()): OutgoingMessage {
-        val sent = OutgoingMessage(UUID.randomUUID().toString(), id, text, files, System.currentTimeMillis())
+    private fun showSent(id: String, text: String, files: List<String> = emptyList(), replaces: String? = null): OutgoingMessage {
+        val sent = OutgoingMessage(UUID.randomUUID().toString(), id, text, files, System.currentTimeMillis(), replaces = replaces)
         mutable.update { it.copy(outgoing = it.outgoing + sent) }
         return sent
     }
@@ -1083,6 +1222,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     /** [sent] did not go: its bubble leaves, and its words and files return to the composer. */
     private fun takeBack(sent: OutgoingMessage, attachments: List<PendingAttachment> = emptyList()) {
         dropSent(sent)
+        sent.replaces?.let { openEdit(sent.sessionId, it, sent.text, attachments); return }
         restoreDraft(sent.sessionId, sent.text)
         mutable.update { if (it.activeSessionId == sent.sessionId) it.copy(attachments = attachments + it.attachments) else it }
     }
@@ -1093,7 +1233,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
      * engine refused it, or the run ended first. [turnId] still in the queue
      * means the queue card shows it instead.
      */
-    private suspend fun awaitStored(sent: OutgoingMessage, turnId: String? = null) {
+    private suspend fun awaitStored(sent: OutgoingMessage, turnId: String? = null, attachments: List<PendingAttachment> = emptyList()) {
         mutable.update { it.copy(outgoing = it.outgoing.map { item -> if (item.id == sent.id) item.copy(handedOver = true) else item }) }
         val end = awaitSent(
             pending = { mutable.value.outgoing.any { it.id == sent.id && it.pending } },
@@ -1105,7 +1245,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         // Stored and tied to its bubble already, unless the bubble left with a chat that was closed.
         if (mutable.value.outgoing.any { it.id == sent.id && !it.pending }) return
         val stored = withContext(Dispatchers.IO) { graph.sessions.messages(sent.sessionId).first() }
-        if (settleOutgoing(listOf(sent), sent.sessionId, stored).any { it.pending }) takeBack(sent)
+        if (settleOutgoing(listOf(sent), sent.sessionId, stored).any { it.pending }) takeBack(sent, attachments)
         else if (current.value != sent.sessionId) dropSent(sent)
     }
 
@@ -1153,6 +1293,8 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         val images: List<File>,
         val otherFiles: List<File>,
         val otherNames: List<String>,
+        /** Files the agent already has, from the message this one replaces or repeats. */
+        val sentPaths: List<String>,
         val skill: AgentSkill?,
         val engine: EngineKind,
         val model: String?,
@@ -1185,19 +1327,20 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
             sessionId = id, text = text, onComputer = graph.computers.binding(id) != null, images = images,
             otherFiles = paths.filter { it !in images },
             otherNames = attachments.filter { it.path != null && it.mimeType?.startsWith("image/") != true }.map { it.name },
+            sentPaths = attachments.mapNotNull { it.sentPath },
             skill = invokedSkill, engine = kind, model = model,
             effort = snapshot.selectedReasoningEffort ?: choice.turnEffort, planMode = snapshot.planMode,
         )
     }
 
     /** False, with the words back in the composer, while the computer's Claude conversation is held elsewhere. */
-    private suspend fun computerChatFree(draft: TurnDraft): Boolean {
+    private suspend fun computerChatFree(draft: TurnDraft, putBack: Boolean = true): Boolean {
         val id = draft.sessionId
         if (draft.engine != EngineKind.CLAUDE || !computerHistory.isComputerClaude(id) || graph.coordinator.phaseOf(id) != null) return true
         computerHistory.refreshClaudeHistory(id)
         if (id !in mutable.value.pcBusyChats) return true
         // Nothing was sent; the words go back where they were typed.
-        restoreDraft(id, draft.text)
+        if (putBack) restoreDraft(id, draft.text)
         kotlin.error(computerHistory.pcBlockedReason(id))
     }
 
@@ -1209,7 +1352,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
      */
     private suspend fun prepareTurn(draft: TurnDraft): QueuedTurn? {
         val id = draft.sessionId
-        val where = if (draft.onComputer && draft.otherFiles.isNotEmpty()) {
+        val where = draft.sentPaths + if (draft.onComputer && draft.otherFiles.isNotEmpty()) {
             val count = draft.otherFiles.size
             mutable.update { it.copy(infoMessage = "Sending $count file${if (count == 1) "" else "s"} to the computer…", errorMessage = null) }
             try {
@@ -1223,10 +1366,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             draft.otherFiles.map { it.absolutePath }
         }
-        val prompt = if (where.isEmpty()) draft.text else {
-            val place = if (draft.onComputer) "Attached files on this computer" else "Attached files in this session"
-            draft.text + "\n\n$place:\n" + where.joinToString("\n")
-        }
+        val prompt = PromptFiles.write(draft.text, where, draft.onComputer)
         mutable.update { it.copy(infoMessage = null) }
         return QueuedTurn(sessionId = id, prompt = prompt, imagePaths = draft.images.map { it.absolutePath },
             model = draft.model, effort = draft.effort, skill = draft.skill, planMode = draft.planMode, engine = draft.engine)
@@ -2191,6 +2331,10 @@ private const val MAX_SHARED_FILES = 10
 
 /** How long opening a chat waits for its messages before it shows a loading card instead. */
 private const val OPEN_AT_ONCE_MS = 150L
+/** How long the files of a new chat wait for it to be on screen. */
+private const val OPEN_WAIT_MS = 5_000L
+/** What copyAttachment puts before the name of a stored file. */
+private val STORED_NAME = Regex("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}-")
 /** A sent bubble waits for its stored message while its chat runs, and 2 s after. */
 private const val SENT_CHECK_MS = 250L
 private const val SENT_IDLE_CHECKS = 8

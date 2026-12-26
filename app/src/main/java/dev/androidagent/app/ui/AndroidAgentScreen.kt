@@ -55,6 +55,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -82,6 +83,7 @@ import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.PictureInPictureAlt
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
@@ -140,6 +142,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
@@ -755,6 +758,31 @@ internal fun AgentChatContent(
     }
     val failure = remember(messages, view.ownRun) { currentFailure(messages, view.ownRun) }
 
+    // The message being changed stays in view when the keyboard and the field's own rows take its place.
+    val edited = state.activeSessionId?.let(state.editing::get)
+    val editedRow = if (edited == null) -1 else rows.indexOfFirst { it is MessageRow && it.message.id == edited.messageId }
+    val shownRows by rememberUpdatedState(rows)
+    LaunchedEffect(listState, edited?.messageId, editedRow >= 0) {
+        if (editedRow < 0) return@LaunchedEffect
+        followLatest = false
+        snapshotFlow { listState.layoutInfo.viewportEndOffset }.collect { end ->
+            val seen = listState.layoutInfo.visibleItemsInfo
+            val row = shownRows.indexOfFirst { it is MessageRow && it.message.id == edited?.messageId }
+            // Cards may stand above the messages: any row in view tells how many.
+            val above = seen.firstNotNullOfOrNull { item ->
+                shownRows.indexOfFirst { it.key == item.key }.takeIf { it >= 0 }?.let { item.index - it }
+            } ?: ((seen.lastOrNull()?.index ?: -1) + 1)
+            val item = seen.firstOrNull { it.index == above + row }
+            automaticScroll = true
+            try {
+                if (item == null || item.offset < 0 || item.size > end) listState.scrollToItem(above + row)
+                else if (item.offset + item.size > end) listState.scrollBy((item.offset + item.size - end).toFloat())
+            } finally {
+                automaticScroll = false
+            }
+        }
+    }
+
     // A chat opens on its end. Without this the list was built from the top and then a second time at the end.
     val opened = remember(listState, state.activeSessionId) { booleanArrayOf(false) }
     SideEffect {
@@ -818,8 +846,9 @@ internal fun AgentChatContent(
             val running = view.busy
             val computerLabel = state.activeSessionId?.let(state.remoteBindings::get)
                 ?.let { binding -> state.computers.firstOrNull { it.id == binding.computerId }?.label }
-            items(rows, key = { sentKeys[it.key] ?: it.key }, contentType = { it.javaClass }) { row ->
-                when (row) {
+            itemsIndexed(rows, key = { _, row -> sentKeys[row.key] ?: row.key }, contentType = { _, row -> row.javaClass }) { index, row ->
+                // What sending the changed message will delete steps back while it is being changed.
+                Box(if (editedRow in 0 until index) Modifier.alpha(0.38f) else Modifier) { when (row) {
                     is MessageRow -> {
                         val child = state.childAgents.firstOrNull { it.id == row.message.id }
                         val key = sentKeys[row.key] ?: row.key
@@ -833,14 +862,21 @@ internal fun AgentChatContent(
                                 onUseAgain = again?.let { text -> { actions.onUseAgain(failure.sessionId, text) } },
                             )
                         }
-                        else if (key in sentIds) SentEntrance(key, listState, sendMotion) {
-                            MessageBubble(row.message, row.copyText, row.showCopyAction, onlyEngine)
+                        else {
+                            val message = row.message
+                            // Not before the chat has stored it.
+                            val placed = state.outgoing.none { it.pending && it.id == message.id }
+                            val bubble = @Composable {
+                                MessageBubble(message, row.copyText, row.showCopyAction, onlyEngine,
+                                    onEdit = { actions.onEditMessage(message.sessionId, message.id) }.takeIf { placed },
+                                    onContinue = { actions.onContinueFrom(message.sessionId, message.id) }.takeIf { placed })
+                            }
+                            if (key in sentIds) SentEntrance(key, listState, sendMotion) { bubble() } else bubble()
                         }
-                        else MessageBubble(row.message, row.copyText, row.showCopyAction, onlyEngine)
                     }
                     is ActionsRow -> DeviceActionsRow(row)
                     is RemoteActivityRow -> RemoteActivityGroup(row, computerLabel)
-                }
+                } }
             }
             if (view.statusLine) {
                 item(key = "run-status", contentType = "run-status") {
@@ -1148,7 +1184,10 @@ private fun LoadingMessagesCard() {
 
 @Composable
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-internal fun MessageBubble(message: ChatMessage, copyText: String? = null, showCopyAction: Boolean = false, engine: String? = null) {
+internal fun MessageBubble(
+    message: ChatMessage, copyText: String? = null, showCopyAction: Boolean = false, engine: String? = null,
+    onEdit: (() -> Unit)? = null, onContinue: (() -> Unit)? = null,
+) {
     val role = message.role.lowercase()
     val user = role == "user"
     val system = role == "system" || role == "tool"
@@ -1221,7 +1260,7 @@ internal fun MessageBubble(message: ChatMessage, copyText: String? = null, showC
                 if (message.text.isNotBlank()) {
                     // A live card copies as its lines, never as its JSON.
                     val blockText = if (user) message.text else copyText ?: message.text.let { if (LiveCards.mayHold(it)) LiveCards.plain(it) else it }
-                    MessageActions(message.id, blockText, showCopyAction = !user && showCopyAction) { onLongPress ->
+                    MessageActions(message.id, blockText, showCopyAction = !user && showCopyAction, onEdit.takeIf { user }, onContinue) { onLongPress ->
                         if (user) {
                             Text(
                                 withRtlLines(message.text),
@@ -1252,6 +1291,14 @@ internal fun MessageBubble(message: ChatMessage, copyText: String? = null, showC
                     )
                 }
                 InlineMedia(message.attachmentPaths)
+                // Pictures open when pressed, so a message without words has a button for its menu.
+                if (message.text.isBlank() && message.attachmentPaths.isNotEmpty() && (onEdit ?: onContinue) != null) {
+                    MessageActions(message.id, "", showCopyAction = false, onEdit.takeIf { user }, onContinue) { open ->
+                        IconButton(onClick = open) {
+                            Icon(Icons.Outlined.MoreHoriz, contentDescription = "Message actions", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
                 if (message.attachmentPaths.any { !isMediaPath(it) }) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(message.attachmentPaths.filterNot(::isMediaPath), key = { it }) { path ->

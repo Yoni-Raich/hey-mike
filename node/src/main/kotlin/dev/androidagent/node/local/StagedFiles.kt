@@ -21,6 +21,7 @@
 
 package dev.androidagent.node.local
 
+import dev.androidagent.core.PromptFiles
 import dev.androidagent.node.FileRef
 import dev.androidagent.node.RefusalCode
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,8 +51,7 @@ internal fun List<File>.onlyImages(): List<File> = filter(::isImageFile)
  */
 internal fun String.withFiles(attached: List<File>): String {
     val others = attached.filterNot(::isImageFile)
-    if (others.isEmpty()) return this
-    return this + "\n\nAttached files in this session:\n" + others.joinToString("\n") { it.absolutePath }
+    return PromptFiles.write(this, others.map { it.absolutePath }, onComputer = false)
 }
 
 /**

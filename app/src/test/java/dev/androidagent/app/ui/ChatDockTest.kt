@@ -30,8 +30,14 @@ import android.view.WindowInsets
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.platform.LocalDensity
@@ -40,6 +46,8 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import dev.androidagent.app.ui.theme.AndroidAgentTheme
 import dev.androidagent.core.AccountStatus
 import dev.androidagent.core.ChatMessage
 import dev.androidagent.core.ChatSession
@@ -52,6 +60,7 @@ import dev.androidagent.core.RunState
 import dev.androidagent.core.UserQuestion
 import dev.androidagent.remote.RemoteBinding
 import dev.androidagent.remote.RemoteComputer
+import dev.androidagent.uilogic.ChatWords
 import java.io.File
 import java.time.Duration
 import kotlinx.serialization.json.buildJsonObject
@@ -121,6 +130,23 @@ class ChatDockTest {
         scene("subagent-ended", state(children = ended), keyboard = 0) { problems += it.row(null) }
         scene("subagent-slash", state(children = one, draft = "/")) { problems += it.row(null) }
         scene("subagent-question", state(asks, one)) { problems += it.fieldProblem("question with a subagent"); problems += it.row(null) }
+
+        val talk = state(RunState(), draft = "תבדוק את הגרסה, ותכתוב לי מה השתנה בה").let {
+            it.copy(messages = listOf(ChatMessage("u", "chat", "user", "כן כן! תרוץ עד ש 1.0.0 מושלם!", 1),
+                ChatMessage("m", "chat", "assistant", "הגרסה מוכנה. הבדיקות עברו, והקובץ כבר בטלפון.", 2),
+                ChatMessage("u2", "chat", "user", "תבדוק את הגרסה", 3),
+                ChatMessage("m2", "chat", "assistant", "הכול עבר, חוץ מבדיקה אחת שמחכה לך.", 4)),
+                editing = mapOf("chat" to EditedMessage("u2", "", emptyList())))
+        }
+        val file = PendingAttachment("f", "notes-from-the-meeting.pdf", sentPath = "/files/notes.pdf")
+        scene("edit-keyboard", talk) { problems += it.fieldProblem("edit"); problems += it.unseen(ChatWords.EDITING); problems += it.unseen("\u200Fתבדוק את הגרסה"); problems += it.unseen(ChatWords.EDITING_NOTE) }
+        scene("edit", talk, keyboard = 0) { problems += it.fieldProblem("edit without keyboard"); problems += it.unseen(ChatWords.EDITING_NOTE) }
+        scene("edit-large-font", talk, font = 1.5f) { problems += it.fieldProblem("edit at 1.5"); problems += it.unseen(ChatWords.EDITING_NOTE) }
+        scene("edit-files", talk.copy(attachments = listOf(file))) { problems += it.fieldProblem("edit with a file"); problems += it.unseen("notes-from-the-meeting.pdf") }
+        // A popup is not in the window's picture, so the menu is drawn on the page itself.
+        scene("message-menu", talk, keyboard = 0, page = {
+            AndroidAgentTheme { Surface(Modifier.padding(60.dp)) { Column(Modifier.width(260.dp)) { MessageMenu({}, {}, {}, {}) } } }
+        }) { problems += it.unseen(ChatWords.EDIT_EARLIER); problems += it.unseen(ChatWords.CONTINUE_FROM) }
         assertTrue(problems.filterNotNull().joinToString("\n"), problems.filterNotNull().isEmpty())
     }
 
@@ -156,7 +182,8 @@ class ChatDockTest {
         }
     }
 
-    private fun scene(name: String, state: AgentUiState, keyboard: Int = 371, font: Float = 1f, check: (Screen) -> Unit) {
+    private fun scene(name: String, state: AgentUiState, keyboard: Int = 371, font: Float = 1f,
+        page: (@Composable () -> Unit)? = null, check: (Screen) -> Unit) {
         Robolectric.buildActivity(ComponentActivity::class.java).use { controller ->
             ShadowChoreographer.setPaused(true)
             ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
@@ -165,7 +192,9 @@ class ChatDockTest {
             val ui = mutableStateOf(state)
             activity.setContent {
                 val density = LocalDensity.current
-                CompositionLocalProvider(LocalDensity provides Density(density.density, font)) { AndroidAgentScreen(ui.value, AgentUiActions()) }
+                CompositionLocalProvider(LocalDensity provides Density(density.density, font)) {
+                    page?.invoke() ?: AndroidAgentScreen(ui.value, AgentUiActions())
+                }
             }
             val looper = shadowOf(android.os.Looper.getMainLooper())
             val root = activity.window.decorView
@@ -178,7 +207,8 @@ class ChatDockTest {
                 .setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, (keyboard * density).toInt()))
                 .setVisible(WindowInsets.Type.ime(), keyboard > 0).build())
             frames(60)
-            // The clock is paused, so only a draw lays the screen out for the new insets.
+            // The clock is paused, so only a draw lays the screen out for the new insets. The list then moves to its place.
+            repeat(4) { root.draw(Canvas(Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888))); frames(10) }
             draw(name, root, (keyboard * density).toInt())
             val compose = root.find { it is RootForTest } as RootForTest
             val nodes = generateSequence(listOf(compose.semanticsOwner.unmergedRootSemanticsNode)) { level ->

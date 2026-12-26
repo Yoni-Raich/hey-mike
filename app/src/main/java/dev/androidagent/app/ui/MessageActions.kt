@@ -12,12 +12,15 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.CallSplit
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
@@ -28,14 +31,21 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import dev.androidagent.uilogic.ChatWords
 import kotlinx.coroutines.delay
 
-/** Both roles share the same menu; finished agent replies also have a shortcut. */
+/**
+ * Both roles share the same menu; finished agent replies also have shortcuts.
+ * [onEdit] changes the message and runs again from it, [onContinue] goes on
+ * from it in a new chat; null where that is not possible.
+ */
 @Composable
 internal fun MessageActions(
     messageId: String,
     text: String,
     showCopyAction: Boolean,
+    onEdit: (() -> Unit)? = null,
+    onContinue: (() -> Unit)? = null,
     content: @Composable (onLongPress: () -> Unit) -> Unit,
 ) {
     val clipboard = LocalClipboardManager.current
@@ -54,26 +64,24 @@ internal fun MessageActions(
     }
     Column {
         Box(Modifier.semantics {
-            customActions = listOf(
-                CustomAccessibilityAction("Copy message") { copy(); true },
-                CustomAccessibilityAction("Select text") { selection = text; true },
+            customActions = listOfNotNull(
+                CustomAccessibilityAction("Copy message") { copy(); true }.takeIf { text.isNotEmpty() },
+                CustomAccessibilityAction("Select text") { selection = text; true }.takeIf { text.isNotEmpty() },
+                onEdit?.let { CustomAccessibilityAction(ChatWords.EDIT_EARLIER) { it(); true } },
+                onContinue?.let { CustomAccessibilityAction(ChatWords.CONTINUE_FROM) { it(); true } },
             )
         }) {
             content { menuOpen = true }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                DropdownMenuItem(
-                    text = { Text("Copy") },
-                    leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
-                    onClick = { menuOpen = false; copy() },
-                )
-                DropdownMenuItem(
-                    text = { Text("Select text") },
-                    leadingIcon = { Icon(Icons.Outlined.SelectAll, contentDescription = null) },
-                    onClick = { menuOpen = false; selection = text },
+                MessageMenu(
+                    onCopy = { menuOpen = false; copy() }.takeIf { text.isNotEmpty() },
+                    onSelect = { menuOpen = false; selection = text }.takeIf { text.isNotEmpty() },
+                    onEdit = onEdit?.let { { menuOpen = false; it() } },
+                    onContinue = onContinue?.let { { menuOpen = false; it() } },
                 )
             }
         }
-        if (showCopyAction) {
+        if (showCopyAction) Row {
             IconButton(
                 onClick = copy,
                 modifier = Modifier.semantics { stateDescription = if (copied) "Copied" else "Copy response" },
@@ -85,10 +93,28 @@ internal fun MessageActions(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            onContinue?.let {
+                IconButton(onClick = it) {
+                    Icon(Icons.AutoMirrored.Outlined.CallSplit, contentDescription = ChatWords.CONTINUE_FROM,
+                        modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
         }
     }
     // Freeze the text while selecting, even if a live reply gets more blocks.
     selection?.let { selected -> SelectMessageText(selected) { selection = null } }
+}
+
+@Composable
+internal fun MessageMenu(onCopy: (() -> Unit)?, onSelect: (() -> Unit)?, onEdit: (() -> Unit)?, onContinue: (() -> Unit)?) {
+    @Composable
+    fun item(label: String, icon: ImageVector, onClick: (() -> Unit)?) {
+        if (onClick != null) DropdownMenuItem(text = { Text(label) }, leadingIcon = { Icon(icon, contentDescription = null) }, onClick = onClick)
+    }
+    item("Copy", Icons.Outlined.ContentCopy, onCopy)
+    item("Select text", Icons.Outlined.SelectAll, onSelect)
+    item(ChatWords.EDIT_EARLIER, Icons.Outlined.Edit, onEdit)
+    item(ChatWords.CONTINUE_FROM, Icons.AutoMirrored.Outlined.CallSplit, onContinue)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

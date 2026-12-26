@@ -52,8 +52,8 @@ data class EngineTurn(val point: String, val user: String, val reply: String) {
  * in the engine's own history, when the user goes back.
  */
 class EarlierMessages(private val sessions: SessionStore, private val engine: AgentEngine) {
-    /** A new chat, and what its composer starts with. */
-    data class Continued(val copy: ChatCopy, val draft: String, val files: List<String>)
+    /** A new chat, and what its composer starts with: words, pictures in the new chat's folder, and files the agent reads at their paths. */
+    data class Continued(val copy: ChatCopy, val draft: String, val pictures: List<String>, val files: List<String>)
 
     /**
      * A new chat from [messageId] of [sessionId]: after a reply with that
@@ -66,10 +66,12 @@ class EarlierMessages(private val sessions: SessionStore, private val engine: Ag
         findPoint(sessionId, messageId, inclusive = !own)
         val title = nextTitle(sessions.getSession(sessionId)?.title.orEmpty(), sessions.sessions.value.map { it.title })
         val copy = sessions.copySession(sessionId, messageId, inclusive = !own, title = title)
-        if (!own) return Continued(copy, "", emptyList())
+        if (!own) return Continued(copy, "", emptyList(), emptyList())
         val from = sessions.workspace(sessionId)
         val to = sessions.workspace(copy.session.id)
-        return Continued(copy, message.text, message.attachmentPaths.map { ChatFolderCopy.moved(it, from, to) })
+        val prompt = PromptFiles.read(message.text)
+        return Continued(copy, prompt.words, message.attachmentPaths.map { ChatFolderCopy.moved(it, from, to) },
+            prompt.files.map { ChatFolderCopy.moved(it, from, to) })
     }
 
     /**
