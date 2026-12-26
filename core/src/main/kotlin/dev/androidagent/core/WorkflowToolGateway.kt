@@ -754,7 +754,7 @@ class WorkflowToolGateway(
                 put("optional", field("boolean", "A step that may have nothing to do, like a dialog that does not always appear."))
                 put("skipIfVerified", field("boolean", "Check verify first and skip the step when it already holds."))
                 put("requiresConfirmation", field("boolean", "Ask the user before this step runs."))
-                put("timeoutMs", field("integer", "This step's own wait, 500-30000."))
+                put("timeoutMs", field("integer", "This step's own wait, for its target to appear and then for the screen to settle, 500-30000."))
                 put("waitForChange", field("boolean", "Wait for the screen to settle afterwards. Default true for an action."))
                 put("tool", field("string", "For action \"call\": the registered device tool to invoke."))
                 put("output", field("string", "For action \"call\": capture the result under this name."))

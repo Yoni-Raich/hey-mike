@@ -322,7 +322,7 @@ class WorkflowRunner(
             ?: WorkflowSelector(scrollable = true).takeIf { step.action == WorkflowAction.SCROLL }
         val resolved = if (target != null) {
             val resolveStarted = nowMs()
-            val found = resolve(target, step)
+            val found = awaitTarget(target, step)
             stepTiming.resolveMs = nowMs() - resolveStarted
             when (found) {
                 is Resolution.Found -> found
@@ -752,6 +752,24 @@ class WorkflowRunner(
         }
 
         data class Missing(val screen: Screen) : Resolution
+    }
+
+    /**
+     * Resolve the target, waiting for it when the step names its own wait.
+     *
+     * Without `timeoutMs` a missing target fails at once, so a wrong label costs
+     * nothing. An optional step does not wait either: its target often never comes.
+     */
+    private suspend fun awaitTarget(selector: WorkflowSelector, step: WorkflowStep): Resolution {
+        val wait = step.timeoutMs?.takeIf { step.target != null && !step.optional && !selector.scrollIntoView } ?: 0L
+        val deadline = nowMs() + wait
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val found = resolve(selector, step)
+            val left = deadline - nowMs()
+            if (found is Resolution.Found || left <= 0L || isRevoked()) return found
+            delay(VERIFY_POLL_MS.coerceAtMost(left))
+        }
     }
 
     private suspend fun resolve(selector: WorkflowSelector, step: WorkflowStep): Resolution {
