@@ -200,6 +200,37 @@ requires dropping the event. Call `recover` once on process
 takeover before dispatching new work. Recheck the returned entry and rights
 before sending. Keep pending removal notices until a verified receipt.
 
+The parts below are finished and tested on both stores, and no app calls
+them. They share the `sync` database port of the session stores and make
+their tables on first use.
+
+- [SyncCbor](../core/src/main/kotlin/dev/androidagent/core/SyncCbor.kt): the
+  one encoding of everything that is signed, hashed or sent, with limits.
+- [SyncRoster](../core/src/main/kotlin/dev/androidagent/core/SyncRoster.kt) and
+  `SyncRosterStore`: the member list as a chain that the phone signs.
+- [SyncFrames](../core/src/main/kotlin/dev/androidagent/core/SyncFrames.kt):
+  the frames after both sides are ready, their order and their flow limits.
+- [SyncLegacyLinks](../core/src/main/kotlin/dev/androidagent/core/SyncLegacyLinks.kt):
+  keeps a shared chat off the old links.
+- [SyncChange](../core/src/main/kotlin/dev/androidagent/core/SyncChange.kt),
+  [SyncLedger](../core/src/main/kotlin/dev/androidagent/core/SyncLedger.kt) and
+  [SyncView](../core/src/main/kotlin/dev/androidagent/core/SyncView.kt): one
+  signed edit, the log of all edits, and the state both devices show.
+
+A change must name everything it depends on as a parent: the record it is
+about, the versions it replaces and, for a message, the claim of its home. A
+change that leaves one out is refused, so the verdict is the same on every
+device. The adapter that wires these parts has to respect the following:
+
+- The join journal counts roster versions on its own. Add the signed roster
+  after the join is active and compare both versions on recovery.
+- Isolate a chat in the transaction that first shares it, and leave isolated
+  chats out of the pins and projects an old link sends.
+- After a new roster call `SyncLedger.review`. A key change of a member and
+  the repair after two contents under one ID are not written yet.
+- `write` signs inside the database transaction. Measure that with a key in
+  Android Keystore.
+
 Android stores sessions in `:workspace`. Windows uses `:store-jvm`.
 Both implement shared storage contracts. Windows UI talks to `MikeNode`
 through `:node-contract`. The app wires the real node, runtime and store.

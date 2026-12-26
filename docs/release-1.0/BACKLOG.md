@@ -20,7 +20,7 @@ check and a stage. States: open, doing, done, blocked, after 1.0.
 | 11 | Child agents continue after a disconnect | core, remote, node | AGENT-01, REMOTE-03 to 06 | 4 | done |
 | 12 | One place to see and control all children | app, desktop | scripted flow | 4 | done |
 | 13 | Merge `exp/desktop-chat-parity` | desktop, node, ui-logic | module tests | 5 | done, `83d8a62d` |
-| 14 | Signed roster history, frame codec, legacy export isolation, shared records and merge | core, node | tests on both stores | 6 | open |
+| 14 | Signed roster history, frame codec, legacy export isolation, shared records and merge | core | tests on both stores | 6 | done, no app uses it |
 
 ## Findings from research
 
@@ -212,7 +212,12 @@ the report.
 | 13, done | A child continues after a disconnect (C3), overview, limits | `:core`, `:remote`, `:ui-logic` | AGENT-01, REMOTE-06 | 4 |
 | 14, done | Desktop parity, from `exp/desktop-chat-parity` | `:desktop`, `:node` | parity table | 5 |
 | 15 | Ideas R1 to R13 that fit an item above | as listed | as listed | with the item |
-| 16 | Full sync parts | `:core`, `:store-jvm`, `:workspace` | design examples | 6 |
+| 16, done | Full sync parts, not wired into the apps | `:core`, `:store-jvm`, `:workspace` | design examples | 6 |
+
+**Full sync, what is still missing.** The handshake and its frames, the first
+import with its map and pin order, checkpoints, objects over 1 MiB and files,
+paged summaries, the exchange loop over a real link, repair after a fork, a
+key change of a member, and the adapters that show shared records in the apps.
 
 ## After 1.0
 
