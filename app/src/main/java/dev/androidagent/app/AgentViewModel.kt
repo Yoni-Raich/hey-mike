@@ -47,10 +47,14 @@ import java.io.File
 import java.util.UUID
 import dev.androidagent.uilogic.ChatEngines
 import dev.androidagent.uilogic.ModelChoice
+import dev.androidagent.uilogic.OutgoingMessage
 import dev.androidagent.uilogic.PcChats
+import dev.androidagent.uilogic.SentEnd
+import dev.androidagent.uilogic.awaitSent
 import dev.androidagent.uilogic.folderName
 import dev.androidagent.uilogic.intoDraft
 import dev.androidagent.uilogic.compactedNote
+import dev.androidagent.uilogic.settleOutgoing
 
 class AgentViewModel(application: Application) : AndroidViewModel(application) {
     val graph = (application as AgentApplication).graph
@@ -181,7 +185,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                     val ready = withTimeoutOrNull(OPEN_AT_ONCE_MS) { history.filterNotNull().first() }
                     // The skills and commands of the chat just left belong to its engine, not to this one.
                     val draft = savedDraft.await().orEmpty()
-                    mutable.update { it.copy(composerSeeds = if (id in it.composerSeeds) it.composerSeeds else it.composerSeeds + (id to draft), activeSessionId = id, messages = ready.orEmpty(), attachments = emptyList(), isDrawerOpen = false, isLoadingMessages = ready == null, availableSkills = emptyList(), availableCommands = emptyList()) }
+                    mutable.update { it.copy(composerSeeds = if (id in it.composerSeeds) it.composerSeeds else it.composerSeeds + (id to draft), activeSessionId = id, messages = ready.orEmpty(), outgoing = settleOutgoing(it.outgoing.filter { sent -> sent.pending }, id, ready.orEmpty()), attachments = emptyList(), isDrawerOpen = false, isLoadingMessages = ready == null, availableSkills = emptyList(), availableCommands = emptyList()) }
                     updateTitle()
                     project()
                     refreshModels()
@@ -192,7 +196,10 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                             runCatching { loadSlashCatalog(id) }
                         }
                     }
-                    history.filterNotNull().collect { items -> mutable.update { it.copy(messages = items, isLoadingMessages = false) } }
+                    history.filterNotNull().collect { items ->
+                        // In one step, so a sent bubble is never drawn twice or not at all.
+                        mutable.update { it.copy(messages = items, outgoing = settleOutgoing(it.outgoing, id, items), isLoadingMessages = false) }
+                    }
                 }
             } finally {
                 mutable.update { if (it.activeSessionId == id) it.copy(isLoadingMessages = false) else it }
@@ -1043,16 +1050,63 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val draft = draftTurn(id, text, attachments) ?: run { restoreDraft(id, text); return }
+        val sent = showSent(id, text, (draft.images + draft.otherFiles).map { it.absolutePath })
+        // The files are in the bubble now, not in the composer.
+        mutable.update { it.copy(attachments = it.attachments - attachments.toSet()) }
         task {
-            if (!computerChatFree(draft)) return@task
-            // A model of the other engine picked during the last run moves the chat now.
-            try { applyNextPick(id) } catch (cancelled: CancellationException) { throw cancelled }
-            catch (failure: Exception) { restoreDraft(id, text); throw failure }
-            val turn = prepareTurn(draft) ?: run { restoreDraft(id, text); return@task }
-            try { graph.stops.send(turn) } catch (cancelled: CancellationException) { throw cancelled }
-            catch (failure: Exception) { restoreDraft(id, text); throw failure }
-            mutable.update { if (it.activeSessionId == id) it.copy(attachments = emptyList(), errorMessage = null) else it }
+            var submitted: QueuedTurn? = null
+            try {
+                if (computerChatFree(draft)) {
+                    // A model of the other engine picked during the last run moves the chat now.
+                    applyNextPick(id)
+                    submitted = prepareTurn(draft)?.also { graph.stops.send(it) }
+                }
+            } finally {
+                if (submitted == null) takeBack(sent, attachments)
+            }
+            val turn = submitted ?: return@task
+            mutable.update { if (it.activeSessionId == id) it.copy(errorMessage = null) else it }
+            awaitStored(sent, turn.id)
         }
+    }
+
+    /** Show [text] in [id] at the tap. The chat stores it later: see [awaitStored]. */
+    private fun showSent(id: String, text: String, files: List<String> = emptyList()): OutgoingMessage {
+        val sent = OutgoingMessage(UUID.randomUUID().toString(), id, text, files, System.currentTimeMillis())
+        mutable.update { it.copy(outgoing = it.outgoing + sent) }
+        return sent
+    }
+
+    private fun dropSent(sent: OutgoingMessage) =
+        mutable.update { it.copy(outgoing = it.outgoing.filterNot { item -> item.id == sent.id }) }
+
+    /** [sent] did not go: its bubble leaves, and its words and files return to the composer. */
+    private fun takeBack(sent: OutgoingMessage, attachments: List<PendingAttachment> = emptyList()) {
+        dropSent(sent)
+        restoreDraft(sent.sessionId, sent.text)
+        mutable.update { if (it.activeSessionId == sent.sessionId) it.copy(attachments = attachments + it.attachments) else it }
+    }
+
+    /**
+     * The run has [sent] now. The open chat swaps the bubble for the stored
+     * message by itself; this ends a bubble whose message never comes: the
+     * engine refused it, or the run ended first. [turnId] still in the queue
+     * means the queue card shows it instead.
+     */
+    private suspend fun awaitStored(sent: OutgoingMessage, turnId: String? = null) {
+        mutable.update { it.copy(outgoing = it.outgoing.map { item -> if (item.id == sent.id) item.copy(handedOver = true) else item }) }
+        val end = awaitSent(
+            pending = { mutable.value.outgoing.any { it.id == sent.id && it.pending } },
+            queued = { turnId != null && graph.queue.turns.value.any { it.id == turnId } },
+            running = { graph.coordinator.phaseOf(sent.sessionId) != null },
+            idleChecks = SENT_IDLE_CHECKS,
+        ) { delay(SENT_CHECK_MS) }
+        if (end == SentEnd.QUEUED) { dropSent(sent); return }
+        // Stored and tied to its bubble already, unless the bubble left with a chat that was closed.
+        if (mutable.value.outgoing.any { it.id == sent.id && !it.pending }) return
+        val stored = withContext(Dispatchers.IO) { graph.sessions.messages(sent.sessionId).first() }
+        if (settleOutgoing(listOf(sent), sent.sessionId, stored).any { it.pending }) takeBack(sent)
+        else if (current.value != sent.sessionId) dropSent(sent)
     }
 
     /**
@@ -1317,7 +1371,15 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         // The source can be idle while its subagent works. A new instruction
         // needs a source turn (to inspect/cancel it), not a missing coordinator.
         if (graph.coordinator.phaseOf(id) == null) send(text, emptyList())
-        else graph.coordinator.steer(id, text)
+        else if (graph.coordinator.phaseOf(id).let { it == RunPhase.STARTING || it == RunPhase.STOPPING }) {
+            // The run cannot take words yet, or any more: they would be dropped.
+            restoreDraft(id, text)
+            error("Wait for the current turn to start or stop.")
+        } else {
+            val sent = showSent(id, text)
+            graph.coordinator.steer(id, text)
+            task { awaitStored(sent) }
+        }
     }
     fun toggleVoice() {
         if (graph.voice.state.value.active) stopVoice() else startVoice()
@@ -2128,6 +2190,9 @@ private const val MAX_SHARED_FILES = 10
 
 /** How long opening a chat waits for its messages before it shows a loading card instead. */
 private const val OPEN_AT_ONCE_MS = 150L
+/** A sent bubble waits for its stored message while its chat runs, and 2 s after. */
+private const val SENT_CHECK_MS = 250L
+private const val SENT_IDLE_CHECKS = 8
 private const val CLAUDE_SIGN_IN = "Sign in to Claude"
 
 /** Long enough for Mike to reach Developer options, including turning them on. */

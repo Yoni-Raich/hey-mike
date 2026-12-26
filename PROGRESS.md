@@ -102,6 +102,79 @@ The synthetic chat still falls short of 60 FPS. Profile scrolling first.
 Live engines, chat switching, physical presentation and the Nothing phone
 remain untested. The regular Dev Debug app and test APK also rebuilt.
 
+## 24 December 2026 - A sent message rises into the chat
+
+- A message shows in the chat at the tap on Send, before it is stored. The
+  chat glides to it in one motion, also when the reader was far up. The
+  stored message then takes over the same row. If nothing was submitted, the
+  text and attachments return to the composer.
+- Checked: SendMotionTest (Robolectric, one frame each 16 ms) on a long chat,
+  from far up, a short chat and a first message. The bubble is laid out in
+  view 3 frames after the state change in the long chat and never moves back
+  down. Storing the message does not move the rows.
+- The wait for the stored message has no time limit while the chat runs, so a
+  slow run cannot put already sent words back in the composer. A message typed
+  while a run starts or stops now stays in the composer with a note; before,
+  the engine dropped it without a word.
+- Passed: :checkModuleMap, :ui-logic:test, :ui-logic:animalsnifferMain,
+  :app:testDevDebugUnitTest, :app:lintDevDebug and
+  :app:assembleDevDebugAndroidTest.
+- Gaps: not yet seen on a phone, so no real frame times. The view model's
+  send, steer and take-back paths have no test of their own; the matching and
+  waiting rules do. Voice, gate answers and queued messages show no bubble
+  at the tap.
+
+## 20 December 2026 · Chat navigation frames on the Nothing A059
+
+- Built from `exp/gpt-live-1-2-nodes` plus the `refactor/chat-fps` perf
+  commits, so the phone kept GPT-Live and the sync work. Same check each
+  time: a 30 s Perfetto trace and `dumpsys gfxinfo` while the person
+  switched chats and opened Settings during an active run (120 Hz panel).
+- 1304 (Debug): about 60 frames a second the whole time a run was active,
+  main thread busy ~690 ms of each second, View traversal 9.2 ms a frame.
+  The running orb redrew without its own layer, so each frame re-recorded
+  the whole chat screen. Jank 3.7%, p99 53 ms.
+- 1305 (Debug, orb, pulse, ring and transfer dot in their own layers):
+  traversal 4.4 ms, idle seconds during a run at 114-120 fps with no late
+  frame. Opening a screen still took 60-120 ms frames; jank 5.6%, p99
+  89 ms, with about three times more navigation than the first run.
+- 1306 (same code, dev Release, not debuggable, signed with the same
+  debug key): main thread 100-330 ms busy a second, traversal 1.6 ms,
+  worst navigation frames mostly 18-35 ms (one 73 ms), semantics updates
+  up to 7.8 ms instead of 20 ms. Jank 2.0%, p90 14 ms, p99 34 ms.
+- Gaps: runs were done by hand, so the amount of navigation differs; the
+  first release run had little JIT warm-up. No baseline profile or R8 yet.
+  A release build changes how Android treats native libraries; Codex and
+  Claude on the phone were not re-checked beyond this chat running.
+
+## 19 December 2026 · GPT-Live-1.2 voice experiment (exp/gpt-live-1-2)
+
+- Codex 0.177.3, 0.179.0 and 0.180.0-alpha.8 default WebRTC (v3) voice to
+  `gpt-live-1.1-codex` and have no video support. `thread/realtime/start`
+  accepts a `model`, and the app-server forwards the SDP offer unchanged.
+- Dev Settings > Microphone can now request `gpt-live-1.2-codex` or
+  `gpt-live-1.2` and offer the back camera (640x480, send-only). Each call
+  writes a system line into the chat with the model requested, the model
+  the service names on `oai-events` and the SDP answer's video verdict.
+  Attempts run in this order: the requested model, the Codex default, then
+  audio only. Prod has no CAMERA permission and no setting.
+- JDK 21. `:voice:testDebugUnitTest` (RealtimeVideoAnswerTest 5/5),
+  `:app:assembleDevDebug` and `:app:lintDevDebug` passed on `origin/dev`
+  and on `feat/connected-nodes` (`exp/gpt-live-1-2-nodes`, likely the
+  base of the phone's 1302). APK 1303 copied to the chat phone, not installed.
+- Phone test 1303, 2026-12-19/20 (ChatGPT sign-in): `gpt-live-1.2-codex`
+  started with no fallback. `oai-events` carried `session.started`,
+  `session.context.appended`, `turn.*` and transcript events but no model
+  name. With the camera on, the SDP answer accepted video and the camera
+  reached "sending frames", yet the model said it could not see and
+  called itself ChatGPT. So the transport takes video but the model on the
+  Codex path does not use it, and the requested model is not confirmed.
+- OpenAI's GPT-Live docs enable video with a send-only H.264 track on
+  `POST /v1/live/sessions`, model `gpt-live-1.2`, with a project API key.
+  No document says video works through ChatGPT or Codex sign-in.
+- Untested: whether a made-up model ID also starts (would show the backend
+  ignores `model`). The camera works only while Mike is on screen.
+
 ## 17 December 2026 · Signed join decisions
 
 - [JoinIdentity](core/src/main/kotlin/dev/androidagent/core/JoinIdentity.kt)

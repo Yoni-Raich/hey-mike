@@ -68,7 +68,9 @@ class AndroidRealtimeVoiceController(
     context: Context,
     private val engine: RealtimeVoiceEngine,
     private val scope: CoroutineScope,
-    private val webRtcSessionFactory: (Context) -> RealtimeMediaSession = { WebRtcRealtimeAudioSession(it) },
+    private val webRtcSessionFactory: (Context, Boolean) -> RealtimeMediaSession = { context, camera ->
+        WebRtcRealtimeAudioSession(context, camera)
+    },
     private val automationSnapshot: () -> dev.androidagent.core.AutomationDeviceSnapshot = { dev.androidagent.core.AutomationDeviceSnapshot() },
 ) {
     private val app = context.applicationContext
@@ -130,6 +132,8 @@ class AndroidRealtimeVoiceController(
         bluetoothHeadphonesOnly: Boolean = false,
         outputConditions: List<dev.androidagent.core.AutomationCondition> = emptyList(),
         beforeAudio: suspend () -> Unit = {},
+        /** Experiment (exp/gpt-live-1-2): offer the back camera with the WebRTC call. */
+        camera: Boolean = false,
     ) {
         val started = CompletableDeferred<Unit>()
         val answer = if (transport == RealtimeTransport.WEBRTC) CompletableDeferred<String>() else null
@@ -172,7 +176,7 @@ class AndroidRealtimeVoiceController(
                         onBufferOverflow = BufferOverflow.DROP_OLDEST,
                     )
                 } else {
-                    mediaSession = webRtcSessionFactory(app).also { session ->
+                    mediaSession = webRtcSessionFactory(app, camera).also { session ->
                         session.setLevelListener(::onAudioLevel)
                         session.setMicrophoneMuted(mutableMuted.value)
                         session.setPlaybackSuppressed(childUpdates.playbackSuppressed())
@@ -264,6 +268,9 @@ class AndroidRealtimeVoiceController(
             throw error
         }
     }
+
+    /** Experiment: what the service reported and what happened to the camera, or null. */
+    fun experimentStatus(): String? = webRtcSession?.experimentStatus()
 
     suspend fun stop() {
         val threadId = lifecycle.withLock {
