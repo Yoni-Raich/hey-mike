@@ -7,6 +7,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import dev.androidagent.app.update.AppUpdateManager
 import dev.androidagent.core.ChatSyncStore
 import dev.androidagent.core.EngineKind
 import dev.androidagent.core.NodeGrant
@@ -18,6 +19,7 @@ import dev.androidagent.core.SyncPage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.File
 import java.util.UUID
 
 /**
@@ -29,6 +31,8 @@ import java.util.UUID
  * and `edit` with `chat` (a message id) and `text` corrects a finished message: the camera, and what an engine does later, for a run with two devices.
  * `notice` presses the button `text` on a notification this app shows now, with `chat` as the typed reply, `seconds` later (`--ei`); without `text` it answers which buttons there are.
  * `quiet` turns every notification channel of this app down to silent, for good, except the questions, which are silent already.
+ * `update` with `text` (an APK in this app's `cache/updates`) runs the updater's checks on it with Android's own reader and never opens the installer; without
+ * `text` it asks for the published release. `links` answers what it said.
  * `stopall` is the "Stop all" of the notification, `crash` ends the app with an uncaught error, `send` with `chat` and `text` (a `qa:` prompt, and only while scripts are on, so no model is ever asked).
  */
 class QaScriptReceiver : BroadcastReceiver() {
@@ -62,6 +66,18 @@ class QaScriptReceiver : BroadcastReceiver() {
                         else app.graph.nodeLink.enroll(app.graph.desktopChatSync.computers.value.single().pin,
                             text.split(',').filter { it.isNotEmpty() }.map(NodeGrant::valueOf).toSet()).let { if (it.accepted) "accepted" else "refused: ${it.detail}" }
                     }.getOrElse { "failed: ${it::class.simpleName}: ${it.message}" }
+                    answer.writeText(said)
+                }
+            }
+            "update" -> {
+                val name = intent.getStringExtra("text"); val answer = pairFile(app)
+                answer.delete()
+                app.graph.scope.launch(Dispatchers.IO) {
+                    val said = runCatching {
+                        val updates = AppUpdateManager(app)
+                        if (name == null) updates.checkForUpdates().let { "release ${it.latestVersionName}, newer ${it.isUpdateAvailable}" }
+                        else updates.createInstallIntent(File(File(app.cacheDir, "updates"), File(name).name)).let { "accepted" }
+                    }.getOrElse { "refused: ${it.message}" }
                     answer.writeText(said)
                 }
             }
