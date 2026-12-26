@@ -66,6 +66,11 @@ object AdbReconnectPolicy {
         "Android no longer trusts this pairing. It drops pairings after 7 days without a connection. " +
             "Pair again. To keep the pairing, turn on Developer options > Disable adb authorization timeout."
 
+    /** An operation whose connection closed under it. It may have ended on the phone, so check before a retry. */
+    const val DROPPED_MESSAGE =
+        "The Wireless ADB connection closed before the work ended. Mike connects again by itself. " +
+            "Check whether the work was done before trying again."
+
     private val REJECTION_WORDS = listOf(
         "certificate_unknown", "certificate_required", "unknown_ca", "access_denied",
         "bad_certificate", "certificate_verify_failed", "certificate verify failed",

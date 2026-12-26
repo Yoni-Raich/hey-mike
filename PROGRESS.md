@@ -22,6 +22,11 @@
   certificate, 42 permissions and 15 native files as 1355. SHA-256
   `771a5246442ae959b14a10df231e9a8fd54730d72e3b7bd844fea12fcf08a82d`.
 - Not checked when this was written: the build on a phone.
+- Installing 1356 with `install_apk` failed on the owner's phone: the Wireless
+  ADB connection closed and the answer was only "Device action failed". The
+  cause of the drop is not known. Fixed after 1356, not installed: the answer
+  says what happened, and a large file gets the time it needs (the tool asked
+  for about 6 minutes, the transport cut it to 2). No automated test.
 
 ## 2026-12-26 - 1355 checked on the owner's phone, six faults found
 
