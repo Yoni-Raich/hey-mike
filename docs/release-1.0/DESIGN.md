@@ -154,6 +154,18 @@ Space: 4, 8, 12, 16, 20, 24, 32. Page edge 16. Between cards 12. Inside a card
 - In the chat, a subagent is one quiet line where it was started. The overview of all of
   them, ended ones too, is also in the status sheet of the top bar. The drawer has none.
 
+### Going back in a chat
+
+- Holding a message opens its menu. "Edit and run again" is there for the user's own
+  messages, "Continue in a new chat" for every message.
+- While a message is edited, a line on top of the field says that sending replaces it and
+  everything after it, with a cancel. What will go is dimmed in the chat. The edited
+  message stays in view when the keyboard opens.
+- What stood in the field before comes back on cancel. The files of the old message are
+  chips that can be taken off.
+- When it cannot be done now, a short line says why. Nothing is removed before the run
+  has begun.
+
 ## Motion
 
 Kept as it is: 180 to 340 ms, the app's one easing. Loops only while something

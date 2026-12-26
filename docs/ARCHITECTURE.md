@@ -124,6 +124,32 @@ Developer skills live in `.agents/skills/`. Phone skills ship from
 storage at startup. Use engine discovery for the skill list. Keep credentials,
 runtime downloads and generated artifacts outside Git.
 
+## Going back in a chat
+
+A user can change an earlier message and run again, or go on from any message
+in a new chat. `EarlierMessages` holds both. The rules:
+
+- Each finished turn leaves a `TurnPoint`: the engine's own ID of that place
+  (a Claude message UUID, a Codex turn ID) and the thread it was made in.
+  An ID can be missing from a later copy of a thread, so a point keeps its
+  thread, and a chat tries its candidate threads in order.
+- `ChatBranchStore` cuts or copies a chat in one transaction for both stores.
+  The chat then has no thread, only a `ForkPoint`. The next turn asks the engine
+  for `forkSession`, a native copy up to the point. The old thread is never
+  changed or deleted. It is hidden from the list of computer chats.
+- `forkSession` returns null only when the engine says that the thread or point
+  is gone, or cannot do it. Then the turn starts fresh and gets the kept
+  messages as text. A lost connection, a sign-in, a limit or a timeout is a
+  failure, and the fork stays pending.
+- A chat from before turn points has its place looked up in the engine's
+  history, by the text of the question and the reply, and only when one turn
+  matches. This happens before the cut. When the history cannot be reached, the
+  run fails and nothing is deleted.
+- A changed message never steers and never waits in the queue. It is refused while
+  the chat works, has queued messages or child chats at work. A copy is allowed then.
+- Removed messages go into `sync_hidden`, so a paired device cannot bring them
+  back. Side effects of removed turns are not undone.
+
 ## Android chat rendering
 
 The screen keeps one `ChatRowCache` from `:ui-logic` for the open chat.

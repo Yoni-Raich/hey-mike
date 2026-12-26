@@ -1,5 +1,24 @@
 # Progress
 
+## 2026-12-26 - Build 1359: go back to an earlier message
+
+- `1.0.0-rc.5`, version code 1359, on `build/1.0-with-send-motion`. Not on a phone when
+  this was written.
+- The owner asked to change an earlier message and run it again, and to go on in a new chat
+  from any point. Both are in the menu of a message on the phone. How it works:
+  "Going back in a chat" in `docs/ARCHITECTURE.md`.
+- Tried first against the real engines in scripts, with made-up words: Claude Code 2.1.354
+  (`--fork-session --resume-session-at`) and Codex 0.177.3 and 0.180.0 (`thread/fork` with
+  `lastTurnId`) start a copy at any turn, and the first thread stays whole. A Claude copy
+  that never had a turn leaves no session behind.
+- Tests: the cut and the copy in both stores, the run with a changed message, a point found
+  in the engine's own history, threads that were left stay out of the drawer, and pictures
+  of the edit mode with the keyboard up, with large text and with files.
+- Not checked yet: a real engine through the app on the phone, Antigravity (it always goes
+  on from text), TalkBack.
+- Not built yet: the same two actions on the desktop, and telling a paired device that
+  messages were removed. Until then a paired desktop keeps showing the removed messages.
+
 ## 2026-12-26 - Build 1358: the field stays in view, subagents on the field
 
 - `1.0.0-rc.4`, version code 1358, on `build/1.0-with-send-motion`. It takes the place of
