@@ -15,6 +15,10 @@
   cross leaves the edit. Tests: `EditEarlierTest`, `RowsTest` and three gallery cases.
 - The bar beside the first message of a chat lay over its words in a narrow pane. It now
   uses the free space above.
+- The full gate passed on `8c6a469f` (7 minutes), with the packaged `Mike.exe` self-check.
+  The APK is signed with the same test certificate as 1359 (scheme v3), SHA-256
+  `3c7f24a3...688cb1ba`, with the same permissions and native files. No table changed since
+  1359, and a peer without the new sync protocol gets no removals (tested in `:remote`).
 - Not checked yet: "Continue in a new chat" with a real engine through the app, a restart
   between the cut and the next turn, an engine on the phone itself, Codex (usage limit
   until 27 December), a real pair of devices for the removal, TalkBack.
