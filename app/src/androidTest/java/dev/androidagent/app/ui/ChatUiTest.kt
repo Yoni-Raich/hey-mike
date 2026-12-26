@@ -337,6 +337,12 @@ class ChatUiTest {
         assertEquals(2, lineCount())
         screenshot("chat-error-collapsed")
     }
+    @Test fun anErrorShowsInALongChat() {
+        val long = (1..40).map { ChatMessage("m$it", "ui-fixture", "assistant", "Answer $it\n\nwith a second paragraph", it.toLong()) }
+        compose.setContent { AndroidAgentScreen(fixture.copy(messages = long, errorMessage = "The queue is full. Cancel a queued task first."), AgentUiActions()) }
+        compose.onNodeWithText("Answer 40", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("The queue is full", substring = true).assertIsDisplayed()
+    }
     @Test fun voiceButtonStartsAndShowsActiveState() {
         var toggles = 0
         val state = androidx.compose.runtime.mutableStateOf(fixture)

@@ -415,6 +415,17 @@ fun AndroidAgentScreen(
             ) { padding ->
                 Column(Modifier.fillMaxSize().padding(padding)) {
                 Box(Modifier.voiceStage(voiceMode.topBar)) { ParentChatBanner(state, actions) }
+                // Above the list, not in it: a chat stands at its end, and a card at its start is never seen.
+                if (state.errorMessage != null) {
+                    Box(Modifier.voiceStage(voiceMode.chat).padding(horizontal = 20.dp, vertical = 8.dp)
+                        .heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
+                        ErrorBanner(
+                            message = state.errorMessage,
+                            onRetry = actions.onRetry,
+                            onDismiss = actions.onDismissError,
+                        )
+                    }
+                }
                 ProvideChatMarkdown {
                     AgentChatContent(
                         state = state,
@@ -735,15 +746,6 @@ internal fun AgentChatContent(
         verticalArrangement = Arrangement.spacedBy(22.dp),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 24.dp),
     ) {
-        if (state.errorMessage != null) {
-            item(key = "error") {
-                ErrorBanner(
-                    message = state.errorMessage,
-                    onRetry = actions.onRetry,
-                    onDismiss = actions.onDismissError,
-                )
-            }
-        }
         val outstanding = SetupChecklist.outstanding(state.setupRows())
         if (outstanding > 0) {
             item(key = "setup-prompt") { SetupPrompt(outstanding, actions.onOpenSettings) }
