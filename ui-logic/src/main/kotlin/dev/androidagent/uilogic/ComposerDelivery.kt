@@ -31,10 +31,16 @@ enum class Delivery { STEER, QUEUE }
 /**
  * The delivery a message typed while the chat runs actually gets. Files only
  * travel in a turn of their own, and a turn still starting cannot take an
- * instruction yet, so both queue whatever was chosen.
+ * instruction yet, so both queue whatever was chosen. While Mike waits for an
+ * answer ([answering]), text is that answer on every engine: queued behind the
+ * question, it would wait for the turn that waits for it.
  */
-fun deliveryOf(chosen: Delivery, hasAttachments: Boolean, starting: Boolean, supportsSteer: Boolean = true): Delivery =
-    if (hasAttachments || starting || !supportsSteer) Delivery.QUEUE else chosen
+fun deliveryOf(chosen: Delivery, hasAttachments: Boolean, starting: Boolean, supportsSteer: Boolean = true, answering: Boolean = false): Delivery = when {
+    hasAttachments -> Delivery.QUEUE
+    answering -> Delivery.STEER
+    starting || !supportsSteer -> Delivery.QUEUE
+    else -> chosen
+}
 
 /**
  * The composer's main button. Voice when idle, except in a chat whose engine

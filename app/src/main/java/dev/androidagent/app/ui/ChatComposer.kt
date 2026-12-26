@@ -225,8 +225,10 @@ internal fun AgentComposer(
         it.sessionId == state.activeSessionId && it.phase != LimitPhase.STOPPED
     } == true
     val supportsSteer = state.activeEngine.capabilities.supportsSteer
+    // Text typed while a question waits is its answer, whatever was chosen for instructions.
+    val answering = active && state.runState.pendingQuestion != null && state.attachments.isEmpty()
     val steerBlocked = !supportsSteer || state.attachments.isNotEmpty() || state.runState.phase == RunPhase.STARTING
-    val delivery = deliveryOf(chosenDelivery, state.attachments.isNotEmpty(), state.runState.phase == RunPhase.STARTING, supportsSteer)
+    val delivery = deliveryOf(chosenDelivery, state.attachments.isNotEmpty(), state.runState.phase == RunPhase.STARTING, supportsSteer, answering)
     val stopping = state.runState.phase == RunPhase.STOPPING && !voiceActive
     val voiceStopping = state.voiceState.phase == VoicePhase.STOPPING
     val voiceBusy = state.voiceState.phase in setOf(VoicePhase.STARTING, VoicePhase.STOPPING)
@@ -386,6 +388,7 @@ internal fun AgentComposer(
                             renaming -> "New name for this chat"
                             skill != null -> "Add details…"
                             waiting -> "Queue after this task…"
+                            answering -> "Type your answer…"
                             active -> "Add an instruction…"
                             else -> "Message, or type / for skills"
                         },
@@ -395,7 +398,9 @@ internal fun AgentComposer(
                         DeliveryChoice(
                             delivery = if (waiting) Delivery.QUEUE else delivery,
                             steerEnabled = !waiting && !steerBlocked && !stopping,
+                            canSwitch = !answering,
                             note = when {
+                                answering -> "Answers the question"
                                 waiting -> "Queued after the current task finishes"
                                 state.attachments.isNotEmpty() -> "Files go in a turn of their own"
                                 delivery == Delivery.QUEUE -> "Runs after this turn"
@@ -422,6 +427,7 @@ internal fun AgentComposer(
                         ComposerAction.SEND, ComposerAction.STEER, ComposerAction.QUEUE -> submit
                     },
                     busy = action == ComposerAction.VOICE && voiceBusy,
+                    answering = answering,
                     voiceActive = voiceActive,
                     modifier = Modifier.onGloballyPositioned { onVoiceButtonPlaced(it.boundsInRoot().center) },
                 )
@@ -574,6 +580,7 @@ private fun ComposerButton(
     outlined: Boolean = false,
     busy: Boolean = false,
     voiceActive: Boolean = false,
+    answering: Boolean = false,
 ) {
     val voice = action == ComposerAction.VOICE
     val fill by animateColorAsState(
@@ -598,7 +605,7 @@ private fun ComposerButton(
     val description = when (action) {
         ComposerAction.VOICE -> if (voiceActive) "End voice conversation" else "Start voice conversation"
         ComposerAction.SEND -> "Send message"
-        ComposerAction.STEER -> "Steer agent"
+        ComposerAction.STEER -> if (answering) "Send answer" else "Steer agent"
         ComposerAction.QUEUE -> "Queue message"
         ComposerAction.STOP -> "Stop agent"
     }
@@ -703,8 +710,9 @@ private fun runStatusText(runState: RunState, writing: Boolean): String = runLin
  * and offered a dead Steer on engines that never steer.
  */
 @Composable
-private fun DeliveryChoice(delivery: Delivery, steerEnabled: Boolean, note: String, onChoose: (Delivery) -> Unit) {
+private fun DeliveryChoice(delivery: Delivery, steerEnabled: Boolean, canSwitch: Boolean, note: String, onChoose: (Delivery) -> Unit) {
     val switchTo = when {
+        !canSwitch -> null
         delivery == Delivery.STEER -> Delivery.QUEUE
         steerEnabled -> Delivery.STEER
         else -> null
