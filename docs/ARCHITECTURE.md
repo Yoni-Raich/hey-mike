@@ -145,6 +145,8 @@ in a new chat. `EarlierMessages` holds both. The rules:
   history, by the text of the question and the reply, and only when one turn
   matches. This happens before the cut. When the history cannot be reached, the
   run fails and nothing is deleted.
+- The desktop asks its node with `EditAndRun` and `ContinueInNewChat`. The node checks
+  the same reasons again, and the chat's saved draft is not touched by an edit.
 - A changed message never steers and never waits in the queue. It is refused while
   the chat works, has queued messages or child chats at work. A copy is allowed then.
 - Removed messages go into `sync_hidden`, so a paired device cannot bring them

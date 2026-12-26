@@ -51,11 +51,13 @@ object MessagesTags {
     /** The failed mark of the message [messageId] (states ERROR and FAILED). */
     fun failedMark(messageId: String): String = "messages:failedMark:$messageId"
 
-    /** The hover actions of [messageId], and each of its three buttons. */
+    /** The hover actions of [messageId], and each of its buttons. */
     fun actions(messageId: String): String = "messages:actions:$messageId"
     fun copy(messageId: String): String = "messages:copy:$messageId"
     fun copyMarkdown(messageId: String): String = "messages:copyMarkdown:$messageId"
     fun quote(messageId: String): String = "messages:quote:$messageId"
+    fun editEarlier(messageId: String): String = "messages:editEarlier:$messageId"
+    fun continueFrom(messageId: String): String = "messages:continueFrom:$messageId"
 
     /** An activity group, by its id (the id of its first step), and its header that opens and closes it. */
     fun group(groupId: String): String = "messages:group:$groupId"

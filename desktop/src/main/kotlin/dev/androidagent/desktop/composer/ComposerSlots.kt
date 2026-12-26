@@ -69,11 +69,13 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import dev.androidagent.desktop.app.AppState
 import dev.androidagent.desktop.app.Command
+import dev.androidagent.desktop.app.EditedMessage
 import dev.androidagent.desktop.app.KeyScope
 import dev.androidagent.desktop.app.NodeClient
 import dev.androidagent.desktop.app.PaneFocus
 import dev.androidagent.desktop.app.PaneModel
 import dev.androidagent.desktop.app.Surface
+import dev.androidagent.desktop.chips.chipsModel
 import dev.androidagent.desktop.chips.submitWithSkill
 import dev.androidagent.desktop.components.Anchored
 import dev.androidagent.desktop.components.IconButton
@@ -95,6 +97,8 @@ import dev.androidagent.node.ChatState
 import dev.androidagent.node.ComposerBlock
 import dev.androidagent.node.Delivery
 import dev.androidagent.node.DeliveryForce
+import dev.androidagent.node.EditAndRun
+import dev.androidagent.node.FileRef
 import dev.androidagent.node.IntentResult
 import dev.androidagent.node.MessageRole
 import dev.androidagent.node.NodeState
@@ -103,6 +107,8 @@ import dev.androidagent.node.StageFiles
 import dev.androidagent.node.StopChat
 import dev.androidagent.node.Submit
 import dev.androidagent.node.UnstageFile
+import dev.androidagent.uilogic.ChatWords
+import dev.androidagent.uilogic.intoDraft
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -126,6 +132,10 @@ private class Press(val text: String, val typedMark: Long)
  * the chips, Quote in reply). `SeedDraft` requests of this chat (`AppState.seedDrafts`) are put in
  * and acknowledged. The screen-only state is the pane's (`PaneModel.delivery`, `ctrlHeld`). The
  * `+` button opens [Surface.ComposerMenu]: Attach files… and Paste from clipboard.
+ *
+ * While an earlier message is edited (`PaneModel.editing`) the field holds its text, [EditingLine]
+ * stands over it and the button sends an `EditAndRun`. The draft waits aside: it is what [DraftSync]
+ * follows and what the node's drafts replace.
  */
 @Composable
 fun Composer(node: NodeState, chat: ChatState, pane: PaneModel, paneIndex: Int, chips: @Composable () -> Unit, client: NodeClient, ui: AppState, env: AppEnvironment, modifier: Modifier = Modifier) {
@@ -133,8 +143,8 @@ fun Composer(node: NodeState, chat: ChatState, pane: PaneModel, paneIndex: Int, 
     val colors = LocalMikeColors.current
     val scope = rememberCoroutineScope()
     val sync = remember(pane) { DraftSync(scope, pane.chatId, env.newId, { intent, onResult -> client.perform(intent, onResult) }) }
-    // The text the node has, or is sent: a change of `pane.composer` to anything else is saved (B4).
-    val known = remember(pane) { arrayOf(pane.composer.text) }
+    // The text the node has, or is sent: a change of the draft to anything else is saved (B4).
+    val known = remember(pane) { arrayOf(pane.draftText) }
     val focus = pane.composerFocus
     val escapes = remember(client, ui, env) { PaneActions(client, ui, env) }
     val source = remember { MutableInteractionSource() }
@@ -154,7 +164,7 @@ fun Composer(node: NodeState, chat: ChatState, pane: PaneModel, paneIndex: Int, 
     // Any change of the text, by the field or by another group, is a draft to save (B4): one
     // save, 150 ms after the last change, so a later write is never overtaken by an older one.
     LaunchedEffect(sync) {
-        snapshotFlow { pane.composer.text }.collect { text ->
+        snapshotFlow { pane.draftText }.collect { text ->
             if (text != known[0]) {
                 known[0] = text
                 sync.changed(text)
@@ -164,12 +174,12 @@ fun Composer(node: NodeState, chat: ChatState, pane: PaneModel, paneIndex: Int, 
 
     // The node's draft: when the pane opens, and whenever its version changes.
     LaunchedEffect(sync, chat.draft) {
-        val text = sync.arrived(chat.draft, pane.composer.text.isEmpty()) ?: return@LaunchedEffect
+        val text = sync.arrived(chat.draft, pane.draftText.isEmpty()) ?: return@LaunchedEffect
         val last = press[0]
         // A refused send the node gave back as the draft: only if nothing was typed since.
         if (last != null && last.text == text && pane.typedSince != last.typedMark) return@LaunchedEffect
         known[0] = text
-        pane.composer = TextFieldValue(text, TextRange(text.length))
+        pane.setDraft(text)
     }
 
     // The node's SeedDraft requests for this chat.
@@ -178,10 +188,20 @@ fun Composer(node: NodeState, chat: ChatState, pane: PaneModel, paneIndex: Int, 
         for (seed in seeds) {
             sync.drop()
             known[0] = seed.text
-            pane.composer = TextFieldValue(seed.text, TextRange(seed.text.length))
+            pane.setDraft(seed.text)
             ui.seedDrafts.remove(seed)
             client.perform(AcknowledgeRequest(env.newId(), seed.id))
         }
+    }
+
+    // The edited message went away (another device changed the chat): what was typed stays, after the draft.
+    val editing = pane.editing
+    val lost = editing != null && !editing.sending && chat.messages.none { it.id == editing.messageId }
+    LaunchedEffect(lost) {
+        if (!lost) return@LaunchedEffect
+        val words = pane.composer.text
+        endEdit(pane)
+        if (words.isNotBlank()) pane.setDraft(intoDraft(pane.draftText, words))
     }
 
     // The node's message of a refusal stays 6 s.
@@ -205,6 +225,7 @@ fun Composer(node: NodeState, chat: ChatState, pane: PaneModel, paneIndex: Int, 
             pane.composer = value
             return
         }
+        if (pane.editing?.sending == true) return
         val inserted = insertedText(old.text, value.text)
         if (isLargePaste(inserted)) {
             val path = runCatching { writePasteFile(env.tempDir, env.newId(), inserted) }.getOrNull()
@@ -214,8 +235,7 @@ fun Composer(node: NodeState, chat: ChatState, pane: PaneModel, paneIndex: Int, 
             }
         }
         pane.composer = value
-        // Never the same mark twice, even when the clock stands still. The draft follows the text (B4).
-        pane.typedSince = maxOf(env.clock(), pane.typedSince + 1)
+        pane.typed(env.clock())
     }
 
     fun paste() {
@@ -224,9 +244,37 @@ fun Composer(node: NodeState, chat: ChatState, pane: PaneModel, paneIndex: Int, 
         pane.focusComposer()
     }
 
+    // The files the edited message keeps; one staged again goes once.
+    fun kept() = pane.editing?.files.orEmpty().filterNot { file -> chat.staged.any { it.root == file.root && it.path == file.path } }
+
+    fun canSend(): Boolean {
+        val edit = pane.editing
+        val words = pane.composer.text.isNotBlank()
+        return chat.composer.canSubmit &&
+            if (edit == null) words else !edit.sending && whyNoEdit(chat) == null && (words || kept().isNotEmpty() || chat.staged.isNotEmpty())
+    }
+
+    /** The chat is cut only when the node takes the edit; until it answers, and when it refuses, everything stays as it is. */
+    fun sendEdited(edit: EditedMessage) {
+        if (!canSend()) return
+        val chips = chipsModel(pane)
+        val skill = chips.skill
+        chips.skill = null
+        pane.editing = edit.copy(sending = true)
+        client.perform(EditAndRun(env.newId(), pane.chatId, edit.messageId, pane.composer.text, kept(), skill)) { result ->
+            if (result is IntentResult.Accepted) {
+                endEdit(pane)
+            } else {
+                pane.editing = pane.editing?.copy(sending = false)
+                if (chips.skill == null) chips.skill = skill
+            }
+        }
+    }
+
     fun send(delivery: Delivery) {
+        pane.editing?.let { return sendEdited(it) }
         val text = pane.composer.text
-        if (!chat.composer.canSubmit || text.isBlank()) return
+        if (!canSend()) return
         // The skill picked in the chips goes with this message, and its chip clears (task B8).
         val intent = submitWithSkill(pane, Submit(env.newId(), pane.chatId, text, delivery))
         val mark = pane.typedSince
@@ -234,10 +282,10 @@ fun Composer(node: NodeState, chat: ChatState, pane: PaneModel, paneIndex: Int, 
         known[0] = ""
         pane.composer = TextFieldValue("")
         sync.submit(intent) { result ->
-            if (result is IntentResult.Refused && pane.typedSince == mark && pane.composer.text.isEmpty()) {
+            if (result is IntentResult.Refused && pane.typedSince == mark && pane.draftText.isEmpty()) {
                 // The node keeps the refused text as the draft: nothing to save.
                 known[0] = text
-                pane.composer = TextFieldValue(text, TextRange(text.length))
+                pane.setDraft(text)
             }
         }
     }
@@ -249,7 +297,8 @@ fun Composer(node: NodeState, chat: ChatState, pane: PaneModel, paneIndex: Int, 
     }
 
     fun onKey(event: KeyEvent): Boolean {
-        val empty = pane.composer.text.isEmpty()
+        // An emptied edit is not an empty composer: no shortcut takes its place.
+        val empty = pane.composer.text.isEmpty() && pane.editing == null
         val enter = event.key == Key.Enter || event.key == Key.NumPadEnter
         if (enter && event.isShiftPressed && !event.isCtrlPressed && !event.isAltPressed) {
             edit(pane.composer.inserting("\n"))
@@ -326,8 +375,9 @@ fun Composer(node: NodeState, chat: ChatState, pane: PaneModel, paneIndex: Int, 
                 label = "composer-border",
             )
             ComposerBar(
-                chat = chat, view = view, paneIndex = paneIndex, ui = ui,
+                chat = chat, view = view, paneIndex = paneIndex, ui = ui, editing = editing != null,
                 ctrlHeld = pane.ctrlHeld,
+                canSend = canSend(),
                 hasText = pane.composer.text.isNotBlank(),
                 onAdd = { ui.open(Surface.ComposerMenu(paneIndex)) },
                 onChoose = { pane.delivery = it },
@@ -343,7 +393,9 @@ fun Composer(node: NodeState, chat: ChatState, pane: PaneModel, paneIndex: Int, 
                     .padding(MikeDimens.space8),
             ) {
                 val formats = remember(env.zone) { Formats(env.zone) }
-                StagedFiles(chat.staged, formats, paneIndex, onRemove = { client.perform(UnstageFile(env.newId(), pane.chatId, it)) })
+                if (editing != null) EditingLine(editing, paneIndex, onCancel = { cancelEdit(pane); pane.focusComposer() })
+                val kept = kept()
+                StagedFiles(kept + chat.staged, formats, paneIndex, onRemove = { removeFile(it, kept, pane, chat, client, env) })
                 val message = refusal?.message
                 ComposerField(
                     value = pane.composer,
@@ -396,6 +448,16 @@ fun Composer(node: NodeState, chat: ChatState, pane: PaneModel, paneIndex: Int, 
     }
 }
 
+/** A file of the edited message leaves the edit only; a staged one leaves the chat's staged files. */
+private fun removeFile(file: FileRef, kept: List<FileRef>, pane: PaneModel, chat: ChatState, client: NodeClient, env: AppEnvironment) {
+    val edit = pane.editing
+    when {
+        edit?.sending == true -> Unit
+        edit != null && file in kept -> pane.editing = edit.copy(files = edit.files - file)
+        else -> client.perform(UnstageFile(env.newId(), chat.chatId, file))
+    }
+}
+
 /** Keep the field between the attach and send buttons, even as the draft grows. */
 @Composable
 private fun ComposerBar(
@@ -403,6 +465,8 @@ private fun ComposerBar(
     view: DeliveryView,
     paneIndex: Int,
     ui: AppState,
+    editing: Boolean,
+    canSend: Boolean,
     hasText: Boolean,
     ctrlHeld: Boolean,
     onAdd: () -> Unit,
@@ -417,9 +481,11 @@ private fun ComposerBar(
     val composer = chat.composer
     val keys = ui.keyMap
     val ctrlSends = ui.prefs.sendWithCtrlEnter
-    val note = deliveryNote(view, strings.core, strings.composer)
+    // An edit is a turn of its own: there is nothing to steer or queue.
+    val switch = view.switch && !editing
+    val note = if (editing) null else deliveryNote(view, strings.core, strings.composer)
     val blocked = composer.blocked
-    val blockedText = blocked?.let { blockedText(it, strings.composer) }
+    val blockedText = blocked?.let { blockedText(it, strings.composer) } ?: if (editing) whyNoEdit(chat) else null
     Column(modifier) {
         Row(
             Modifier.fillMaxWidth(),
@@ -440,24 +506,24 @@ private fun ComposerBar(
                 )
             }
             SendButton(
-                label = sendLabel(view.primary, composer.answersRequest, strings.core, strings.composer),
-                icon = sendIcon(view.primary, composer.answersRequest),
+                label = if (editing) ChatWords.EDIT_EARLIER else sendLabel(view.primary, composer.answersRequest, strings.core, strings.composer),
+                icon = if (editing) MikeIcons.send else sendIcon(view.primary, composer.answersRequest),
                 key = sendKey(keys, ctrlSends),
-                enabled = composer.canSubmit && hasText,
+                enabled = canSend,
                 reason = blockedText,
                 paneIndex = paneIndex,
                 onClick = onSend,
             )
         }
-        if (view.switch || note != null || blockedText != null) {
+        if (switch || note != null || blockedText != null) {
             Row(
                 Modifier.fillMaxWidth().padding(start = MikeDimens.space8, end = MikeDimens.space8, top = MikeDimens.space4),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8),
             ) {
-                if (view.switch) DeliverySwitch(view, chat.queued.size, note, paneIndex, onChoose)
+                if (switch) DeliverySwitch(view, chat.queued.size, note, paneIndex, onChoose)
                 val other = view.other
-                if (other != null && hasText && ctrlHeld && blocked == null) {
+                if (other != null && hasText && ctrlHeld && blocked == null && !editing) {
                     // While Ctrl is held the note says what Ctrl+Enter does instead (DESIGN §5.2); in a
                     // narrow composer it is shortened with `…`, never hidden.
                     Row(
@@ -481,7 +547,7 @@ private fun ComposerBar(
                 }
                 if (blockedText != null) {
                     Text(
-                        blockedText, style = MikeType.caption, color = if (blocked.urgent) colors.needs else colors.text3,
+                        blockedText, style = MikeType.caption, color = if (blocked?.urgent == true) colors.needs else colors.text3,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false).testTag(ComposerTags.blocked(paneIndex)),
                     )

@@ -6,8 +6,9 @@
   again": it comes back to the text field, and sending it replaces it and everything after
   it. Or hold any message and choose "Continue in a new chat": the first chat stays whole.
   Codex and Claude then know only what was said up to that point. What Mike already did on
-  the phone or in files is not undone. On the phone for now. A paired computer removes
-  the same messages, once both run this version.
+  the phone or in files is not undone. Mike Desktop has both as icons next to a message
+  under the pointer. A paired device removes the same messages, once both run this
+  version.
 - A question from Mike no longer pushes the text field behind the keyboard. Questions
   and approvals have one calmer card, and its buttons stay in view.
 - Subagents at work are a line on top of the text field, only while there are any. They

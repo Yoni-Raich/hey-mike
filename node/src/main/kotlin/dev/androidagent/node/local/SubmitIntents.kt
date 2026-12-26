@@ -43,6 +43,7 @@ import dev.androidagent.node.StageChatFile
 import dev.androidagent.node.StageFiles
 import dev.androidagent.node.Submit
 import dev.androidagent.node.UnstageFile
+import dev.androidagent.uilogic.ChatWords
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -246,11 +247,11 @@ internal class SubmitIntents(private val core: NodeCore) {
     private fun whyNoEdit(chatId: String): String? {
         val stop = core.pickLimitIntents.stops.value[chatId]
         return when {
-            chatId in core.runIntents.compacting.value -> "Wait for compaction to finish first."
-            core.runs.stateOf(chatId) != null -> "Mike is working in this chat. Stop it first, or continue in a new chat."
-            core.queue.turns.value.any { it.sessionId == chatId } -> "Remove the queued messages of this chat first."
-            stop != null && stop.phase != LimitPhase.STOPPED -> "This chat waits for its usage limit. Cancel the wait first."
-            core.chatIntents.familyBusy(chatId) -> "Stop this chat's subagents first."
+            chatId in core.runIntents.compacting.value -> ChatWords.EDIT_WHILE_COMPACTING
+            core.runs.stateOf(chatId) != null -> ChatWords.EDIT_WHILE_WORKING
+            core.queue.turns.value.any { it.sessionId == chatId } -> ChatWords.EDIT_WHILE_QUEUED
+            stop != null && stop.phase != LimitPhase.STOPPED -> ChatWords.EDIT_WHILE_LIMITED
+            core.chatIntents.familyBusy(chatId) -> ChatWords.EDIT_WHILE_SUBAGENTS
             else -> null
         }
     }

@@ -44,6 +44,7 @@ import dev.androidagent.desktop.app.NodeClient
 import dev.androidagent.desktop.app.PaneModel
 import dev.androidagent.desktop.app.SideTab
 import dev.androidagent.desktop.app.Surface
+import dev.androidagent.desktop.composer.cancelEdit
 import dev.androidagent.desktop.env.AppEnvironment
 import dev.androidagent.desktop.side.sideScreen
 import dev.androidagent.desktop.side.stopIntent
@@ -112,9 +113,15 @@ class PaneActions(val client: NodeClient, val ui: AppState, val env: AppEnvironm
      * stopped, the first Esc arms the stop (`PaneModel.escArmedAt`, which shows "Press Esc again
      * to stop"); a second within [ESC_WINDOW_MILLIS] sends `StopChat`. True when the Esc was
      * used; false when it is not for the stop, so the caller lets it go on (and an armed stop is
-     * forgotten). The composer calls this for `Command.STOP_BY_ESCAPE`.
+     * forgotten). While an earlier message is edited, Esc leaves the edit first. The composer calls this for `Command.STOP_BY_ESCAPE`.
      */
     fun escape(pane: PaneModel, chat: ChatState?): Boolean {
+        val edit = pane.editing
+        if (ui.surface == null && edit != null && !edit.sending) {
+            pane.escArmedAt = null
+            cancelEdit(pane)
+            return true
+        }
         val stoppable = ui.surface == null && pane.composer.text.isEmpty() &&
             chat != null && !chat.gone && chat.composer.canStop && exists(chat.chatId)
         if (!stoppable) {

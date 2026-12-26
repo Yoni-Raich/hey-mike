@@ -30,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import dev.androidagent.desktop.app.EditedMessage
 import dev.androidagent.desktop.app.Surface
 import dev.androidagent.desktop.gallery.CaseList
 import dev.androidagent.desktop.gallery.Frame
@@ -282,12 +283,30 @@ object MessagesCases : CaseList {
         appCase(
             "messages/hover-actions", listOf("P27"),
             listOf(
-                "The pointer on the reply: a small raised bar at its top end with `Copy`, `Copy as Markdown` and `Quote in reply`.",
+                "The pointer on the reply: a small raised bar at its top end with `Copy`, `Copy as Markdown`, `Quote in reply` and the branch icon of `Continue in a new chat`.",
                 "It sits in the gap at the reply's top, at the end of the reply's own direction, beside its first line, never over its words (task C4).",
             ),
             frame = part,
             arrange = { ui.openChat(SampleIds.IDLE) },
         ) { messages(MessagesPreset(actionsFor = "${SampleIds.IDLE}-m2")) },
+        appCase(
+            "messages/hover-actions-user", listOf("P27"),
+            listOf(
+                "The pointer on the user's message: the same bar, with a pencil (`Edit and run again`) before the branch icon.",
+                "It lies beside the bubble, or over its end and higher when there is no room; the bubble's words can be read.",
+            ),
+            frame = part,
+            arrange = { ui.openChat(SampleIds.IDLE) },
+        ) { messages(MessagesPreset(actionsFor = "${SampleIds.IDLE}-m1")) },
+        appCase(
+            "messages/editing", listOf("P27"),
+            listOf("The user's message is being edited: it stays as it is, and the reply after it, which sending removes, is dimmed."),
+            frame = part,
+            arrange = {
+                ui.openChat(SampleIds.IDLE)
+                ui.panes[0].editing = EditedMessage("${SampleIds.IDLE}-m1", emptyList())
+            },
+        ) { messages(MessagesPreset()) },
         appCase(
             "messages/jump", listOf("P26"),
             listOf(

@@ -44,6 +44,13 @@ object ChatWords {
     const val EDITING_NOTE = "Sending deletes everything after it. What Mike already did stays done."
     const val CANCEL_EDITING = "Cancel editing"
 
+    /** Why an earlier message cannot be changed now. */
+    const val EDIT_WHILE_COMPACTING = "Wait for compaction to finish first."
+    const val EDIT_WHILE_WORKING = "Mike is working in this chat. Stop it first, or continue in a new chat."
+    const val EDIT_WHILE_QUEUED = "Remove the queued messages of this chat first."
+    const val EDIT_WHILE_LIMITED = "This chat waits for its usage limit. Cancel the wait first."
+    const val EDIT_WHILE_SUBAGENTS = "Stop this chat's subagents first."
+
     /** On any message: the chat up to there goes on in a new one. */
     const val CONTINUE_FROM = "Continue in a new chat"
     fun continuedFrom(title: String): String = "Continued from “$title”. The first chat stays as it was."

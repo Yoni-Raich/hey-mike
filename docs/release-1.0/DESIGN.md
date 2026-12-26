@@ -163,6 +163,8 @@ Space: 4, 8, 12, 16, 20, 24, 32. Page edge 16. Between cards 12. Inside a card
   message stays in view when the keyboard opens.
 - What stood in the field before comes back on cancel. The files of the old message are
   chips that can be taken off.
+- On the desktop both are icons in the bar beside a message, a pencil and a branch. The
+  rest is the same, and Esc leaves the edit.
 - When it cannot be done now, a short line says why. Nothing is removed before the run
   has begun.
 

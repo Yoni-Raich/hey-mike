@@ -66,6 +66,10 @@ object ComposerTags {
     fun staged(paneIndex: Int, path: String): String = "composer:staged:$paneIndex:$path"
     fun unstage(paneIndex: Int, path: String): String = "composer:unstage:$paneIndex:$path"
 
+    /** The line over the field while an earlier message is edited, and its cancel button. */
+    fun editing(paneIndex: Int): String = "composer:editing:$paneIndex"
+    fun cancelEdit(paneIndex: Int): String = "composer:cancelEdit:$paneIndex"
+
     /** The drop zone shown while files are dragged over the composer. */
     fun dropZone(paneIndex: Int): String = "composer:dropZone:$paneIndex"
 

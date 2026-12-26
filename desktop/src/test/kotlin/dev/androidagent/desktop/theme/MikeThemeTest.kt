@@ -176,7 +176,7 @@ class MikeThemeTest {
         val mirrored = MikeIcons.all.filterValues { it in MikeIcons.mirrored }.keys
         // DESIGN §5.10: back, forward, chevrons, send to the side, queue list-plus mirror; Stop
         // square, bolt, send arrow, clock and check do not.
-        assertEquals(setOf("back", "forward", "chevronStart", "chevronEnd", "sideArea", "queue"), mirrored)
+        assertEquals(setOf("back", "forward", "chevronStart", "chevronEnd", "sideArea", "queue", "fork"), mirrored)
         for (fixed in listOf("stop", "steer", "send", "clock", "check")) assertTrue(fixed, fixed in MikeIcons.all)
         assertFalse(MikeIcons.all.values.any { it.autoMirror && it !in MikeIcons.mirrored })
     }

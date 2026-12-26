@@ -100,7 +100,7 @@ internal fun TurnFailedBlock(row: Row.TurnFailed, chat: ChatState, pane: PaneMod
                     onClick = {
                         val draft = intoDraft(pane.composer.text, text)
                         pane.composer = TextFieldValue(draft, TextRange(draft.length))
-                        pane.typedSince = actions.env.clock()
+                        pane.typed(actions.env.clock())
                         actions.state.offer(Command.FOCUS_COMPOSER)
                     },
                     modifier = Modifier.testTag(MessagesTags.useAgain),

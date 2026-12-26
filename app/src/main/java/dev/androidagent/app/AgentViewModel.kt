@@ -1022,15 +1022,15 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     private fun whyNoEdit(id: String): String? {
         val state = mutable.value
         return when {
-            id in state.compacting -> "Wait for compaction to finish first."
+            id in state.compacting -> ChatWords.EDIT_WHILE_COMPACTING
             id in state.pcSyncing || id in state.pcDesktopOpening -> "Wait for the computer history to finish loading first."
             graph.voice.state.value.active && id == graph.voiceConversation.sessionId.value -> "End voice first."
-            graph.coordinator.phaseOf(id) != null -> "Mike is working in this chat. Stop it first, or continue in a new chat."
-            graph.queue.turns.value.any { it.sessionId == id } -> "Remove the queued messages of this chat first."
+            graph.coordinator.phaseOf(id) != null -> ChatWords.EDIT_WHILE_WORKING
+            graph.queue.turns.value.any { it.sessionId == id } -> ChatWords.EDIT_WHILE_QUEUED
             graph.limitRecovery.stops.value[id]?.let { it.phase != dev.androidagent.core.LimitPhase.STOPPED } == true ->
-                "This chat waits for its usage limit. Cancel the wait first."
+                ChatWords.EDIT_WHILE_LIMITED
             state.childAgents.any { it.parentSessionId == id && !it.terminal } ||
-                graph.computers.state.value.tasks.values.any { it.originSessionId == id && !it.terminal } -> "Stop this chat's subagents first."
+                graph.computers.state.value.tasks.values.any { it.originSessionId == id && !it.terminal } -> ChatWords.EDIT_WHILE_SUBAGENTS
             else -> null
         }
     }

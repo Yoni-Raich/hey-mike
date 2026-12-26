@@ -60,6 +60,16 @@ class RowsTest {
     }
 
     @Test
+    fun `while a message is edited, only the rows after it are leaving`() {
+        val reversed = messageRows(chat(user(1), reply(2), user(3), tool(4), reply(5))).asReversed()
+        fun leaving(id: String?) = reversed.take(editedRow(reversed, id).coerceAtLeast(0)).map { it.key }
+        assertEquals(listOf("m5", "group:m4"), leaving("m3"))
+        assertEquals(listOf("m5", "group:m4", "m3", "m2"), leaving("m1"))
+        assertEquals(emptyList<String>(), leaving(null))
+        assertEquals("a message that went away leaves nothing dimmed", emptyList<String>(), leaving("gone"))
+    }
+
+    @Test
     fun `a group at the end of a live run is live`() {
         val live = RunView(stage = RunStage.TOOL, runId = "r", status = "Running tests", tool = "npm test", startedAt = 1)
         val rows = messageRows(chat(user(1), tool(2), tool(3), run = live))

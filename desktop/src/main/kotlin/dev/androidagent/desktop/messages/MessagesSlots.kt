@@ -69,6 +69,7 @@ import androidx.compose.ui.AbsoluteAlignment
 import dev.androidagent.uilogic.firstStrongIsRtl
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -284,13 +285,16 @@ fun MessageList(chat: ChatState, pane: PaneModel, paneIndex: Int, client: NodeCl
                     contentPadding = PaddingValues(top = MikeDimens.space24, bottom = MikeDimens.space8),
                     reverseLayout = true,
                 ) {
+                    val edited = editedRow(reversed, pane.editing?.messageId)
                     itemsIndexed(reversed, key = { _, it -> it.key }, contentType = { _, it -> it::class }) { at, row ->
                         val gap = when {
                             at == reversed.lastIndex -> 0.dp
                             row is Row.Message && row.kind == MessageKind.USER -> MikeDimens.space24
                             else -> MikeDimens.space12
                         }
-                        RowFrame(row, gap, side, pane, actions, preset?.actionsFor) {
+                        // Above the first row is the list's own padding: its bar has that room.
+                        val room = if (at == reversed.lastIndex) MikeDimens.space24 else gap
+                        RowFrame(row, gap, room, side, at < edited, chat, pane, actions, preset?.actionsFor) {
                             RowContent(row, chat, pane, client, ui, env, actions, matches, currentIndex)
                         }
                     }
@@ -317,13 +321,24 @@ private class Tracker {
 /** How much of a message its name for a screen reader holds. */
 private const val NAME_MAX = 500
 
+/** How much is left of a row that goes away when the edit is sent. The phone has the same. */
+private const val LEAVING_ALPHA = 0.38f
+
+/** Where the message being edited is in [reversed], the rows from the newest up: every row before it goes away when the edit is sent. -1 without one. */
+internal fun editedRow(reversed: List<Row>, messageId: String?): Int =
+    if (messageId == null) -1 else reversed.indexOfFirst { it is Row.Message && it.message.id == messageId }
+
 /**
  * One row in the readable column, [gap] below the one above it, with the hover actions of a
  * message on top of its neighbours while they show: when the pointer is over the row, when the
- * keyboard is inside it, or when a picture asks for them ([forced]).
+ * keyboard is inside it, or when a picture asks for them ([forced]). The bar may rise by [room].
+ * A row that is [leaving] is dimmed: sending the edit removes it.
  */
 @Composable
-private fun RowFrame(row: Row, gap: Dp, side: Dp, pane: PaneModel, actions: AppActions, forced: String?, content: @Composable () -> Unit) {
+private fun RowFrame(
+    row: Row, gap: Dp, room: Dp, side: Dp, leaving: Boolean, chat: ChatState, pane: PaneModel, actions: AppActions, forced: String?,
+    content: @Composable () -> Unit,
+) {
     val message = (row as? Row.Message)?.takeIf { hasActions(it.kind) }?.message
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
@@ -343,7 +358,7 @@ private fun RowFrame(row: Row, gap: Dp, side: Dp, pane: PaneModel, actions: AppA
         contentAlignment = Alignment.TopCenter,
     ) {
         Box(Modifier.widthIn(max = MikeDimens.messageColumnMax).fillMaxWidth().padding(horizontal = side)) {
-            Box(if (message != null) Modifier.fillMaxWidth().focusRing(RoundedCornerShape(MikeDimens.radius12)).semantics { contentDescription = name }.focusable() else Modifier.fillMaxWidth()) {
+            Box((if (leaving) Modifier.alpha(LEAVING_ALPHA) else Modifier).then(if (message != null) Modifier.fillMaxWidth().focusRing(RoundedCornerShape(MikeDimens.radius12)).semantics { contentDescription = name }.focusable() else Modifier.fillMaxWidth())) {
                 CompositionLocalProvider(LocalBubbleWidth provides { bubble = it }) { content() }
             }
             if (shown) {
@@ -356,7 +371,7 @@ private fun RowFrame(row: Row, gap: Dp, side: Dp, pane: PaneModel, actions: AppA
                     firstStrongIsRtl(message.text) -> AbsoluteAlignment.TopLeft
                     else -> AbsoluteAlignment.TopRight
                 }
-                HoverActions(message, pane, actions, Modifier.align(side).then(if ((row as? Row.Message)?.kind == MessageKind.USER) Modifier.besideBubble({ bubble }, gap) else Modifier.offset(y = -gap)))
+                HoverActions(message, chat, pane, actions, Modifier.align(side).then(if ((row as? Row.Message)?.kind == MessageKind.USER) Modifier.besideBubble({ bubble }, room) else Modifier.offset(y = -room)))
             }
         }
     }

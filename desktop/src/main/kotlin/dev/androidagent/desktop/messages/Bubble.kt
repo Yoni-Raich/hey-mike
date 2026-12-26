@@ -54,6 +54,14 @@ import dev.androidagent.desktop.app.AppActions
 import dev.androidagent.desktop.app.Command
 import dev.androidagent.desktop.app.NodeClient
 import dev.androidagent.desktop.app.PaneModel
+import dev.androidagent.desktop.composer.startEdit
+import dev.androidagent.desktop.composer.whyNoEdit
+import dev.androidagent.desktop.side.sideScreen
+import dev.androidagent.node.ChatState
+import dev.androidagent.node.ContinueInNewChat
+import dev.androidagent.node.IntentResult
+import dev.androidagent.uilogic.ChatWords
+import dev.androidagent.desktop.components.IconButton
 import dev.androidagent.desktop.components.QuietButton
 import dev.androidagent.desktop.components.raisedSurface
 import dev.androidagent.desktop.env.AppEnvironment
@@ -284,9 +292,10 @@ internal fun hasActions(kind: MessageKind): Boolean =
  * The hover actions of a message (DESIGN §4.2): `Copy` (plain text), `Copy as Markdown` and
  * `Quote in reply`, on a small raised bar at the message's top end. Quote puts the text, quoted,
  * at the end of the composer of [pane] and asks the composer for the focus; it never sends.
+ * Then, as icons, `Edit and run again` on the user's own messages and `Continue in a new chat` on all.
  */
 @Composable
-internal fun HoverActions(message: ChatMessageView, pane: PaneModel, actions: AppActions, modifier: Modifier = Modifier) {
+internal fun HoverActions(message: ChatMessageView, chat: ChatState, pane: PaneModel, actions: AppActions, modifier: Modifier = Modifier) {
     val strings = LocalStrings.current
     Row(
         modifier
@@ -302,11 +311,37 @@ internal fun HoverActions(message: ChatMessageView, pane: PaneModel, actions: Ap
             onClick = {
                 val text = quoteInto(pane.composer.text, message.text)
                 pane.composer = TextFieldValue(text, TextRange(text.length))
-                pane.typedSince = actions.env.clock()
+                pane.typed(actions.env.clock())
                 actions.state.offer(Command.FOCUS_COMPOSER)
             },
             small = true,
             modifier = Modifier.testTag(MessagesTags.quote(message.id)),
         )
+        if (message.role == MessageRole.USER) {
+            val why = whyNoEdit(chat)
+            IconButton(
+                MikeIcons.edit, ChatWords.EDIT_EARLIER,
+                onClick = {
+                    startEdit(pane, message)
+                    actions.state.offer(Command.FOCUS_COMPOSER)
+                },
+                modifier = Modifier.testTag(MessagesTags.editEarlier(message.id)),
+                enabled = why == null && pane.editing?.sending != true, reason = why, size = MikeDimens.denseTarget,
+            )
+        }
+        IconButton(
+            MikeIcons.fork, ChatWords.CONTINUE_FROM, onClick = { continueInNewChat(message.id, pane, actions) },
+            modifier = Modifier.testTag(MessagesTags.continueFrom(message.id)),
+            enabled = pane.continuingFrom == null, size = MikeDimens.denseTarget,
+        )
+    }
+}
+
+/** Asks for a new chat that goes on from [messageId]; it opens when it is in the node's list, as every new chat does. */
+private fun continueInNewChat(messageId: String, pane: PaneModel, actions: AppActions) {
+    pane.continuingFrom = messageId
+    actions.client.perform(ContinueInNewChat(actions.env.newId(), pane.chatId, messageId)) { result ->
+        pane.continuingFrom = null
+        if (result is IntentResult.Accepted) result.value?.let { actions.state.sideScreen.awaiting = it }
     }
 }

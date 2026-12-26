@@ -20,6 +20,7 @@
 
 package dev.androidagent.desktop.app
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -31,11 +32,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.snapshots.SnapshotStateSet
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import dev.androidagent.desktop.components.ToastModel
 import dev.androidagent.desktop.env.UiPrefs
 import dev.androidagent.desktop.firstrun.FirstRunStep
 import dev.androidagent.node.Delivery
+import dev.androidagent.node.FileRef
 import dev.androidagent.node.RefusalCode
 import dev.androidagent.node.SettingsPage
 import dev.androidagent.node.UiRequest
@@ -286,6 +289,13 @@ data class OfferedCommand(val command: Command, val pane: Int, val serial: Long)
 /** Where the focus is in a pane (task W, A14): its composer's field, its dock, its messages, or elsewhere (another pane, the list, the side area, a surface, or the pane's other controls). */
 enum class PaneFocus { COMPOSER, DOCK, MESSAGES, ELSEWHERE }
 
+/**
+ * An earlier message being edited in a pane's composer: the [files] it keeps, and the chat's draft that waits
+ * [aside] meanwhile. [sending]: the node was asked, and nothing changes until it answers.
+ */
+@Immutable
+data class EditedMessage(val messageId: String, val files: List<FileRef>, val aside: String = "", val sending: Boolean = false)
+
 /** One chat pane and what only the screen knows of it (ruling 4). */
 @Stable
 class PaneModel(val chatId: String) {
@@ -310,8 +320,45 @@ class PaneModel(val chatId: String) {
     /** Its share of the width among the panes shown side by side (the splitter between panes); 1 each at first. */
     var weight: Float by mutableFloatStateOf(1f)
 
-    /** The composer's text and selection. Drafts reach the node through `SaveDraft`. */
+    /** The composer's text and selection. Drafts reach the node through `SaveDraft`; the text of an [editing] is not one. */
     var composer: TextFieldValue by mutableStateOf(TextFieldValue(""))
+
+    /** The earlier message the composer holds in place of the draft, or null. */
+    var editing: EditedMessage? by mutableStateOf(null)
+
+    /** The message whose "Continue in a new chat" the node has not answered yet, or null. */
+    var continuingFrom: String? by mutableStateOf(null)
+
+    /** The chat's draft: the composer's text, or what waits aside while an earlier message is edited. */
+    val draftText: String get() = editing?.aside ?: composer.text
+
+    /** The draft becomes [text]. An edit in the field stays as it is. */
+    fun setDraft(text: String) {
+        val edit = editing
+        if (edit != null) editing = edit.copy(aside = text) else put(text)
+    }
+
+    /** [edit] takes the field with [words]; the draft waits aside, also when another message was being edited. */
+    fun startEdit(edit: EditedMessage, words: String) {
+        editing = edit.copy(aside = draftText)
+        put(words)
+    }
+
+    /** The field holds the draft again. */
+    fun endEdit() {
+        val edit = editing ?: return
+        put(edit.aside)
+        editing = null
+    }
+
+    private fun put(text: String) {
+        composer = TextFieldValue(text, TextRange(text.length))
+    }
+
+    /** The user changed the draft at [now]. Never the same mark twice, even when the clock stands still. */
+    fun typed(now: Long) {
+        if (editing == null) typedSince = maxOf(now, typedSince + 1)
+    }
 
     /** When the user last typed in the composer (`AppEnvironment.clock`), 0 before; a refused `Submit` brings its text back only if nothing was typed since. */
     var typedSince: Long by mutableStateOf(0L)

@@ -23,6 +23,7 @@ package dev.androidagent.desktop.theme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.CallSplit
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
@@ -112,6 +113,8 @@ object MikeIcons {
     val attach: ImageVector = Icons.Outlined.AttachFile
     val pin: ImageVector = Icons.Outlined.PushPin
     val edit: ImageVector = Icons.Outlined.Edit
+    /** A chat that goes on in a new one. */
+    val fork: ImageVector = Icons.AutoMirrored.Outlined.CallSplit
     val delete: ImageVector = Icons.Outlined.Delete
     val copy: ImageVector = Icons.Outlined.ContentCopy
     val paste: ImageVector = Icons.Outlined.ContentPaste
@@ -153,7 +156,7 @@ object MikeIcons {
         "stop" to stop, "steer" to steer, "send" to send, "clock" to clock, "check" to check,
         "close" to close, "add" to add, "more" to more, "expand" to expand, "collapse" to collapse,
         "search" to search, "newChat" to newChat, "menu" to menu, "folder" to folder, "file" to file,
-        "attach" to attach, "pin" to pin, "edit" to edit, "delete" to delete, "copy" to copy,
+        "attach" to attach, "pin" to pin, "edit" to edit, "fork" to fork, "delete" to delete, "copy" to copy,
         "openExternal" to openExternal, "refresh" to refresh, "download" to download,
         "permission" to permission, "thought" to thought, "terminal" to terminal, "tool" to tool,
         "web" to web, "warning" to warning, "settings" to settings, "engines" to engines,
@@ -163,5 +166,5 @@ object MikeIcons {
     )
 
     /** The icons that flip in a right-to-left layout. */
-    val mirrored: Set<ImageVector> = setOf(back, forward, chevronStart, chevronEnd, sideArea, queue)
+    val mirrored: Set<ImageVector> = setOf(back, forward, chevronStart, chevronEnd, sideArea, queue, fork)
 }
