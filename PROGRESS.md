@@ -14,6 +14,12 @@
 - Tests: the cut and the copy in both stores, the run with a changed message, a point found
   in the engine's own history, threads that were left stay out of the drawer, and pictures
   of the edit mode with the keyboard up, with large text and with files.
+- The full gate passed on `9b18f269` (13 minutes), with the packaged `Mike.exe` self-check. The
+  APK is signed with the same test certificate as 1358 (scheme v3), SHA-256 `64cdba42...8c2e83`,
+  with the same permissions and native files. A database without the two new tables, as 1358
+  left it, opens in the new Android store, and its chat can be cut and copied. The two engine
+  scripts pass on Claude Code 2.1.358 too, the version on the phone.
+- Codex could not be tried in the app: both accounts were at their usage limit until 27 December.
 - Not checked yet: a real engine through the app on the phone, Antigravity (it always goes
   on from text), TalkBack.
 - Not built yet: the same two actions on the desktop, and telling a paired device that
