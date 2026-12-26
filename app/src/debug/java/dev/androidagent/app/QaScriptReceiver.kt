@@ -33,7 +33,8 @@ import java.util.UUID
  * `quiet` turns every notification channel of this app down to silent, for good, except the questions, which are silent already.
  * `update` with `text` (an APK in this app's `cache/updates`) runs the updater's checks on it with Android's own reader and never opens the installer; without
  * `text` it asks for the published release. `links` answers what it said.
- * `stopall` is the "Stop all" of the notification, `crash` ends the app with an uncaught error, `send` with `chat` and `text` (a `qa:` prompt, and only while scripts are on, so no model is ever asked).
+ * `stopall` is the "Stop all" of the notification, `crash` ends the app with an uncaught error, `send` with `chat` and `text` (a `qa:` prompt, and only while scripts are on, so no model is ever asked),
+ * `unqueue` drops the `qa:` turns that earlier scripts left waiting.
  */
 class QaScriptReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -54,8 +55,13 @@ class QaScriptReceiver : BroadcastReceiver() {
                 app.graph.scope.launch {
                     val turn = QueuedTurn(sessionId = chat, prompt = text)
                     // As the composer does: an idle chat sends, a running one queues.
-                    if (app.graph.coordinator.phaseOf(chat) == null) app.graph.stops.send(turn) else app.graph.stops.enqueue(turn)
+                    runCatching { if (app.graph.coordinator.phaseOf(chat) == null) app.graph.stops.send(turn) else app.graph.stops.enqueue(turn) }
+                        .onFailure { app.recordBackgroundError("qa send", it) }
                 }
+            }
+            "unqueue" -> app.graph.scope.launch {
+                app.graph.queue.awaitLoaded()
+                app.graph.queue.turns.value.filter { it.prompt.startsWith("qa:") }.forEach { app.graph.queue.cancel(it.id) }
             }
             "pair", "enroll" -> {
                 val op = intent.getStringExtra("op"); val text = intent.getStringExtra("text").orEmpty(); val answer = pairFile(app)
