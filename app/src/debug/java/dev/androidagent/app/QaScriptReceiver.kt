@@ -1,8 +1,11 @@
 package dev.androidagent.app
 
+import android.app.NotificationManager
+import android.app.RemoteInput
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
 import dev.androidagent.core.ChatSyncStore
 import dev.androidagent.core.EngineKind
 import dev.androidagent.core.NodeGrant
@@ -22,6 +25,7 @@ import java.util.UUID
  * `ready` with `on` false brings the first-launch pages back, `look` with `text` "2.0 rtl" draws with that text size and direction from the next start (no `text` ends it),
  * `pair` with `text` (what the desktop's QR says), `enroll` with `text` "VIEW_CHATS,…" (what this phone shares), `links` answers how both links are
  * and `edit` with `chat` (a message id) and `text` corrects a finished message: the camera, and what an engine does later, for a run with two devices.
+ * `notice` presses the button `text` on a notification this app shows now, with `chat` as the typed reply; without `text` it answers which buttons there are.
  * `stopall` is the "Stop all" of the notification, `crash` ends the app with an uncaught error, `send` with `chat` and `text` (a `qa:` prompt, and only while scripts are on, so no model is ever asked).
  */
 class QaScriptReceiver : BroadcastReceiver() {
@@ -72,6 +76,19 @@ class QaScriptReceiver : BroadcastReceiver() {
                 app.graph.scope.launch(Dispatchers.IO) { app.graph.sessions.updateMessage(id, text, "complete") }
             }
             "look" -> lookFile(app).let { file -> intent.getStringExtra("text")?.let(file::writeText) ?: file.delete() }
+            // The notification's own PendingIntent, so the shade (which holds other apps' notices) stays closed.
+            "notice" -> {
+                val shown = context.getSystemService(NotificationManager::class.java).activeNotifications
+                    .flatMap { it.notification.actions?.toList().orEmpty() }
+                val label = intent.getStringExtra("text")
+                val action = shown.firstOrNull { it.title.toString() == label }
+                if (action == null) { resultCode = 1; resultData = "buttons: " + shown.joinToString { it.title }; return }
+                val typed = intent.getStringExtra("chat")
+                val fill = Intent().also { result ->
+                    if (typed != null) RemoteInput.addResultsToIntent(action.remoteInputs, result, Bundle().apply { action.remoteInputs.forEach { putCharSequence(it.resultKey, typed) } })
+                }
+                action.actionIntent.send(context, 0, fill)
+            }
             // What "Stop all" on the notification sends.
             "stopall" -> context.startService(Intent(context, AgentService::class.java).setAction(AgentService.ACTION_STOP))
             // On its own thread, outside every catch: a real uncaught error, with a fake secret in its message.
