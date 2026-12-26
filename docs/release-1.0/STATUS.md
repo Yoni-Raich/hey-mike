@@ -6,7 +6,7 @@ to continue from here. Rules and stages: [PLAN.md](PLAN.md). Work list:
 
 ## Now
 
-- **State:** finished on Saturday 26 December 2026 as 1.0.0-rc.1. Only BLOCKED and partly run cases remain, and those need Yoni. Read [REPORT.md](REPORT.md) first.
+- **State:** finished on Saturday 26 December 2026 as 1.0.0-rc.1. What remains is blocked, partly run, or (ENV-02) not verified: each needs a sign-in, a permission, a device or a decision of Yoni. Read [REPORT.md](REPORT.md) first.
 - **Stage:** 0 to 7 are done. After the packages were built only the debug test script changed (`qa:call`), which no release package holds.
 - **Test app on the phone:** package `dev.androidagent.app.v1`, versionCode 1354, the release build from `D:/mike-1.0-run/output/`. The scripted cases need the debug build from the same folder. The tool cases (`qa:call`, `toolcases.py` in the helper folder) need `D:/mike-1.0-run/apk/qa-call-1354.apk`, the same app code with the newer test script. The next free versionCode is 1355.
 - **Helpers outside the repository:** `D:/mike-1.0-run/bin/` `states.py` (scripted states), `cases.py` (chat, steer and Stop cases, read from the test database), `tour.py` (taps and pictures), `shot.sh` (one picture, refused when another app or a notification banner is in front), `ship.sh` (build and install), `stops.py` and `recover.py` (Stop and recovery, several rounds), `ab.sh` (measure one build), `dbtrace.py` (main-thread database use), `desk.py` (a desktop with test data to pair with the phone), `ask.py` (questions and notification answers), `canary.py` (looks for a made-up key in the log and files of the test app), `gate.sh` (the full gate in parts), `final.sh` (all phone measurements), `soak.py` (the two hours), `webrest.py` (a page nobody uses).
