@@ -2,21 +2,21 @@
 
 ## Where it stands after rc.1
 
-Everything below this section describes rc.1. After it, builds 1355 and 1356 ran on
+Everything below this section describes rc.1. After it, builds 1355, 1356 and 1358 ran on
 Yoni's own phone with real engines (Claude on Pc, Codex on the phone and on the
 Server), with accessibility on.
 
 | State | P0 cases | Which are not done |
 | --- | --- | --- |
-| PASS | 23 | |
-| PART | 27 | A layer passed, the rest did not run |
-| FAIL | 3 | PAR-02, PAR-03, REMOTE-05: fixed in 1357, not yet proven on the phone |
+| PASS | 24 | |
+| PART | 29 | A layer passed, the rest did not run |
+| FAIL | 0 | PAR-02, PAR-03 and REMOTE-05 failed on 1356. On 1358 PAR-03 passes, the other two pass in part |
 | BLOCKED | 10 | They need Yoni: another account, approvals at the phone, a reboot, sound, SSH keys, the MSI |
 | not verified | 4 | UI-06, UI-08, UI-09, MODEL-02 |
 
 The live runs found faults that the scripted engine could not show, one of them
-serious: Stop left a command running. So 1.0.0 should wait until the three failed
-cases pass on the phone.
+serious: Stop left a command running on the computer. On 1358 it ends in the second
+of the Stop. No P0 case fails now, but 1.0.0 needs the PART and BLOCKED cases first.
 
 The branch also brings a voice experiment for dev builds (`gpt-live-1.2` and a live
 camera), which was not part of rc.1. Decide whether it belongs in 1.0.0.

@@ -2,8 +2,9 @@
 
 ## 2026-12-26 - Build 1358: the field stays in view, subagents on the field
 
-- `1.0.0-rc.4`, version code 1358, on `build/1.0-with-send-motion`. Not on a phone when
-  this was written. It takes the place of 1357, which was never installed.
+- `1.0.0-rc.4`, version code 1358, on `build/1.0-with-send-motion`. It takes the place of
+  1357, which was never installed. Installed over 1356 on the owner's phone: the installed
+  file is the built one, and no data was removed.
 - The owner showed a question whose card covered the field. `ChatDockTest` reproduced it
   on the old code: with the keyboard up the field was 0 dp high, at normal and large text.
   The card was measured first and the field got what was left. Now it is the other way.
@@ -16,8 +17,12 @@
 - The full gate passed: tests, lint, module map, API checks, the packaged self-check and
   the Python checks. The first run failed in `ChatDockTest`, which only laid the screen
   out when it also wrote pictures. The test now always draws.
-- Not checked: the new look with a real keyboard on a phone, and with TalkBack. The
-  changed `ChildAgentsUiTest` was compiled, not run.
+- The owner looked at the subagents row and the question card on the phone and approved
+  both. Not checked with TalkBack. The changed `ChildAgentsUiTest` was compiled, not run.
+- The three cases that failed on 1356, run again on 1358 with real engines: a background
+  chat works while another has the screen (PAR-03 passes); a chat that waits for the
+  screen is told after five minutes and ends normally (PAR-02, one of three rounds); Stop
+  ends the command on the Server in the same second (REMOTE-05, approval part not run).
 
 ## 2026-12-26 - Build 1357: chats no longer wait for each other's screen
 

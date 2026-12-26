@@ -6,8 +6,8 @@ to continue from here. Rules and stages: [PLAN.md](PLAN.md). Work list:
 
 ## Now
 
-- **Since rc.1:** the work goes on in `build/1.0-with-send-motion` (checkout `D:/mike-1.0-wt/phone`, local commits only), on top of `release/1.0.0`, which can be moved forward to it. Yoni's own Mike (`dev.androidagent.app.dev`) runs 1356 and is used for the live cases, with his approval. 1357 holds the fixes found there. Newest facts: the top of `PROGRESS.md`; open cases: [E2E_RESULTS.md](E2E_RESULTS.md).
-- **Next:** install 1357, then PAR-02, PAR-03, REMOTE-05, AUTO-09, UI-06, UI-09 on it, then the cases that need Yoni.
+- **Since rc.1:** the work goes on in `build/1.0-with-send-motion` (checkout `D:/mike-1.0-wt/phone`, local commits only), on top of `release/1.0.0`, which can be moved forward to it. Yoni's own Mike (`dev.androidagent.app.dev`) runs 1358 (`1.0.0-rc.4`) and is used for the live cases, with his approval. He looked at the subagents row and the question card there and approved both. Newest facts: the top of `PROGRESS.md`; open cases: [E2E_RESULTS.md](E2E_RESULTS.md).
+- **Next:** on 1358, two more rounds of PAR-02, AUTO-09 with a screen that comes free, UI-06, UI-09, then the cases that need Yoni.
 - **State of rc.1:** finished on Saturday 26 December 2026 as 1.0.0-rc.1. What remains is blocked, partly run, or (ENV-02) not verified: each needs a sign-in, a permission, a device or a decision of Yoni. Read [REPORT.md](REPORT.md) first.
 - **Stage:** 0 to 7 are done. After the packages were built only the debug test script changed (`qa:call`), which no release package holds.
 - **Test app on the phone:** package `dev.androidagent.app.v1`, versionCode 1354, the release build from `D:/mike-1.0-run/output/`. The scripted cases need the debug build from the same folder. The tool cases (`qa:call`, `toolcases.py` in the helper folder) need `D:/mike-1.0-run/apk/qa-call-1354.apk`, the same app code with the newer test script. The next free versionCode is 1355.
