@@ -1,5 +1,6 @@
 package dev.androidagent.app
 
+import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.RemoteInput
 import android.content.BroadcastReceiver
@@ -15,6 +16,7 @@ import dev.androidagent.core.QueuedTurn
 import dev.androidagent.core.SharedMessage
 import dev.androidagent.core.SyncPage
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -25,7 +27,8 @@ import java.util.UUID
  * `ready` with `on` false brings the first-launch pages back, `look` with `text` "2.0 rtl" draws with that text size and direction from the next start (no `text` ends it),
  * `pair` with `text` (what the desktop's QR says), `enroll` with `text` "VIEW_CHATS,…" (what this phone shares), `links` answers how both links are
  * and `edit` with `chat` (a message id) and `text` corrects a finished message: the camera, and what an engine does later, for a run with two devices.
- * `notice` presses the button `text` on a notification this app shows now, with `chat` as the typed reply; without `text` it answers which buttons there are.
+ * `notice` presses the button `text` on a notification this app shows now, with `chat` as the typed reply, `seconds` later (`--ei`); without `text` it answers which buttons there are.
+ * `quiet` turns every notification channel of this app down to silent, for good, except the questions, which are silent already.
  * `stopall` is the "Stop all" of the notification, `crash` ends the app with an uncaught error, `send` with `chat` and `text` (a `qa:` prompt, and only while scripts are on, so no model is ever asked).
  */
 class QaScriptReceiver : BroadcastReceiver() {
@@ -76,6 +79,13 @@ class QaScriptReceiver : BroadcastReceiver() {
                 app.graph.scope.launch(Dispatchers.IO) { app.graph.sessions.updateMessage(id, text, "complete") }
             }
             "look" -> lookFile(app).let { file -> intent.getStringExtra("text")?.let(file::writeText) ?: file.delete() }
+            // An app may lower its own channels but never raise them again: from here on this test app makes no sound and no buzz.
+            "quiet" -> context.getSystemService(NotificationManager::class.java).run {
+                // Questions are silent by design. These two are not, and exist only after their first notice.
+                (listOf(SessionNotifier.APPROVALS, SessionNotifier.FINISHED) + notificationChannels.filter { it.importance > NotificationManager.IMPORTANCE_LOW && it.id != QuestionNotifier.CHANNEL }.map { it.id })
+                    .distinct().forEach { createNotificationChannel(NotificationChannel(it, getNotificationChannel(it)?.name ?: it, NotificationManager.IMPORTANCE_LOW)) }
+                resultCode = 1; resultData = notificationChannels.joinToString { "${it.id}=${it.importance}" }; return
+            }
             // The notification's own PendingIntent, so the shade (which holds other apps' notices) stays closed.
             "notice" -> {
                 val shown = context.getSystemService(NotificationManager::class.java).activeNotifications
@@ -87,7 +97,8 @@ class QaScriptReceiver : BroadcastReceiver() {
                 val fill = Intent().also { result ->
                     if (typed != null) RemoteInput.addResultsToIntent(action.remoteInputs, result, Bundle().apply { action.remoteInputs.forEach { putCharSequence(it.resultKey, typed) } })
                 }
-                action.actionIntent.send(context, 0, fill)
+                // With `seconds`, the press comes late: the question may be over by then.
+                app.graph.scope.launch { delay(intent.getIntExtra("seconds", 0) * 1000L); action.actionIntent.send(app, 0, fill) }
             }
             // What "Stop all" on the notification sends.
             "stopall" -> context.startService(Intent(context, AgentService::class.java).setAction(AgentService.ACTION_STOP))
