@@ -31,8 +31,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -73,15 +75,19 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -129,7 +135,7 @@ import kotlinx.coroutines.launch
  * The rows are [messageRows] of [chat]. The list hugs the bottom: it is laid out from the newest
  * row up, so it stays at the end while the user is at the end, and stays where it is when the
  * user has scrolled up; then `Jump to latest` shows, with the count of messages that arrived
- * below. End (and Ctrl+End) jump, Ctrl+Home goes to the top, Ctrl+E opens or closes the activity
+ * below. Page Up, Page Down and the arrows scroll. End (and Ctrl+End) jump, Ctrl+Home goes to the top, Ctrl+E opens or closes the activity
  * group nearest the view's end; Ctrl+Shift+C, offered by the shell, copies the last reply. The
  * current find match of `pane.find` is scrolled into view and painted.
  *
@@ -150,6 +156,7 @@ fun MessageList(chat: ChatState, pane: PaneModel, paneIndex: Int, client: NodeCl
     val tracker = remember { Tracker() }
     val scope = rememberCoroutineScope()
     val focus = remember { FocusRequester() }
+    val lineStep = with(LocalDensity.current) { MikeDimens.space40.toPx() }
 
     // Read before this frame's layout: whether the user was at the end before these rows came.
     val wasAtEnd = Snapshot.withoutReadObservation { !listState.canScrollBackward }
@@ -175,6 +182,22 @@ fun MessageList(chat: ChatState, pane: PaneModel, paneIndex: Int, client: NodeCl
     fun jumpToLatest() {
         unseen = 0
         scope.launch { if (reduced) listState.scrollToItem(0) else listState.animateScrollToItem(0) }
+    }
+
+    /** Plain Page Up, Page Down, Up and Down. The list is laid out from its end, so up is forward. False for another key. */
+    fun scrollByKey(event: KeyEvent): Boolean {
+        if (event.isCtrlPressed || event.isShiftPressed || event.isAltPressed || event.isMetaPressed) return false
+        // A page keeps one line of the last one in view.
+        val page = (listState.layoutInfo.viewportSize.height - lineStep).coerceAtLeast(lineStep)
+        val by = when (event.key) {
+            Key.PageUp -> page
+            Key.PageDown -> -page
+            Key.DirectionUp -> lineStep
+            Key.DirectionDown -> -lineStep
+            else -> return false
+        }
+        scope.launch { if (reduced) listState.scrollBy(by) else listState.animateScrollBy(by) }
+        return true
     }
 
     fun toggleNearestGroup() {
@@ -236,6 +259,8 @@ fun MessageList(chat: ChatState, pane: PaneModel, paneIndex: Int, client: NodeCl
                 }
                 true
             }
+            // After the children: what is focused in a message keeps its own arrows.
+            .onKeyEvent { it.type == KeyEventType.KeyDown && scrollByKey(it) }
             .focusRequester(focus)
             .focusable(),
     ) {

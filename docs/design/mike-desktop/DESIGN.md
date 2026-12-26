@@ -682,6 +682,7 @@ previous.
 | F2 | Rename chat |
 | Ctrl+Shift+C | Copy the last reply |
 | Ctrl+Home / End | Top / latest (when focus is in the messages) |
+| Page Up / Page Down, ↑ / ↓ | Scroll (when focus is in the messages) |
 | Ctrl+E | Expand or collapse the activity group under focus |
 
 ### Cards (when focused)

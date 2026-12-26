@@ -114,6 +114,31 @@ class MessageListTest {
     }
 
     @Test
+    fun `Page Up, Page Down and the arrows scroll the messages, and a new message does not pull them back`() = appTest(edge) {
+        open(sixty)
+        val last = MessagesTags.row("$sixty-m60")
+        compose.onNodeWithTag(MessagesTags.list(0)).performSemanticsAction(SemanticsActions.RequestFocus)
+        advance(0)
+        fun press(key: Key) {
+            compose.onRoot().performKeyInput { pressKey(key) }
+            advance(1_000)
+        }
+        val bottom = compose.onNodeWithTag(last).fetchSemanticsNode().boundsInRoot.top
+        press(Key.DirectionUp)
+        assertTrue("Up moves the text down", compose.onNodeWithTag(last).fetchSemanticsNode().boundsInRoot.top > bottom)
+        press(Key.DirectionDown)
+        assertEquals(bottom, compose.onNodeWithTag(last).fetchSemanticsNode().boundsInRoot.top, 1f)
+        repeat(2) { press(Key.PageUp) }
+        assertFalse(shown(last))
+        arrive(sixty, "A new message below")
+        assertFalse(shown(MessagesTags.row("new-1")))
+        assertEquals("Jump to latest (1)", description(MessagesTags.jump(0)))
+        repeat(4) { press(Key.PageDown) }
+        compose.onNodeWithTag(MessagesTags.row("new-1")).assertIsDisplayed()
+        assertFalse(exists(MessagesTags.jump(0)))
+    }
+
+    @Test
     fun `the current find match is brought into view`() = appTest(edge) {
         open(sixty)
         assertFalse(shown(MessagesTags.row("$sixty-m4")))
