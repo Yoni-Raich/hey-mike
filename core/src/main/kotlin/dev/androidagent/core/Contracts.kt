@@ -277,6 +277,8 @@ interface ClaudeProcessHost {
      * cannot, and the chat gets its earlier turns as text instead.
      */
     suspend fun extendTranscript(workingDirectory: String, sessionId: String, records: List<String>): Boolean = false
+    /** Claude Code's transcript of [sessionId] on this device, for [ClaudeTranscript.turns]; null when there is none here. */
+    suspend fun transcript(sessionId: String): File? = null
 }
 
 data class ToolDefinition(val name: String, val description: String, val inputSchema: JsonObject)
@@ -500,6 +502,13 @@ interface AgentEngine {
      */
     suspend fun forkSession(chat: ChatContext, workspace: File, sourceThreadId: String, point: String, model: String?,
                             tools: List<ToolDefinition>): String? = null
+    /**
+     * The finished turns of [threadId], the thread of the chat whose folder is
+     * [workspace], oldest first, read from the engine's own history. Empty when
+     * this engine cannot tell or has no such thread; throws when it cannot be
+     * reached now.
+     */
+    suspend fun earlierTurns(workspace: File, threadId: String): List<EngineTurn> = emptyList()
     /** Where [threadId] stands now that [turnId] has ended, as [forkSession] takes it; null when not known. */
     suspend fun turnPoint(threadId: String, turnId: String): String? = null
     /**

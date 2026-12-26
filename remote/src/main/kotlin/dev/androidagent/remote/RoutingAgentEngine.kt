@@ -11,6 +11,7 @@ import dev.androidagent.core.DeviceCapabilities
 import dev.androidagent.core.EngineEvent
 import dev.androidagent.core.EngineKind
 import dev.androidagent.core.EngineSwitch
+import dev.androidagent.core.EngineTurn
 import dev.androidagent.core.HandoffTurn
 import dev.androidagent.core.RealtimeAudioChunk
 import dev.androidagent.core.RealtimeTransport
@@ -283,6 +284,23 @@ class RoutingAgentEngine(
             store.bind(sessionId, binding.opened(kind, fork))
         }
         return fork
+    }
+
+    override suspend fun earlierTurns(workspace: File, threadId: String): List<EngineTurn> {
+        val kind = engineOf(workspace)
+        val computer = sessionIdOf(workspace)?.let(store::binding)?.computerId
+        return when {
+            kind == EngineKind.ANTIGRAVITY -> emptyList()
+            kind == EngineKind.CLAUDE && computer == null -> claude().earlierTurns(workspace, threadId)
+            kind == EngineKind.CLAUDE -> try {
+                EngineTurn.of(hub.readClaudeSnapshot(computer!!, threadId).messages.map { EngineTurn.Said(it.id, it.role, it.text) })
+            } catch (unread: ClaudeReaderException) {
+                // Not there, or not readable: asking again changes nothing.
+                if (unread.missing || unread.history) emptyList() else throw unread
+            }
+            computer == null -> local.earlierTurns(workspace, threadId)
+            else -> hub.engine(computer).earlierTurns(workspace, threadId)
+        }
     }
 
     override suspend fun turnPoint(threadId: String, turnId: String): String? = when {

@@ -21,6 +21,7 @@ package dev.androidagent.runtime.desktop
 
 import dev.androidagent.core.snapshot
 import dev.androidagent.core.ClaudeProcessHost
+import dev.androidagent.core.ClaudeTranscript
 import dev.androidagent.core.RuntimePhase
 import dev.androidagent.core.RuntimeStatus
 import dev.androidagent.engineclaude.ClaudeCodeVersion
@@ -183,6 +184,14 @@ class DesktopClaudeHost internal constructor(
             process?.let { started -> withContext(Dispatchers.IO + NonCancellable) { end(listOf(started)) } }
             throw cancelled
         }
+    }
+
+    /** Only that session's transcript, where the user's own Claude Code keeps it; nothing beside it is read. */
+    override suspend fun transcript(sessionId: String): File? = withContext(Dispatchers.IO) {
+        val environment = inherited()
+        fun value(name: String) = environment.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value?.takeIf { it.isNotBlank() }
+        val config = value("CLAUDE_CONFIG_DIR")?.let(::File) ?: value("USERPROFILE")?.let { File(it, ".claude") }
+        config?.let { ClaudeTranscript.find(File(it, "projects"), sessionId) }
     }
 
     /**

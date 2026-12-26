@@ -32,9 +32,11 @@ import dev.androidagent.core.AgentModel
 import dev.androidagent.core.AgentCommand
 import dev.androidagent.core.AgentSkill
 import dev.androidagent.core.ClaudeProcessHost
+import dev.androidagent.core.ClaudeTranscript
 import dev.androidagent.core.CompactResult
 import dev.androidagent.core.DeviceCapabilities
 import dev.androidagent.core.EngineEvent
+import dev.androidagent.core.EngineTurn
 import dev.androidagent.core.HandoffTurn
 import dev.androidagent.core.RuntimePhase
 import dev.androidagent.core.RecoverableConnection
@@ -718,6 +720,10 @@ class ClaudeCodeEngine(
             throw error
         }
         return id
+    }
+
+    override suspend fun earlierTurns(workspace: File, threadId: String): List<EngineTurn> = withContext(Dispatchers.IO) {
+        host.transcript(threadId)?.useLines { ClaudeTranscript.turns(it) }.orEmpty()
     }
 
     override suspend fun turnPoint(threadId: String, turnId: String): String? =

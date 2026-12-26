@@ -147,6 +147,50 @@ class EditAndForkRunTest {
         assertEquals(listOf("apple", "date"), engine.knows(thread(copy)))
     }
 
+    /** As a chat from a build before turn points, or one brought in from a computer. */
+    private suspend fun forgetPoints(chat: String) {
+        store.close()
+        java.sql.DriverManager.getConnection("jdbc:sqlite:" + root.walk().first { it.extension == "db" }.path).use { it.createStatement().use { s -> s.execute("DELETE FROM turn_points") } }
+        store = JvmSessionStore(root); runs = runs()
+        assertTrue(store.turnPoints(chat).isEmpty())
+    }
+
+    @Test fun `an old chat finds its place in the engine's own history`() = runBlocking {
+        val chat = threeTurns()
+        forgetPoints(chat)
+        turn(chat, "fig", replaces = mine(chat, "plum"))
+        assertEquals(listOf("apple", "pear", "fig"), engine.knows(thread(chat)))
+        // A chat with points for its last turns only: going back before them looks the place up too.
+        forgetPoints(chat)
+        turn(chat, "kiwi")
+        val copied = EarlierMessages(store, engine).continueFrom(chat, store.messages(chat).first().single { it.text == "re: apple" }.id)
+        assertEquals("", copied.draft)
+        turn(copied.copy.session.id, "date")
+        assertEquals(listOf("apple", "date"), engine.knows(thread(copied.copy.session.id)))
+    }
+
+    @Test fun `an old chat stays whole when its history cannot be reached`() = runBlocking {
+        val chat = threeTurns()
+        val before = said(chat)
+        forgetPoints(chat)
+        engine.forkFailure = "Connection lost"
+        turn(chat, "fig", replaces = mine(chat, "pear"))
+        assertEquals(before, said(chat))
+        assertNotNull(store.getSession(chat)!!.engineThreadId)
+    }
+
+    @Test fun `a new chat from one of my messages stops before it and keeps its words for the composer`() = runBlocking {
+        val chat = threeTurns()
+        store.rename(chat, "Fruit")
+        val next = EarlierMessages(store, engine).continueFrom(chat, mine(chat, "pear"))
+        assertEquals("pear", next.draft)
+        assertEquals("Fruit (2)", next.copy.session.title)
+        assertEquals(listOf("apple", "re: apple"), said(next.copy.session.id))
+        assertEquals(listOf("apple", "re: apple", "pear", "re: pear", "plum", "re: plum"), said(chat))
+        assertEquals("Fruit (3)", EarlierMessages(store, engine).continueFrom(next.copy.session.id, mine(chat, "apple").let { _ ->
+            store.messages(next.copy.session.id).first().first { it.text == "re: apple" }.id }).copy.session.title)
+    }
+
     @Test fun `a stopped turn can be gone back to`() = runBlocking {
         val chat = store.createSession(EngineKind.CLAUDE).id
         turn(chat, "apple")
@@ -213,6 +257,10 @@ class EditAndForkRunTest {
             return if (end < 0) null else make(source.take(end + 1))
         }
         override suspend fun turnPoint(threadId: String, turnId: String) = turnId
+        override suspend fun earlierTurns(workspace: File, threadId: String): List<EngineTurn> {
+            forkFailure?.let { error(it) }
+            return synchronized(this) { threads[threadId] }.orEmpty().map { (id, prompt) -> EngineTurn(id, "Context first. $prompt", "re: $prompt") }
+        }
         override suspend fun retireThread(threadId: String) { retired += threadId }
         override suspend fun startTurn(threadId: String, prompt: String, images: List<File>): String {
             startFailure?.let { error(it) }

@@ -25,6 +25,7 @@ import dev.androidagent.core.AgentSkill
 import dev.androidagent.core.AdbStatus
 import dev.androidagent.core.ConnectionPhase
 import dev.androidagent.core.DeviceCapabilities
+import dev.androidagent.core.EngineTurn
 import dev.androidagent.core.HandoffTurn
 import dev.androidagent.core.RealtimeAudioChunk
 import dev.androidagent.core.ReasoningEffortOption
@@ -860,6 +861,19 @@ class CodexEngineTest {
             CodexEngine.threadListParams(null, 500)["sourceKinds"]!!.jsonArray.map { it.jsonPrimitive.content },
         )
         assertEquals(100, CodexEngine.threadListParams("c", 500)["limit"]!!.jsonPrimitive.int)
+    }
+
+    @Test
+    fun finishedTurnsAreReadWithTheirIds() {
+        fun items(vararg said: Pair<String, String>) = said.joinToString(",", "[", "]") { (type, text) ->
+            if (type == "user") """{"type":"userMessage","content":[{"type":"text","text":"$text"}]}""" else """{"type":"agentMessage","text":"$text"}"""
+        }
+        val result = Json.parseToJsonElement("""{"thread":{"turns":[
+            {"id":"t1","status":"completed","items":${items("user" to "Hi", "agent" to "Looking", "user" to "Quick", "agent" to "Done")}},
+            {"id":"t2","status":"interrupted","items":${items("user" to "Stop")}},
+            {"id":"t3","status":"inProgress","items":${items("user" to "Go", "agent" to "Going")}}
+        ]}}""").jsonObject
+        assertEquals(listOf(EngineTurn("t1", "Quick", "Done")), CodexEngine.parseTurns(result))
     }
 
     @Test

@@ -574,6 +574,11 @@ class AgentCoordinator(
             overlay.updateState(OverlayState(OverlayPhase.STARTING))
             // The turn names its engine, and the chat moves to it first.
             val before = sessions.getSession(sessionId) ?: error("Chat no longer exists")
+            // Before anything is cut: an engine that cannot be reached now leaves the chat whole.
+            if (replaces != null && (engineKind == null || engineKind == before.engine)) {
+                EarlierMessages(sessions, engine).findPoint(sessionId, replaces, inclusive = false)
+                ensureCurrent(token)
+            }
             if (engineKind != null && before.engine != engineKind) sessions.setEngine(sessionId, engineKind)
             val sent = message(sessionId, if (agentContext) "note" else "user", displayPrompt ?: prompt, attachments = images.map { it.absolutePath })
             // After the engine is set, so the chat goes on from a point that engine knows.

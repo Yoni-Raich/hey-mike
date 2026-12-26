@@ -44,4 +44,22 @@ class ClaudeTranscriptTest {
         assertNull(ClaudeTranscript.folderName("/" + "a".repeat(250)))
         assertFalse(ClaudeTranscript.extend(temp.newFolder("projects"), "/" + "a".repeat(250), session, listOf(record("a", ClaudeTranscript.LEAF))))
     }
+
+    @Test fun turnsAreReadBackFromTheLastMessageWithoutClaudesOwnNotes() {
+        fun row(id: String, parent: String?, type: String, text: String, more: String = "") =
+            """{"uuid":"$id","parentUuid":${parent?.let { "\"$it\"" }},"type":"$type","message":{"content":[{"type":"text","text":"$text"}]}$more}"""
+        val lines = sequenceOf(
+            """{"type":"summary","summary":"x"}""",
+            row("u1", null, "user", "apple"), row("a1", "u1", "assistant", "Looking"), row("a2", "a1", "assistant", "re: apple"),
+            // A branch the user went back from, and work of a subagent.
+            row("u9", "a2", "user", "gone"), row("s1", null, "assistant", "side", ""","isSidechain":true"""),
+            """{"uuid":"c1","parentUuid":null,"logicalParentUuid":"a2","type":"system"}""",
+            row("m1", "c1", "user", "This session continues", ""","isCompactSummary":true"""),
+            row("u2", "m1", "user", "pear"),
+            """{"uuid":"t1","parentUuid":"u2","type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash"}]}}""",
+            row("n1", "t1", "user", "task done", ""","origin":{"kind":"task-notification"}"""),
+            row("a3", "n1", "assistant", "re: pear"), "{ half a line",
+        )
+        assertEquals(listOf(EngineTurn("a2", "apple", "re: apple"), EngineTurn("a3", "pear", "re: pear")), ClaudeTranscript.turns(lines))
+    }
 }

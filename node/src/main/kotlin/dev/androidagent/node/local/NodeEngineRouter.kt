@@ -34,6 +34,7 @@ import dev.androidagent.core.DeviceCapabilities
 import dev.androidagent.core.EngineEvent
 import dev.androidagent.core.EngineKind
 import dev.androidagent.core.EngineSwitch
+import dev.androidagent.core.EngineTurn
 import dev.androidagent.core.HandoffTurn
 import dev.androidagent.core.ToolDefinition
 import dev.androidagent.core.ToolResult
@@ -148,6 +149,7 @@ internal class NodeEngineRouter(
         return engine(chat.kind).forkSession(chat, workspace, sourceThreadId, point, model, tools)?.also { opened(it, chat.kind, model) }
     }
 
+    override suspend fun earlierTurns(workspace: File, threadId: String): List<EngineTurn> = forThread(threadId).earlierTurns(workspace, threadId)
     override suspend fun turnPoint(threadId: String, turnId: String): String? = forThread(threadId).turnPoint(threadId, turnId)
     override suspend fun retireThread(threadId: String) = forThread(threadId).retireThread(threadId)
 

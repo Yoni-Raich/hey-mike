@@ -420,6 +420,17 @@ class CodexEngine(
         return parseThreadMessages(result)
     }
 
+    override suspend fun earlierTurns(workspace: File, threadId: String): List<EngineTurn> {
+        connect()
+        val result = try {
+            request("thread/read", buildJsonObject { put("threadId", threadId); put("includeTurns", true) })
+        } catch (error: IllegalStateException) {
+            if (error is CancellationException || NO_FORK.none { error.message.orEmpty().contains(it, ignoreCase = true) }) throw error
+            return emptyList()
+        }
+        return parseTurns(result)
+    }
+
     override suspend fun openSession(workspace: File, threadId: String?, model: String?, tools: List<ToolDefinition>): String =
         openSessionAt(workspace.absolutePath, threadId, model, tools)
 
@@ -1505,20 +1516,30 @@ class CodexEngine(
 
         internal fun parseThreadMessages(result: JsonObject): List<CodexThreadMessage> {
             val turns = (result["thread"] as? JsonObject)?.get("turns") as? JsonArray ?: return emptyList()
-            return turns.flatMap { turn ->
-                ((turn as? JsonObject)?.get("items") as? JsonArray).orEmpty().mapNotNull { element ->
-                    val item = element as? JsonObject ?: return@mapNotNull null
-                    when (item.string("type")) {
-                        "userMessage" -> {
-                            val text = (item["content"] as? JsonArray).orEmpty()
-                                .mapNotNull { part -> (part as? JsonObject)?.takeIf { it.string("type") == "text" }?.string("text") }
-                                .joinToString("\n").trim()
-                            text.takeIf { it.isNotEmpty() }?.let { CodexThreadMessage("user", it) }
-                        }
-                        "agentMessage" -> item.string("text").trim().takeIf { it.isNotEmpty() }?.let { CodexThreadMessage("assistant", it) }
-                        else -> null
-                    }
+            return turns.flatMap { turn -> (turn as? JsonObject)?.let(::turnMessages).orEmpty() }
+        }
+
+        /** The turns that ended, each with the last words of both sides. */
+        internal fun parseTurns(result: JsonObject): List<EngineTurn> =
+            ((result["thread"] as? JsonObject)?.get("turns") as? JsonArray).orEmpty().mapNotNull { element ->
+                val turn = element as? JsonObject ?: return@mapNotNull null
+                val id = turn.string("id").takeIf { it.isNotBlank() && turn.string("status") != "inProgress" } ?: return@mapNotNull null
+                val said = turnMessages(turn)
+                val reply = said.lastOrNull { it.role == "assistant" } ?: return@mapNotNull null
+                EngineTurn(id, said.lastOrNull { it.role == "user" }?.text.orEmpty(), reply.text)
+            }
+
+        private fun turnMessages(turn: JsonObject): List<CodexThreadMessage> = (turn["items"] as? JsonArray).orEmpty().mapNotNull { element ->
+            val item = element as? JsonObject ?: return@mapNotNull null
+            when (item.string("type")) {
+                "userMessage" -> {
+                    val text = (item["content"] as? JsonArray).orEmpty()
+                        .mapNotNull { part -> (part as? JsonObject)?.takeIf { it.string("type") == "text" }?.string("text") }
+                        .joinToString("\n").trim()
+                    text.takeIf { it.isNotEmpty() }?.let { CodexThreadMessage("user", it) }
                 }
+                "agentMessage" -> item.string("text").trim().takeIf { it.isNotEmpty() }?.let { CodexThreadMessage("assistant", it) }
+                else -> null
             }
         }
 

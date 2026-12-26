@@ -178,6 +178,9 @@ class AndroidClaudeHost(
             ClaudeTranscript.extend(File(configDirectory, "projects"), File(workingDirectory).canonicalPath, sessionId, records)
         }
 
+    override suspend fun transcript(sessionId: String): File? =
+        withContext(Dispatchers.IO) { ClaudeTranscript.find(File(configDirectory, "projects"), sessionId) }
+
     override suspend fun stopAll() {
         lock.withLock {
             withContext(Dispatchers.IO) {

@@ -29,6 +29,7 @@ import dev.androidagent.core.ChatContext
 import dev.androidagent.core.CompactResult
 import dev.androidagent.core.DeviceCapabilities
 import dev.androidagent.core.EngineEvent
+import dev.androidagent.core.EngineTurn
 import dev.androidagent.core.HandoffTurn
 import dev.androidagent.core.ToolDefinition
 import dev.androidagent.core.ToolResult
@@ -214,6 +215,7 @@ class CodexPair(
     ): String? = chatEngine().forkSession(chat, workspace, sourceThreadId, point, model, tools)
 
     override suspend fun turnPoint(threadId: String, turnId: String): String? = chat.turnPoint(threadId, turnId)
+    override suspend fun earlierTurns(workspace: File, threadId: String): List<EngineTurn> = chat.earlierTurns(workspace, threadId)
     override suspend fun retireThread(threadId: String) = chat.retireThread(threadId)
 
     override suspend fun renameThread(threadId: String, title: String) = chatEngine().renameThread(threadId, title)
