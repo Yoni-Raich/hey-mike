@@ -82,8 +82,10 @@ with a scripted engine and test data, not with a real Codex or Claude account.
 
 ## Removed
 
-No stored data was deleted with these. Each one is its own commit, so
-`git revert <commit>` brings it back.
+No stored data was deleted with these. Each one is its own commit. To bring one
+back, start with `git revert <commit>` and settle the conflicts by hand: tried on
+the final code, all three stop with one, because later commits changed the same
+files (`AgentSettings.kt`; for the desktop three files of texts and tests).
 
 | Removed | Why | Where it is now | Commit |
 | --- | --- | --- | --- |

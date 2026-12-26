@@ -99,6 +99,11 @@ Each of these was seen in a picture of the window, fixed, and has a test:
 
 ## Decisions for Yoni
 
+"Revert" names the commit to start from. Each one was tried alone on the final code:
+`9c40d858`, `a4fa00e4`, `b19b7e07` and `f617bb7d` go back without a conflict. The
+other twelve stop with conflicts in one to seven files, because later commits
+changed the same places. No reverted code was built or tested.
+
 | Date | Decision taken | Why | How to undo |
 | --- | --- | --- | --- |
 | 25 Dec | Test package is `dev.androidagent.app.v1` with its own empty data | It must stay apart from the installed Mike | Change the suffix in task 0.3 |
