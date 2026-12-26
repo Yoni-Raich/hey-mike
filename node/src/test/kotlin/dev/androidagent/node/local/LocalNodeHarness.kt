@@ -22,6 +22,7 @@
 package dev.androidagent.node.local
 
 import dev.androidagent.core.AgentEngine
+import dev.androidagent.core.ChatCopy
 import dev.androidagent.core.ChatMessage
 import dev.androidagent.core.CompactResult
 import dev.androidagent.core.ChatMeta
@@ -34,6 +35,7 @@ import dev.androidagent.core.RuntimePhase
 import dev.androidagent.core.RuntimeStatus
 import dev.androidagent.core.SessionAgentTask
 import dev.androidagent.core.SessionStore
+import dev.androidagent.core.TurnPoint
 import dev.androidagent.core.UserMemoryStore
 import dev.androidagent.node.CONTRACT_VERSION
 import dev.androidagent.node.NodeCapability
@@ -294,5 +296,11 @@ internal class SyncStore(private val inner: JvmSessionStore) : SessionStore by i
     override suspend fun composerDraft(sessionId: String): String? = runBlocking { inner.composerDraft(sessionId) }
     override suspend fun loadQueuedTurns(): List<QueuedTurn> = runBlocking { inner.loadQueuedTurns() }
     override suspend fun saveQueuedTurns(turns: List<QueuedTurn>) = runBlocking { inner.saveQueuedTurns(turns) }
+    override suspend fun replaceFrom(messageId: String, replacement: ChatMessage) = runBlocking { inner.replaceFrom(messageId, replacement) }
+    override suspend fun copySession(sessionId: String, messageId: String, inclusive: Boolean, title: String): ChatCopy =
+        runBlocking { inner.copySession(sessionId, messageId, inclusive, title) }
+    override suspend fun turnPoints(sessionId: String): List<TurnPoint> = runBlocking { inner.turnPoints(sessionId) }
+    override suspend fun saveTurnPoint(point: TurnPoint) = runBlocking { inner.saveTurnPoint(point) }
+    override suspend fun lastSaid(sessionId: String): String? = runBlocking { inner.lastSaid(sessionId) }
     override suspend fun update(sessionId: String, change: (ChatMeta) -> ChatMeta): ChatMeta = runBlocking { inner.update(sessionId, change) }
 }

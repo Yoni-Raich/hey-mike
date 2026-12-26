@@ -169,6 +169,42 @@ data class Submit(
     override val scope: IntentScope get() = IntentScope.ANY_UI
 }
 
+/**
+ * Put [text] in the place of the user's earlier message [messageId] and run it: that message and
+ * everything after it are deleted, and the engine goes on from just before it.
+ *
+ * The chat must be free: this never steers, queues, answers a card or runs a command (a text that
+ * begins with `/` is plain text). [files] are files the chat already has that go with it, as those of
+ * the old message; the staged files go too. `Accepted`: the run started. A refusal changes nothing.
+ * The saved draft is left alone either way. What the agent already did is not undone.
+ */
+@Serializable @SerialName("EditAndRun")
+data class EditAndRun(
+    override val id: String,
+    override val chatId: String,
+    /** A `ChatMessageView.id` whose role is `MessageRole.USER`. */
+    val messageId: String,
+    val text: String,
+    val files: List<FileRef> = emptyList(),
+    /** A `SkillView.name`; the node puts it in the engine's own form. */
+    val skill: String? = null,
+) : ChatIntent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
+
+/**
+ * Go on from message [messageId] in a new chat; the first chat stays as it is, also while it runs.
+ *
+ * `Accepted` carries the new chat's id. The new chat holds everything up to and with that message.
+ * From a message of the user's own it holds what came before it, and the message waits there as the
+ * draft, with its files staged. It keeps the engine, the model, the folder and plan mode. Its
+ * permission level is the first chat's when a UI on the node's own machine asked, and ASK otherwise.
+ */
+@Serializable @SerialName("ContinueInNewChat")
+data class ContinueInNewChat(override val id: String, override val chatId: String, val messageId: String) : ChatIntent {
+    override val scope: IntentScope get() = IntentScope.ANY_UI
+}
+
 /** Attach files of this machine, by absolute path, to the next message. */
 @Serializable @SerialName("StageFiles")
 data class StageFiles(override val id: String, override val chatId: String, val paths: List<String>) : ChatIntent {

@@ -20,6 +20,7 @@
 package dev.androidagent.core
 
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * One finished turn as the engine's own thread holds it: what the user said
@@ -90,12 +91,16 @@ class EarlierMessages(private val sessions: SessionStore, private val engine: Ag
         val known = sessions.turnPoints(sessionId).filter { it.engine == session.engine }.map { it.messageId }.toSet()
         if (all.subList(end, kept).any { it.id in known }) return
         val thread = session.engineThreadId ?: session.fork?.threads?.firstOrNull() ?: return
-        val turns = engine.earlierTurns(sessions.workspace(sessionId), thread)
+        val turns = withTimeoutOrNull(HISTORY_WAIT_MILLIS) { engine.earlierTurns(sessions.workspace(sessionId), thread) }
+            ?: error("The engine did not answer in time. Try again.")
         val (message, point) = locate(all, kept, turns) ?: return
         sessions.saveTurnPoint(TurnPoint(message, session.engine, thread, point))
     }
 
     companion object {
+        /** How long the engine may take to give its history; a chat must not wait on one that hangs. */
+        const val HISTORY_WAIT_MILLIS = 20_000L
+
         /** Where turns end in [said]: the last reply before the user speaks again. */
         private fun ends(said: List<ChatMessage>): List<Int> = said.indices.filter { i ->
             said[i].role == "assistant" && said.drop(i + 1).firstOrNull { it.role != "tool" }?.role != "assistant"

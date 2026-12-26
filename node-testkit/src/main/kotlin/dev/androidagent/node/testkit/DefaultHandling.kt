@@ -44,12 +44,14 @@ import dev.androidagent.node.ComposerBlock
 import dev.androidagent.node.Consent
 import dev.androidagent.node.ContinueAfterLimit
 import dev.androidagent.node.ContinueAtReset
+import dev.androidagent.node.ContinueInNewChat
 import dev.androidagent.node.CreateChat
 import dev.androidagent.node.DeleteChat
 import dev.androidagent.node.Delivery
 import dev.androidagent.node.DismissLimit
 import dev.androidagent.node.DownloadUpdate
 import dev.androidagent.node.Draft
+import dev.androidagent.node.EditAndRun
 import dev.androidagent.node.EditQueued
 import dev.androidagent.node.Engine
 import dev.androidagent.node.EngineDefault
@@ -67,6 +69,7 @@ import dev.androidagent.node.LimitStage
 import dev.androidagent.node.LimitView
 import dev.androidagent.node.MarkSeen
 import dev.androidagent.node.MarkUnread
+import dev.androidagent.node.MessageRole
 import dev.androidagent.node.MovePin
 import dev.androidagent.node.NodeState
 import dev.androidagent.node.PendingPickView
@@ -172,6 +175,8 @@ internal fun ScriptedNode.handleIntent(intent: Intent): IntentResult {
         is UnstageFile -> edit(intent) { chat -> chat.copy(staged = chat.staged.filterNot { it.sameFile(intent.file) }) }
         is PostStatusNote -> edit(intent) { withStatusNote(it) }
         is Submit -> submit(intent).also { if (it is IntentResult.Refused) restoreDraft(intent) }
+        is EditAndRun -> editAndRun(intent)
+        is ContinueInNewChat -> continueInNewChat(intent)
         is Compact -> compact(intent.id, intent.chatId)
 
         // ---- Runs and queues ----
@@ -338,6 +343,7 @@ private fun Intent.holdsUnknown(): Boolean {
     return when (this) {
         is CreateChat -> engine.bad()
         is Submit -> delivery == Delivery.UNKNOWN
+        is EditAndRun -> files.any { it.bad() }
         is AnswerApproval -> choice == ApprovalChoice.UNKNOWN
         is PickModel -> engine.bad()
         is SetPermission -> level.bad()
@@ -357,7 +363,7 @@ private fun Intent.holdsUnknown(): Boolean {
         is RefreshUsage -> engine.bad()
         // No contract enum in these.
         is CloseBlankChat, is DeleteChat, is SetChatFolder, is RenameChat, is PinChat, is MovePin, is MarkSeen, is MarkUnread,
-        is SaveDraft, is StageFiles, is SetPlanMode, is Compact, is PostStatusNote, is StopChat, is CheckStop, is ForceStop,
+        is ContinueInNewChat, is SaveDraft, is StageFiles, is SetPlanMode, is Compact, is PostStatusNote, is StopChat, is CheckStop, is ForceStop,
         is StopAll, is RepeatHelper, is CancelQueued, is EditQueued, is SendQueuedNow, is ResumeQueue, is AnswerQuestion, is AnswerPanel,
         is PickEffort, is ContinueAtReset, is CancelLimitWait, is ContinueAfterLimit, is DismissLimit, is SetLongContext,
         is RenameNode, is AddCodexAccount, is SwitchCodexAccount, is RemoveCodexAccount, is RefreshModels,
@@ -368,6 +374,33 @@ private fun Intent.holdsUnknown(): Boolean {
 }
 
 // ---- Chats ----
+
+/** A new chat with the messages up to [ContinueInNewChat.messageId]; the user's own waits as the draft instead. */
+private fun ScriptedNode.continueInNewChat(intent: ContinueInNewChat): IntentResult {
+    val chat = current(intent.chatId)
+    val index = chat.messages.indexOfFirst { it.id == intent.messageId }
+    if (index < 0) return refused(intent, RefusalCode.NOT_FOUND, "This message is no longer in the chat.")
+    if (chat.run.live && index > chat.messages.indexOfLast { it.role == MessageRole.USER }) {
+        return refused(intent, RefusalCode.BUSY, "This answer is not finished. Wait for it, or stop it first.")
+    }
+    val from = chat.messages[index]
+    val own = from.role == MessageRole.USER
+    val title = chat.summary?.title.orEmpty()
+    val chatId = newChatId()
+    updateChat(chatId, create = true) { new ->
+        val kept = chat.messages.take(if (own) index else index + 1).map { it.copy(id = nextId("message")) }
+        blankChat(chatId, chat.selection.engine, chat.summary?.folder).copy(
+            messages = kept + message(MessageRole.NOTE, "Continued from “$title”. The first chat stays as it was."),
+            draft = if (own) Draft(from.text, version = new.draft.version + 1) else new.draft,
+            staged = if (own) from.attachments.map { it.copy(chatId = chatId) } else emptyList(),
+            selection = chat.selection.copy(pending = null),
+            permission = chat.permission,
+            planMode = chat.planMode,
+        ).let { it.copy(composer = it.composer.copy(canChangeFolder = false)) }
+            .summarized { it.copy(title = "$title (2)", blank = false) }
+    }
+    return IntentResult.Accepted(intent.id, chatId)
+}
 
 private fun ScriptedNode.setChatFolder(intent: SetChatFolder): IntentResult {
     val chat = current(intent.chatId)
@@ -500,6 +533,6 @@ private fun noStop(intent: Intent): IntentResult = refused(intent, RefusalCode.C
 
 private fun notAnOption(intent: Intent): IntentResult = refused(intent, RefusalCode.INVALID, "That target is not one of the chat's options.")
 
-private fun FileRef.sameFile(other: FileRef): Boolean = chatId == other.chatId && root == other.root && path == other.path
+internal fun FileRef.sameFile(other: FileRef): Boolean = chatId == other.chatId && root == other.root && path == other.path
 
 private fun folderName(path: String): String = path.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\')

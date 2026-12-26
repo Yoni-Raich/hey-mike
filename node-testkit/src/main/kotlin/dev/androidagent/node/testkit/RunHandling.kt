@@ -31,6 +31,7 @@ import dev.androidagent.node.ComposerBlock
 import dev.androidagent.node.ComposerState
 import dev.androidagent.node.Delivery
 import dev.androidagent.node.DeliveryForce
+import dev.androidagent.node.EditAndRun
 import dev.androidagent.node.HelperStatus
 import dev.androidagent.node.IntentResult
 import dev.androidagent.node.LimitStage
@@ -94,6 +95,34 @@ internal fun ScriptedNode.submit(intent: Submit): IntentResult {
         }
         Delivery.AUTO, Delivery.UNKNOWN -> return refused(intent, RefusalCode.INVALID, "This chat does not offer that delivery now.")
     }
+    return accepted(intent)
+}
+
+/** The user's earlier message and all after it go, and [EditAndRun.text] is sent in their place. Runs under the lock. */
+internal fun ScriptedNode.editAndRun(intent: EditAndRun): IntentResult {
+    val chat = current(intent.chatId)
+    if (intent.skill != null && chat.skills.none { it.name == intent.skill }) return refused(intent, RefusalCode.INVALID, "This chat has no such skill.")
+    val why = when {
+        chat.compactingSince != null -> "Wait for compaction to finish first."
+        chat.run.live -> "Mike is working in this chat. Stop it first, or continue in a new chat."
+        chat.queued.isNotEmpty() -> "Remove the queued messages of this chat first."
+        chat.limit?.stop?.let { it.stage != LimitStage.STOPPED } == true -> "This chat waits for its usage limit. Cancel the wait first."
+        chat.helpers.any { it.active } -> "Stop this chat's subagents first."
+        else -> null
+    }
+    if (why != null) return refused(intent, RefusalCode.BUSY, why)
+    if (!chat.composer.canSubmit) return refused(intent, RefusalCode.NOT_READY, "This chat cannot take a message now.")
+    val index = chat.messages.indexOfFirst { it.id == intent.messageId }
+    if (index < 0) return refused(intent, RefusalCode.NOT_FOUND, "This message is no longer in the chat.")
+    if (chat.messages[index].role != MessageRole.USER) return refused(intent, RefusalCode.INVALID, "Only a message of yours can be edited.")
+    if (intent.files.any { it.chatId != intent.chatId }) return refused(intent, RefusalCode.INVALID, "That file belongs to another chat.")
+    if (intent.text.isBlank() && intent.files.isEmpty() && chat.staged.isEmpty()) return refused(intent, RefusalCode.INVALID, "Type a message first.")
+    updateChat(intent.chatId, create = false) { current ->
+        val message = message(MessageRole.USER, intent.text, intent.files + current.staged.filterNot { staged -> intent.files.any { it.sameFile(staged) } })
+        current.copy(messages = current.messages.take(index) + message, staged = emptyList())
+            .summarized { it.copy(blank = false, lastActivityAt = message.createdAt) }
+    }
+    startAutoReply(intent.chatId, intent.text)
     return accepted(intent)
 }
 

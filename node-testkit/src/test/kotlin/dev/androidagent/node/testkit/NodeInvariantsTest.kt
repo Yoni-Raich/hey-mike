@@ -44,12 +44,14 @@ import dev.androidagent.node.ComposerBlock
 import dev.androidagent.node.ComposerState
 import dev.androidagent.node.ContinueAfterLimit
 import dev.androidagent.node.ContinueAtReset
+import dev.androidagent.node.ContinueInNewChat
 import dev.androidagent.node.CreateChat
 import dev.androidagent.node.DeleteChat
 import dev.androidagent.node.Delivery
 import dev.androidagent.node.DeliveryForce
 import dev.androidagent.node.DismissLimit
 import dev.androidagent.node.DownloadUpdate
+import dev.androidagent.node.EditAndRun
 import dev.androidagent.node.EditQueued
 import dev.androidagent.node.Engine
 import dev.androidagent.node.EngineState
@@ -62,6 +64,7 @@ import dev.androidagent.node.IntentResult
 import dev.androidagent.node.LimitPlanView
 import dev.androidagent.node.MarkSeen
 import dev.androidagent.node.MarkUnread
+import dev.androidagent.node.MessageRole
 import dev.androidagent.node.MovePin
 import dev.androidagent.node.NodeState
 import dev.androidagent.node.PermissionLevel
@@ -124,7 +127,8 @@ class NodeInvariantsTest {
         SetChatFolder("i", "chat-folder-missing", SampleChats.recipes.path), RenameChat("i", "chat-idle", "Books"),
         DeleteChat("i", "chat-idle"), PinChat("i", "chat-idle", true), MovePin("i", "chat-working", null),
         MarkSeen("i", "chat-failed"), MarkUnread("i", "chat-idle"), SaveDraft("i", "chat-idle", "draft"),
-        Submit("i", "chat-idle", "hello"), StageFiles("i", "chat-idle", listOf("C:/nowhere/plan.txt")),
+        Submit("i", "chat-idle", "hello"), EditAndRun("i", "chat-idle", userMessage("chat-idle"), "hello again"),
+        ContinueInNewChat("i", "chat-idle", userMessage("chat-idle")), StageFiles("i", "chat-idle", listOf("C:/nowhere/plan.txt")),
         StageChatFile("i", "chat-idle", file), UnstageFile("i", "chat-idle", file), SetPlanMode("i", "chat-idle", true),
         Compact("i", "chat-idle"), PostStatusNote("i", "chat-idle"), StopChat("i", "chat-working"),
         CheckStop("i", "chat-stop-unconfirmed"), ForceStop("i", "chat-stop-unconfirmed"), StopAll("i"),
@@ -148,6 +152,9 @@ class NodeInvariantsTest {
         RunMemoryReviewNow("i"), AcceptConsent("i", 2), WithdrawConsent("i"), CheckForUpdate("i"), DownloadUpdate("i"),
         InstallUpdate("i"), AcknowledgeRequest("i", "request-1"),
     )
+
+    private fun userMessage(chatId: String): String =
+        SampleNodes.busy().current(chatId).messages.first { it.role == MessageRole.USER }.id
 
     private fun leaves(type: KClass<*>): Set<KClass<*>> =
         if (type.isSealed) type.sealedSubclasses.flatMap { leaves(it) }.toSet() else setOf(type)

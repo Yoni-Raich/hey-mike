@@ -41,11 +41,13 @@ import dev.androidagent.node.Compact
 import dev.androidagent.node.CompleteSignIn
 import dev.androidagent.node.ContinueAfterLimit
 import dev.androidagent.node.ContinueAtReset
+import dev.androidagent.node.ContinueInNewChat
 import dev.androidagent.node.CreateChat
 import dev.androidagent.node.DeleteChat
 import dev.androidagent.node.Delivery
 import dev.androidagent.node.DismissLimit
 import dev.androidagent.node.DownloadUpdate
+import dev.androidagent.node.EditAndRun
 import dev.androidagent.node.EditQueued
 import dev.androidagent.node.Engine
 import dev.androidagent.node.FileRef
@@ -267,6 +269,8 @@ class DesktopShapeTest {
             MarkUnread(id(), chatId),
             SaveDraft(id(), chatId, "Draft"),
             Submit(id(), chatId, "Hello", Delivery.SEND),
+            EditAndRun(id(), chatId, "no-message", "Hello"),
+            ContinueInNewChat(id(), chatId, "no-message"),
             StageFiles(id(), chatId, listOf(File(folder, "missing.txt").path)),
             StageChatFile(id(), chatId, file),
             UnstageFile(id(), chatId, file),
@@ -328,9 +332,9 @@ class DesktopShapeTest {
         // The list names each intent of the contract once: the serializer knows them all.
         val sealed = Intent.serializer().descriptor.getElementDescriptor(1)
         val known = (0 until sealed.elementsCount).map { sealed.getElementName(it) }.toSet()
-        assertEquals(67, known.size)
+        assertEquals(69, known.size)
         assertEquals(known, intents.map { it::class.simpleName!! }.toSet())
-        assertEquals(67, intents.size)
+        assertEquals(69, intents.size)
 
         for (intent in intents) {
             val result = n.node.perform(intent)

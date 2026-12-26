@@ -49,6 +49,8 @@ internal val allIntents: List<Intent> = listOf(
     MarkUnread(id = "i-MarkUnread", chatId = "c"),
     SaveDraft(id = "i-SaveDraft", chatId = "c", text = "s"),
     Submit(id = "i-Submit", chatId = "c", text = "s", delivery = Delivery.QUEUE, skill = "skill"),
+    EditAndRun(id = "i-EditAndRun", chatId = "c", messageId = "m", text = "s", files = listOf(sampleFile), skill = "skill"),
+    ContinueInNewChat(id = "i-ContinueInNewChat", chatId = "c", messageId = "m"),
     StageFiles(id = "i-StageFiles", chatId = "c", paths = listOf("a.txt")),
     StageChatFile(id = "i-StageChatFile", chatId = "c", file = sampleFile),
     UnstageFile(id = "i-UnstageFile", chatId = "c", file = sampleFile),

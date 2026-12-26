@@ -21,11 +21,14 @@
 
 package dev.androidagent.node.local
 
+import dev.androidagent.core.ChatMessage
 import dev.androidagent.core.ChatSession
+import dev.androidagent.core.EarlierMessages
 import dev.androidagent.core.EngineKind
 import dev.androidagent.core.capabilities
 import dev.androidagent.node.ChatIntent
 import dev.androidagent.node.CloseBlankChat
+import dev.androidagent.node.ContinueInNewChat
 import dev.androidagent.node.CreateChat
 import dev.androidagent.node.DeleteChat
 import dev.androidagent.node.Draft
@@ -33,6 +36,7 @@ import dev.androidagent.node.Intent
 import dev.androidagent.node.IntentResult
 import dev.androidagent.node.MarkSeen
 import dev.androidagent.node.MarkUnread
+import dev.androidagent.node.MessageRole
 import dev.androidagent.node.MovePin
 import dev.androidagent.node.PermissionLevel
 import dev.androidagent.node.PinChat
@@ -42,10 +46,14 @@ import dev.androidagent.node.SaveDraft
 import dev.androidagent.node.SetChatFolder
 import dev.androidagent.node.SetPermission
 import dev.androidagent.node.SetPlanMode
+import dev.androidagent.uilogic.ChatWords
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.UUID
@@ -64,6 +72,10 @@ import java.util.UUID
  *   the node's default from a local UI, ASK from a remote one. A blank chat (no message, no
  *   thread, no parked thread, no parent, nothing queued, not running) goes on `CloseBlankChat`,
  *   and at start-up every blank chat from the last run goes unless it holds a saved draft.
+ * - **Continue in a new chat.** The store copies the chat up to the message, with its folder and plan
+ *   mode; the level is signed for the new chat as above, the first chat's from a local UI. A message
+ *   of the user's own waits as the new chat's draft with its files staged. A note says where the chat
+ *   came from. When any of it fails the new chat goes again, and the first is never changed.
  * - **Folders.** A project folder must be absolute, exist, be a folder, and neither lie in nor
  *   hold Mike's own folders (the store's and the node's data folder), nor be, lie in or hold a
  *   folder of an engine's own settings (`NodePlatform.engineSettings`); see [checkProjectFolder].
@@ -150,6 +162,7 @@ internal class ChatIntents(private val core: NodeCore) {
     private suspend fun handle(intent: Intent, origin: Origin): IntentResult {
         return when (intent) {
             is CreateChat -> create(intent, origin)
+            is ContinueInNewChat -> continueInNewChat(intent, origin)
             is CloseBlankChat -> closeBlank(intent)
             is SetChatFolder -> setFolder(intent)
             is RenameChat -> rename(intent)
@@ -239,6 +252,50 @@ internal class ChatIntents(private val core: NodeCore) {
         throw failure!!
     }
 
+    private suspend fun continueInNewChat(intent: ContinueInNewChat, origin: Origin): IntentResult {
+        val chatId = intent.chatId
+        fun refused(code: RefusalCode, message: String) = IntentResult.Refused(intent.id, code, message)
+        val source = session(chatId) ?: return refused(RefusalCode.NOT_FOUND, "This chat does not exist.")
+        val messages = platform.sessions.messages(chatId).first()
+        val index = messages.indexOfFirst { it.id == intent.messageId }
+        if (index < 0) return refused(RefusalCode.NOT_FOUND, "This message is no longer in the chat.")
+        // What the run now going has said so far may still change, and its turn has no end to go on from.
+        if (core.runs.stateOf(chatId) != null && index > messages.indexOfLast { it.role == MessageRole.USER }) {
+            return refused(RefusalCode.BUSY, "This answer is not finished. Wait for it, or stop it first.")
+        }
+        val level = if (origin is Origin.Local) core.permissionOf(chatId) else PermissionLevel.ASK
+        var made: String? = null
+        try {
+            val continued = EarlierMessages(platform.sessions, core.router).continueFrom(chatId, intent.messageId)
+            val id = continued.copy.session.id
+            made = id
+            core.editMeta(id) { it.copy(permission = core.seal.sign(id, level)) }
+            draftBook.add(id)
+            if (continued.draft.isNotEmpty()) draftBook.setByNode(id, continued.draft)
+            val gone = (continued.pictures + continued.files).filterNot { path ->
+                val ref = core.refs.refOf(id, File(path))
+                ref != null && core.submitIntents.files.stageChatFile(id, ref) == null
+            }
+            val left = continued.copy.leftOut
+            // A file too large to copy is named once, as that.
+            val missing = gone.map { File(it).name }.filterNot { name -> left.any { it.substringAfterLast('/') == name } }
+            val note = listOfNotNull(
+                ChatWords.continuedFrom(source.title),
+                left.takeIf { it.isNotEmpty() }?.let(ChatWords::leftOut),
+                missing.takeIf { it.isNotEmpty() }?.let(ChatWords::filesGone),
+            ).joinToString("\n")
+            // Last in the chat, also when another device's clock wrote the messages.
+            val at = maxOf(core.clock(), platform.sessions.messages(id).first().maxOfOrNull { it.createdAt } ?: 0)
+            platform.sessions.append(ChatMessage(UUID.randomUUID().toString(), id, MessageRole.NOTE, note, at))
+            refreshFolder(id)
+            return IntentResult.Accepted(intent.id, id)
+        } catch (e: Exception) {
+            made?.let { id -> withContext(NonCancellable) { runCatching { session(id)?.let { remove(it) } } } }
+            if (e is CancellationException) throw e
+            return refused(RefusalCode.FAILED, e.sentence() ?: "Mike could not open a new chat from this message. Try again.")
+        }
+    }
+
     private suspend fun closeBlank(intent: CloseBlankChat): IntentResult {
         val chat = session(intent.chatId) ?: return IntentResult.Accepted(intent.id)
         val queued = core.queue.turns.value.mapTo(HashSet()) { it.sessionId }
@@ -308,7 +365,7 @@ internal class ChatIntents(private val core: NodeCore) {
     private suspend fun delete(intent: DeleteChat): IntentResult {
         val chatId = intent.chatId
         val chat = session(chatId) ?: return IntentResult.Refused(intent.id, RefusalCode.NOT_FOUND, "This chat does not exist.")
-        if (busy(chatId)) return busy(intent)
+        if (familyBusy(chatId)) return busy(intent)
         core.queue.cancelSession(chatId)
         // A turn that started between the check and the cancel keeps the chat.
         if (!core.queue.ifIdle(chatId) {}) return busy(intent)
@@ -319,7 +376,7 @@ internal class ChatIntents(private val core: NodeCore) {
     private fun busy(intent: DeleteChat) = IntentResult.Refused(intent.id, RefusalCode.BUSY, "Stop the chat before you delete it.")
 
     /** The chat, a chat of its family or a chat below it in the store runs, or a helper of it has not ended. */
-    private fun busy(chatId: String): Boolean {
+    fun familyBusy(chatId: String): Boolean {
         val family = LinkedHashSet(core.runs.family(chatId))
         val children = platform.sessions.sessions.value.groupBy({ it.parentSessionId }, { it.id })
         val next = ArrayDeque(family)

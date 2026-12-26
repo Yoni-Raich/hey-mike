@@ -48,8 +48,11 @@ object ChatWords {
     const val CONTINUE_FROM = "Continue in a new chat"
     fun continuedFrom(title: String): String = "Continued from “$title”. The first chat stays as it was."
     /** Files too large to copy into the new chat. */
-    fun leftOut(files: List<String>): String = "Too large to copy here: " +
-        files.take(3).joinToString(", ") + (if (files.size > 3) " and ${files.size - 3} more" else "") + "."
+    fun leftOut(files: List<String>): String = "Too large to copy here: ${named(files)}."
+    /** Files of the message that waits in the new chat, which are not there any more. */
+    fun filesGone(files: List<String>): String = "Not found any more: ${named(files)}."
+    private fun named(files: List<String>): String =
+        files.take(3).joinToString(", ") + (if (files.size > 3) " and ${files.size - 3} more" else "")
 
     const val DETAILS = "Details"
     const val HIDE_DETAILS = "Hide details"

@@ -23,12 +23,15 @@ package dev.androidagent.node.local
 
 import dev.androidagent.core.AgentSkill
 import dev.androidagent.core.ChatMessage
+import dev.androidagent.core.EarlierMessages
+import dev.androidagent.core.LimitPhase
 import dev.androidagent.core.QueuedTurn
 import dev.androidagent.core.label
 import dev.androidagent.node.Compact
 import dev.androidagent.node.ComposerState
 import dev.androidagent.node.Delivery
 import dev.androidagent.node.Draft
+import dev.androidagent.node.EditAndRun
 import dev.androidagent.node.FileRef
 import dev.androidagent.node.Intent
 import dev.androidagent.node.IntentResult
@@ -42,6 +45,7 @@ import dev.androidagent.node.Submit
 import dev.androidagent.node.UnstageFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.UUID
@@ -72,6 +76,11 @@ import java.util.UUID
  * text are empty; a refused one gives its text back to an empty draft (or one that still holds
  * it) with a new version, and leaves the staged files.
  *
+ * **EditAndRun** needs a free chat ([whyNoEdit]) and starts at once or not at all: it never steers,
+ * queues, answers a card or runs a command. The place in the engine's history is found before the
+ * run is started, so an engine that cannot be reached is a refusal and the chat stays whole; the
+ * run then takes the message and what followed out of the store ([QueuedTurn.replaces]).
+ *
  * State: [staged] is written by [files] under its lock; intents run one at a time (the gate).
  */
 internal class SubmitIntents(private val core: NodeCore) {
@@ -93,6 +102,7 @@ internal class SubmitIntents(private val core: NodeCore) {
 
     private suspend fun handle(intent: Intent, origin: Origin): IntentResult = when (intent) {
         is Submit -> submit(intent, origin).also { if (it is IntentResult.Refused) restoreDraft(intent) }
+        is EditAndRun -> editAndRun(intent)
         is StageFiles -> answer(intent, files.stage(intent.chatId, intent.paths))
         is StageChatFile -> answer(intent, files.stageChatFile(intent.chatId, intent.file))
         is UnstageFile -> {
@@ -156,7 +166,7 @@ internal class SubmitIntents(private val core: NodeCore) {
         val chatId = intent.chatId
         val used = files.of(chatId)
         if (text.isBlank() && used.isEmpty()) return IntentResult.Refused(intent.id, RefusalCode.INVALID, "Type a message first.")
-        val turn = when (val built = turnOf(intent, text, used)) {
+        val turn = when (val built = turnOf(chatId, intent.skill, text, used.map { it.file.absolutePath })) {
             is Built.Turn -> built.turn
             is Built.No -> return IntentResult.Refused(intent.id, built.code, built.message)
         }
@@ -172,8 +182,7 @@ internal class SubmitIntents(private val core: NodeCore) {
             throw e
         } catch (e: IllegalStateException) {
             // The queue's own refusals are short sentences for the user ("The queue is full…").
-            val message = e.message?.takeIf { it.length <= 120 && File.separatorChar !in it && '/' !in it } ?: "Mike could not send this message."
-            return IntentResult.Refused(intent.id, RefusalCode.BUSY, message)
+            return IntentResult.Refused(intent.id, RefusalCode.BUSY, e.sentence() ?: "Mike could not send this message.")
         }
         return accepted(intent, sentText = true, used = used)
     }
@@ -189,25 +198,80 @@ internal class SubmitIntents(private val core: NodeCore) {
         core.queue.enqueue(turn)
     }
 
+    // ---- An earlier message, changed and run again ----
+
+    private suspend fun editAndRun(intent: EditAndRun): IntentResult {
+        val chatId = intent.chatId
+        fun refused(code: RefusalCode, message: String) = IntentResult.Refused(intent.id, code, message)
+        if (intent.skill != null && core.engineIntents.skills.value[chatId].orEmpty().none { it.name == intent.skill }) {
+            return refused(RefusalCode.INVALID, "This chat has no such skill.")
+        }
+        core.chatIntents.refreshFolder(chatId)
+        val facts = core.states.factsNow(chatId) ?: return refused(RefusalCode.NOT_FOUND, "This chat does not exist.")
+        core.chatIntents.folderRefusal(chatId)?.let { return refused(RefusalCode.INVALID, it) }
+        if (!core.consented()) return refused(RefusalCode.NOT_ALLOWED, ACCEPT_TERMS_FIRST)
+        whyNoEdit(chatId)?.let { return refused(RefusalCode.BUSY, it) }
+        if (!composerOf(facts).canSubmit) return refused(RefusalCode.NOT_READY, "This chat cannot take a message now.")
+        val old = core.platform.sessions.messages(chatId).first().firstOrNull { it.id == intent.messageId }
+            ?: return refused(RefusalCode.NOT_FOUND, "This message is no longer in the chat.")
+        if (old.role != MessageRole.USER) return refused(RefusalCode.INVALID, "Only a message of yours can be edited.")
+
+        val kept = intent.files.map { ref ->
+            if (ref.chatId != chatId) return refused(RefusalCode.INVALID, "That file belongs to another chat.")
+            core.refs.resolve(ref)?.takeIf { it.isFile } ?: return refused(RefusalCode.NOT_FOUND, "A file of this message is no longer there. Remove it first.")
+        }
+        val used = files.of(chatId)
+        val paths = (kept + used.map { it.file }).distinctBy { runCatching { it.canonicalPath }.getOrDefault(it.path) }.map { it.absolutePath }
+        if (intent.text.isBlank() && paths.isEmpty()) return refused(RefusalCode.INVALID, "Type a message first.")
+        val turn = when (val built = turnOf(chatId, intent.skill, intent.text, paths)) {
+            is Built.Turn -> built.turn.copy(replaces = intent.messageId)
+            is Built.No -> return refused(built.code, built.message)
+        }
+        // Before the run: once it is accepted the typed text is the run's, so what can fail fails here.
+        try {
+            EarlierMessages(core.platform.sessions, core.router).findPoint(chatId, intent.messageId, inclusive = false)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return refused(RefusalCode.FAILED, e.sentence() ?: "Mike could not go back to this message now. Nothing was changed. Try again.")
+        }
+        var started = false
+        core.queue.ifIdle(chatId) { started = core.runs.start(turn) }
+        if (!started) return refused(RefusalCode.BUSY, "Something else started in this chat. Try again.")
+        files.taken(chatId, used)
+        return IntentResult.Accepted(intent.id)
+    }
+
+    /** Why an earlier message of [chatId] cannot be changed now; null when it can. The phone's sentences. */
+    private fun whyNoEdit(chatId: String): String? {
+        val stop = core.pickLimitIntents.stops.value[chatId]
+        return when {
+            chatId in core.runIntents.compacting.value -> "Wait for compaction to finish first."
+            core.runs.stateOf(chatId) != null -> "Mike is working in this chat. Stop it first, or continue in a new chat."
+            core.queue.turns.value.any { it.sessionId == chatId } -> "Remove the queued messages of this chat first."
+            stop != null && stop.phase != LimitPhase.STOPPED -> "This chat waits for its usage limit. Cancel the wait first."
+            core.chatIntents.familyBusy(chatId) -> "Stop this chat's subagents first."
+            else -> null
+        }
+    }
+
     private sealed interface Built {
         class Turn(val turn: QueuedTurn) : Built
         class No(val code: RefusalCode, val message: String) : Built
     }
 
     /** The turn of [text], with the engine, model, effort, plan mode and skill of this moment. */
-    private suspend fun turnOf(intent: Submit, text: String, used: List<StagedFiles.Entry>): Built {
-        val chatId = intent.chatId
+    private suspend fun turnOf(chatId: String, skillName: String?, text: String, paths: List<String>): Built {
         val session = core.platform.sessions.getSession(chatId) ?: return Built.No(RefusalCode.NOT_FOUND, "This chat does not exist.")
         val planMode = core.platform.meta.meta.value[chatId]?.planMode == true
         val catalog = core.engineIntents.engines.value.firstOrNull { it.kind == session.engine.toEngine() }?.models.orEmpty()
         // Plan mode rides on a model name, so with none picked it takes the engine's first.
         val model = session.model ?: if (planMode) catalog.firstOrNull()?.id else null
         if (planMode && model == null) return Built.No(RefusalCode.NOT_READY, "Pick a model before you use plan mode.")
-        val skill = intent.skill?.let { name ->
+        val skill = skillName?.let { name ->
             val catalog = skillsOf(chatId, session.engine) ?: return Built.No(RefusalCode.NOT_READY, SKILLS_TOO_SLOW)
             catalog.firstOrNull { it.name == name } ?: return Built.No(RefusalCode.INVALID, "This chat has no such skill.")
         }
-        val paths = used.map { it.file.absolutePath }
         return Built.Turn(
             QueuedTurn(
                 sessionId = chatId,
@@ -357,3 +421,6 @@ internal class SubmitIntents(private val core: NodeCore) {
         const val SKILLS_TOO_SLOW = "The engine did not list its skills in time, so nothing was sent. Try again."
     }
 }
+
+/** The message of a failure when it is a short sentence for the user; null when it is not, or names a path. */
+internal fun Throwable.sentence(): String? = message?.takeIf { it.isNotBlank() && it.length <= 120 && File.separatorChar !in it && '/' !in it }
