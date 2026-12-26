@@ -151,6 +151,8 @@ class CodexEngine(
      */
     private val chatAccess = ConcurrentHashMap<String, Boolean>()
     private val compactions = ConcurrentHashMap<String, Compaction>()
+    /** The commands each running turn started, by turn and item ID, so Stop can end those that go on without it. */
+    private val turnCommands = ConcurrentHashMap<String, MutableSet<String>>()
     private val ids = AtomicLong()
     private val stream = MutableSharedFlow<EngineEvent>(extraBufferCapacity = 128)
     override val events: Flow<EngineEvent> = stream.asSharedFlow()
@@ -676,7 +678,39 @@ class CodexEngine(
         request("turn/steer", buildJsonObject { put("threadId", threadId); put("expectedTurnId", turnId); put("input", buildJsonArray { add(buildJsonObject { put("type", "text"); put("text", prompt) }) }) })
     }
 
-    override suspend fun interrupt(threadId: String, turnId: String) { request("turn/interrupt", buildJsonObject { put("threadId", threadId); put("turnId", turnId) }) }
+    /**
+     * Codex keeps a command running after its turn was interrupted. The user
+     * stopped the work, so the commands of this turn end too. Those of earlier
+     * turns stay: a server the user asked for may be among them.
+     */
+    override suspend fun interrupt(threadId: String, turnId: String) {
+        val commands = turnCommands[turnId]
+        request("turn/interrupt", buildJsonObject { put("threadId", threadId); put("turnId", turnId) })
+        // Apart from the answer: the caller waits two seconds to learn whether the turn was stopped.
+        if (!commands.isNullOrEmpty()) scope.launch {
+            try { endCommands(threadId, commands) } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                System.err.println("CodexEngine: commands of a stopped turn may still run: ${SecretRedactor.redact(error.message ?: error.toString())}")
+            }
+        }
+    }
+
+    private suspend fun endCommands(threadId: String, commands: Set<String>) {
+        var cursor: String? = null
+        repeat(MAX_COMMAND_PAGES) {
+            val page = request("thread/backgroundTerminals/list", buildJsonObject {
+                put("threadId", threadId); cursor?.let { put("cursor", it) }
+            })
+            (page["data"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+                .filter { it.string("itemId") in commands && it.string("processId").isNotBlank() }
+                .forEach { terminal ->
+                    request("thread/backgroundTerminals/terminate", buildJsonObject {
+                        put("threadId", threadId); put("processId", terminal.string("processId"))
+                    })
+                }
+            cursor = page.string("nextCursor").ifBlank { null } ?: return
+        }
+    }
 
     override suspend fun answerTool(requestId: String, result: ToolResult) {
         pendingToolCalls.remove(requestId)
@@ -763,6 +797,7 @@ class CodexEngine(
         pending.clear()
         compactions.values.forEach { it.finished.completeExceptionally(IllegalStateException("Codex process stopped during compaction. Completion was not confirmed.")) }
         compactions.clear()
+        turnCommands.clear()
         approvals.clear()
         pendingToolCalls.clear()
         val closedVoiceThreadId = voiceThreadId
@@ -967,6 +1002,7 @@ class CodexEngine(
             method == "account/rateLimits/updated" -> stream.emit(EngineEvent.UsageChanged(null, limits = parseRateLimits(params), resetCredits = parseResetCredits(params)))
             method == "turn/completed" -> {
                 val turn = params["turn"] as? JsonObject ?: params
+                turnCommands.remove(turn.string("id"))
                 val turnError = (turn["error"] as? JsonObject)?.let(::rpcErrorMessage)
                 compactions[params.string("threadId")]?.let {
                     if (it.turnId == turn.string("id")) it.finished.complete(TurnEnd(turn.string("status"), turnError))
@@ -984,6 +1020,9 @@ class CodexEngine(
                 val item = params["item"] as? JsonObject
                 item?.let { itemActivity(it, params, complete = false) }?.let { stream.emit(it) }
                 val type = item?.string("type").orEmpty()
+                if (type == "commandExecution") {
+                    turnCommands.getOrPut(params.string("turnId")) { ConcurrentHashMap.newKeySet() }.add(item!!.string("id"))
+                }
                 if (type !in setOf("agentMessage", "userMessage", "")) stream.emit(EngineEvent.Activity(when (type) { "reasoning" -> "Working"; "commandExecution" -> "Working in session files"; "fileChange" -> "Updating session files"; else -> "Working" }, params.string("threadId"), params.string("turnId")))
             }
             method == "error" -> {
@@ -1033,6 +1072,8 @@ class CodexEngine(
     }
 
     companion object {
+        private const val MAX_COMMAND_PAGES = 10
+
         /** What a chat server with [EngineProfile.externalAuthOnly] answers while it holds no token of Mike's. */
         const val NO_EXTERNAL_TOKEN = "Sign in to ChatGPT in Mike first."
 
