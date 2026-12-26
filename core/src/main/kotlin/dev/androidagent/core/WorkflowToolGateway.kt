@@ -66,6 +66,15 @@ internal val PLAN_EXAMPLE_STEPS: JsonArray = buildJsonArray {
     )
 }
 
+internal const val WORKFLOW_PARAMS = "params"
+
+/** The call that runs a saved workflow, for a caller that is not the model. */
+fun workflowRunArguments(workflow: String, params: JsonObject): JsonObject = buildJsonObject {
+    put("mode", "run")
+    put("workflow", workflow)
+    if (params.isNotEmpty()) put(WORKFLOW_PARAMS, params)
+}
+
 /**
  * Exposes the workflow engine as tools.
  *
@@ -240,7 +249,7 @@ class WorkflowToolGateway(
             )
         }
 
-        val params = when (val raw = arguments["params"]) {
+        val params = when (val raw = arguments[WORKFLOW_PARAMS]) {
             null, is JsonNull -> JsonObject(emptyMap())
             is JsonObject -> raw
             else -> return refusal("workflow_params_invalid", "params must be an object of parameter name to value.")

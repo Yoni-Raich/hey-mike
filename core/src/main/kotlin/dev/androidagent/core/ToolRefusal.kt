@@ -23,6 +23,12 @@ package dev.androidagent.core
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
+/** The sentence inside a failed tool's JSON reply, for a person; the whole text when there is none. */
+fun toolFailureText(text: String): String = runCatching {
+    (kotlinx.serialization.json.Json.parseToJsonElement(text) as? kotlinx.serialization.json.JsonObject)
+        ?.str("message")?.takeIf { it.isNotBlank() }
+}.getOrNull() ?: text
+
 /** The unsuccessful `{"ok":false,"errorType":…,"message":…}` result a tool answers with when it refuses or fails. */
 fun toolRefusal(errorType: String, message: String): ToolResult = ToolResult(
     buildJsonObject {
