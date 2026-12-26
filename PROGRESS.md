@@ -9,8 +9,11 @@
   Android release build, lint, animalsniffer, desktop package. The packaged
   `Mike.exe --self-check` ended with 0. Python tools 36 and 8 tests.
 - On the Nothing A059, in a separate test app with a scripted engine: chats, Stop,
-  queue, recovery, subagents, a paired desktop over the USB cable.
-- P0 cases: 14 pass, 22 partly, 29 blocked, the rest not verified. See
+  queue, recovery, subagents, a paired desktop over the USB cable. Two hours of
+  use: 37 groups of turns, one process, no crash.
+- Release builds before and after, on that phone: warm start about 154 to 65 ms,
+  memory about 45% less, cold start and scrolling without a clear change.
+- P0 cases: 14 pass, 23 partly, 29 blocked, 1 not verified. See
   [E2E_RESULTS](docs/release-1.0/E2E_RESULTS.md).
 - Gaps: no real engine or account, no accessibility, no Wi-Fi or SSH sync, no
   voice, no MSI install, and the release APKs carry the debug key. The list is in

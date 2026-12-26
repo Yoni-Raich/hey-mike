@@ -61,8 +61,9 @@ with a scripted engine and test data, not with a real Codex or Claude account.
 - One table of colours, corners and text sizes for all pages.
 - A web page that Mike opened and nobody uses stops drawing after one minute.
   Before, a page with an animation kept a processor core busy until Mike closed.
-- Faster: a long chat opens in one step, a cold start is shorter, and a running
-  task uses much less of the processor. Numbers are in
+- Coming back to Mike takes less than half the time, and Mike uses about 45% less
+  memory. A running task uses much less of the processor (measured on a debug
+  build). A cold start of a release build is not clearly faster. Numbers are in
   [PERFORMANCE.md](PERFORMANCE.md).
 
 ## Desktop

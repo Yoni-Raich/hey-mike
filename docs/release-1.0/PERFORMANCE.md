@@ -90,6 +90,49 @@ actions (stream: 5), in milliseconds.
   code frame and list layout are the likely ones, because opening composes them
   all at once.
 
+## Phone, final build (26 December 2026)
+
+Before = `f8b596cc`, the code before stage 2, as version code 1354. Final =
+1.0.0-rc.1 (1354). Same phone, same test data, USB power. The phone was hot: 44 to
+45 °C for the debug builds, 37 to 41 °C for the release builds. An installed Mike
+that is not part of this run kept a web page drawing the whole time. Compare only
+within one table. Each cell is p50 / p95.
+
+**Release builds**, what a person installs. Order: before, final, final, before.
+20 actions each, 9 cold starts.
+
+| Part | Before | Final | Reading |
+| --- | --- | --- | --- |
+| Warm start | 159/183, 148/166 ms | 62/75, 69/80 ms | about 58% shorter |
+| Memory (total PSS) after 50 chat switches | 331, 257 MB | 160, 165 MB | about 45% less |
+| Open the 500 message chat, longest frame | 55/67, 60/74 ms | 53/57, 52/64 ms | a little shorter |
+| Cold start, median | 573, 621 ms | 530, 616 ms | no clear change |
+| Fling, longest frame | 13/15, 14/15 ms | 13/17, 13/16 ms | no change |
+| Drawer, longest frame | 25/37, 25/37 ms | 29/40, 28/39 ms | 3 to 4 ms longer, under one frame at 120 Hz |
+
+- Late frames in a fling: 11 and 7 before, 6 and 12 after, of about 2,367.
+- The first start of each cold series is left out. Android's own "keeps stopping"
+  window, which the way of ending the app brings up, held the process.
+- A streamed reply and the load of a running task need the scripted engine, which
+  a release build does not hold.
+
+**Debug builds.** Order: before, final, stage 3, final, stage 3, before.
+
+| Part | Before | After stage 3 | Final |
+| --- | --- | --- | --- |
+| Cold start | 2,168/2,285, 2,137/2,268 ms | 1,814/2,002, 1,838/1,987 ms | 1,729/1,818, 1,764/1,912 ms |
+| Open the 500 message chat | 148/173, 158/178 ms | 109/137, 109/138 ms | 121/140, 114/150 ms |
+| Fling | 18/40, 19/38 ms | 21/46, 20/45 ms | 19/54, 22/53 ms |
+| Late frames in a fling, of about 2,370 | 20, 24 | 47, 50 | 69, 60 |
+| Drawer | 39/48, 38/54 ms | 37/68, 38/49 ms | 37/48, 41/62 ms |
+| Streamed reply | 64/66, 64/72 ms | 59/66, 64/67 ms | 61/72, 62/66 ms |
+| Late frames in a streamed reply, of about 595 | 136, 143 | 76, 79 | 75, 76 |
+
+- The debug cold start is 19% shorter. The goal of 25% was not reached, and the
+  release build shows no clear gain.
+- A fling in the debug build has more late frames than before. The release build
+  does not, so the frozen code was left as it is. The cause was not traced.
+
 ## Desktop, before (25 December 2026)
 
 Packaged `Mike.exe` from this branch on an empty root, no build running.
