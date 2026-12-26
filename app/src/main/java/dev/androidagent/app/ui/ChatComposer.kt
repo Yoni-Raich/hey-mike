@@ -20,7 +20,6 @@
 
 package dev.androidagent.app.ui
 
-import androidx.compose.runtime.produceState
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import dev.androidagent.app.ui.theme.MikeColors
 import dev.androidagent.app.ui.theme.MikeShapes
@@ -95,6 +94,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -672,10 +672,11 @@ internal fun RunStatusLine(runState: RunState, modifier: Modifier = Modifier, wr
 /** The run's time. It ticks alone, so nothing around it is drawn again each second. */
 @Composable
 private fun RunClock(startedAt: Long) {
-    val now by produceState(System.currentTimeMillis(), startedAt) {
+    var now by remember(startedAt) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(startedAt) {
         while (true) {
-            value = System.currentTimeMillis()
-            delay(1_000 - (value - startedAt).mod(1_000L))
+            now = System.currentTimeMillis()
+            delay(1_000 - (now - startedAt).mod(1_000L))
         }
     }
     Text(
