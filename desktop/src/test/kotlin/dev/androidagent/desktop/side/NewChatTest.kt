@@ -56,6 +56,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import dev.androidagent.desktop.app.Screen
+import dev.androidagent.desktop.settings.SettingsTab
 
 class NewChatTest {
     private val busy: (CoroutineScope) -> ScriptedNode = { SampleNodes.busy() }
@@ -104,6 +106,17 @@ class NewChatTest {
         val sent = created().single()
         assertNull(sent.folder)
         assertEquals(Engine.CODEX, sent.engine)
+    }
+
+    @Test
+    fun `a chat started from Settings is the one on the screen`() = appTest(busy) {
+        ui.screen = Screen.Settings(SettingsTab.DEVICES)
+        advance(0)
+        openPicker()
+        enterOn(SideTags.place(recipes))
+        val made = node.state.value.chats.first { it.blank && it.folder?.path == recipes }.id
+        assertEquals(made, ui.focused?.chatId)
+        assertEquals(Screen.Main, ui.screen)
     }
 
     @Test
