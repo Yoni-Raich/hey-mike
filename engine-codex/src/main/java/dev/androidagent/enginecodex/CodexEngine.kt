@@ -150,6 +150,8 @@ class CodexEngine(
      * engine opened for a chat while it lives (or copied from one).
      */
     private val chatAccess = ConcurrentHashMap<String, Boolean>()
+    /** Whether the running server is known to copy a thread up to a turn; when not, each copy is checked. */
+    @Volatile private var forksAtTurn = false
     private val compactions = ConcurrentHashMap<String, Compaction>()
     /** The commands each running turn started, by turn and item ID, so Stop can end those that go on without it. */
     private val turnCommands = ConcurrentHashMap<String, MutableSet<String>>()
@@ -229,10 +231,11 @@ class CodexEngine(
             }
         }
         try {
-            request("initialize", buildJsonObject {
+            val server = request("initialize", buildJsonObject {
                 put("clientInfo", buildJsonObject { put("name", "android_agent"); put("title", "Hey Mike"); put("version", "0.1.0") })
                 put("capabilities", buildJsonObject { put("experimentalApi", true) })
             })
+            forksAtTurn = forksAtTurn(server.string("userAgent"))
             notify("initialized", buildJsonObject {})
             check(process === started && started.isAlive) { "Codex stopped during startup" }
             // A chat server that started again holds no token: it gets the last one before anything else.
@@ -343,6 +346,62 @@ class CodexEngine(
         if (level != null) chatAccess[copy] = level
         return copy
     }
+
+    /**
+     * A new thread that holds [sourceThreadId] up to and including the turn
+     * [point]. The source is only read, also while it runs a later turn.
+     */
+    override suspend fun forkSession(
+        chat: ChatContext,
+        workspace: File,
+        sourceThreadId: String,
+        point: String,
+        model: String?,
+        tools: List<ToolDefinition>,
+    ): String? = forkSessionAt(workspace.absolutePath, sourceThreadId, point, model, tools,
+        chat.fullAccess.takeIf { profile.permissionPerChat }, if (accountReadBridge) CodexToolCatalog(workspace) else null)
+
+    /** [forkSession] for a working directory on the machine Codex runs on. */
+    suspend fun forkSessionAt(cwd: String, sourceThreadId: String, point: String, model: String?, tools: List<ToolDefinition>): String? =
+        forkSessionAt(cwd, sourceThreadId, point, model, tools, null, null)
+
+    private suspend fun forkSessionAt(
+        cwd: String,
+        sourceThreadId: String,
+        point: String,
+        model: String?,
+        tools: List<ToolDefinition>,
+        fullAccess: Boolean?,
+        catalog: CodexToolCatalog?,
+    ): String? {
+        if (sourceThreadId.isBlank() || point.isBlank()) return null
+        connect()
+        // A fork keeps the tools its source was started with, whatever is sent.
+        if (catalog != null && !catalog.matches(sourceThreadId, tools)) return null
+        val sessionProfile = profile.copy(disableAccountApps = profile.disableAccountApps || accountReadBridge)
+            .let { base -> fullAccess?.let(base::forChat) ?: base }
+        val result = try {
+            request("thread/fork", JsonObject(resumeSessionParams(cwd, sourceThreadId, model, null, sessionProfile) + ("lastTurnId" to JsonPrimitive(point))))
+        } catch (error: IllegalStateException) {
+            if (error is CancellationException || NO_FORK.none { error.message.orEmpty().contains(it, ignoreCase = true) }) throw error
+            return null
+        }
+        val fork = result["thread"]?.jsonObject?.string("id")?.takeIf { it.isNotBlank() } ?: error("Codex returned no thread for the copy")
+        // An older server does not know the point and copies the whole thread.
+        if (!forksAtTurn && lastTurnOf(fork) != point) return null
+        catalog?.record(fork, tools)
+        if (fullAccess != null) chatAccess[fork] = fullAccess
+        if (!model.isNullOrBlank()) selectedModels[fork] = model else selectedModels.remove(fork)
+        return fork
+    }
+
+    private suspend fun lastTurnOf(threadId: String): String? {
+        val result = request("thread/read", buildJsonObject { put("threadId", threadId); put("includeTurns", true) })
+        return ((result["thread"] as? JsonObject)?.get("turns") as? JsonArray)?.lastOrNull()?.jsonObject?.string("id")
+    }
+
+    /** A fork takes the id of its last turn, which it keeps in every copy of the thread. */
+    override suspend fun turnPoint(threadId: String, turnId: String): String? = turnId.takeIf { it.isNotBlank() }
 
     /**
      * The threads this app-server has open. Any string in the answer counts,
@@ -1228,6 +1287,15 @@ class CodexEngine(
          * as "this thread has no tools" - the difference between the fallback
          * attempt and taking every tool away from a resumed chat.
          */
+        /** Codex's words for a thread or turn it cannot copy: it is gone, put away, or not finished. */
+        private val NO_FORK = listOf("turn not found", "no rollout found", "thread not found", "is archived", "in-progress turn")
+
+        /** Whether the server that named itself [userAgent] is known to copy up to a turn. */
+        internal fun forksAtTurn(userAgent: String): Boolean {
+            val (major, minor) = Regex("""/(\d+)\.(\d+)\.""").find(userAgent)?.destructured?.let { (a, b) -> (a.toIntOrNull() ?: 0) to (b.toIntOrNull() ?: 0) } ?: return false
+            return major > 0 || minor >= 177
+        }
+
         internal fun resumeSessionParams(
             workspace: File,
             threadId: String,

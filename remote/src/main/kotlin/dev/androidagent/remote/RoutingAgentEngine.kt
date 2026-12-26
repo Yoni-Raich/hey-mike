@@ -4,6 +4,7 @@ import dev.androidagent.core.AccountStatus
 import dev.androidagent.core.AdbStatus
 import dev.androidagent.core.AgentCommand
 import dev.androidagent.core.AgentEngine
+import dev.androidagent.core.ChatContext
 import dev.androidagent.core.AgentModel
 import dev.androidagent.core.AgentSkill
 import dev.androidagent.core.DeviceCapabilities
@@ -261,6 +262,46 @@ class RoutingAgentEngine(
         if (bound != binding) store.bind(sessionId, bound)
         return opened
     }
+
+    /** On the computer the chat is bound to now, or on the phone. A thread that lived elsewhere is not found there. */
+    override suspend fun forkSession(
+        chat: ChatContext, workspace: File, sourceThreadId: String, point: String, model: String?, tools: List<ToolDefinition>,
+    ): String? {
+        val kind = engineOf(workspace)
+        val sessionId = sessionIdOf(workspace)
+        val binding = sessionId?.let(store::binding)
+        val fork = when {
+            kind == EngineKind.ANTIGRAVITY -> null
+            kind == EngineKind.CLAUDE && binding == null -> claude().forkSession(chat, workspace, sourceThreadId, point, model, tools)
+            kind == EngineKind.CLAUDE -> hub.claude(binding!!.computerId).forkSessionAt(binding.cwd, sourceThreadId, point, model, tools)
+            binding == null -> local.forkSession(chat, workspace, sourceThreadId, point, model, tools)
+            else -> hub.engine(binding.computerId).forkSessionAt(binding.cwd, sourceThreadId, point, model, tools)
+        } ?: return null
+        if (kind == EngineKind.CLAUDE) claudeThreads += fork else if (binding == null) localCodexThreads += fork
+        if (binding != null) {
+            (if (kind == EngineKind.CLAUDE) claudeComputers else threads)[fork] = binding.computerId
+            store.bind(sessionId, binding.opened(kind, fork))
+        }
+        return fork
+    }
+
+    override suspend fun turnPoint(threadId: String, turnId: String): String? = when {
+        threadId.startsWith(AntigravityEngine.PREFIX) -> null
+        isClaude(threadId) -> openClaude(threadId)?.turnPoint(threadId, turnId)
+        else -> local.turnPoint(threadId, turnId)
+    }
+
+    override suspend fun retireThread(threadId: String) {
+        if (threadId.startsWith(AntigravityEngine.PREFIX)) return
+        if (isClaude(threadId)) openClaude(threadId)?.retireThread(threadId) else if (computerOf(threadId) == null) local.retireThread(threadId)
+    }
+
+    /**
+     * The Claude that has [threadId] open, or null. Asked after a turn, which
+     * may have ended because its computer was disconnected: nothing is
+     * connected again for it.
+     */
+    private fun openClaude(threadId: String): AgentEngine? = claudeComputerOf(threadId).let { if (it == null) claude else hub.openClaude(it) }
 
     override suspend fun startTurn(threadId: String, prompt: String, images: List<File>): String =
         route(threadId).startTurn(threadId, prompt, images)

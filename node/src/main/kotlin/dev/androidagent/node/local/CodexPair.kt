@@ -209,6 +209,13 @@ class CodexPair(
     override suspend fun openSession(chat: ChatContext, workspace: File, threadId: String?, model: String?, tools: List<ToolDefinition>): String =
         chatEngine().openSession(chat, workspace, threadId, model, tools)
 
+    override suspend fun forkSession(
+        chat: ChatContext, workspace: File, sourceThreadId: String, point: String, model: String?, tools: List<ToolDefinition>,
+    ): String? = chatEngine().forkSession(chat, workspace, sourceThreadId, point, model, tools)
+
+    override suspend fun turnPoint(threadId: String, turnId: String): String? = chat.turnPoint(threadId, turnId)
+    override suspend fun retireThread(threadId: String) = chat.retireThread(threadId)
+
     override suspend fun renameThread(threadId: String, title: String) = chatEngine().renameThread(threadId, title)
     override suspend fun threadName(threadId: String): String? = chatEngine().threadName(threadId)
 

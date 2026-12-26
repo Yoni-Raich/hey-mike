@@ -141,6 +141,16 @@ internal class NodeEngineRouter(
         return engine(chat.kind).openSession(chat, workspace, threadId, model, tools).also { opened(it, chat.kind, model) }
     }
 
+    override suspend fun forkSession(
+        chat: ChatContext, workspace: File, sourceThreadId: String, point: String, model: String?, tools: List<ToolDefinition>,
+    ): String? {
+        beforeOpen(chat.sessionId)
+        return engine(chat.kind).forkSession(chat, workspace, sourceThreadId, point, model, tools)?.also { opened(it, chat.kind, model) }
+    }
+
+    override suspend fun turnPoint(threadId: String, turnId: String): String? = forThread(threadId).turnPoint(threadId, turnId)
+    override suspend fun retireThread(threadId: String) = forThread(threadId).retireThread(threadId)
+
     private class OpenedWith(val model: String?)
 
     private fun opened(thread: String, kind: EngineKind, model: String?) {

@@ -439,6 +439,9 @@ class RemoteHub(
         claudeEngines.values.forEach { it.first.setLongContext(enabled) }
     }
 
+    /** This computer's Claude Code when Mike already uses it; never connects. */
+    internal fun openClaude(computerId: String): ClaudeCodeEngine? = claudeEngines[computerId]?.first
+
     suspend fun claude(computerId: String): ClaudeCodeEngine = lock.withLock {
         claudeEngines[computerId]?.first ?: run {
             store.computer(computerId) ?: error("That computer was removed.")

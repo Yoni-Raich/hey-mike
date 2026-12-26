@@ -173,6 +173,50 @@ class CodexChatPermissionTest {
         wire.assertThread("thread/fork", "danger-full-access", "never")
     }
 
+    // ---- a chat that goes on from an earlier turn ----
+
+    private val asked = "asked-turn"
+
+    @Test fun `a fork holds the thread up to the turn and gets the chat's level and model`() = withWire(desktop) { wire ->
+        val fork = wire.engine.forkSession(ask(), work, "old", asked, "gpt-5.6", emptyList())
+        assertEquals("fork-1", fork)
+        val params = wire.last("thread/fork")
+        assertEquals(JsonPrimitive("old"), params["threadId"])
+        assertEquals(JsonPrimitive(asked), params["lastTurnId"])
+        assertEquals(JsonPrimitive(true), params["excludeTurns"])
+        assertEquals(JsonPrimitive("gpt-5.6"), params["model"])
+        wire.assertThread("thread/fork", "workspace-write", "on-request")
+        assertTrue("a server known to do it is not checked", wire.requests.none { it.first == "thread/read" })
+        wire.engine.startTurn(fork!!, "Hello", emptyList())
+        wire.assertTurn(workspaceWrite, "on-request")
+        assertEquals("the turn is the point", "turn-1", wire.engine.turnPoint(fork, "turn-1"))
+    }
+
+    @Test fun `a thread or turn Codex does not have is no fork, any other failure is told`() = withWire(desktop) { wire ->
+        for (words in listOf("turn not found: x", "no rollout found for thread id x", "session x is archived. Run codex unarchive x", "lastTurnId 'x' identifies an in-progress turn")) {
+            wire.forkError = words
+            assertEquals(words, null, wire.engine.forkSession(ask(), work, "old", asked, null, emptyList()))
+        }
+        wire.forkError = "disk is full"
+        val failure = runCatching { wire.engine.forkSession(ask(), work, "old", asked, null, emptyList()) }.exceptionOrNull()
+        assertTrue("$failure", failure!!.message!!.contains("disk is full"))
+    }
+
+    @Test fun `an older server that copied the whole thread is not trusted`() = withWire(desktop) { wire ->
+        wire.userAgent = "codex/0.153.4 (Windows)"
+        wire.copiedTurn = "a-later-turn"
+        assertEquals(null, wire.engine.forkSession(ask(), work, "old", asked, null, emptyList()))
+        wire.copiedTurn = asked
+        assertEquals("fork-1", wire.engine.forkSession(ask(), work, "old", asked, null, emptyList()))
+    }
+
+    @Test fun `only versions known to copy up to a turn are trusted`() {
+        assertTrue(CodexEngine.forksAtTurn("hey_mike/0.177.3 (Android 16; aarch64)"))
+        assertTrue(CodexEngine.forksAtTurn("codex/1.0.0"))
+        assertFalse(CodexEngine.forksAtTurn("codex/0.176.9"))
+        assertFalse(CodexEngine.forksAtTurn(""))
+    }
+
     // ---- askReadOnly: the desktop's switch; off by default, so the phone and :remote send what they sent ----
 
     private val readOnlyAsk = EngineProfile("desktop rules", permissionPerChat = true, askReadOnly = true)
@@ -251,6 +295,10 @@ class CodexChatPermissionTest {
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val requests = CopyOnWriteArrayList<Pair<String, JsonObject>>()
         private var turns = 0
+        @Volatile var userAgent = "codex/0.177.3 (test)"
+        @Volatile var forkError: String? = null
+        /** The last turn of the copy, as `thread/read` tells it. */
+        @Volatile var copiedTurn = ""
         private val process = object : Process() {
             @Volatile private var alive = true
             override fun isAlive() = alive
@@ -286,7 +334,10 @@ class CodexChatPermissionTest {
                         } else {
                             """{"id":$id,"error":{"code":-32600,"message":"no rollout found"}}"""
                         }
-                        "thread/fork" -> """{"id":$id,"result":{"thread":{"id":"fork-1"}}}"""
+                        "initialize" -> """{"id":$id,"result":{"userAgent":"$userAgent"}}"""
+                        "thread/fork" -> forkError?.let { """{"id":$id,"error":{"code":-32600,"message":"$it"}}""" }
+                            ?: """{"id":$id,"result":{"thread":{"id":"fork-1"}}}"""
+                        "thread/read" -> """{"id":$id,"result":{"thread":{"id":"fork-1","turns":[{"id":"first"},{"id":"$copiedTurn"}]}}}"""
                         "turn/start" -> """{"id":$id,"result":{"turn":{"id":"turn-${++turns}"}}}"""
                         "model/list" -> """{"id":$id,"result":{"data":[]}}"""
                         else -> """{"id":$id,"result":{}}"""
