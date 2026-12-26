@@ -235,8 +235,16 @@ class A11yDeviceTools(
         require(action in ACT_AND_OBSERVE_ACTIONS) { "Choose one supported action." }
         val args = arguments["arguments"] as? JsonObject
             ?: throw IllegalArgumentException("Action arguments are required.")
+        val before = A11yServiceHandle.service.value?.lastChange
         val result = invoke(action!!, args)
         if (!result.success) return result // Never observe after a failed commit.
+        checkActive()
+        A11yServiceHandle.service.value?.let { service ->
+            awaitReaction(
+                changed = { service.lastChange != before },
+                ownFront = { ownWindowInFront(service.visibleWindows(), context.packageName) },
+            )
+        }
         checkActive()
         val observation = try {
             readUi(buildJsonObject {})

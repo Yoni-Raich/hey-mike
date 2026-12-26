@@ -101,6 +101,9 @@ class AgentAccessibilityService : AccessibilityService() {
     /** Ticks on every window or content change. Carries no screen content. */
     val screenChanges: SharedFlow<Unit> = changes.asSharedFlow()
 
+    /** Moves with every window or content change, so two readings tell whether one came between them. */
+    val lastChange: Long get() = lastEventNanos
+
     /** Milliseconds since the last window or content change. */
     val idleMs: Long get() = (System.nanoTime() - lastEventNanos) / 1_000_000L
 
