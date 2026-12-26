@@ -11,6 +11,8 @@
   `SendMotionTest` was fixed and the suite ran again.
 - The release APK is aligned and signed (v3, debug key). It has the same
   certificate, permissions and native file list as the installed 1309 APK.
+  No service, receiver or activity in the release manifest was renamed or
+  removed, so Android has no component change that would drop a grant.
 - Upgrade on an x86_64 emulator with made-up data: 1309, then 1355 over it.
   60 chats, 1108 messages, 2 held messages, the draft and the preferences
   were unchanged. Sending, a first message in a new chat, changing chat,
