@@ -954,6 +954,7 @@ internal fun AgentAccessibilityService.visibleWindows(): List<A11yWindow> =
             A11yWindow(
                 root = runCatching { window.root }.getOrNull()?.let(::RealNodeView),
                 active = window.isActive,
+                keyboard = window.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD,
             )
         }
     }.getOrElse {
