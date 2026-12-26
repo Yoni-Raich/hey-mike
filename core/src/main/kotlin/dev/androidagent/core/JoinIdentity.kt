@@ -40,12 +40,12 @@ object JoinIdentity {
         AlgorithmParameters.getInstance("EC").apply { init(ECGenParameterSpec("secp256r1")) }
             .getParameterSpec(ECParameterSpec::class.java)
     }
-    private fun encode(bytes: ByteArray) = Base64.getEncoder().encodeToString(bytes)
-    private fun decode(value: String, size: Int): ByteArray {
+    internal fun encode(bytes: ByteArray) = Base64.getEncoder().encodeToString(bytes)
+    internal fun decode(value: String, size: Int): ByteArray {
         require(value.length == ((size + 2) / 3) * 4)
         return Base64.getDecoder().decode(value).also { require(it.size == size && encode(it) == value) }
     }
-    private fun hash(value: ByteArray) = MessageDigest.getInstance("SHA-256").digest(value)
+    internal fun hash(value: ByteArray) = MessageDigest.getInstance("SHA-256").digest(value)
     fun fresh() = encode(ByteArray(32).also(random::nextBytes))
     fun digest(value: ByteArray) = encode(hash(value))
     internal fun ticketHash(ticket: String) = digest(decode(ticket, 32))
@@ -161,7 +161,7 @@ object JoinIdentity {
             CBORByteArray(hash(proposal.payload())), bytes(challenge)).encode())
     }
 
-    private inline fun valid(block: () -> Boolean) = try {
+    internal inline fun valid(block: () -> Boolean) = try {
         block()
     } catch (_: java.security.GeneralSecurityException) {
         false
@@ -173,7 +173,7 @@ object JoinIdentity {
 
     // ESP256 (-9). Authlete builds the COSE structures. JCA handles signing with opaque keys.
     // BC converts between the provider's DER and COSE's fixed-width r || s.
-    private class Sign1(encodedKey: String, content: ByteArray) {
+    internal class Sign1(encodedKey: String, content: ByteArray) {
         private val key = parseKey(encodedKey)
         private val headers = COSEProtectedHeaderBuilder().alg(-9).kid(hash(key.encoded)).build()
         private val payload = CBORByteArray(content)
@@ -181,14 +181,17 @@ object JoinIdentity {
         private fun envelope(signature: ByteArray) = COSESign1(headers, COSEUnprotectedHeaderBuilder().build(),
             payload, CBORByteArray(signature)).encode()
 
-        fun sign(handle: PrivateKey): String {
+        fun sign(handle: PrivateKey): String = encode(envelope(signature(handle)))
+
+        /** The 64 bytes the envelope adds. The key and the content determine all the others. */
+        fun signature(handle: PrivateKey): ByteArray {
             val der = Signature.getInstance("SHA256withECDSA").run {
                 initSign(handle)
                 update(input)
                 sign()
             }
             val (r, s) = StandardDSAEncoding.INSTANCE.decode(curve.order, der)
-            return encode(envelope(PlainDSAEncoding.INSTANCE.encode(curve.order, r, s)))
+            return PlainDSAEncoding.INSTANCE.encode(curve.order, r, s)
         }
 
         fun verify(proof: String): Boolean {
@@ -196,7 +199,11 @@ object JoinIdentity {
             val expected = envelope(ByteArray(64))
             val wire = decode(proof, expected.size)
             val raw = wire.copyOfRange(wire.size - 64, wire.size)
-            if (!wire.contentEquals(envelope(raw))) return false
+            return wire.contentEquals(envelope(raw)) && matches(raw)
+        }
+
+        fun matches(raw: ByteArray): Boolean {
+            if (raw.size != 64) return false
             val (r, s) = PlainDSAEncoding.INSTANCE.decode(curve.order, raw)
             if (r.signum() == 0 || s.signum() == 0) return false
             return Signature.getInstance("SHA256withECDSA").run {
