@@ -19,6 +19,7 @@ import dev.androidagent.core.SyncPage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 
@@ -34,6 +35,7 @@ import java.util.UUID
  * `update` with `text` (an APK in this app's `cache/updates`) runs the updater's checks on it with Android's own reader and never opens the installer; without
  * `text` it asks for the published release. `links` answers what it said.
  * `stopall` is the "Stop all" of the notification, `crash` ends the app with an uncaught error, `send` with `chat` and `text` (a `qa:` prompt, and only while scripts are on, so no model is ever asked),
+ * `web` with `chat` opens the public address in `text` in that chat's page, or without it looks at the page once; `links` tells when it is done.
  * `unqueue` drops the `qa:` turns that earlier scripts left waiting.
  */
 class QaScriptReceiver : BroadcastReceiver() {
@@ -62,6 +64,19 @@ class QaScriptReceiver : BroadcastReceiver() {
             "unqueue" -> app.graph.scope.launch {
                 app.graph.queue.awaitLoaded()
                 app.graph.queue.turns.value.filter { it.prompt.startsWith("qa:") }.forEach { app.graph.queue.cancel(it.id) }
+            }
+            "web" -> {
+                val chat = intent.getStringExtra("chat"); val address = intent.getStringExtra("text"); val answer = pairFile(app)
+                if (chat == null || !app.graph.scripted) { resultData = "refused: scripts only"; return }
+                answer.delete()
+                app.graph.scope.launch {
+                    val said = runCatching {
+                        val session = app.graph.browserHost.session(app.graph.sessions.workspace(chat).path)
+                        if (address != null) session.open(address) else session.waitFor(null, "body", null, false, 5_000)
+                        "done"
+                    }.getOrElse { "failed: ${it::class.simpleName}: ${it.message}" }
+                    withContext(Dispatchers.IO) { answer.writeText(said) }
+                }
             }
             "pair", "enroll" -> {
                 val op = intent.getStringExtra("op"); val text = intent.getStringExtra("text").orEmpty(); val answer = pairFile(app)
