@@ -1,5 +1,41 @@
 # Progress
 
+## 2026-12-26 - Build 1357: chats no longer wait for each other's screen
+
+- `1.0.0-rc.3`, version code 1357, on `build/1.0-with-send-motion`. Not on a
+  phone when this was written.
+- 1356 was installed over 1355 on the owner's phone with the file already
+  there. The installed file is the built one, and no data was removed. Checked
+  on it with a real engine: AUTO-01s and UI-02 pass; parameters in a nested
+  workflow, 16 steps, `timeoutMs` in a plan, reading the screen right after an
+  app opens or Home, and one update per child work.
+- Found on 1355 and 1356, fixed in 1357:
+  1. A rule can hand parameters to its workflow, and the list of rules shows
+     how the last run ended and which limit held it back. The last result is
+     kept in memory only.
+  2. `act_and_observe` with Home could describe the screen it had left.
+  3. A chat that only copied files or asked for the computers waited for the
+     chat that had the screen (PAR-03). Those tools no longer wait.
+  4. A chat that needs the screen waited without end, until Claude Code gave up
+     after ten minutes (PAR-02). After five minutes it is told that the phone
+     is busy.
+  5. The list of child chats held every child's whole last text. It is short now.
+  6. **Stop did not end a command of Codex** (REMOTE-05). Mike said "Stopped"
+     while `sleep 121` went on on the Server. Codex keeps commands after an
+     interrupt, by design. Mike now ends the commands of the stopped turn and
+     leaves those of earlier turns, such as a server the user asked for. It
+     cannot do so for a turn it took over after a reconnect.
+- Contacts, calendar, media, messages and app settings still wait for the chat
+  that has the screen, because their approvals go to that chat.
+- The full release gate passes on `badec2a1`: 4832 unit tests (each Android module
+  counted once), 0 failed, 28 skipped; module map, lint, animalsniffer, desktop
+  package with self-check 0, Python checks, `git diff --check`.
+- The dev release APK is aligned and signed (v3, debug key), with the same
+  certificate, 42 permissions and 15 native files as 1356. SHA-256
+  `67193abc9da4e8b640e16a9918b79102ba1977365e0c1168856dfc8af85da423`.
+- Not checked: the six fixes on a phone; whether a background command of Claude
+  on a computer ends with Stop.
+
 ## 2026-12-26 - Build 1356: the fixes of 1355 and four more
 
 - `1.0.0-rc.2`, version code 1356, on `build/1.0-with-send-motion`. It holds
@@ -21,10 +57,10 @@
 - The dev release APK is aligned and signed (v3, debug key), with the same
   certificate, 42 permissions and 15 native files as 1355. SHA-256
   `771a5246442ae959b14a10df231e9a8fd54730d72e3b7bd844fea12fcf08a82d`.
-- Not checked when this was written: the build on a phone.
 - Installing 1356 with `install_apk` failed on the owner's phone: the Wireless
   ADB connection closed and the answer was only "Device action failed". The
-  cause of the drop is not known. Fixed after 1356, not installed: the answer
+  cause of the drop is not known. When ADB was back the same call installed it.
+  Fixed after 1356: the answer
   says what happened, and a large file gets the time it needs (the tool asked
   for about 6 minutes, the transport cut it to 2). No automated test.
 

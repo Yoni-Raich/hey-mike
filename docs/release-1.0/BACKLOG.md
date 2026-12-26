@@ -228,6 +228,13 @@ key change of a member, and the adapters that show shared records in the apps.
   debug build; the longest frame of the opening chat list is 3 to 4 ms longer in a
   release build.
 
+- Contacts, calendar, media, messages and app settings wait for the chat that has
+  the phone's screen, because their approval cards go to that chat. After five
+  minutes the waiting chat is told that the phone is busy.
+- Stop ends the commands Codex started in the stopped turn. It does not know those of
+  a turn that Mike took over after a reconnect, so they can go on. What happens to a
+  background command of Claude on a computer after Stop was not checked.
+- The last result of a rule is kept in memory and is gone after a restart.
 - At most 32 messages wait in all chats together. When they do, a chat that is
   idle refuses a message too. It says so and keeps the text.
 - Windows with a user name outside the system code page (Japanese on a Hebrew

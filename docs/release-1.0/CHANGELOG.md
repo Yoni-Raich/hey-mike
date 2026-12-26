@@ -1,4 +1,26 @@
-# Mike 1.0.0-rc.1: what changed
+# Mike 1.0.0: what changed
+
+## Since rc.1 (builds 1355 to 1357)
+
+Found by running rc.1 on Yoni's own phone with real engines. What is proven on the
+phone and what only by tests is in [E2E_RESULTS.md](E2E_RESULTS.md).
+
+- **Stop also ends the commands** that Codex started in the stopped turn. Before,
+  Mike said "Stopped" while the command went on. Commands of earlier turns stay.
+- **Chats work beside each other.** Copying files and asking for the computers no
+  longer wait for the chat that has the screen. A chat that does need it is told
+  after five minutes that the phone is busy.
+- **Automations:** Claude can create a rule. A rule can hand values to its workflow,
+  and the list says how the last run ended and which limit held it back.
+- **Reading the screen:** the app comes before the keyboard, search fields count as
+  text fields, and the answer describes the screen after an action, not the one
+  before it. A step can wait for its target.
+- A child chat reports to its parent once, not piece by piece.
+- Mike says that the phone is locked, that a folder is missing, or that the ADB
+  connection dropped, where it gave another reason or none.
+- A sent message rises into the chat at the tap. Long chats draw with less work.
+
+# 1.0.0-rc.1
 
 Compared with `0.19.0-dev.1301`, the code this run started from on 25 December
 2026. What was checked, and how, is in [REPORT.md](REPORT.md). Everything ran
