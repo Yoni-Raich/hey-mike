@@ -23,6 +23,9 @@ package dev.androidagent.desktop.settings
 
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.runtime.withFrameNanos
+import dev.androidagent.desktop.app.LocalKeyRouter
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.runtime.setValue
@@ -223,6 +226,9 @@ internal fun SettingsContext.goBack() {
     ui.screen = Screen.Main
 }
 
+/** The frames without a focus after which it counts as lost, as in the shell. */
+private const val LOST_FRAMES = 4
+
 @Composable
 internal fun SettingsFrame(ctx: SettingsContext, page: SettingsTab, modifier: Modifier = Modifier) {
     val colors = LocalMikeColors.current
@@ -230,6 +236,15 @@ internal fun SettingsFrame(ctx: SettingsContext, page: SettingsTab, modifier: Mo
     val tabbing = LocalTabbing.current
     LaunchedEffect(Unit) {
         // The window's focus was in the shell, which is gone: take it, so Esc and Tab work here.
+        runCatching { focus.requestFocus() }
+    }
+    // A button that goes away with what it acted on (Unpair) leaves nothing with the focus, and then every key is dead.
+    val regions = LocalKeyRouter.current?.regions
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(regions?.lost, windowFocused) {
+        if (regions?.lost != true || !windowFocused || regions.tabbed != null) return@LaunchedEffect
+        // A move from one control to another passes through no focus at all; wait until it has settled.
+        repeat(LOST_FRAMES) { withFrameNanos { } }
         runCatching { focus.requestFocus() }
     }
     LaunchedEffect(page) { ctx.model.openSelect = null }

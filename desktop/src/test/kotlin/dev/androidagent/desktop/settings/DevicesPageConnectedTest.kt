@@ -31,6 +31,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import dev.androidagent.desktop.app.Screen
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.input.key.Key
 
 /**
  * Commit 7 Desktop UI tests:
@@ -129,6 +133,21 @@ class DevicesPageConnectedTest {
             assertEquals(listOf("phone-1"), stopped)
             assertEquals(listOf("phone-1"), reconnected)
             assertEquals(listOf("phone-1"), unpaired)
+        }
+    }
+
+    @Test
+    fun `the keys still work after unpairing took the focused button away`() {
+        val phone = PairedNode(id = "phone-1", name = "Phone", kind = NodeKind.PHONE, reachable = true, route = "Direct", liveEnabled = true)
+        appTest(node = { SampleNodes.busy().apply { setState { it.copy(nodes = listOf(phone)) } } }) {
+            env.unpairPeer = { node.setState { it.copy(nodes = emptyList()) } }
+            openSettings(SettingsTab.DEVICES)
+            compose.onNodeWithTag(SettingsTags.pairedUnpair("phone-1")).requestFocus()
+            press(Key.Enter)
+            repeat(8) { advance(16) }
+            assertFalse(exists(SettingsTags.pairedUnpair("phone-1")))
+            press(Key.Escape)
+            assertEquals(Screen.Main, ui.screen)
         }
     }
 
