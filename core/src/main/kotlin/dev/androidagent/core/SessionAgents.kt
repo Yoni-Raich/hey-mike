@@ -70,6 +70,17 @@ data class SessionAgentTask(
         }) }
         activity?.let { put("activity", it.take(2_000)) }; result?.let { put("result", it.take(16_000)) }
     }
+
+    /** One row of a list: what tells the children apart. `status` has the whole task and result. */
+    fun toListJson(): JsonObject = JsonObject(buildMap {
+        putAll(toJson())
+        put("task", JsonPrimitive(brief(task, 300)))
+        // What a finished child was last doing says nothing its result does not.
+        if (terminal) remove("activity") else activity?.let { put("activity", JsonPrimitive(brief(it, 200))) }
+        result?.let { put("result", JsonPrimitive(brief(it, 600))) }
+    })
+
+    private fun brief(text: String, max: Int) = if (text.length <= max) text else text.take(max).trimEnd() + "… (mode status has the rest)"
 }
 
 /** This protocol uses ordinary chat runs, without claiming the phone's screen lease. */
@@ -425,7 +436,7 @@ class SessionAgents(
                 "list" -> { val parent = sessions.getSession(origin)?.parentSessionId; ok {
                     put("sessionId", origin)
                     parent?.let { put("parentSessionId", it) }
-                    put("tasks", buildJsonArray { mutable.value.filter { it.parentSessionId == origin || it.sessionId in descendants(origin) }.forEach { add(it.toJson()) } })
+                    put("tasks", buildJsonArray { mutable.value.filter { it.parentSessionId == origin || it.sessionId in descendants(origin) }.forEach { add(it.toListJson()) } })
                 } }
                 "cancel" -> {
                     val task = find(origin, arguments)

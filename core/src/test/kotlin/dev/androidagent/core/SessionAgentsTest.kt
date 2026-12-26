@@ -51,6 +51,25 @@ class SessionAgentsTest {
         rig.close()
     }
 
+    @Test fun theListIsShortAndStatusHasTheWholeTaskAndResult() = runTest {
+        val rig = Rig(this); runCurrent()
+        val task = "Do this. ".repeat(200).trim()
+        val result = "Found that. ".repeat(500).trim()
+        rig.agents.invoke("root", start(task = task)) { true }; runCurrent()
+        val child = rig.agents.tasks.value.single().sessionId!!
+        rig.runner.complete(child, rig.store, result); runCurrent()
+        val listed = rig.agents.invoke("root", buildJsonObject { put("mode", "list") }) { true }.text
+        val row = Json.parseToJsonElement(listed).jsonObject["tasks"]!!.jsonArray.single().jsonObject
+        assertEquals("completed", row["status"]!!.jsonPrimitive.content)
+        assertTrue(row["task"]!!.jsonPrimitive.content.endsWith("… (mode status has the rest)"))
+        assertTrue(row["result"]!!.jsonPrimitive.content.startsWith("Found that."))
+        assertFalse("activity" in row)
+        assertTrue("${listed.length}", listed.length < 2_500)
+        val status = rig.agents.invoke("root", operation("status", child)) { true }.text
+        assertTrue(status.contains(task)); assertTrue(status.contains(result))
+        rig.close()
+    }
+
     @Test fun preparationFailureAlsoNotifiesTheParentWithoutAnyEngineDispatch() = runTest {
         val rig = Rig(this, place = { error("Model unavailable") }); val events = mutableListOf<SessionAgentUpdate>()
         rig.scope.launch { rig.agents.events.collect { events += it } }; runCurrent()
