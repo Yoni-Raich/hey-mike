@@ -114,7 +114,7 @@ within one table. Each cell is p50 / p95.
 - The first start of each cold series is left out. Android's own "keeps stopping"
   window, which the way of ending the app brings up, held the process.
 - A streamed reply and the load of a running task need the scripted engine, which
-  a release build does not hold.
+  a release build does not hold. Both are in the debug part below.
 
 **Debug builds.** Order: before, final, stage 3, final, stage 3, before.
 
@@ -127,7 +127,10 @@ within one table. Each cell is p50 / p95.
 | Drawer | 39/48, 38/54 ms | 37/68, 38/49 ms | 37/48, 41/62 ms |
 | Streamed reply | 64/66, 64/72 ms | 59/66, 64/67 ms | 61/72, 62/66 ms |
 | Late frames in a streamed reply, of about 595 | 136, 143 | 76, 79 | 75, 76 |
+| Processor while a task runs, % of one core | 115, 115 | not repeated | 39, 47 |
 
+- Processor: median of four samples of 8 s, order before, final, final, before, at
+  41 °C. The first sample after an install is higher in every series (101 to 175%).
 - The debug cold start is 19% shorter. The goal of 25% was not reached, and the
   release build shows no clear gain.
 - A fling in the debug build has more late frames than before. The release build

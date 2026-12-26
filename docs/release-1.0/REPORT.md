@@ -37,22 +37,25 @@ Phone, release builds on the same phone, order before, final, final, before:
 | Cold start | 573 and 621 ms | 530 and 616 ms, no clear change |
 | Scrolling, longest frame | 13 and 14 ms | 13 and 13 ms, no change |
 | Chat list opens, longest frame | 25 and 25 ms | 29 and 28 ms, a little slower |
-| Processor while a task runs, debug build | 115% of a core | 34% of a core |
+| Processor while a task runs, debug build | 115 and 115% of a core | 39 and 47% of a core |
 
 Desktop: the window opens after 1.26 s, before 1.29 s, no real change. With the
-data on a slow second drive Mike is ready after about 1.6 s, before over 14 s.
-The first start there is still slow.
+data on a slow second drive Mike was ready after about 1.6 s, before over 14 s. The
+first start there is still slow. This one was measured after stage 5 and not
+repeated on the final build.
 
 Two hours of use with the scripted engine on the phone: 37 groups of turns, all
-right, one process, no crash, no growth of memory. The conditions and all other
+right, one process, no crash, no growth of memory. It ran in two parts of 53 and 70
+minutes, 4 minutes apart, because the test script stopped (SOAK-01 in
+[E2E_RESULTS.md](E2E_RESULTS.md)). The conditions and all other
 numbers are in [PERFORMANCE.md](PERFORMANCE.md).
 
 ## P0 cases
 
 | State | Cases | Which | Meaning |
 | --- | --- | --- | --- |
-| PASS | 14 | ENV-01, UPDATE-01, CHAT-02, PAR-04, AUTO-02, ASK-01, ASK-02, SYNC-04, SYNC-05, SYNC-08, NODE-02, DESK-01, DESK-02, DESK-03 | Every layer of the case ran here |
-| PART | 23 | BOOT-01, CHAT-01, CHAT-03, CHAT-04, ENGINE-01, ENGINE-02, PAR-01, API-08, WF-01, WF-03, WF-05, AUTO-03, REMOTE-03, REMOTE-04, REMOTE-06, AGENT-01, FILE-02, SYNC-01, SYNC-03, NODE-01, NODE-03, SAFE-01, SOAK-01 | A layer of the case passed, the rest did not run. Most need a real engine or a real computer |
+| PASS | 11 | ENV-01, UPDATE-01, WF-03, AUTO-02, SYNC-04, SYNC-05, SYNC-08, NODE-02, DESK-01, DESK-02, DESK-03 | Every layer of the case ran here |
+| PART | 26 | BOOT-01, CHAT-01, CHAT-02, CHAT-03, CHAT-04, ENGINE-01, ENGINE-02, PAR-01, PAR-04, API-08, WF-01, WF-05, AUTO-03, REMOTE-03, REMOTE-04, REMOTE-06, AGENT-01, ASK-01, ASK-02, FILE-02, SYNC-01, SYNC-03, NODE-01, NODE-03, SAFE-01, SOAK-01 | A layer of the case passed, the rest did not run. Those layers need a sign-in, accessibility, a computer set up for SSH, Wi-Fi or a second phone |
 | BLOCKED | 29 | ACC-01, UI-01, UI-02, UI-03, UI-04, UI-06, UI-08, UI-09, PAR-02, PAR-03, INT-01, INT-02, INT-03, API-02/03, API-04, API-09, WF-02, AUTO-01s, AUTO-04, AUTO-09, REMOTE-01, REMOTE-05, FILE-01, SYNC-02, DESK-04, VOICE-01, VOICE-02, MODEL-01, MODEL-02 | Cannot run here. Most need a person: a sign-in, accessibility, a second account |
 | not verified | 1 | ENV-02 | It needs your own installed Mike, which this run may not touch |
 | FAIL | 0 | none | Does not work |
@@ -82,6 +85,9 @@ All are in `D:\mike-1.0-run\output\`, each with a `.sha256` file.
 
 - **Every APK is signed with the debug key, so it is for tests only.** A real
   release needs your release key.
+- All packages are built from `78f50103`. The commits after it hold documents and one
+  command of the debug test script (`qa:call`), so the test case scripts for tools
+  need a debug build from the branch.
 - The MSI is not signed. Windows SmartScreen will warn. It was built, but not
   installed: that would replace your Mike.
 - To try the desktop without installing: start
@@ -149,12 +155,15 @@ not tried.
 - Voice, and every sound.
 - The Compose interface tests on a phone. They only compile.
 - Screen readers. The names and order are tested, not heard.
+- `python tools/workflow.py audit` does not finish: it stops at
+  `.codex\worktrees\chat-fps-20261219`, which is not part of this run and was left
+  alone.
 
 ## On the phone after the run
 
 - **Mike 1.0 Test** (`dev.androidagent.app.v1`) is there with test chats only, as the
   release build of 1.0.0-rc.1. You can remove it like any app. Its notifications are off.
-- "Display over other apps" was turned on for the test app for one check and is
+- "Display over other apps" was turned on for the test app for two checks and is
   back at its default. The run's log and scripts hold no other change to a setting
   of the phone.
 - "Stay awake" while charging is on. The log holds no command that set it, so it

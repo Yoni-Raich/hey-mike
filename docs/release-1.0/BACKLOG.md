@@ -221,6 +221,13 @@ key change of a member, and the adapters that show shared records in the apps.
 
 ## After 1.0
 
+- Three small slowdowns on the phone, found in the last measurements and left alone
+  so that the tested build stayed the same: a fling in a debug build has about 65 late
+  frames of 2,370, before 22 (it began in stage 3, the cause was not traced, a release
+  build does not show it); a long chat opens about 8 ms slower than after stage 3 in a
+  debug build; the longest frame of the opening chat list is 3 to 4 ms longer in a
+  release build.
+
 - At most 32 messages wait in all chats together. When they do, a chat that is
   idle refuses a message too. It says so and keeps the text.
 - Windows with a user name outside the system code page (Japanese on a Hebrew
