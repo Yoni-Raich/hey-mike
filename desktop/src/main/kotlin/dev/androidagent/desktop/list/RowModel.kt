@@ -127,11 +127,13 @@ fun rowModel(chat: ChatSummary, now: Long, strings: MikeStrings, formats: Format
             ChatStatus.LIMIT_REACHED -> {
                 val engine = engineName(chat.engine)
                 val resets = chat.resumesAt?.let { Bidi.ltr(formats.resetTime(it, now)) }
+                val passed = chat.resumesAt?.let { it <= now } == true
                 SecondLine(
                     when {
                         engine == null && resets == null -> s.usageLimitReached
-                        engine == null -> s.usageLimitResets(resets!!)
+                        engine == null -> if (passed) s.usageLimitWasReset(resets!!) else s.usageLimitResets(resets!!)
                         resets == null -> s.limitReached(engine)
+                        passed -> s.limitWasReset(engine, resets)
                         else -> s.limitResets(engine, resets)
                     },
                     LineTone.NEEDS,

@@ -108,6 +108,14 @@ class ChatRowTest {
     }
 
     @Test
+    fun `a usage limit whose reset has passed says so`() {
+        val limit = chat(SampleIds.LIMIT)
+        fun later(chat: ChatSummary) = rowModel(chat, limit.resumesAt!! + 60_000, strings, formats)
+        assertLine("Codex limit reset at 15:35", later(limit), isolated = "15:35", tone = LineTone.NEEDS)
+        assertLine("Usage limit reset at 15:35", later(limit.copy(engine = Engine.UNKNOWN)), tone = LineTone.NEEDS)
+    }
+
+    @Test
     fun `L10 stop not confirmed`() {
         assertLine("Stop not confirmed", row(SampleIds.STOP_UNCONFIRMED), tone = LineTone.NEEDS)
     }

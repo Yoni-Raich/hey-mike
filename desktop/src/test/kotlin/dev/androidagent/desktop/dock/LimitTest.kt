@@ -23,6 +23,7 @@ package dev.androidagent.desktop.dock
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -30,6 +31,7 @@ import androidx.compose.ui.test.performClick
 import dev.androidagent.desktop.testing.appTest
 import dev.androidagent.desktop.text.Formats
 import dev.androidagent.node.CancelLimitWait
+import dev.androidagent.node.ContinueAfterLimit
 import dev.androidagent.node.ContinueAtReset
 import dev.androidagent.node.DismissLimit
 import dev.androidagent.node.Engine
@@ -69,6 +71,21 @@ class LimitTest {
             advance(0)
             assertEquals(SampleIds.LIMIT, sent().filterIsInstance<DismissLimit>().single().chatId)
         }
+    }
+
+    @Test
+    fun `after the reset the card says it is over and offers to go on, not to wait`() = appTest(busy) {
+        node.setChat(SampleIds.LIMIT) { chat ->
+            val limit = chat.limit!!
+            chat.copy(limit = limit.copy(stop = limit.stop!!.copy(resetsAt = SampleNodes.NOW - 60_000L)))
+        }
+        open(SampleIds.LIMIT)
+        val time = Formats(env.zone).resetTime(SampleNodes.NOW - 60_000L, env.clock())
+        assertEquals("Codex limit reached. It reset at $time.", compose.textOf(DockTags.limitTitle))
+        assertEquals("the waiting option is gone", 0, compose.onAllNodes(hasTestTag(DockTags.limitOption(0))).fetchSemanticsNodes().size)
+        compose.onNodeWithTag(DockTags.limitNow).assertTextEquals("Continue now").performClick()
+        advance(0)
+        assertEquals(SampleIds.LIMIT, sent().filterIsInstance<ContinueAfterLimit>().single().chatId)
     }
 
     @Test

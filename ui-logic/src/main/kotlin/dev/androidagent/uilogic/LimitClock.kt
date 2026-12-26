@@ -31,7 +31,7 @@ fun resetClock(atMillis: Long, nowMillis: Long, zone: ZoneId = ZoneId.systemDefa
     val now = Instant.ofEpochMilli(nowMillis).atZone(zone)
     val pattern = when {
         at.toLocalDate() == now.toLocalDate() -> "HH:mm"
-        atMillis - nowMillis < 6 * 24 * 3_600_000L -> "EEE HH:mm"
+        kotlin.math.abs(atMillis - nowMillis) < 6 * 24 * 3_600_000L -> "EEE HH:mm"
         else -> "d MMM, HH:mm"
     }
     return at.format(DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH))
@@ -46,4 +46,11 @@ fun limitTimeLeft(millis: Long): String {
         minutes < 48 * 60 -> "${minutes / 60}h ${(minutes % 60).toString().padStart(2, '0')}m"
         else -> "${minutes / (24 * 60)}d ${(minutes % (24 * 60)) / 60}h"
     }
+}
+
+/** When the usage of a stopped chat comes back: `resets at 14:30, in 2h 05m`, or `reset at 14:30` once it has. */
+fun limitResetNote(resetsAt: Long?, nowMillis: Long, zone: ZoneId = ZoneId.systemDefault()): String = when {
+    resetsAt == null -> "reset time not reported"
+    resetsAt <= nowMillis -> "reset at ${resetClock(resetsAt, nowMillis, zone)}"
+    else -> "resets at ${resetClock(resetsAt, nowMillis, zone)}, in ${limitTimeLeft(resetsAt - nowMillis)}"
 }

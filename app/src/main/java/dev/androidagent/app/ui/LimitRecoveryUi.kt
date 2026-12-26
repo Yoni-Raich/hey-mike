@@ -95,6 +95,7 @@ import dev.androidagent.core.LimitTarget
 import kotlinx.coroutines.delay
 import java.util.Locale
 import dev.androidagent.uilogic.LimitWords
+import dev.androidagent.uilogic.limitResetNote
 import dev.androidagent.uilogic.limitTimeLeft
 import dev.androidagent.uilogic.resetClock
 
@@ -140,6 +141,8 @@ internal fun LimitCard(stop: LimitStop, limits: ChatLimits, actions: AgentUiActi
     val switching = stop.phase == LimitPhase.SWITCHING
     val accent = if (waiting || switching) MaterialTheme.colorScheme.secondary else LimitAmber
     val resetsAt = stop.resetsAt?.takeIf { it > now }
+    // The usage is back: nothing to wait for, so the card offers to go on.
+    val passed = stop.resetsAt != null && resetsAt == null
     val alternatives = limits.options.filter { it.target.key != stop.target.key && !it.current }
     Surface(
         modifier = modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
@@ -196,8 +199,7 @@ internal fun LimitCard(stop: LimitStop, limits: ChatLimits, actions: AgentUiActi
                             when {
                                 switching -> "The chat picks up where it stopped."
                                 waiting -> stop.continueAt?.let { "In ${limitTimeLeft(it - now)} · picks up where it stopped" } ?: "Picks up where it stopped"
-                                resetsAt != null -> "${limits.titleOf(stop.target)} · resets at ${resetClock(resetsAt, now)}, in ${limitTimeLeft(resetsAt - now)}"
-                                else -> "${limits.titleOf(stop.target)} · reset time not reported"
+                                else -> "${limits.titleOf(stop.target)} · ${limitResetNote(stop.resetsAt, now)}"
                             },
                             style = MikeType.caption,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -219,7 +221,9 @@ internal fun LimitCard(stop: LimitStop, limits: ChatLimits, actions: AgentUiActi
                             TextButton(onClick = actions.onCancelLimitWait) { Text("Cancel") }
                         }
                     } else {
-                        FilledTonalButton(onClick = actions.onContinueAtReset, modifier = Modifier.fillMaxWidth()) {
+                        if (passed) FilledTonalButton(onClick = actions.onContinueNow, modifier = Modifier.fillMaxWidth()) {
+                            Text(LimitWords.CONTINUE_NOW)
+                        } else FilledTonalButton(onClick = actions.onContinueAtReset, modifier = Modifier.fillMaxWidth()) {
                             Icon(Icons.Outlined.Timer, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(resetsAt?.let { "Continue at ${resetClock(it + 60_000, now)}" } ?: "Continue when it resets")
@@ -234,7 +238,7 @@ internal fun LimitCard(stop: LimitStop, limits: ChatLimits, actions: AgentUiActi
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (!waiting) TextButton(onClick = actions.onContinueNow) { Text(LimitWords.TRY_NOW) }
+                        if (!waiting && !passed) TextButton(onClick = actions.onContinueNow) { Text(LimitWords.TRY_NOW) }
                         Spacer(Modifier.weight(1f))
                         TextButton(onClick = actions.onOpenLimitPlan) {
                             Icon(Icons.Outlined.Autorenew, contentDescription = null, modifier = Modifier.size(16.dp))

@@ -187,7 +187,7 @@ its own shape and words.
 | Approval waiting | amber filled circle with white `!`, soft pulse 2 s | `Wants to run git tag v0.9.0` | needs |
 | Question waiting | amber filled circle with `?` | `Asks: Which module should own the cache?` | needs |
 | Panel waiting | amber filled circle with `▤` | `Waiting for your answer` | needs |
-| Usage limit | amber clock | `Codex limit reached · resets 14:20` | needs |
+| Usage limit | amber clock | `Codex limit reached · resets 14:20`; once passed `Codex limit reset at 14:20` | needs |
 | Stop not confirmed | amber hollow circle with `?` | `Stop not confirmed` | needs |
 | Queue held by Stop | amber pause bars | `2 messages held · Resume` | needs |
 | Failed (unseen) | red triangle with `!` | `Failed: Gradle sync failed` | failed |

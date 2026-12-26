@@ -82,6 +82,8 @@ interface DockStrings {
 
     /** `Resets at 14:20.` */
     fun resetsAt(time: String): String
+    /** The same, once that time has passed. */
+    fun wasResetAt(time: String): String
     fun continueAt(time: String): String
     val continueWhenItResets: String
 
@@ -171,6 +173,7 @@ object DockStringsEn : DockStrings {
     override fun limitReached(engine: String, hours: Int) = if (hours > 0) "$engine $hours-hour limit reached." else "$engine limit reached."
     override fun weeklyLimitReached(engine: String) = "$engine weekly limit reached."
     override fun resetsAt(time: String) = "Resets at $time."
+    override fun wasResetAt(time: String) = "It reset at $time."
     override fun continueAt(time: String) = "Continue at $time automatically"
     override val continueWhenItResets = "Continue when it resets"
     override val yourMessageWaits = "Your message waits"

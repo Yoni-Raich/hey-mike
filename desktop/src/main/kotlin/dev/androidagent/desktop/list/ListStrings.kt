@@ -54,8 +54,11 @@ interface ListStrings {
     fun helperAsks(question: String): String
     fun limitReached(engine: String): String
     fun limitResets(engine: String, time: String): String
+    /** The reset time has passed: `Codex limit reset at 14:20`. */
+    fun limitWasReset(engine: String, time: String): String
     val usageLimitReached: String
     fun usageLimitResets(time: String): String
+    fun usageLimitWasReset(time: String): String
     fun held(n: Int): String
     fun failedBecause(detail: String): String
     val thinking: String
@@ -102,8 +105,10 @@ object ListStringsEn : ListStrings {
     override fun helperAsks(question: String) = "A subagent asks: $question"
     override fun limitReached(engine: String) = "$engine limit reached"
     override fun limitResets(engine: String, time: String) = "$engine limit reached · resets $time"
+    override fun limitWasReset(engine: String, time: String) = "$engine limit reset at $time"
     override val usageLimitReached = "Usage limit reached"
     override fun usageLimitResets(time: String) = "Usage limit reached · resets $time"
+    override fun usageLimitWasReset(time: String) = "Usage limit reset at $time"
     override fun held(n: Int) = if (n == 1) "1 message held" else "$n messages held"
     override fun failedBecause(detail: String) = "Failed: $detail"
     override val thinking = "Thinking"
