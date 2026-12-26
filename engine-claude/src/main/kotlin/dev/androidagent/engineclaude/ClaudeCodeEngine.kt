@@ -672,6 +672,65 @@ class ClaudeCodeEngine(
         return id
     }
 
+    /**
+     * A new session that holds [sourceThreadId] up to the message [point].
+     * Claude Code starts with it here, so a point it does not have is known
+     * now. It writes the new session only with its first turn: until then
+     * every start of this chat's process forks again ([Chat.origin]).
+     */
+    override suspend fun forkSession(
+        chat: ChatContext,
+        workspace: File,
+        sourceThreadId: String,
+        point: String,
+        model: String?,
+        tools: List<ToolDefinition>,
+    ): String? = forkSessionAt(workspace.absolutePath, sourceThreadId, point, model, tools, if (computer == null) null else chat.fullAccess)
+
+    /** [forkSession] for a folder named as the machine that runs `claude` spells it. */
+    suspend fun forkSessionAt(
+        cwd: String,
+        sourceThreadId: String,
+        point: String,
+        model: String?,
+        tools: List<ToolDefinition>,
+        fullAccess: Boolean? = null,
+    ): String? {
+        if (!ClaudeProtocol.isSessionId(sourceThreadId) || !ClaudeProtocol.isSessionId(point)) return null
+        connect()
+        val id = UUID.randomUUID().toString()
+        val fork = Chat(id, cwd, resumable = false)
+        fork.origin = ClaudeOrigin(sourceThreadId, point)
+        fork.fullAccess = fullAccess
+        fork.model = ClaudeProtocol.normalizeModel(model, models.orEmpty().map { it.id })
+        // Most often the next turn's own, which then needs no second start.
+        fork.effort = chats[sourceThreadId]?.effort
+        fork.tools = tools
+        chatsLock.withLock { chats[id] = fork }
+        try {
+            fork.lock.withLock { fork.ensureRunning() }
+        } catch (error: Exception) {
+            withContext(NonCancellable) {
+                chatsLock.withLock { chats.remove(id, fork) }
+                runCatching { fork.shutdown() }
+            }
+            if (error is ChatStartException && error.noFork) return null
+            throw error
+        }
+        return id
+    }
+
+    override suspend fun turnPoint(threadId: String, turnId: String): String? =
+        chats[threadId]?.lastMessage?.takeIf { it.first == turnId }?.second
+
+    /** End the session's process, with what it left running in the background. Its transcript stays. */
+    override suspend fun retireThread(threadId: String) {
+        val chat = chatsLock.withLock { chats[threadId] } ?: return
+        endProcess(threadId)
+        chatsLock.withLock { chats.remove(threadId, chat) }
+        runCatching { chat.shutdown() }
+    }
+
     override suspend fun startTurn(threadId: String, prompt: String, images: List<File>): String =
         startTurn(threadId, prompt, images, null)
 
@@ -733,6 +792,8 @@ class ClaudeCodeEngine(
                 synchronized(chat.state) { chat.mapper.abandon(turn) }
                 throw error
             }
+            // Written with its first message, so from now on it can be resumed.
+            chat.resumable = true
             turnId
         }
     }
@@ -773,6 +834,8 @@ class ClaudeCodeEngine(
         val chat = chats[threadId] ?: return false
         return chat.lock.withLock {
             if (!chat.idle()) return@withLock false
+            // A fork has no transcript yet: one written here would hold only these turns.
+            if (chat.origin != null && !chat.resumable) return@withLock false
             if (chat.alive) chat.stopProcess()
             val records = ClaudeProtocol.transcriptRecords(threadId, chat.cwd, turns, Instant.now()) { UUID.randomUUID().toString() }
             val added = try {
@@ -921,10 +984,15 @@ class ClaudeCodeEngine(
     /** `--permission-mode` and whether to ask the user, as the computer gives them for a chat's level. */
     private data class ChatPermission(val mode: String, val askUser: Boolean)
 
-    private class ChatStartException(message: String, val notFound: Boolean) : IllegalStateException(message)
+    /** @param noFork this Claude Code has no such session or message, or cannot fork at all. */
+    private class ChatStartException(message: String, val notFound: Boolean, val noFork: Boolean) : IllegalStateException(message)
 
     private inner class Chat(val threadId: String, val cwd: String, @Volatile var resumable: Boolean) {
         @Volatile var requireExisting = false
+        /** Where this session starts from, when it is a fork. */
+        @Volatile var origin: ClaudeOrigin? = null
+        /** The last turn that wrote to the transcript, and the uuid of its last message there. */
+        @Volatile var lastMessage: Pair<String, String>? = null
         /** The chat's level, true for FULL; null until a chat opened it with one. */
         @Volatile var fullAccess: Boolean? = null
         /** Whether the running computer process asks the user, when it was started for a level. */
@@ -1016,7 +1084,7 @@ class ClaudeCodeEngine(
             } else {
                 start(resume = false, wanted)
             }
-            resumable = true
+            if (origin == null) resumable = true
             synchronized(accountPermissions) {
                 if (wanted.accountTools.any { it !in allowedAccountTools }) {
                     kill()
@@ -1050,6 +1118,7 @@ class ClaudeCodeEngine(
                         appendPromptFile = paths.getValue(PROMPT_FILE),
                         permissionMode = permission?.mode ?: place.permissionMode,
                         askUser = permission?.askUser ?: place.askUser,
+                        from = origin,
                     )
                 })
                 val reply = withTimeoutOrNull(HANDSHAKE_TIMEOUT_MS) {
@@ -1073,6 +1142,7 @@ class ClaudeCodeEngine(
             return ChatStartException(
                 SecretRedactor.redact("Claude could not open this chat: $detail"),
                 notFound = tail.contains(NOT_FOUND, ignoreCase = true),
+                noFork = NO_FORK.any { tail.contains(it, ignoreCase = true) },
             )
         }
 
@@ -1089,7 +1159,7 @@ class ClaudeCodeEngine(
                 writePrivate(mcpFile, toolServer.start())
                 val args = ClaudeProtocol.chatArgs(
                     threadId, resume, ClaudeProtocol.windowModel(model, long), effort, mcpFile.absolutePath, promptFile.absolutePath,
-                    accountTools,
+                    accountTools, origin,
                 )
                 val env = ClaudeProtocol.windowEnv(ClaudeProtocol.CHAT_ENV, long)
                 attach(host.start(args, File(cwd).apply { mkdirs() }, if (accountTools.isEmpty()) env else env + ClaudeProtocol.ACCOUNT_ENV))
@@ -1138,8 +1208,11 @@ class ClaudeCodeEngine(
                                 if (mapper.active?.workStarted == true) authReplay = null
                             }
                         }
-                        if (message.string("type") in setOf("user", "assistant") && synchronized(state) { mapper.shownTurn() != null }) {
-                            message.string("uuid")?.takeIf(ClaudeProtocol::isSessionId)?.let { onNativeMessage(threadId, it) }
+                        val shown = if (message.string("type") in setOf("user", "assistant")) synchronized(state) { mapper.shownTurn() } else null
+                        if (shown != null) message.string("uuid")?.takeIf(ClaudeProtocol::isSessionId)?.let { uuid ->
+                            onNativeMessage(threadId, uuid)
+                            // A subagent's messages are kept in a file of their own.
+                            if (message.string("parent_tool_use_id").isBlank()) lastMessage = shown.turnId to uuid
                         }
                         dispatch(signals)
                         endIfLevelStale(started, signals)
@@ -1538,6 +1611,8 @@ class ClaudeCodeEngine(
         const val DOWNLOAD_FIRST = "Download Claude Code in Settings first."
         private const val TURN_OVER = "The task has already finished."
         private const val NOT_FOUND = "No conversation found"
+        /** What Claude Code says when it cannot go on from the asked message, also one too old to know how. */
+        private val NO_FORK = listOf(NOT_FOUND, "No message found with message.uuid", "unknown option")
         private const val MCP_CONFIG_FILE = "mcp.json"
         private const val PROMPT_FILE = "system-prompt.md"
         private const val PROBE_ID = "probe-initialize"
