@@ -130,6 +130,7 @@ Each of these was seen in a picture of the window, fixed, and has a test:
 | 25 Dec | The desktop says "subagent" and no longer "helper". The list moves from Details to its own tab, Ctrl+Shift+4, and a pane shows at most three | The phone already says subagent. With 20 of them the old cards filled the pane | Revert the desktop commit of task 4.4 |
 | 26 Dec | Windows stays awake while a chat works. There is no setting. A chat that waits for a person or for a usage reset does not keep it awake | A long run should not end in sleep; the phone already does this | Revert the commit "keep the computer awake while Mike works" |
 | 26 Dec | A web page Mike opened stops drawing after a minute without a step and off the screen | An animated page kept two cores busy and the phone hot, for days. Music or a video in such a page may pause too, that was not tried | Revert "a hidden page nobody uses stops drawing" |
+| 26 Dec | Going back from 1.0 to 0.19 is not supported once a computer is paired. 0.19 closes at start when it reads the time of the last sync that 1.0 saves | Android refuses an older version over a newer one anyway. Seen with a 0.19 build in the test app | Press Unpair in 1.0 first; with no pairing the 0.19 build started |
 | 26 Dec | The version stays 1.0.0-rc.1. Before a pull request to `main`, set plain `1.0.0` and a higher versionCode | `tools/workflow.py preflight --base main` accepts only a plain version | `version.properties` |
 | 26 Dec | The test app's notification channels are silent for good. Notifications were on for some minutes at 03:17 and are off again | The phone was on vibrate at night. An app can lower its channels, not raise them | Android settings, Mike 1.0 Test, Notifications |
 
@@ -186,7 +187,7 @@ It was left as it is.
 - Stage 3: one full test run had one failure,
   `NodeLinkTransportTest.controlFramesOvertakeQueuedDataFrames`. The test was
   wrong about timing and now reads the order off the wire (`2a19954a`). The
-  full run was not repeated; stage 7 does it.
+  full run was repeated in stage 7 on 1353 and 1354 and passed.
 - Stage 4: a real paired computer and a real account (REMOTE-03 to 06,
   AGENT-01). On the phone, "Answer in its chat" and "Files" of the overview
   were not tapped. The new Compose tests in `androidTest` only compile.

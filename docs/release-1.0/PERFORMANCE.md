@@ -121,3 +121,17 @@ Same command, same computer, packaged `Mike.exe` from `594d73c9`, no build runni
   unpacked SQLite library for 2 to 6 s (7 loads timed alone). Mike now unpacks it
   once. On C: the same load took about 0.15 s, so a data folder there gains only
   about 0.04 s.
+
+## Desktop, final build (26 December 2026)
+
+Same command, same computer, packaged `Mike.exe` 1.0.0-rc.1 (1354). No build was
+running. The phone was being measured over USB at the same time.
+
+| Part | Samples | p50 | p95 | Worst |
+| --- | --- | --- | --- | --- |
+| Process start to window | 20 | 1,264 ms | 1,312 ms | 1,350 ms |
+
+- No real change from before (1,288 and 1,339 ms). Idle for 15 seconds: 0.5% of
+  one core, 487 MB private memory, 367 MB working set (one run). App folder 197 MB.
+- The lower private memory is one run and has no known cause, so it is not claimed
+  as a gain.

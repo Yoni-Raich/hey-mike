@@ -1,5 +1,21 @@
 # Progress
 
+## 26 December 2026 · Mike 1.0.0-rc.1, the unattended run
+
+- Seven stages on `release/1.0.0`: stability, one chat design on phone and
+  desktop, subagents that keep working on a computer without the phone, sync,
+  removals and a freeze. Local commits only, nothing published.
+- The full gate passed in parts on version code 1354 (`d0692855`): tests, desktop,
+  Android release build, lint, animalsniffer, desktop package. The packaged
+  `Mike.exe --self-check` ended with 0. Python tools 36 and 8 tests.
+- On the Nothing A059, in a separate test app with a scripted engine: chats, Stop,
+  queue, recovery, subagents, a paired desktop over the USB cable.
+- P0 cases: 14 pass, 22 partly, 29 blocked, the rest not verified. See
+  [E2E_RESULTS](docs/release-1.0/E2E_RESULTS.md).
+- Gaps: no real engine or account, no accessibility, no Wi-Fi or SSH sync, no
+  voice, no MSI install, and the release APKs carry the debug key. The list is in
+  [REPORT](docs/release-1.0/REPORT.md).
+
 ## 22 December 2026 · Queue messages during a usage limit wait
 
 - Android queues follow-ups during a scheduled wait, including PC history sync.
