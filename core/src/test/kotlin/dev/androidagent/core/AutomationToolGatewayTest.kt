@@ -87,6 +87,18 @@ class AutomationToolGatewayTest {
         "if":[{"type":"device_state","state":"bluetooth_headphones","equals":"connected"}],
         "then":[{"type":"voice_call","opening":"New notification"}]}"""
 
+    /** Claude Code sends an argument whose schema has no type as JSON text. */
+    @Test fun aWholeRuleSentAsJsonTextIsSaved() {
+        val text = kotlinx.serialization.json.JsonPrimitive(dadRule.trimIndent())
+        val reply = call(gateway(), """{"mode":"create","rule":$text}""")
+        assertEquals("true", reply["ok"]!!.jsonPrimitive.content)
+        assertEquals("com.whatsapp", library().get("dad-after-seven")!!.let { it.toJson()["when"]!!.jsonObject["package"]!!.jsonPrimitive.content })
+        for (bad in listOf("\"dad-after-seven\"", "\"[1]\"", "\"{broken\"", "7")) {
+            val refused = call(gateway(), """{"mode":"create","rule":$bad}""")
+            assertEquals(bad, "rule_required", refused["errorType"]!!.jsonPrimitive.content)
+        }
+    }
+
     @Test fun aSavedRuleThatThePhoneCannotArmSaysSo() {
         val gateway = gateway()
         assertFalse("problemsOnThisPhone" in create(gateway, dadRule))

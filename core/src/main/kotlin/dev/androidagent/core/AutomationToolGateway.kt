@@ -20,7 +20,9 @@
 
 package dev.androidagent.core
 
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -228,6 +230,18 @@ class AutomationToolGateway(
     }
 
     /**
+     * The whole rule, also when it comes as JSON text. The schema leaves `rule`
+     * typeless, because other modes take an id there, and Claude Code sends an
+     * argument without a type as a string.
+     */
+    private fun ruleObject(value: JsonElement?): JsonObject? = when (value) {
+        is JsonObject -> value
+        is JsonPrimitive -> value.takeIf { it.isString }
+            ?.let { runCatching { Json.parseToJsonElement(it.content) }.getOrNull() } as? JsonObject
+        else -> null
+    }
+
+    /**
      * Write a rule.
      *
      * The reply is deliberately long: it says what the rule will do in words,
@@ -237,7 +251,7 @@ class AutomationToolGateway(
      * is a rule nobody checked.
      */
     private fun create(arguments: JsonObject): ToolResult {
-        val json = arguments["rule"] as? JsonObject
+        val json = ruleObject(arguments["rule"])
             ?: return toolRefusal("rule_required", "\"rule\" must be the rule object itself.")
         val rule = AutomationRule.parse(json)
         val existing = library.get(rule.id)
