@@ -23,14 +23,14 @@ class SyncRosterStore(private val db: SyncDatabase, private val library: String,
     }
 
     // The saved chain is checked once per process, then only what is added to it.
-    @Volatile private var checked: SyncRoster? = null
+    @Volatile private var checked: List<SyncRoster> = emptyList()
 
     /** The current member list, or null before the first one. Throws when the saved chain is damaged. */
-    suspend fun current(): SyncRoster? = db.atomic { head() }
+    suspend fun current(): SyncRoster? = db.atomic { history(this).lastOrNull() }
 
     /** What a device that knows [after] still needs, oldest first. */
     suspend fun since(after: Long): List<SyncSealed> = db.atomic {
-        head()
+        history(this)
         rows(after)
     }
 
@@ -43,35 +43,41 @@ class SyncRosterStore(private val db: SyncDatabase, private val library: String,
         // Signatures are checked before the write lock is taken.
         val opened = chain.map { it to SyncRoster.open(it, library, rosterKey) }
         val now = db.atomic {
-            var head = head()
+            val known = history(this).toMutableList()
             for ((sealed, roster) in opened) {
-                val last = head?.version ?: 0
+                val last = known.size.toLong()
                 if (roster.version <= last) {
                     if (saved(roster.version) != roster.digest) throw SyncRefused(Why.FORK, "Two rosters with one version")
                     continue
                 }
-                if (head == null) { if (roster.version != 1L) throw SyncRefused(Why.GAP, "Roster version missing") }
-                else roster.checkAfter(head)
+                follow(known, roster)
                 execute("INSERT INTO sync_roster_v2(version,body,proof) VALUES(?,?,?)", roster.version, sealed.body, sealed.proof)
-                head = roster
+                known += roster
             }
-            head
+            known
         }
         checked = now
-        return now
+        return now.lastOrNull()
     }
 
-    private fun Sql.head(): SyncRoster? {
-        change(TABLE)
-        val last = rows("SELECT MAX(version) FROM sync_roster_v2").single()[0] as Long?
-        checked?.let { if (last == it.version && saved(last) == it.digest) return it }
-        var head: SyncRoster? = null
-        for (sealed in rows(0)) head = try {
-            SyncRoster.open(sealed, library, rosterKey).also { next ->
-                head?.let(next::checkAfter) ?: check(next.version == 1L)
-            }
+    /** Every version from the first to the current one, inside a transaction of the caller. */
+    internal fun history(sql: Sql): List<SyncRoster> {
+        sql.change(TABLE)
+        val last = sql.rows("SELECT MAX(version) FROM sync_roster_v2").single()[0] as Long? ?: 0
+        checked.let { if (last == it.size.toLong() && (last == 0L || sql.saved(last) == it.last().digest)) return it }
+        val chain = mutableListOf<SyncRoster>()
+        for (sealed in sql.rows(0)) try {
+            chain += SyncRoster.open(sealed, library, rosterKey).also { follow(chain, it) }
         } catch (error: IllegalStateException) { throw SyncRefused(Why.DAMAGED, "The saved roster is damaged", error) }
-        return head
+        // Safe to keep even if this transaction fails: the digest of the last one binds the rest.
+        checked = chain
+        return chain
+    }
+
+    private fun follow(chain: List<SyncRoster>, next: SyncRoster) {
+        val head = chain.lastOrNull()
+        if (head != null) next.checkAfter(head)
+        else if (next.version != 1L) throw SyncRefused(Why.GAP, "Roster version missing")
     }
 
     private fun Sql.saved(version: Long): String? =

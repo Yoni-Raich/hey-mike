@@ -20,8 +20,8 @@ import java.security.PrivateKey
 
 /** A well-formed record that this device must not accept. Never carries the content. */
 class SyncRefused(val why: Why, message: String, cause: Throwable? = null) : IllegalStateException(message, cause) {
-    /** [GAP] asks for what is missing. The others stop automatic retries and need a repair. */
-    enum class Why { PROOF, RULE, FORK, GAP, DAMAGED }
+    /** [GAP] asks for what is missing. [VERSION] waits for an update of this device. The others stop automatic retries and need a repair. */
+    enum class Why { PROOF, RULE, FORK, GAP, VERSION, DAMAGED }
 }
 
 /**

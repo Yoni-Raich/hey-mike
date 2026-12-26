@@ -7,6 +7,7 @@
 
 package dev.androidagent.store
 
+import dev.androidagent.store.testkit.SyncLedgerContract
 import dev.androidagent.store.testkit.SyncLegacyLinksContract
 import dev.androidagent.store.testkit.SyncRosterStoreContract
 import org.junit.Rule
@@ -40,6 +41,14 @@ class JvmSyncLegacyLinksTest : SyncLegacyLinksContract() {
     @get:Rule val root = TemporaryFolder()
     private val databases = JvmSyncDatabases { root.root }
     override fun link(name: String) = databases.store(name)
+    override fun openDatabase(name: String) = databases.open(name)
+    override fun closeDatabase(name: String) = databases.close(name)
+    override fun execute(name: String, sql: String) = databases.execute(name, sql)
+}
+
+class JvmSyncLedgerTest : SyncLedgerContract() {
+    @get:Rule val root = TemporaryFolder()
+    private val databases = JvmSyncDatabases { root.root }
     override fun openDatabase(name: String) = databases.open(name)
     override fun closeDatabase(name: String) = databases.close(name)
     override fun execute(name: String, sql: String) = databases.execute(name, sql)

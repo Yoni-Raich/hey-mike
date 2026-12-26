@@ -11,6 +11,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
+import dev.androidagent.store.testkit.SyncLedgerContract
 import dev.androidagent.store.testkit.SyncLegacyLinksContract
 import dev.androidagent.store.testkit.SyncRosterStoreContract
 import org.junit.runner.RunWith
@@ -56,6 +57,16 @@ class LocalSyncRosterStoreTest : SyncRosterStoreContract() {
 class LocalSyncLegacyLinksTest : SyncLegacyLinksContract() {
     private val databases = LocalSyncDatabases()
     override fun link(name: String) = databases.store(name)
+    override fun openDatabase(name: String) = databases.open(name)
+    override fun closeDatabase(name: String) = databases.close(name)
+    override fun execute(name: String, sql: String) = databases.execute(name, sql)
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+@SQLiteMode(SQLiteMode.Mode.NATIVE)
+class LocalSyncLedgerTest : SyncLedgerContract() {
+    private val databases = LocalSyncDatabases()
     override fun openDatabase(name: String) = databases.open(name)
     override fun closeDatabase(name: String) = databases.close(name)
     override fun execute(name: String, sql: String) = databases.execute(name, sql)
