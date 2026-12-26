@@ -35,6 +35,13 @@ import dev.androidagent.core.UiObservationSerializer
  */
 data class A11yWindow(val root: A11yNodeView?, val active: Boolean, val keyboard: Boolean = false)
 
+/**
+ * Whether the window in front can be read. Between two apps there is a moment
+ * with no active window, or with one that has no tree yet: a reading taken then
+ * holds only the system bars, and nothing moves to say that it is unfinished.
+ */
+fun frontIsReadable(windows: List<A11yWindow>): Boolean = windows.any { it.active && it.root != null }
+
 /** The traversal result plus the node handles the gateway needs to act on. */
 class TraversalResult(
     val observation: UiObservation,

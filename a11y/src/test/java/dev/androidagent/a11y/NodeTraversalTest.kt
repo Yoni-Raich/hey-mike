@@ -72,6 +72,14 @@ class NodeTraversalTest {
         assertEquals(APP, result.observation.activePackage)
     }
 
+    @Test fun aScreenBetweenTwoAppsIsNotReadable() {
+        val bars = window(FakeNode(text = "12:00", packageName = "com.android.systemui"), active = false)
+        assertFalse(frontIsReadable(emptyList()))
+        assertFalse(frontIsReadable(listOf(bars)))
+        assertFalse(frontIsReadable(listOf(bars, window(null))))
+        assertTrue(frontIsReadable(listOf(bars, window(FakeNode(text = "page")))))
+    }
+
     @Test fun assistantSnapshotKeepsLongPostButDropsOwnHiddenAndPasswordTrees() {
         val text = "שלום ".repeat(1_000)
         val captured = assistantScreenText(listOf(

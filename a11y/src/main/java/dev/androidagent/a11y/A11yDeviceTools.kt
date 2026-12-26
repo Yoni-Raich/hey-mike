@@ -268,10 +268,16 @@ class A11yDeviceTools(
 
         // Reading a screen that is still animating produces nodes that have
         // already moved. A timeout is not fatal, it just means "not settled".
-        val stable = awaitQuiescence(service)
+        var stable = awaitQuiescence(service)
         checkActive()
 
-        val result = traverse(service.visibleWindows(), context.packageName)
+        var windows = service.visibleWindows()
+        if (!frontIsReadable(windows)) {
+            stable = awaitFront(service) && awaitQuiescence(service)
+            checkActive()
+            windows = service.visibleWindows()
+        }
+        val result = traverse(windows, context.packageName)
         val rendered = UiObservationSerializer.render(
             observation = result.observation,
             source = SOURCE,
@@ -304,6 +310,15 @@ class A11yDeviceTools(
     private suspend fun awaitQuiescence(service: AgentAccessibilityService): Boolean =
         withTimeoutOrNull(QUIESCENCE_TIMEOUT_MS) {
             while (service.idleMs < QUIESCENCE_IDLE_MS) {
+                delay(QUIESCENCE_POLL_MS)
+            }
+            true
+        } ?: false
+
+    /** True when the window in front could be read before the budget ran out. */
+    private suspend fun awaitFront(service: AgentAccessibilityService): Boolean =
+        withTimeoutOrNull(FRONT_TIMEOUT_MS) {
+            while (!frontIsReadable(service.visibleWindows())) {
                 delay(QUIESCENCE_POLL_MS)
             }
             true
@@ -844,6 +859,7 @@ class A11yDeviceTools(
         private const val QUIESCENCE_IDLE_MS = 350L
         private const val QUIESCENCE_TIMEOUT_MS = 3_000L
         private const val QUIESCENCE_POLL_MS = 50L
+        private const val FRONT_TIMEOUT_MS = 1_000L
         private const val MAX_COORDINATE = 20_000
         private const val RETURN_TIMEOUT_MS = 4_000L
         private const val APP_OPEN_TIMEOUT_MS = 5_000L
