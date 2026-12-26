@@ -2,8 +2,10 @@
 
 ## 2026-12-27 - Build 1360: going back in a chat, on the desktop and between devices
 
-- `1.0.0-rc.6`, version code 1360, on `build/1.0-with-send-motion`. Not on a phone when
-  this was written.
+- `1.0.0-rc.6`, version code 1360, on `build/1.0-with-send-motion`. Installed over 1359 on
+  the owner's phone on 27 December at 01:04, and no data was removed.
+- Found at the install: the computer engine of the chat that installed it went on, but its
+  next phone tools got no answer from the new process and each waited 10 minutes. Not fixed.
 - 1359 was installed over 1358 on the owner's phone. The owner changed the second of
   three messages in an older chat with Claude on the PC, one without turn points. Its two
   last turns went away, the chat got a new Claude thread whose file holds only the first

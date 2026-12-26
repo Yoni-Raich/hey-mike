@@ -251,6 +251,8 @@ key change of a member, and the adapters that show shared records in the apps.
   text of messages (today only in titles). The desktop has them.
 - A removal by going back that reaches a paired device while it works in that chat: the
   messages go, but the run there may still know them.
+- After Mike restarts on the phone (an update), a turn that goes on at a computer has phone
+  tools that hang for 10 minutes each. They should connect again or fail at once.
 - On the desktop: a pane that is closed after an edit was sent, and before it is refused,
   loses the changed words. The chat itself stays whole.
 - On the desktop: the subagents row on the field and the quiet question card of the phone.
