@@ -8,8 +8,8 @@ to continue from here. Rules and stages: [PLAN.md](PLAN.md). Work list:
 
 - **State:** running. Started by Yoni on 25 December 2026 (explicit go-ahead). The resume prompt is the start.
 - **Stage:** 0 to 5 are done and merged. Next is stage 6 (full sync, spare time only, until Sat 15:00), then stage 7.
-- **Test app on the phone:** package `dev.androidagent.app.v1`, versionCode 1345, `D:/mike-1.0-run/apk/mike-1.0-test-45.apk`. The next free versionCode is 1346.
-- **Helpers outside the repository:** `D:/mike-1.0-run/bin/` `states.py` (scripted states), `cases.py` (chat, steer and Stop cases, read from the test database), `tour.py` (taps and pictures), `shot.sh` (one picture, refused when another app or a notification banner is in front), `ship.sh` (build and install), `stops.py` and `recover.py` (Stop and recovery, several rounds), `ab.sh` (measure one build), `dbtrace.py` (main-thread database use), `desk.py` (a desktop with test data to pair with the phone).
+- **Test app on the phone:** package `dev.androidagent.app.v1`, versionCode 1348, `D:/mike-1.0-run/apk/mike-1.0-test-48.apk`. The next free versionCode is 1349.
+- **Helpers outside the repository:** `D:/mike-1.0-run/bin/` `states.py` (scripted states), `cases.py` (chat, steer and Stop cases, read from the test database), `tour.py` (taps and pictures), `shot.sh` (one picture, refused when another app or a notification banner is in front), `ship.sh` (build and install), `stops.py` and `recover.py` (Stop and recovery, several rounds), `ab.sh` (measure one build), `dbtrace.py` (main-thread database use), `desk.py` (a desktop with test data to pair with the phone), `ask.py` (questions and notification answers), `canary.py` (looks for a made-up key in the log and files of the test app).
 - **Phone installs:** only with `python D:/mike-1.0-run/bin/install.py <apk>`. The guard hook refuses anything else.
 - **Agents and worktrees opened by the run:** none.
 - **Phone:** Yoni's own Nothing A059 is connected, authorised and approved for this plan. Its serial is in `D:\mike-1.0-run\PHONE.txt`. The children's Redmi stays off limits. Work profile (user 11) and Private space (user 10) are not touched.
@@ -128,6 +128,8 @@ Each of these was seen in a picture of the window, fixed, and has a test:
 | 25 Dec | Limits: 6 children of one chat, 12 in all. Tasks of the computers tool do not count, and a child that waits for the user holds no place | A phone with 20 engines at once is slow, and an unanswered question should not block others | The two numbers in `SessionAgents` |
 | 25 Dec | "Start again" makes a new child with the same task and leaves the old one | The old one stays as evidence; it asks once, because the work may act twice | Revert `9c40d858` and `a4fa00e4` |
 | 25 Dec | The desktop says "subagent" and no longer "helper". The list moves from Details to its own tab, Ctrl+Shift+4, and a pane shows at most three | The phone already says subagent. With 20 of them the old cards filled the pane | Revert the desktop commit of task 4.4 |
+| 26 Dec | Windows stays awake while a chat works. There is no setting. A chat that waits for a person or for a usage reset does not keep it awake | A long run should not end in sleep; the phone already does this | Revert the commit "keep the computer awake while Mike works" |
+| 26 Dec | The test app's notification channels are silent for good. Notifications were on for some minutes at 03:17 and are off again | The phone was on vibrate at night. An app can lower its channels, not raise them | Android settings, Mike 1.0 Test, Notifications |
 
 ## Findings while working
 
@@ -148,6 +150,8 @@ with a test that failed first where a test can show it:
 - The phone keyboard stayed up over the open chat list.
 - After Unpair on Windows no key worked in Settings until a click.
 - A new chat started from Settings on the desktop opened behind it.
+- Text typed under a question went into the queue on an engine that cannot steer.
+- The usage card promised a reset time that had passed.
 
 ## Not verified
 

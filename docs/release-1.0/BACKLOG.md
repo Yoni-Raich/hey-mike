@@ -181,13 +181,13 @@ T3 Code (MIT), Happy (MIT), OpenCode (MIT), Goose (Apache-2.0) and Cline
 | R4 | Continue running chats after an update, crash or reboot | T3 Code, Diagnostics | C3 above, BOOT-01 | L | yes |
 | R5 | A save that runs out of disk space keeps the old file | T3 Code release notes | S1 to S3 above | S | yes |
 | R6 | A child never has more rights than its parent | T3 Code, subagents | Both do: on the phone a child has full access only when a parent above it has it, or the user set it for that child. | S | yes |
-| R7 | Hide successful tool calls, keep failed ones | T3 Code, activity log | Less noise in long chats | S | no |
-| R8 | Scrolling up by keyboard is not pulled back to the end while text streams | Cline 4.1.29 | Check both apps | S | no |
+| R7 | Hide successful tool calls, keep failed ones | T3 Code, activity log | Less noise in long chats. Covered: both apps group and fold the steps, and the header names failures. | S | no |
+| R8 | Scrolling up by keyboard is not pulled back to the end while text streams | Cline 4.1.29 | Done on the desktop: Page Up, Page Down and the arrows scroll, and new text does not pull back. | S | no |
 | R9 | The first message of a new chat stays queued if the app dies while the chat is prepared | T3 Code release notes | BOOT-01 | S | yes |
 | R10 | An expired sign-in is named as that, not as a start failure | Happy CLI 1.2.5 | Task 2.2 | S | yes |
-| R11 | Keep the computer awake while an agent works | T3 Code, Diagnostics | Long desktop runs. Check what Mike has. | S | no |
-| R12 | Order of attachments stays as added | T3 Code release notes | Check both apps | S | no |
-| R13 | Screen reader announces start, needs approval, done | T3 Code, activity log | Accessibility of both apps | S | no |
+| R11 | Keep the computer awake while an agent works | T3 Code, Diagnostics | Done: Windows stays awake while a chat works. The phone had this. | S | no |
+| R12 | Order of attachments stays as added | T3 Code release notes | Nothing in the code sorts them. Not tried by hand. | S | no |
+| R13 | Screen reader announces start, needs approval, done | T3 Code, activity log | Desktop: done. Phone: running, approval, question and error are live regions; "done" is not said. Not checked with TalkBack. | S | no |
 
 ## The ordered list
 
