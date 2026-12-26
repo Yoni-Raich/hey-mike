@@ -491,6 +491,10 @@ class A11yDeviceTools(
             if (inFront) {
                 awaitQuiescence(service)
                 ToolResult("Opened $pkg; it is in front")
+            } else if (context.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true) {
+                // Opened behind the lock screen, where nothing can read or tap it.
+                ToolResult("Launched $pkg, but the phone is locked, so it is behind the lock screen. " +
+                    "Ask the user to unlock the phone; do not launch it again.", success = false)
             } else {
                 ToolResult("Launched $pkg, but it was not in front after ${APP_OPEN_TIMEOUT_MS / 1_000}s. Call read_ui to see what is showing.")
             }
