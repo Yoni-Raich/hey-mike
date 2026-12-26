@@ -11,6 +11,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
+import dev.androidagent.store.testkit.SyncLegacyLinksContract
 import dev.androidagent.store.testkit.SyncRosterStoreContract
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -23,14 +24,15 @@ class LocalSyncDatabases {
     private val stores = mutableMapOf<String, LocalSessionStore>()
     private val context: Context get() = RuntimeEnvironment.getApplication()
 
-    fun open(name: String) = stores.getOrPut(name) {
+    fun open(name: String) = store(name).sync
+    fun store(name: String) = stores.getOrPut(name) {
         LocalSessionStore(object : ContextWrapper(context) {
             override fun getDatabasePath(file: String) = context.getDatabasePath("$name-$file")
             override fun openOrCreateDatabase(file: String, mode: Int, factory: SQLiteDatabase.CursorFactory?,
                                               handler: DatabaseErrorHandler?) =
                 context.openOrCreateDatabase("$name-$file", mode, factory, handler)
         })
-    }.sync
+    }
     fun close(name: String) { stores.remove(name)?.close() }
     fun execute(name: String, sql: String) {
         val path = context.getDatabasePath("$name-sessions.db").path
@@ -43,6 +45,17 @@ class LocalSyncDatabases {
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class LocalSyncRosterStoreTest : SyncRosterStoreContract() {
     private val databases = LocalSyncDatabases()
+    override fun openDatabase(name: String) = databases.open(name)
+    override fun closeDatabase(name: String) = databases.close(name)
+    override fun execute(name: String, sql: String) = databases.execute(name, sql)
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+@SQLiteMode(SQLiteMode.Mode.NATIVE)
+class LocalSyncLegacyLinksTest : SyncLegacyLinksContract() {
+    private val databases = LocalSyncDatabases()
+    override fun link(name: String) = databases.store(name)
     override fun openDatabase(name: String) = databases.open(name)
     override fun closeDatabase(name: String) = databases.close(name)
     override fun execute(name: String, sql: String) = databases.execute(name, sql)
