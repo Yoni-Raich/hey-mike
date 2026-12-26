@@ -1,5 +1,34 @@
 # Progress
 
+## 2026-12-26 - 1355 checked on the owner's phone, six faults found
+
+- Mike 1355 runs on the owner's phone, updated in place from 1309. Data,
+  accessibility and both computers are still there, with no crash.
+- P0 cases that needed a real engine and accessibility ran from a Claude chat
+  on Pc. Rows and limits are in `docs/release-1.0/E2E_RESULTS.md`. Codex on
+  the phone was not used, so these runs say nothing about it.
+- Found on the phone and fixed in the code, **not installed yet**:
+  1. Claude could not create an automation rule (`rule_required`). The rule
+     arrives as JSON text; the tool now takes that as well as an object.
+  2. A child sent every streamed piece of its answer into the parent as a new
+     input, about 14 for a five-second answer. A typed parent now gets the
+     finished message once. Voice keeps the live pieces.
+  3. `computers browse` called a missing folder an unreachable computer. It
+     now says `folder_unavailable`.
+  4. `open_app` on a locked phone did not say that the phone is locked. The
+     fix has no automated test.
+  5. `class=EditText` did not find search fields (`AutoCompleteTextView`), in
+     `read_ui` and in plans.
+- Found and left open: with the keyboard up, `read_ui` lists about 130
+  keyboard nodes before the app's own, so the first page can miss the app.
+- Checks on the fixes: core 1321, app 195, desktop 808, node 423, remote
+  224 and a11y 50 unit tests, 0 failed; `:checkModuleMap`,
+  `:app:lintDevDebug` and animalsniffer for core and remote pass. The full
+  release gate was not run.
+- Not run: AUTO-01s, AUTO-03 and AUTO-09 again with the fix, PAR-02, PAR-03,
+  UI-06, UI-08, UI-09, REMOTE-03 to 06, MODEL-01, voice, a reboot, and every
+  case that needs a person at the phone.
+
 ## 2026-12-26 - Mike 1.0 joined with send motion (`build/1.0-with-send-motion`)
 
 - Merged `release/1.0.0` with the send motion, voice experiment and scrolling
