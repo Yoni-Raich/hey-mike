@@ -824,7 +824,11 @@ class AgentCoordinator(
         val result = try {
             ensureCurrentTurn(epochToken, threadId, turnId)
             if (tools.requiresDeviceLease(call.tool)) {
-                if (!claimDevice(epochToken, threadId, turnId)) throw CancellationException("Run stopped")
+                when (claimDevice(epochToken, threadId, turnId)) {
+                    PhoneClaim.HELD -> Unit
+                    PhoneClaim.STOPPED -> throw CancellationException("Run stopped")
+                    PhoneClaim.BUSY -> error(PHONE_BUSY)
+                }
                 held = true
             } else synchronized(lifecycleLock) {
                 val work = runWorkspace
@@ -1857,7 +1861,18 @@ class AgentCoordinator(
                     if (!isCurrentTurnLocked(token, event.threadId.orEmpty(), event.turnId.orEmpty()) || work == null) return@launch
                     tools.beginIndependentTool(event.name, token.toString(), work)
                 }
-            } else if (!claimDevice(token, event.threadId.orEmpty(), event.turnId.orEmpty())) return@launch
+            } else when (claimDevice(token, event.threadId.orEmpty(), event.turnId.orEmpty())) {
+                PhoneClaim.HELD -> Unit
+                PhoneClaim.STOPPED -> return@launch
+                PhoneClaim.BUSY -> {
+                    val busy = toolRefusal("phone_busy", PHONE_BUSY)
+                    if (isCurrentTurn(token, event.threadId.orEmpty(), event.turnId.orEmpty())) {
+                        keep(message(sessionId, "tool", "${event.name}: ${busy.text}"))
+                        call.answer(busy)
+                    }
+                    return@launch
+                }
+            }
             val visible = usesScreen(event.name, event.arguments)
             if (visible) {
                 synchronized(lifecycleLock) { if (deviceHeld) screenSticky = true }
@@ -2537,9 +2552,12 @@ class AgentCoordinator(
      */
     suspend fun claimBrowserScreen(): Boolean {
         val current = synchronized(lifecycleLock) { Triple(epoch.get(), thread, turn) }
-        val threadId = current.second ?: return false
-        val turnId = current.third ?: return false
-        if (!claimDevice(current.first, threadId, turnId)) return false
+        // A voice run holds the phone from its start, with or without a turn of its own.
+        if (!synchronized(lifecycleLock) { deviceHeld }) {
+            val threadId = current.second ?: return false
+            val turnId = current.third ?: return false
+            if (claimDevice(current.first, threadId, turnId) != PhoneClaim.HELD) return false
+        }
         val work = synchronized(lifecycleLock) { if (deviceHeld) { screenSticky = true; runWorkspace } else null } ?: return false
         tools.screenInUse(current.first.toString(), work)
         return true
@@ -2547,15 +2565,23 @@ class AgentCoordinator(
 
     /**
      * Take the phone for this run before its first tool call. Another chat may
-     * be driving it; this run waits, saying so, until that chat is done.
+     * be driving it; this run waits, saying so, until that chat is done. After
+     * [PHONE_WAIT_MS] it is told so: an engine gives up on a call by itself
+     * later than that, and then the model reads a bare timeout.
      */
-    private suspend fun claimDevice(token: Long, threadId: String, turnId: String): Boolean {
-        if (synchronized(lifecycleLock) { deviceHeld }) return true
+    private suspend fun claimDevice(token: Long, threadId: String, turnId: String): PhoneClaim {
+        if (synchronized(lifecycleLock) { deviceHeld }) return PhoneClaim.HELD
         if (!share.lease.tryAcquire(this)) {
             synchronized(lifecycleLock) {
                 if (isCurrentTurnLocked(token, threadId, turnId)) mutableState.value = state.value.copy(status = "Waiting for the phone")
             }
-            share.lease.acquire(this)
+            withTimeoutOrNull(PHONE_WAIT_MS) { share.lease.acquire(this@AgentCoordinator) }
+            // Asked of the lease, not of the timer: both can happen at the same moment.
+            val got = share.lease.isHeldBy(this)
+            synchronized(lifecycleLock) {
+                if (isCurrentTurnLocked(token, threadId, turnId)) mutableState.value = state.value.copy(status = "Working")
+            }
+            if (!got) return PhoneClaim.BUSY
         }
         // Armed only while the turn is still current, under the same lock a
         // stop reads [deviceHeld] in, so exactly one side hands the phone back.
@@ -2570,8 +2596,10 @@ class AgentCoordinator(
             }
         }
         if (!armed) share.lease.release(this)
-        return armed
+        return if (armed) PhoneClaim.HELD else PhoneClaim.STOPPED
     }
+
+    private enum class PhoneClaim { HELD, STOPPED, BUSY }
 
     /**
      * After a call that left the screen alone (files, contacts, a computer,
@@ -2682,6 +2710,10 @@ class AgentCoordinator(
     /** Internal rather than private so tests can advance to the real deadline. */
     internal companion object {
         const val LOCAL_APPROVAL_TIMEOUT_MS = 120_000L
+        /** Shorter than the 10 minutes Claude Code gives a tool call, so the model reads our answer. */
+        const val PHONE_WAIT_MS = 5 * 60_000L
+        const val PHONE_BUSY = "Another chat has been using the phone's screen for the last 5 minutes, so this call was not run. " +
+            "Nothing changed. Go on with work that does not need the phone, or try this call again."
         /** Read by [Problems] as a storage problem. */
         const val NOT_SAVED = "Mike could not save all of this chat"
         const val STOP_NOT_CONFIRMED = "Stop not confirmed"

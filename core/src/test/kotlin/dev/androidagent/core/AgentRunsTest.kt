@@ -1005,6 +1005,27 @@ class AgentRunsTest {
         rig.close()
     }
 
+    @Test fun aChatThatWaitsLongForTheScreenIsToldSo() = runTest {
+        val rig = Rig(this)
+        rig.runs.send("one", "Use the screen")
+        rig.runs.send("two", "Read the screen")
+        runCurrent()
+        rig.engine.emit(EngineEvent.ToolCall("s", "read_ui", buildJsonObject {}, "thread-one", "turn-thread-one"))
+        rig.engine.emit(EngineEvent.ToolCall("late", "read_ui", buildJsonObject {}, "thread-two", "turn-thread-two"))
+        runCurrent()
+        assertEquals("Waiting for the phone", rig.runs.stateOf("two")!!.status)
+        advanceTimeBy(AgentCoordinator.PHONE_WAIT_MS + 1); runCurrent()
+        assertTrue(rig.engine.results["late"]!!.text.contains("phone_busy"))
+        assertFalse(rig.engine.results["late"]!!.success)
+        assertTrue(rig.runs.stateOf("two")!!.active)
+        // The wait left nothing behind: the phone goes to "two" as soon as "one" ends.
+        rig.finish("one"); runCurrent()
+        rig.engine.emit(EngineEvent.ToolCall("again", "read_ui", buildJsonObject {}, "thread-two", "turn-thread-two"))
+        runCurrent()
+        assertTrue(rig.engine.results["again"]!!.success)
+        rig.close()
+    }
+
     @Test fun aChatAboutToUseTheScreenTellsTheBrowserToStepAside() = runTest {
         val rig = Rig(this)
         rig.runs.send("one", "Use the screen")
