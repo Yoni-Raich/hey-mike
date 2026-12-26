@@ -89,6 +89,13 @@ class ComputerToolGatewayTest {
         assertTrue(unknownProject["message"]!!.jsonPrimitive.content.contains("app"))
     }
 
+    @Test fun aMissingFolderIsNotAnUnreachableComputer() {
+        val missing = runCatching { WindowsHost.parseListing(ExecResult("", "Cannot find path 'C:\\nope'", 1)) }.exceptionOrNull()!!
+        assertTrue(missing.message!!.contains("nope"))
+        assertEquals("folder_unavailable", gateway().browseErrorType(missing))
+        assertEquals("unreachable", gateway().browseErrorType(SshUnreachable("No answer", Exception())))
+    }
+
     @Test fun nothingRunsAfterStop() {
         val gateway = gateway()
         gateway.revoke()

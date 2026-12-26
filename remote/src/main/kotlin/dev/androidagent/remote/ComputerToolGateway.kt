@@ -146,7 +146,7 @@ class ComputerToolGateway(
     private suspend fun browse(arguments: JsonObject): ToolResult {
         val computer = computer(arguments)
         val listing = runCatching { hub.listFolders(computer.id, arguments.text("path").orEmpty()) }
-            .getOrElse { throw Refused("unreachable", "Could not list folders on ${computer.label}: ${it.message}") }
+            .getOrElse { throw Refused(browseErrorType(it), "Could not list folders on ${computer.label}: ${it.message}") }
         return ok {
             put("computer", computer.label)
             put("path", listing.path)
@@ -281,6 +281,10 @@ class ComputerToolGateway(
         is RemoteSetup.Failed -> "not connected: ${setup.message}"
         null -> "not connected"
     }
+
+    /** A folder that cannot be listed is not a computer that cannot be reached. */
+    internal fun browseErrorType(error: Throwable): String =
+        if (error is HostScriptException) "folder_unavailable" else "unreachable"
 
     private class Refused(val type: String, override val message: String) : Exception(message)
 

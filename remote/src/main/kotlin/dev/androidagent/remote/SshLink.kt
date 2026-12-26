@@ -74,6 +74,9 @@ class HostKeyChanged(val seen: HostKeySeen) : Exception(
 /** Nothing answered on the address: another address of the same computer may. */
 class SshUnreachable(message: String, cause: Throwable) : Exception(message, cause)
 
+/** The computer answered and its own command failed, so the connection is fine. */
+class HostScriptException(message: String) : IllegalStateException(message)
+
 /** Active loopback SSH port forward that tears itself down on [close]. */
 class PortForwardHandle(val localPort: Int, private val onClose: () -> Unit) : Closeable {
     private val closed = java.util.concurrent.atomic.AtomicBoolean(false)
