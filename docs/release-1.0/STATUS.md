@@ -8,8 +8,8 @@ to continue from here. Rules and stages: [PLAN.md](PLAN.md). Work list:
 
 - **State:** running. Started by Yoni on 25 December 2026 (explicit go-ahead). The resume prompt is the start.
 - **Stage:** 0 to 5 are done and merged. Next is stage 6 (full sync, spare time only, until Sat 15:00), then stage 7.
-- **Test app on the phone:** package `dev.androidagent.app.v1`, versionCode 1342, `D:/mike-1.0-run/apk/mike-1.0-test-42.apk`. The next free versionCode is 1343.
-- **Helpers outside the repository:** `D:/mike-1.0-run/bin/` `states.py` (scripted states), `cases.py` (chat, steer and Stop cases, read from the test database), `tour.py` (taps and pictures), `shot.sh` (one picture, refused when another app or a notification banner is in front), `ship.sh` (build and install), `stops.py` and `recover.py` (Stop and recovery, several rounds), `ab.sh` (measure one build), `dbtrace.py` (main-thread database use).
+- **Test app on the phone:** package `dev.androidagent.app.v1`, versionCode 1345, `D:/mike-1.0-run/apk/mike-1.0-test-45.apk`. The next free versionCode is 1346.
+- **Helpers outside the repository:** `D:/mike-1.0-run/bin/` `states.py` (scripted states), `cases.py` (chat, steer and Stop cases, read from the test database), `tour.py` (taps and pictures), `shot.sh` (one picture, refused when another app or a notification banner is in front), `ship.sh` (build and install), `stops.py` and `recover.py` (Stop and recovery, several rounds), `ab.sh` (measure one build), `dbtrace.py` (main-thread database use), `desk.py` (a desktop with test data to pair with the phone).
 - **Phone installs:** only with `python D:/mike-1.0-run/bin/install.py <apk>`. The guard hook refuses anything else.
 - **Agents and worktrees opened by the run:** none.
 - **Phone:** Yoni's own Nothing A059 is connected, authorised and approved for this plan. Its serial is in `D:\mike-1.0-run\PHONE.txt`. The children's Redmi stays off limits. Work profile (user 11) and Private space (user 10) are not touched.
@@ -138,13 +138,25 @@ Each of these was seen in a picture of the window, fixed, and has a test:
 - `:adb` tests failed on Java 17 because Kadb is Java 21 bytecode, and CI never runs them. Fixed by running them on Java 21.
 - `tools/e2e_validation/runner.py` and `measure_ui.py` read the screen with a tool the plan bans and default to Yoni's Dev package. Do not run them on the phone as they are.
 
+Found with the phone paired to a desktop, night of 26 December. All fixed, each
+with a test that failed first where a test can show it:
+
+- A second start of the phone app's window lay over the first one.
+- A phone whose clock is behind could not pair.
+- Delete and the plan of the limit did nothing in a desktop menu.
+- Both apps said that deleting a chat keeps its files. It deletes them.
+- The phone keyboard stayed up over the open chat list.
+- After Unpair on Windows no key worked in Settings until a click.
+- A new chat started from Settings on the desktop opened behind it.
+
 ## Not verified
 
 - A complete release APK of this branch was not built. The release code compiles with the empty script stub.
 - `DesktopNodeTest` passed once after its fix, not under load.
 - What is not verified on the phone is listed per case in E2E_RESULTS.md.
-- Sync between a real phone and a real computer, and every case with a real
-  engine: the test app is not signed in.
+- Every case with a real engine: the test app is not signed in.
+- Phone and computer over Wi-Fi, VPN or SSH, and reading the pairing code with
+  the camera. The two were linked over the USB cable only.
 - A native crash and a real hang were not forced.
 - The line for skills that could not be loaded, and the Back test in
   `androidTest`, were not run on a phone.

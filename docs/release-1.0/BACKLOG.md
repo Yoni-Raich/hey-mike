@@ -15,8 +15,8 @@ check and a stage. States: open, doing, done, blocked, after 1.0.
 | 6 | One error model for both apps | core, ui-logic | test per category | 2 | done, `f17c11de`, `2eece3ac`, `3c49bf73` |
 | 7 | Problems page and sync health | app, desktop | canary test | 2 | done, `7abbd14f` |
 | 8 | Silent failures in 977 `runCatching` calls: find those that matter | app and modules | regression tests | 2 | done, 23 of 24 (S11 is not in the shipped app) |
-| 9 | DESIGN.md, tokens in code, phone theme out of `AndroidAgentScreen.kt` | app, desktop | literal colour check | 3 | doing |
-| 10 | Component review with the screen matrix | app, desktop | images looked at | 3 | open |
+| 9 | DESIGN.md, tokens in code, phone theme out of `AndroidAgentScreen.kt` | app, desktop | literal colour check | 3 | done |
+| 10 | Component review with the screen matrix | app, desktop | images looked at | 3 | done |
 | 11 | Child agents continue after a disconnect | core, remote, node | AGENT-01, REMOTE-03 to 06 | 4 | done |
 | 12 | One place to see and control all children | app, desktop | scripted flow | 4 | done |
 | 13 | Merge `exp/desktop-chat-parity` | desktop, node, ui-logic | module tests | 5 | done, `83d8a62d` |
@@ -210,7 +210,7 @@ the report.
 | 11, done | Mixed Hebrew and English lists, code background (P2), drawer bands (P3) | `:app`, `:text-rules` | picture | 3.2, 3.3 |
 | 12, done | Tokens, chat, drawer, settings from 17 rows to 9 | `:app` | screen matrix | 3 |
 | 13, done | A child continues after a disconnect (C3), overview, limits | `:core`, `:remote`, `:ui-logic` | AGENT-01, REMOTE-06 | 4 |
-| 14 | Desktop parity, from `exp/desktop-chat-parity` | `:desktop`, `:node` | parity table | 5 |
+| 14, done | Desktop parity, from `exp/desktop-chat-parity` | `:desktop`, `:node` | parity table | 5 |
 | 15 | Ideas R1 to R13 that fit an item above | as listed | as listed | with the item |
 | 16 | Full sync parts | `:core`, `:store-jvm`, `:workspace` | design examples | 6 |
 
