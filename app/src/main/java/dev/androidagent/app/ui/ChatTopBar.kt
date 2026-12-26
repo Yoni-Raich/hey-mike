@@ -43,6 +43,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.AccessibilityNew
+import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.EditNote
@@ -208,7 +209,6 @@ internal fun ChatTopBar(state: AgentUiState, actions: AgentUiActions, onOpenDraw
             }
         },
         actions = {
-            ChildAgentsButton(state, actions)
             AgentStatusButton(state) { showStatus = true }
             // A running chat keeps running beside the new one, so there is nothing to confirm.
             IconButton(onClick = actions.onNewChat) {
@@ -430,6 +430,8 @@ private fun StatusSheet(state: AgentUiState, actions: AgentUiActions, onDismiss:
             }
             HorizontalDivider(color = RingTrack)
             Column {
+                // The composer shows the ones at work; those that ended are found from here.
+                if (state.childAgents.isNotEmpty()) LinkRow(Icons.Outlined.AccountTree, "Subagents") { onDismiss(); actions.onOpenSubagents(null) }
                 LinkRow(Icons.Outlined.Folder, "Workspace files") { onDismiss(); actions.onOpenWorkspaceFiles() }
                 LinkRow(Icons.Outlined.Settings, "Settings") { onDismiss(); actions.onOpenSettings() }
             }

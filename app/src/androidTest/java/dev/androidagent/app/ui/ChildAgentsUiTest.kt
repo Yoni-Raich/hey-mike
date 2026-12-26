@@ -39,16 +39,15 @@ class ChildAgentsUiTest {
         val state = mutableStateOf(fixture())
         val selected = mutableListOf<String>()
         compose.setContent { AndroidAgentScreen(state.value, AgentUiActions(onSelectSession = { selected += it })) }
-        compose.onNodeWithText("Checking the options").assertIsDisplayed()
-        compose.runOnIdle { state.value = state.value.copy(childAgents = listOf(card.copy(progress = "Reading the second document"))) }
-        compose.onNodeWithText("Reading the second document").assertIsDisplayed()
-        compose.onNodeWithText("Checking the options").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Running subagents: Find places, Working").assertIsDisplayed()
+        compose.runOnIdle { state.value = state.value.copy(childAgents = listOf(card.copy(status = "waiting_for_user"))) }
+        compose.onNodeWithContentDescription("Running subagents: Find places, Needs you").assertIsDisplayed()
         compose.runOnIdle { state.value = state.value.copy(childAgents = listOf(card.copy(status = "completed", result = "Three options found")),
             messages = state.value.messages + ChatMessage("parent-reply", "root", "assistant", "The child finished. Here are the three options.", 2)) }
         compose.onNodeWithText("The child finished. Here are the three options.").assertIsDisplayed()
         compose.onNodeWithContentDescription("Open subagent chat: Find places").assertIsDisplayed().performClick()
         assertEquals(listOf("child"), selected)
-        compose.onNodeWithContentDescription("Stop subagent: Find places").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Running subagents", substring = true).assertDoesNotExist()
         capture("subagents-live-parent-update")
     }
 
@@ -116,7 +115,8 @@ class ChildAgentsUiTest {
 
     @Test fun childStopTargetsOnlyThatChild() {
         val stopped = mutableListOf<String>()
-        compose.setContent { AndroidAgentTheme { ChildAgentCard(card, AgentUiActions(onStopSession = { stopped += it })) } }
+        compose.setContent { AndroidAgentScreen(fixture().copy(subagents = SubagentsView("root")), AgentUiActions(onStopSession = { stopped += it })) }
+        compose.onNodeWithContentDescription("Find places, Working").performClick()
         compose.onNodeWithContentDescription("Stop subagent: Find places").performClick()
         assertEquals(listOf("child"), stopped)
     }
@@ -129,7 +129,7 @@ class ChildAgentsUiTest {
         compose.setContent { AndroidAgentScreen(state.value, AgentUiActions(onSelectSession = { selected += it }, onRepeatSubagent = { again += it },
             onOpenSubagents = { state.value = state.value.copy(subagents = SubagentsView(it)) },
             onCloseSubagents = { state.value = state.value.copy(subagents = null) })) }
-        compose.onNodeWithContentDescription("Subagents (2)").performClick()
+        compose.onNodeWithContentDescription("Running subagents: Find places, Working").performClick()
         compose.onNodeWithText("Working · 1").assertIsDisplayed()
         compose.onNodeWithText("Ended · 1").assertIsDisplayed()
         compose.onNodeWithContentDescription("Review plan, Done").performClick()
@@ -143,22 +143,21 @@ class ChildAgentsUiTest {
         assertNull(state.value.subagents)
     }
 
-    @Test fun longHebrewCardAtLargeFontKeepsOpenAndStopActionsAccessible() {
+    @Test fun longHebrewLineAtLargeFontKeepsItsStateAndOpens() {
         val title = "בדיקת מסמכי הפרויקט והכנת סיכום מפורט"
         val long = card.copy(title = title, task = "בדוק את המסמכים ושמור את כל הפרטים החשובים לצורך המשך העבודה",
             status = "waiting_for_user", progress = "Waiting for your answer")
-        val selected = mutableListOf<String>(); val stopped = mutableListOf<String>()
+        val selected = mutableListOf<String>()
         compose.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl,
                 LocalDensity provides Density(density.density, fontScale = 1.5f)) {
-                AndroidAgentTheme { ChildAgentCard(long, AgentUiActions(onSelectSession = { selected += it }, onStopSession = { stopped += it })) }
+                AndroidAgentTheme { ChildAgentLine(long, AgentUiActions(onSelectSession = { selected += it })) }
             }
         }
         compose.onNodeWithText("Needs you", substring = true).assertIsDisplayed()
         compose.onNodeWithContentDescription("Open subagent chat: $title").assertIsDisplayed().performClick()
-        compose.onNodeWithContentDescription("Stop subagent: $title").assertIsDisplayed().performClick()
-        assertEquals(listOf("child"), selected); assertEquals(listOf("child"), stopped)
+        assertEquals(listOf("child"), selected)
         capture("subagents-hebrew-large-font")
     }
 

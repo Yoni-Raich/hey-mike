@@ -97,6 +97,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.key
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -218,6 +223,9 @@ internal fun AgentComposer(
     // Steer or queue, for what is typed while this chat runs. Steer again once it is done.
     var chosenDelivery by rememberSaveable(state.activeSessionId) { mutableStateOf(Delivery.STEER) }
     val voiceActive = voiceHere(state)
+    val running = remember(state.childAgents, state.activeSessionId) {
+        state.activeSessionId?.let { id -> subagentsOf(id, state.childAgents).filter { it.live } }.orEmpty()
+    }
     // The same answer that draws the chat's Working line.
     val active = chatRunView(state).statusLine
     LaunchedEffect(active) { if (!active) chosenDelivery = Delivery.STEER }
@@ -315,6 +323,11 @@ internal fun AgentComposer(
             else -> Unit
         }
     }
+    // A card that waits for an answer and the keyboard leave little room: only the field stays.
+    val density = LocalDensity.current
+    val ime = WindowInsets.ime
+    val typing by remember(density, ime) { derivedStateOf { ime.getBottom(density) > 0 } }
+    val tight = typing && (state.runState.pendingQuestion != null || state.runState.pendingApproval != null)
     val query = if (renaming) null else menuQuery(draft)
     val menuSkills = remember(query, state.availableSkills) {
         query?.let { q -> state.availableSkills.filter { it.matches(q.text) } }.orEmpty()
@@ -357,6 +370,19 @@ internal fun AgentComposer(
         val focused by interaction.collectIsFocusedAsState()
         val border by animateColorAsState(if (focused) FieldBorderFocused else FieldBorder, tween(200), label = "composer-border")
         Surface(shape = MikeShapes.sheet, color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, border)) {
+            Column {
+            // Per chat, so opening another one does not play the row in or out.
+            key(state.activeSessionId) {
+                // The row keeps its last words while it leaves.
+                var shown by remember { mutableStateOf(running) }
+                if (running.isNotEmpty()) shown = running
+                AnimatedVisibility(visible = running.isNotEmpty() && query == null && !tight) {
+                    Column {
+                        RunningSubagents(shown) { actions.onOpenSubagents(state.activeSessionId) }
+                        HorizontalDivider(color = MikeColors.lineRaised)
+                    }
+                }
+            }
             Row(Modifier.padding(4.dp), verticalAlignment = Alignment.Bottom) {
                 // While the chat runs, files go with a queued message.
                 AttachMenu(
@@ -432,8 +458,9 @@ internal fun AgentComposer(
                     modifier = Modifier.onGloballyPositioned { onVoiceButtonPlaced(it.boundsInRoot().center) },
                 )
             }
+            }
         }
-        FlowRow(
+        if (!tight) FlowRow(
             Modifier.fillMaxWidth().padding(horizontal = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),

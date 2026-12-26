@@ -25,7 +25,6 @@ import dev.androidagent.app.ui.theme.MikeColors
 import dev.androidagent.app.ui.theme.MikeShapes
 import dev.androidagent.app.ui.theme.MikeType
 import dev.androidagent.app.ui.theme.AndroidAgentTheme
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -97,8 +96,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DividerDefaults
 import androidx.compose.material3.DropdownMenu
@@ -340,14 +337,17 @@ fun AndroidAgentScreen(
                     Column(Modifier.heightIn(max = (maxHeight - topReserved).coerceAtLeast(0.dp))) {
                         state.activeSessionId?.let { id ->
                             val binding = state.remoteBindings[id]
-                            if (binding?.engine == EngineKind.CLAUDE && binding.threadId != null &&
+                            // A problem that blocks sending has its own banner below.
+                            val notice = state.pcSyncProblems[id].takeIf { id !in state.pcBusyChats }
+                            // Its buttons do nothing during a run, so a card that waits for the person gets its room.
+                            val waits = state.runState.pendingApproval != null || state.runState.pendingQuestion != null
+                            if ((!waits || notice != null) && binding?.engine == EngineKind.CLAUDE && binding.threadId != null &&
                                 state.sessions.firstOrNull { it.id == id }?.engine == EngineKind.CLAUDE) {
                                 ClaudeSessionStrip(
                                     computer = state.computers.firstOrNull { it.id == binding.computerId }?.label ?: "the computer",
                                     syncing = id in state.pcSyncing,
                                     opening = id in state.pcDesktopOpening,
-                                    // A problem that blocks sending has its own banner below.
-                                    notice = state.pcSyncProblems[id].takeIf { id !in state.pcBusyChats },
+                                    notice = notice,
                                     enabled = !state.runState.active && id !in state.pcSyncing && id !in state.pcDesktopOpening,
                                     canOpenDesktop = id !in state.pcBusyChats,
                                     onRefresh = { actions.onSyncPcChat(id) },
@@ -378,6 +378,8 @@ fun AndroidAgentScreen(
                         state.activeBrowserPage()?.let { page ->
                             BrowserPageCard(page, onOpen = actions.onOpenBrowser, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
                         }
+                        // These three are measured last (weight), so the composer always keeps its
+                        // room. A question used to take it all, and the field was gone behind the keyboard.
                         val asker = state.runState.gateFrom?.let { id -> state.sessions.firstOrNull { it.id == id }?.title }
                         state.runState.pendingApproval?.let { approval ->
                             ApprovalCard(
@@ -385,7 +387,7 @@ fun AndroidAgentScreen(
                                 from = asker,
                                 onApproval = actions.onApproval,
                                 onApproveAlways = actions.onApproveAlways,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                modifier = Modifier.weight(1f, fill = false).padding(start = 12.dp, end = 12.dp, top = 8.dp),
                             )
                         }
                         state.runState.pendingQuestion?.let { question ->
@@ -393,7 +395,7 @@ fun AndroidAgentScreen(
                                 question = question,
                                 from = asker,
                                 onAnswer = actions.onAnswerQuestion,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                modifier = Modifier.weight(1f, fill = false).padding(start = 12.dp, end = 12.dp, top = 8.dp),
                             )
                         }
                         state.runState.pendingPanel?.let { panel ->
@@ -401,7 +403,6 @@ fun AndroidAgentScreen(
                                 panel = panel,
                                 state = state,
                                 actions = actions,
-                                // Measured last, so the composer keeps its room and the panel scrolls.
                                 modifier = Modifier.weight(1f, fill = false).padding(horizontal = 12.dp, vertical = 8.dp),
                             )
                         }
@@ -822,7 +823,7 @@ internal fun AgentChatContent(
                     is MessageRow -> {
                         val child = state.childAgents.firstOrNull { it.id == row.message.id }
                         val key = sentKeys[row.key] ?: row.key
-                        if (child != null) ChildAgentCard(child, actions)
+                        if (child != null) ChildAgentLine(child, actions)
                         else if (row.message.id == failure?.id) {
                             val again = remember(failure, messages) { failedPrompt(messages, failure) }
                             val uncertain = state.runState.outcomeUnknown && state.runState.sessionId == state.activeSessionId
@@ -1347,76 +1348,54 @@ internal fun ApprovalCard(
     from: String? = null,
 ) {
     val summary = remember(approval) { approval.summary() }
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = MikeShapes.bubble,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (from != null) Text(
-                "Subagent · $from",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.75f),
-            )
-            // Nothing else in the app is assertive: this one blocks the run
-            // until the user answers, so it has to interrupt a screen reader.
-            Text(
-                summary.headline,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
-            )
-            val targetDevice = remember(approval) {
-                (approval.details["targetDevice"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
+    NeedsYouCard(
+        label = if (from == null) "Needs your approval" else "Subagent · $from",
+        modifier = modifier,
+        footer = {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { onApproval(approval.requestId, false) }, Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Deny") }
+                Button(onClick = { onApproval(approval.requestId, true) }, Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Allow") }
             }
-            if (targetDevice != null) {
+        },
+    ) {
+        // Nothing else in the app is assertive: this one blocks the run
+        // until the user answers, so it has to interrupt a screen reader.
+        Text(
+            summary.headline,
+            style = MikeType.title,
+            modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Assertive },
+        )
+        val targetDevice = remember(approval) {
+            (approval.details["targetDevice"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
+        }
+        if (targetDevice != null) Text("Target: $targetDevice", style = MikeType.label)
+        var showAll by rememberSaveable(approval.requestId) { mutableStateOf(false) }
+        summary.lines.forEach { (label, value) ->
+            val long = value.length > APPROVAL_DETAIL_LIMIT
+            SelectionContainer {
                 Text(
-                    "Target: $targetDevice",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    "$label: " + if (long && !showAll) value.take(APPROVAL_DETAIL_LIMIT) + "…" else value,
+                    style = MikeType.body,
+                    color = MikeColors.text2,
                 )
             }
-            var showAll by rememberSaveable(approval.requestId) { mutableStateOf(false) }
-            summary.lines.forEach { (label, value) ->
-                val long = value.length > APPROVAL_DETAIL_LIMIT
-                SelectionContainer {
-                    Text(
-                        "$label: " + if (long && !showAll) value.take(APPROVAL_DETAIL_LIMIT) + "…" else value,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer,
-                    )
-                }
-                if (long) {
-                    TextButton(onClick = { showAll = !showAll }) { Text(if (showAll) "Show less" else "Show all") }
-                }
-            }
-            Text(
-                "Or say “yes” or “no”",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.75f),
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { onApproval(approval.requestId, false) }) { Text("Deny") }
-                Button(onClick = { onApproval(approval.requestId, true) }) { Text("Allow") }
-            }
-            // Standing permissions only for a send, and only by a tap: a spoken
-            // "yes" always answers this one message.
-            summary.sendApp?.let { app ->
-                summary.sendRecipient?.let { recipient ->
-                    TextButton(onClick = { onApproveAlways(approval.requestId, dev.androidagent.core.ApprovalScope.CONTACT) }) {
-                        Text("Always allow for $recipient")
-                    }
-                }
-                TextButton(onClick = { onApproveAlways(approval.requestId, dev.androidagent.core.ApprovalScope.APP) }) {
-                    Text("Always allow sending in $app")
-                }
+            if (long) {
+                TextButton(onClick = { showAll = !showAll }) { Text(if (showAll) "Show less" else "Show all") }
             }
         }
+        // Standing permissions only for a send, and only by a tap: a spoken
+        // "yes" always answers this one message.
+        summary.sendApp?.let { app ->
+            summary.sendRecipient?.let { recipient ->
+                TextButton(onClick = { onApproveAlways(approval.requestId, dev.androidagent.core.ApprovalScope.CONTACT) }) {
+                    Text("Always allow for $recipient")
+                }
+            }
+            TextButton(onClick = { onApproveAlways(approval.requestId, dev.androidagent.core.ApprovalScope.APP) }) {
+                Text("Always allow sending in $app")
+            }
+        }
+        Text("Or say “yes” or “no”", style = MikeType.caption, color = MikeColors.text3)
     }
 }
 

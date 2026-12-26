@@ -11,8 +11,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.AccountTree
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -238,22 +239,38 @@ internal fun AgentUiActions.stopSubagent(child: ChildAgentItem) {
     if (child.checking) onEndSubagent(child.id) else child.sessionId?.let(onStopSession)
 }
 
+/**
+ * Where a subagent was started, in the chat: one quiet line that opens its chat. What it does
+ * now stands on the composer, and what it found is in Mike's own reply.
+ */
 @Composable
-internal fun ChildAgentCard(child: ChildAgentItem, actions: AgentUiActions, modifier: Modifier = Modifier, compact: Boolean = false) {
-    val needs = child.group == SubagentGroup.NEEDS_YOU
-    Surface(modifier = modifier.fillMaxWidth(), shape = MikeShapes.bubble,
-        color = MikeColors.surface, contentColor = MikeColors.text,
-        border = if (needs) BorderStroke(1.dp, MikeColors.needs) else null) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Surface(onClick = { child.sessionId?.let(actions.onSelectSession) }, enabled = child.sessionId != null,
-                color = Color.Transparent, contentColor = MikeColors.text, shape = MikeShapes.bubble,
-                modifier = Modifier.weight(1f).semantics { contentDescription = "Open subagent chat: ${child.title}" }) {
-                SubagentText(child, Modifier.padding(16.dp), lines = if (compact) 0 else 2)
-            }
-            if (!compact && child.live && child.sessionId != null) IconButton(onClick = { actions.stopSubagent(child) }) {
-                Icon(Icons.Outlined.Stop, "Stop subagent: ${child.title}", tint = MikeColors.text2)
-            }
+internal fun ChildAgentLine(child: ChildAgentItem, actions: AgentUiActions, modifier: Modifier = Modifier) {
+    val color = subagentColor(child)
+    val time = child.time(subagentClock(child))
+    val quiet = child.group == SubagentGroup.WORKING || child.state == AgentTaskStatus.COMPLETED
+    Surface(onClick = { child.sessionId?.let(actions.onSelectSession) }, enabled = child.sessionId != null,
+        color = Color.Transparent, contentColor = MikeColors.text, shape = MikeShapes.medium,
+        modifier = modifier.fillMaxWidth().semantics { contentDescription = "Open subagent chat: ${child.title}" }) {
+        Row(Modifier.heightIn(min = 48.dp).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.size(7.dp).background(color, CircleShape))
+            Box(Modifier.weight(1f)) { Text(child.title, style = MikeType.body, color = MikeColors.text2, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            Text(listOfNotNull(child.label, time).joinToString(" · "), style = MikeType.caption,
+                color = if (quiet) MikeColors.text3 else color, maxLines = 1)
+            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(18.dp), tint = MikeColors.text3)
         }
+    }
+}
+
+/** A subagent on the voice screen, which has no composer to carry its state. */
+@Composable
+internal fun ChildAgentCard(child: ChildAgentItem, actions: AgentUiActions, modifier: Modifier = Modifier) {
+    val needs = child.group == SubagentGroup.NEEDS_YOU
+    Surface(onClick = { child.sessionId?.let(actions.onSelectSession) }, enabled = child.sessionId != null,
+        shape = MikeShapes.bubble, color = MikeColors.surface, contentColor = MikeColors.text,
+        border = if (needs) BorderStroke(1.dp, MikeColors.needs) else null,
+        modifier = modifier.fillMaxWidth().semantics { contentDescription = "Open subagent chat: ${child.title}" }) {
+        SubagentText(child, Modifier.padding(16.dp), lines = 0)
     }
 }
 
@@ -288,14 +305,33 @@ internal fun VoiceChatBanner(state: AgentUiState, actions: AgentUiActions) {
     }
 }
 
+/** What the row on the composer says: the only one by its name, or how many and how they stand. */
+internal fun runningSubagentsLabel(live: List<ChildAgentItem>): Pair<String, String> =
+    live.singleOrNull()?.let { it.title to it.label } ?: ("${live.size} subagents" to subagentSummary(live))
+
+/**
+ * The subagents of this chat that still have something to do, as the top line of the
+ * composer. It is there only while there is one, and opens the overview, which holds
+ * Stop and the ones that ended.
+ */
 @Composable
-internal fun ChildAgentsButton(state: AgentUiState, actions: AgentUiActions) {
-    val children = remember(state.childAgents, state.activeSessionId) { state.activeSessionId?.let { subagentsOf(it, state.childAgents) }.orEmpty() }
-    if (children.isEmpty()) return
-    val needs = children.any { it.group == SubagentGroup.NEEDS_YOU }
-    IconButton(onClick = { actions.onOpenSubagents(state.activeSessionId) }) {
-        BadgedBox(badge = { if (needs) Badge(containerColor = MikeColors.needs) }) {
-            Icon(Icons.Outlined.AccountTree, "Subagents (${children.size})" + if (needs) ", one needs you" else "")
+internal fun RunningSubagents(live: List<ChildAgentItem>, onOpen: () -> Unit) {
+    if (live.isEmpty()) return
+    val needs = live.any { it.group == SubagentGroup.NEEDS_YOU }
+    val only = live.singleOrNull()
+    val (title, stands) = runningSubagentsLabel(live)
+    val time = only?.time(subagentClock(only))
+    val color = if (needs) MikeColors.needs else only?.let(::subagentColor) ?: MikeColors.working
+    Surface(onClick = onOpen, color = Color.Transparent, contentColor = MikeColors.text,
+        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Running subagents: $title, $stands" }) {
+        Row(Modifier.heightIn(min = 48.dp).padding(start = 20.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            StatusDot(color, size = 7.dp, pulsing = live.any { it.group == SubagentGroup.WORKING })
+            // Boxed, so a Hebrew name stays beside its dot in a left-to-right layout.
+            Box(Modifier.weight(1f)) { Text(title, style = MikeType.body, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            Text(listOfNotNull(stands, time).joinToString(" · "), style = MikeType.caption,
+                color = if (needs) MikeColors.needs else MikeColors.text2, maxLines = 1)
+            Icon(Icons.Outlined.KeyboardArrowUp, null, Modifier.size(20.dp), tint = MikeColors.text2)
         }
     }
 }
@@ -305,6 +341,6 @@ internal fun VoiceChildAgents(state: AgentUiState, actions: AgentUiActions) {
     val children = state.childAgents.filter { it.parentSessionId == state.voiceSessionId }
     if (children.isEmpty()) return
     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        items(children, key = { it.id }) { child -> ChildAgentCard(child, actions, Modifier.width(280.dp), compact = true) }
+        items(children, key = { it.id }) { child -> ChildAgentCard(child, actions, Modifier.width(280.dp)) }
     }
 }

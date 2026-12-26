@@ -271,7 +271,6 @@ internal fun VoiceModeLayer(
                 QuestionCard(
                     question = question,
                     onAnswer = actions.onAnswerQuestion,
-                    typeHint = false,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                 )
             }

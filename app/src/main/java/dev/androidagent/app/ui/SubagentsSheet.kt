@@ -40,7 +40,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -190,26 +189,3 @@ private fun Fact(label: String, value: String, lines: Int) {
         }
     }
 }
-
-/** The way in from the chat list: there while something works or waits, and for a day after the last one ended. */
-@Composable
-internal fun SubagentsLink(state: AgentUiState, onOpen: () -> Unit) {
-    val items = state.childAgents
-    val needs = items.any { it.group == SubagentGroup.NEEDS_YOU }
-    Surface(onClick = onOpen, shape = MikeShapes.large, color = MikeColors.surface, contentColor = MikeColors.text,
-        modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 8.dp)) {
-        Row(Modifier.heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.AccountTree, null, Modifier.size(20.dp), tint = if (needs) MikeColors.needs else MikeColors.text2)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Subagents", style = MikeType.bodyLg)
-                val live = items.filter { it.live }
-                Text(if (live.isEmpty()) "None at work" else subagentSummary(live), style = MikeType.caption,
-                    color = if (needs) MikeColors.needs else MikeColors.text2)
-            }
-        }
-    }
-}
-
-internal fun subagentsLinkShown(items: List<ChildAgentItem>, now: Long): Boolean =
-    items.any { it.live || now - (it.endedAt ?: it.createdAt) < 24 * 3_600_000L }

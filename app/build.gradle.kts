@@ -60,6 +60,8 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true; buildConfig = true }
     lint { checkDependencies = true }
+    // ChatDockTest draws the whole chat screen, which needs the app's own texts and icons.
+    testOptions { unitTests.isIncludeAndroidResources = true }
     sourceSets.getByName("main") {
         jniLibs.srcDir(layout.buildDirectory.dir("generated/runtime/jniLibs"))
         assets.srcDir(layout.buildDirectory.dir("generated/runtime/assets"))
