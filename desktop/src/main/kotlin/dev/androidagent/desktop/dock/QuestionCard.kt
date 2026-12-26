@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -86,7 +87,8 @@ internal fun QuestionCardView(card: QuestionCard, dock: DockScope) {
     fun answer(text: String?) {
         dock.answer(card.id, sender, AnswerQuestion(dock.client.newId(), chat.chatId, card.id, text))
     }
-    val keys = rememberCardKeys(card.id, dock.ui, dock.focus, dock.focusManager) { command ->
+    lateinit var keys: CardKeys
+    keys = rememberCardKeys(card.id, dock.ui, dock.focus, dock.focusManager) { command ->
         val digit = Command.options.indexOf(command)
         when {
             digit >= 0 -> {
@@ -94,7 +96,7 @@ internal fun QuestionCardView(card: QuestionCard, dock: DockScope) {
                 true
             }
             command == Command.OTHER_ANSWER -> {
-                if (typed) dock.focus.toComposer(dock.focusManager)
+                if (typed) keys.toComposerAfter(Key.O)
                 true
             }
             command == Command.SKIP -> {

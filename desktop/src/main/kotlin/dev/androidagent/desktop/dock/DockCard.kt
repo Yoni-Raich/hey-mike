@@ -47,8 +47,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -153,9 +155,24 @@ internal class CardKeys(
 ) {
     var armed: Boolean by mutableStateOf(false)
     var focused: Boolean by mutableStateOf(false)
+    private var leaveOn: Key? = null
+
+    /**
+     * To the composer when [key] is let go. A keyboard sends the character of a key after its press,
+     * to whatever has the focus then: moving on the press would type that letter into the answer.
+     */
+    fun toComposerAfter(key: Key) {
+        leaveOn = key
+    }
 
     fun handle(event: KeyEvent): Boolean {
+        if (event.type == KeyEventType.KeyUp && event.key == leaveOn) {
+            leaveOn = null
+            focus.toComposer(focusManager)
+            return true
+        }
         if (event.type != KeyEventType.KeyDown) return false
+        leaveOn = null
         val command = ui.keyMap.commandFor(event, KeyScope.CARD) ?: return false
         if (command.scope != KeyScope.CARD) return false
         if (command == Command.CARD_BACK) {
