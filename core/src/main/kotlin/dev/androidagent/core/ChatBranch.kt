@@ -111,6 +111,8 @@ class ChatBranchStore(private val db: SyncDatabase) {
         val removed = messages.subList(index, messages.size)
         val next = ChatBranch.continueAt(session, kept, pointsOf(session.id), removed.minOf { it.createdAt })
         removed.forEach {
+            // While it is still there, so that a chat kept off the old links stays off them.
+            change(ChatSyncStore.again, it.id)
             execute("DELETE FROM messages WHERE id=?", it.id)
             // Another device may still have it; it must not come back from there.
             change("INSERT OR IGNORE INTO sync_hidden(id) VALUES(?)", it.id)
@@ -121,6 +123,43 @@ class ChatBranchStore(private val db: SyncDatabase) {
         execute("UPDATE sessions SET thread=NULL,parked=?,catch_up=?,updated=? WHERE id=?",
             Json.encodeToString(next.parked), next.catchUpFrom, at, session.id)
         setFork(session.id, next.fork)
+    }
+
+    /**
+     * Another device went back in a chat and took [ids] out of it. They go here too, with the
+     * steps this device shows for them, and what was said here since stays. The engine goes on
+     * from before the first of them, so it does not remember what the chat no longer holds.
+     * Returns the chats that changed.
+     */
+    suspend fun removeShared(ids: List<String>): Set<String> = if (ids.isEmpty()) emptySet() else db.atomic {
+        val news = ids.filter { rows("SELECT 1 FROM sync_hidden WHERE id=?", it).isEmpty() }
+        val here = news.mapNotNull { id ->
+            rows("SELECT session,lower(role) IN ('user','assistant'),session IN (SELECT id FROM sync_hidden) FROM messages WHERE id=?", id)
+                .firstOrNull()?.let { id to it }
+        }.toMap()
+        // Only what a link may touch: words, in a chat that is not kept off it.
+        val allowed = news.filter { id -> here[id]?.let { it[1] == 1L && it[2] == 0L } ?: true }
+        val gone = allowed.toSet()
+        val chats = allowed.mapNotNull { here[it]?.get(0) as String? }.toSet()
+        for (chat in chats) {
+            val messages = messagesOf(chat)
+            val first = messages.indexOfFirst { it.id in gone }
+            var dropping = false
+            val (dropped, kept) = messages.partition {
+                if (it.role.lowercase() in setOf("user", "assistant")) dropping = it.id in gone
+                dropping
+            }
+            val before = messages.subList(0, first).mapTo(mutableSetOf()) { it.id }
+            val next = ChatBranch.continueAt(session(chat), kept, pointsOf(chat).filter { it.messageId in before }, messages[first].createdAt)
+            dropped.forEach {
+                change(ChatSyncStore.again, it.id)
+                execute("DELETE FROM messages WHERE id=?", it.id)
+            }
+            execute("UPDATE sessions SET thread=NULL,parked=?,catch_up=? WHERE id=?", Json.encodeToString(next.parked), next.catchUpFrom, chat)
+            setFork(chat, next.fork)
+        }
+        allowed.forEach { change("INSERT OR IGNORE INTO sync_hidden(id) VALUES(?)", it) }
+        chats
     }
 
     /**

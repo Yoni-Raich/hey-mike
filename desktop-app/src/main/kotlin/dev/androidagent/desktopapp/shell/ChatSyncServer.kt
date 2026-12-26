@@ -106,7 +106,7 @@ class ChatSyncServer(
         val tls = SSLContext.getInstance("TLSv1.3").apply { init(km.keyManagers, null, null) }
         val socket = tls.serverSocketFactory.createServerSocket(port, 8, InetAddress.getByName(host)) as SSLServerSocket
         socket.enabledProtocols = arrayOf("TLSv1.3")
-        socket.sslParameters = socket.sslParameters.apply { applicationProtocols = arrayOf(ChatLink.libraryProtocol, ChatLink.editsProtocol) }
+        socket.sslParameters = socket.sslParameters.apply { applicationProtocols = arrayOf(ChatLink.removalsProtocol, ChatLink.libraryProtocol, ChatLink.editsProtocol) }
         listener = socket
         kotlin.concurrent.thread(isDaemon = true, name = "Mike chat listener") {
             while (!socket.isClosed) {
@@ -183,8 +183,9 @@ class ChatSyncServer(
                     health.update { it.copy(problem = SyncProblem.VERSION) }
                     return refuse(peer, input, output, SyncProblem.VERSION)
                 }
-                val supportsLibrary = peer.applicationProtocol == ChatLink.libraryProtocol
-                require(supportsLibrary || uploaded.library == null)
+                val knows = ChatLink.Knows.of(peer.applicationProtocol)
+                require(knows.library || uploaded.library == null)
+                require(knows.removals || uploaded.removed.isEmpty())
                 if (!authorized()) return refuse(peer, input, output, SyncProblem.REFUSED)
                 val page = try { runBlocking { store.merge(uploaded); store.page(since) } } catch (e: Exception) {
                     if (health.value.problem != SyncProblem.SAVE_HERE) onProblem(e)
@@ -201,7 +202,7 @@ class ChatSyncServer(
                 // Old phones upload their own TaskDesk rows but reject non-UUIDs on receipt.
                 // Keep the original IDs in the store and advance even past an all-brief page.
                 ChatLink.send(output, page.copy(messages = page.messages.filterNot { it.isLegacyBrief() }),
-                    edits = supportsLibrary || peer.applicationProtocol == ChatLink.editsProtocol)
+                    edits = knows.edits, removals = knows.removals)
                 confirmed = since
                 synced()
             }

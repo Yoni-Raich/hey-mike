@@ -84,6 +84,57 @@ class ChatSyncIntegrationTest {
         }
     }
 
+    @Test fun whatThePhoneTookOutOfAChatLeavesTheComputerToo() = runBlocking {
+        val box = object : SecretBox {
+            override fun seal(plain: ByteArray) = plain
+            override fun open(sealed: ByteArray) = sealed
+        }
+        val key = ChatLink.token()
+        fun id() = UUID.randomUUID().toString()
+        JvmSessionStore(tmp.newFolder()).use { desktop -> JvmSessionStore(tmp.newFolder()).use { phone ->
+            val chat = phone.createSession()
+            val said = listOf("one", "noted one", "two", "noted two").mapIndexed { i, text ->
+                ChatMessage(id(), chat.id, if (i % 2 == 0) "user" else "assistant", text, 100L + i).also { phone.append(it) }
+            }
+            ChatSyncServer(tmp.newFolder(), box, desktop).use { server ->
+                val invite = server.invite("127.0.0.1").split(':')
+                val pin = invite[3]
+                ChatLink.connect("127.0.0.1", pin) { input, output, _ ->
+                    output.writeUTF("pair"); output.writeUTF(invite[4]); output.writeUTF(key); output.flush(); input.readUTF()
+                }
+                fun exchange(upload: SyncPage, since: Long, modern: Boolean = true): SyncPage {
+                    fun talk(input: java.io.DataInputStream, output: java.io.DataOutputStream, knows: ChatLink.Knows): SyncPage {
+                        output.writeUTF("sync"); output.writeUTF(key); output.writeLong(since)
+                        ChatLink.send(output, upload, knows.edits, knows.library, knows.removals)
+                        return ChatLink.receive(input)
+                    }
+                    return if (modern) ChatLink.connectLibrary("127.0.0.1", pin) { i, o, knows -> talk(i, o, knows) }
+                    else ChatLink.connect("127.0.0.1", pin) { i, o, edits -> talk(i, o, ChatLink.Knows(edits, library = false, removals = false)) }
+                }
+                val first = phone.page(0)
+                val seen = exchange(first, 0).cursor
+                assertEquals(said, desktop.messages(chat.id).first())
+
+                val changed = ChatMessage(id(), chat.id, "user", "three", 200)
+                phone.replaceFrom(said[2].id, changed)
+                val cut = phone.page(first.cursor)
+                assertEquals(said.drop(2).map { it.id }, cut.removed)
+                // An older link gets the new words only, and the next one that can, the rest.
+                exchange(cut, seen, modern = false)
+                assertEquals(said + changed, desktop.messages(chat.id).first())
+                val back = exchange(cut, seen)
+                assertEquals(said.take(2) + changed, desktop.messages(chat.id).first())
+                // It comes back once, for other devices of the computer, and changes nothing.
+                assertEquals(said.drop(2).map { it.id }, back.removed)
+                phone.merge(back)
+                exchange(first, seen)
+                assertEquals(said.take(2) + changed, desktop.messages(chat.id).first())
+                assertEquals(said.take(2) + changed, phone.messages(chat.id).first())
+                assertTrue(phone.page(phone.page(cut.cursor).cursor).removed.isEmpty())
+            }
+        } }
+    }
+
     @Test fun realTlsPairsOnceAndResumesWithoutDuplicatingMessages() = runBlocking {
         val credentials = tmp.newFolder()
         val box = object : SecretBox {
@@ -107,10 +158,10 @@ class ChatSyncIntegrationTest {
                 }
             val layout = PhoneLibrary(mapOf(chat.id to LibraryHint(true, UUID.randomUUID().toString(), "Work")))
             var shown = PhoneLibrary()
-            fun share(value: PhoneLibrary) = ChatLink.connectLibrary(host, pin) { input, output, edits, library ->
-                assertTrue(edits && library)
+            fun share(value: PhoneLibrary) = ChatLink.connectLibrary(host, pin) { input, output, knows ->
+                assertEquals(ChatLink.Knows(edits = true, library = true, removals = true), knows)
                 output.writeUTF("sync"); output.writeUTF(key); output.writeLong(0)
-                ChatLink.send(output, SyncPage(sent.cursor, emptyList(), value), edits, library)
+                ChatLink.send(output, SyncPage(sent.cursor, emptyList(), value), knows.edits, knows.library)
                 assertNull(ChatLink.receive(input).library)
             }
             ChatSyncServer(credentials, box, desktop, showLibrary = { shown = it }).use { server ->

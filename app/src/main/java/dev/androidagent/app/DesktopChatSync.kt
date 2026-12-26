@@ -38,6 +38,8 @@ private data class DesktopPeer(
     val background: Boolean = true,
     val shareLibrary: Boolean = false,
     val edits: Boolean = false,
+    /** The computer was told of every message taken out of a chat so far; an older Mike there never was. */
+    val removals: Boolean = false,
     /** When a sync last succeeded, to about ten minutes: it is written with the cursors and rarely alone. */
     val syncedAt: Long = 0,
 )
@@ -142,7 +144,7 @@ class DesktopChatSync internal constructor(
         return (sshKey == null || sshKey == saved.hostKey) && (!viaSsh || host in saved.hosts)
     }
 
-    private suspend fun <T> DesktopPeer.connect(action: (DataInputStream, DataOutputStream, Boolean, Boolean) -> T): T {
+    private suspend fun <T> DesktopPeer.connect(action: (DataInputStream, DataOutputStream, ChatLink.Knows) -> T): T {
         check(validComputer())
         if (!viaSsh) return ChatLink.connectLibrary(host, pin, action = action)
         return checkNotNull(remote).withDesktopSync(checkNotNull(computerId), host, checkNotNull(sshKey)) { port ->
@@ -162,7 +164,7 @@ class DesktopChatSync internal constructor(
                 require(old == null || old.pin == invite.pin || old.pin == replacePin)
                 val next = DesktopPeer("", invite.host, invite.pin, ChatLink.token()).attach(target, viaSsh)
                 // Keep the working pairing until the replacement has authenticated.
-                val name = next.connect { input, output, _, _ ->
+                val name = next.connect { input, output, _ ->
                     output.writeUTF("pair")
                     output.writeUTF(invite.ticket)
                     output.writeUTF(next.key)
@@ -293,15 +295,15 @@ class DesktopChatSync internal constructor(
                     remote?.store?.state?.value?.bindings.orEmpty(), readPins(), peer.pin,
                 ) else PhoneLibrary()
                 if (layout !== cached) lastScan = now
-                val (incoming, edits) = peer.connect { input, output, edits, supportsLibrary ->
+                val (incoming, knows) = peer.connect { input, output, knows ->
                     context.ensureActive()
                     check(generation.value == revision && peer.validComputer())
                     output.writeUTF("sync")
                     output.writeUTF(peer.key)
                     output.writeLong(peer.received)
                     val update = layout.takeUnless { it == lastLibrary }
-                    ChatLink.send(output, outgoing.copy(library = update), edits, supportsLibrary)
-                    ChatLink.receive(input) to edits
+                    ChatLink.send(output, outgoing.copy(library = update), knows.edits, knows.library, knows.removals)
+                    ChatLink.receive(input) to knows
                 }
                 context.ensureActive()
                 lock.withLock {
@@ -309,17 +311,16 @@ class DesktopChatSync internal constructor(
                     if (generation.value != revision || peer !in current || !peer.validComputer()) return
                     own { store.merge(incoming) }
                     lastLibrary = layout
-                    // A legacy transfer could acknowledge a correction without applying it.
-                    val replay = edits && !peer.edits && (peer.sent != 0L || peer.received != 0L)
+                    // A legacy transfer could acknowledge a correction or a removal without applying it.
+                    val replay = ((knows.edits && !peer.edits) || (knows.removals && !peer.removals)) && (peer.sent != 0L || peer.received != 0L)
                     catchingUp = replay || outgoing.cursor != peer.sent || incoming.cursor != peer.received
-                    statuses[peer.pin] = if (outgoing.messages.size == ChatSyncStore.PAGE_SIZE ||
-                        incoming.messages.size == ChatSyncStore.PAGE_SIZE) "Syncing…" else "Connected"
+                    statuses[peer.pin] = if (outgoing.full || incoming.full) "Syncing…" else "Connected"
                     val at = clock()
-                    val left = if (outgoing.messages.size == ChatSyncStore.PAGE_SIZE) waiting(outgoing.cursor) else 0
+                    val left = if (outgoing.full) waiting(outgoing.cursor) else 0
                     health[peer.pin] = (health[peer.pin] ?: SyncHealth(peer.syncedAt)).succeeded(at, left)
-                    if (catchingUp || edits != peer.edits || at - peer.syncedAt !in 0 until KEEP_TIME_MS) {
-                        val next = if (replay) peer.copy(sent = 0, received = 0, edits = true, syncedAt = at)
-                            else peer.copy(sent = outgoing.cursor, received = incoming.cursor, edits = edits, syncedAt = at)
+                    if (catchingUp || knows.edits != peer.edits || knows.removals != peer.removals || at - peer.syncedAt !in 0 until KEEP_TIME_MS) {
+                        val next = if (replay) peer.copy(sent = 0, received = 0, edits = knows.edits, removals = knows.removals, syncedAt = at)
+                            else peer.copy(sent = outgoing.cursor, received = incoming.cursor, edits = knows.edits, removals = knows.removals, syncedAt = at)
                         save(current.map { if (it == peer) next else it }, restart = false)
                         peer = next
                     } else publish(current)

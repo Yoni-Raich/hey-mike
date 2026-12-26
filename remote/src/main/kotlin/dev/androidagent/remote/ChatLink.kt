@@ -30,17 +30,31 @@ object ChatLink {
     const val protocol = "mike-chat-sync/1"
     const val libraryProtocol = "mike-chat-library/1"
     const val editsProtocol = "mike-chat-edits/1"
+    /** Also says which messages were taken out of a chat. It holds everything of the two above. */
+    const val removalsProtocol = "mike-chat-removals/1"
+
+    /** What the peer at the other end understands, from the protocol the two agreed on. */
+    data class Knows(val edits: Boolean, val library: Boolean, val removals: Boolean) {
+        companion object {
+            fun of(agreed: String?): Knows {
+                val removals = agreed == removalsProtocol
+                val library = removals || agreed == libraryProtocol
+                return Knows(library || agreed == editsProtocol, library, removals)
+            }
+        }
+    }
     private const val maxFrame = 32 * 1024 * 1024
     private val random = SecureRandom()
     fun token(): String = encode(ByteArray(32).also(random::nextBytes))
     fun pin(certificate: X509Certificate): String = encode(MessageDigest.getInstance("SHA-256").digest(certificate.publicKey.encoded))
     private fun encode(bytes: ByteArray) = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
     fun validToken(value: String) = value.matches(Regex("[A-Za-z0-9_-]{43}"))
-    fun send(output: DataOutputStream, page: SyncPage, edits: Boolean = false, library: Boolean = false) {
+    fun send(output: DataOutputStream, page: SyncPage, edits: Boolean = false, library: Boolean = false, removals: Boolean = false) {
         // Old peers use strict JSON. Default fields are omitted by the encoder.
         val wire = page.copy(
             messages = if (edits) page.messages else page.messages.map { it.copy(textRevision = 0) },
             library = if (library) page.library else null,
+            removed = if (removals) page.removed else emptyList(),
         )
         val bytes = Json.encodeToString(wire).toByteArray(Charsets.UTF_8)
         require(bytes.size <= maxFrame) { "Chat page is too large" }
@@ -88,12 +102,11 @@ object ChatLink {
         }
 
     fun <T> connectLibrary(host: String, pinned: String, endpointPort: Int = port,
-                           action: (DataInputStream, DataOutputStream, Boolean, Boolean) -> T): T =
+                           action: (DataInputStream, DataOutputStream, Knows) -> T): T =
         openPinned(host, pinned, endpointPort, readTimeoutMs = 10000, alpn = libraryProtocol).use { tls ->
             val output = DataOutputStream(tls.outputStream)
             output.writeUTF(protocol)
-            val library = tls.applicationProtocol == libraryProtocol
-            action(DataInputStream(tls.inputStream), output, library || tls.applicationProtocol == editsProtocol, library)
+            action(DataInputStream(tls.inputStream), output, Knows.of(tls.applicationProtocol))
         }
 
     /** A TLSv1.3 socket to [host] that only accepts the computer whose key matches [pinned]. Closed on failure. */
@@ -115,7 +128,7 @@ object ChatLink {
             val tls = context.socketFactory.createSocket(raw, host, endpointPort, true) as SSLSocket
             try {
                 tls.enabledProtocols = arrayOf("TLSv1.3")
-                if (alpn != null) tls.sslParameters = tls.sslParameters.apply { applicationProtocols = if (alpn == libraryProtocol) arrayOf(libraryProtocol, editsProtocol) else arrayOf(alpn) }
+                if (alpn != null) tls.sslParameters = tls.sslParameters.apply { applicationProtocols = if (alpn == libraryProtocol) arrayOf(removalsProtocol, libraryProtocol, editsProtocol) else arrayOf(alpn) }
                 tls.startHandshake()
                 return tls
             } catch (failure: Throwable) {

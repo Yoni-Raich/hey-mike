@@ -148,7 +148,8 @@ in a new chat. `EarlierMessages` holds both. The rules:
 - A changed message never steers and never waits in the queue. It is refused while
   the chat works, has queued messages or child chats at work. A copy is allowed then.
 - Removed messages go into `sync_hidden`, so a paired device cannot bring them
-  back. Side effects of removed turns are not undone.
+  back, and are removed there too (see chat sync). Side effects of removed turns
+  are not undone.
 
 ## Android chat rendering
 
@@ -293,7 +294,16 @@ Keep process control and credentials out of the UI.
    Windows keeps the view with the sealed pairing and joins by chat ID.
    Project names and opaque group IDs are display hints only. Local folders
    and pins stay independent. Only chats in the shared history can appear.
-7. Foreground sync and Android background jobs share a transfer lock.
+7. A message removed by going back in a chat stays in `sync_messages`, moved to
+   the end, and is in `sync_hidden`. A page names it in `removed`, with ALPN
+   `mike-chat-removals/1`, which includes the two above. The receiver deletes
+   it with the steps shown for its turn, keeps what was said there since, and
+   its engine goes on from before the cut. It passes the removal on once. A
+   deleted chat stays a local matter and is never sent. A pairing that first
+   gains this replays both histories once, as for edits. A removal that arrives
+   while that chat works does not stop the run, so that run may still know the
+   removed words.
+8. Foreground sync and Android background jobs share a transfer lock.
    A per-desktop switch controls background work, including catch-up on exit.
    Android controls job timing. Revalidate pairing during transfer.
    Removing a link invalidates its work. Already transferred copies can remain.

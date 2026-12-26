@@ -70,6 +70,45 @@ class DesktopChatSyncTest {
 
     @Test fun savedPairingRestoresAndExchangesFinishedText() = runBlocking { exchange(null, null) }
 
+    /** A cut made while the computer ran an older Mike was acknowledged there without being applied. */
+    @Test(timeout = 30000) fun aComputerThatLearnsOfRemovalsIsToldOfAllOfThemOnce() = runBlocking {
+        val identity = HeldCertificate.Builder().commonName("test").build()
+        val tls = HandshakeCertificates.Builder().heldCertificate(identity).build().sslContext()
+        val host = "127.0.0.5"
+        val sealed = SealedLinkFile(File(tmp.root, "removals"), box)
+        sealed.write("""[{"name":"Pc","host":"$host","pin":"${ChatLink.pin(identity.certificate)}","key":"${ChatLink.token()}","sent":8,"received":12,"edits":true}]""".toByteArray())
+        val gone = UUID.randomUUID().toString()
+        val store = object : ChatSyncStore {
+            override suspend fun page(after: Long) = if (after == 0L) SyncPage(8, emptyList(), removed = listOf(gone)) else SyncPage(after, emptyList())
+            override suspend fun merge(page: SyncPage) = Unit
+        }
+        val calls = java.util.Collections.synchronizedList(mutableListOf<Pair<Long, List<String>>>())
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            tls.serverSocketFactory.createServerSocket(ChatLink.port, 2, InetAddress.getByName(host)).use { server ->
+                val ssl = server as javax.net.ssl.SSLServerSocket
+                ssl.sslParameters = ssl.sslParameters.apply { applicationProtocols = arrayOf(ChatLink.removalsProtocol) }
+                server.soTimeout = 10000
+                val computer = executor.submit {
+                    repeat(3) {
+                        server.accept().use { peer ->
+                            peer.soTimeout = 10000
+                            val input = DataInputStream(peer.getInputStream())
+                            input.readUTF(); input.readUTF(); input.readUTF()
+                            val since = input.readLong()
+                            calls += since to ChatLink.receive(input).removed
+                            ChatLink.send(DataOutputStream(peer.getOutputStream()), SyncPage(12, emptyList()))
+                        }
+                    }
+                }
+                assertFalse(DesktopChatSync(sealed, store).background())
+                computer.get(10, TimeUnit.SECONDS)
+            }
+        } finally { executor.shutdownNow() }
+        assertEquals(listOf(12L to emptyList(), 0L to listOf(gone), 12L to emptyList()), calls.toList())
+        assertTrue(sealed.read()!!.decodeToString().contains("\"removals\":true"))
+    }
+
     @Test(timeout = 30000) fun backgroundDrainsDirectLinkThenStopsAtIdle() = runBlocking {
         exchange(null, null, background = true)
     }

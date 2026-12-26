@@ -227,23 +227,30 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable, 
 
     override suspend fun page(after: Long): SyncPage = mutate {
         var cursor = after
+        val removed = mutableListOf<String>()
         val rows = query(ChatSyncStore.read, after) { r -> buildList {
             while (r.next()) {
                 cursor = r.getLong(1)
+                if (r.getString(2) == null) { removed += r.getString(6); continue }
                 add(SharedMessage(r.getString(2), r.getString(3), r.getString(4), r.getLong(5),
                     r.getString(6), r.getString(7), r.getString(8), r.getLong(9), r.getLong(10), r.getLong(11)))
             }
         } }
-        SyncPage(cursor, rows)
+        SyncPage(cursor, rows, removed = removed)
     }
 
     override suspend fun waiting(after: Long): Int = mutate {
         query(ChatSyncStore.waiting, after) { r -> if (r.next()) r.getInt(1) else 0 }
     }
 
-    override suspend fun merge(page: SyncPage) = mutate {
+    override suspend fun merge(page: SyncPage) {
         page.validate()
-        val changed = mutableSetOf<String>()
+        val cut = branches.removeShared(page.removed)
+        mutate { add(page, cut) }
+    }
+
+    private fun add(page: SyncPage, cut: Set<String>) {
+        val changed = cut.toMutableSet()
         transaction {
             for (m in page.messages) {
                 if (query("SELECT 1 FROM sync_hidden WHERE id IN (?,?)", m.chat, m.id) { it.next() }) continue

@@ -251,7 +251,8 @@ key change of a member, and the adapters that show shared records in the apps.
   text of messages (today only in titles). The desktop has them.
 - On the desktop: change an earlier message and run again, continue in a new chat from
   a message. The phone has them. The rules in `:core` and both stores are shared.
-- A paired device is not told that messages were removed by going back.
+- A removal by going back that reaches a paired device while it works in that chat: the
+  messages go, but the run there may still know them.
 - On the desktop: the subagents row on the field and the quiet question card of the phone.
   The desktop still shows a banner for its helpers.
 - On the desktop: interactive cards and video in a reply, voice. The phone has them.

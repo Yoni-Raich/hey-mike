@@ -126,23 +126,30 @@ class LocalSessionStore(context: Context) : SessionStore, ChatSyncStore, AutoClo
 
     override suspend fun page(after: Long): SyncPage = mutate {
         var cursor = after
+        val removed = mutableListOf<String>()
         val rows = db.rawQuery(ChatSyncStore.read, arrayOf(after.toString())).use { r -> buildList {
             while (r.moveToNext()) {
                 cursor = r.getLong(0)
+                if (r.isNull(1)) { removed += r.getString(5); continue }
                 add(SharedMessage(r.getString(1), r.getString(2), r.getString(3), r.getLong(4),
                     r.getString(5), r.getString(6), r.getString(7), r.getLong(8), r.getLong(9), r.getLong(10)))
             }
         } }
-        SyncPage(cursor, rows)
+        SyncPage(cursor, rows, removed = removed)
     }
 
     override suspend fun waiting(after: Long): Int = mutate {
         db.rawQuery(ChatSyncStore.waiting, arrayOf(after.toString())).use { if (it.moveToFirst()) it.getInt(0) else 0 }
     }
 
-    override suspend fun merge(page: SyncPage) = mutate {
+    override suspend fun merge(page: SyncPage) {
         page.validate()
-        val changed = mutableSetOf<String>()
+        val cut = branches.removeShared(page.removed)
+        mutate { add(page, cut) }
+    }
+
+    private fun add(page: SyncPage, cut: Set<String>) {
+        val changed = cut.toMutableSet()
         db.beginTransaction()
         try {
             for (m in page.messages) {

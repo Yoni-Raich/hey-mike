@@ -28,6 +28,7 @@ import dev.androidagent.core.ForkPoint
 import dev.androidagent.core.QueuedTurn
 import dev.androidagent.core.SessionAgentTask
 import dev.androidagent.core.SessionStore
+import dev.androidagent.core.SyncPage
 import dev.androidagent.core.TurnPoint
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -494,6 +495,90 @@ abstract class SessionStoreContract {
         store.replaceFrom(ids[0], ChatMessage(ids[2], chat, "user", "one again", 30))
         store.merge(page)
         assertEquals(listOf(ids[2]), store.messages(chat).first().map { it.id })
+    }
+
+    /** Two finished turns with real ids and a point after each; the ids, oldest first. */
+    private suspend fun sharedTurns(store: SessionStore, chat: String): List<String> {
+        val ids = List(4) { UUID.randomUUID().toString() }
+        store.setThread(chat, "thread-1")
+        ids.forEachIndexed { i, id -> store.append(ChatMessage(id, chat, if (i % 2 == 0) "user" else "assistant", "text $i", 10L * i)) }
+        store.saveTurnPoint(TurnPoint(ids[1], EngineKind.CLAUDE, "thread-1", "p1"))
+        store.saveTurnPoint(TurnPoint(ids[3], EngineKind.CLAUDE, "thread-1", "p2"))
+        return ids
+    }
+
+    @Test fun whatAnotherDeviceRemovedGoesAndTheEngineForgetsIt() = runBlocking {
+        var store = store()
+        val sync = { store as ChatSyncStore }
+        val chat = store.createSession(EngineKind.CLAUDE).id
+        val ids = sharedTurns(store, chat)
+        store.append(ChatMessage(UUID.randomUUID().toString(), chat, "system", "Run summary", 31))
+        val later = ChatMessage(UUID.randomUUID().toString(), chat, "user", "said here since", 40)
+        store.append(later)
+        val other = store.createSession(EngineKind.CLAUDE).id
+        store.setThread(other, "thread-2")
+        val seen = sync().page(0).cursor
+        val unknown = UUID.randomUUID().toString()
+
+        val removal = SyncPage(1, emptyList(), removed = ids.drop(2) + unknown)
+        sync().merge(removal)
+        store = reopen(store)
+        assertEquals("the run's own row goes with its turn", ids.take(2) + later.id, store.messages(chat).first().map { it.id })
+        val session = store.getSession(chat)!!
+        assertNull(session.engineThreadId)
+        assertEquals(ForkPoint("p1", listOf("thread-1")), session.fork)
+        assertEquals("the later words are owed as text", 10L, session.catchUpFrom)
+        assertEquals("another chat is not touched", "thread-2", store.getSession(other)!!.engineThreadId)
+
+        // This device passes it on once, and hearing it again changes nothing.
+        val passed = sync().page(seen)
+        assertEquals(ids.drop(2), passed.removed)
+        assertEquals(2, sync().waiting(seen))
+        store.setThread(chat, "thread-3")
+        sync().merge(removal)
+        assertEquals("thread-3", store.getSession(chat)!!.engineThreadId)
+        assertEquals(SyncPage(passed.cursor, emptyList()), sync().page(passed.cursor))
+
+        // A message that was removed before it ever got here stays away.
+        val row = sync().page(0).messages.first { it.id == ids[0] }
+        sync().merge(SyncPage(2, listOf(row.copy(id = unknown, text = "late", time = 50))))
+        assertEquals(3, store.messages(chat).first().size)
+    }
+
+    @Test fun aCutIsSharedAndADeletedChatIsNot() = runBlocking {
+        val store = store()
+        val sync = store as ChatSyncStore
+        val chat = store.createSession(EngineKind.CLAUDE).id
+        val ids = sharedTurns(store, chat)
+        val gone = store.createSession(EngineKind.CLAUDE).id
+        store.append(ChatMessage(UUID.randomUUID().toString(), gone, "user", "private", 5))
+        val seen = sync.page(0).cursor
+        store.deleteSession(gone)
+        val next = ChatMessage(UUID.randomUUID().toString(), chat, "user", "again", 60)
+        store.replaceFrom(ids[2], next)
+        val page = sync.page(seen)
+        assertEquals("what is gone is told before what took its place", ids.drop(2), page.removed)
+        assertEquals(listOf(next.id), page.messages.map { it.id })
+        // From the start: a device that learns of removals only now is told of them too.
+        val all = sync.page(0)
+        assertEquals(ids.drop(2), all.removed)
+        assertEquals(ids.take(2) + next.id, all.messages.map { it.id })
+    }
+
+    @Test fun manyRemovalsComeInFullPages() = runBlocking {
+        val store = store()
+        val sync = store as ChatSyncStore
+        val chat = store.createSession(EngineKind.CLAUDE).id
+        val ids = List(ChatSyncStore.PAGE_SIZE + 3) { UUID.randomUUID().toString() }
+        ids.forEachIndexed { i, id -> store.append(ChatMessage(id, chat, "user", "text $i", 10L + i)) }
+        store.replaceFrom(ids[0], ChatMessage(UUID.randomUUID().toString(), chat, "user", "again", 60))
+        val first = sync.page(0)
+        first.validate()
+        assertTrue(first.full)
+        val second = sync.page(first.cursor)
+        assertFalse(second.full)
+        assertEquals(ids, first.removed + second.removed)
+        assertEquals("again", second.messages.single().text)
     }
 
     @Test fun aChatContinuedFromAReplyHoldsWhatWasSaidUpToIt() = runBlocking {
