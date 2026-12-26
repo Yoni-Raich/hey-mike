@@ -58,13 +58,16 @@ class PcChatsTest {
             // Saved before bindings named their engine: no thread recorded.
             "d2" to RemoteBinding("desk", "C:\\src\\app"),
             "d3" to RemoteBinding("desk", "C:\\src\\app", "codex-now", false, EngineKind.CODEX,
-                dev.androidagent.remote.ParkedBinding(EngineKind.CLAUDE, "claude-parked", true)),
+                dev.androidagent.remote.ParkedBinding(EngineKind.CLAUDE, "claude-parked", true),
+                // Where d3 was before one of its messages was changed.
+                setOf(dev.androidagent.remote.EngineThread(EngineKind.CODEX, "codex-left"))),
         )
         val threads = listOf(
             CodexThread("claude-old", "Old", "C:\\src\\app", 60, engine = EngineKind.CLAUDE),
             CodexThread("claude-parked", "Parked", "C:\\src\\app", 61, engine = EngineKind.CLAUDE),
             CodexThread("claude-new", "New", "C:\\src\\app", 62, engine = EngineKind.CLAUDE),
             // The same ID under the other engine is another conversation.
+            CodexThread("codex-left", "Before the change", "C:\\src\\app", 64),
             CodexThread("claude-old", "Codex twin", "C:\\src\\app", 63),
         )
         val chats = PcChats.sections(listOf(desk), "desk", emptyList(), bindings, listOf(olderClaude, switched), mapOf("desk" to threads))
