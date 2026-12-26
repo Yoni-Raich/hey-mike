@@ -1,5 +1,28 @@
 # Progress
 
+## 2026-12-26 - Build 1356: the fixes of 1355 and four more
+
+- `1.0.0-rc.2`, version code 1356, on `build/1.0-with-send-motion`. It holds
+  the six fixes below and:
+  1. The keyboard is listed after the app it types into, so the first page of
+     `read_ui` shows the app.
+  2. A workflow or plan step with `timeoutMs` waits for its target to appear
+     instead of failing at once.
+  3. `read_ui` waits up to one second for the window in front. Between two
+     apps it could return only the system bars with `stable=true` (seen once).
+     If the window does not come it now says `stable=false`.
+  4. Desktop: a crash is recorded before the stop steps run. The order could
+     turn around under load. The gate found this one.
+- Real engine on 1355: REMOTE-03, REMOTE-04 and MODEL-01 pass, and Codex on
+  the phone itself ran for the first time in this version (AGENT-01).
+- The full release gate passes on this code: 4809 unit tests (each Android
+  module counted once), 0 failed, 28 skipped; module map, lint, animalsniffer,
+  desktop package with self-check 0, Python checks, `git diff --check`.
+- The dev release APK is aligned and signed (v3, debug key), with the same
+  certificate, 42 permissions and 15 native files as 1355. SHA-256
+  `771a5246442ae959b14a10df231e9a8fd54730d72e3b7bd844fea12fcf08a82d`.
+- Not checked when this was written: the build on a phone.
+
 ## 2026-12-26 - 1355 checked on the owner's phone, six faults found
 
 - Mike 1355 runs on the owner's phone, updated in place from 1309. Data,
@@ -19,7 +42,7 @@
      fix has no automated test.
   5. `class=EditText` did not find search fields (`AutoCompleteTextView`), in
      `read_ui` and in plans.
-- Found and left open: with the keyboard up, `read_ui` lists about 130
+- Found, and fixed later in 1356: with the keyboard up, `read_ui` lists about 130
   keyboard nodes before the app's own, so the first page can miss the app.
 - Checks on the fixes: core 1321, app 195, desktop 808, node 423, remote
   224 and a11y 50 unit tests, 0 failed; `:checkModuleMap`,
