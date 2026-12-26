@@ -81,6 +81,7 @@ class AutomationLibrary(private val root: File) {
     }
 
     /** Write a rule, replacing any file with the same id. Temp file and rename, as elsewhere. */
+    @Synchronized
     fun save(rule: AutomationRule): File {
         require(AutomationRule.ID_RE.matches(rule.id)) { "\"${rule.id}\" is not a usable rule id" }
         require(all().size < MAX_RULES || all().any { it.id == rule.id }) {
@@ -112,6 +113,7 @@ class AutomationLibrary(private val root: File) {
     }
 
     /** Remove a rule. Only an exact, well-formed id reaches the file system. */
+    @Synchronized
     fun delete(id: String): Boolean {
         val wanted = id.trim().lowercase(Locale.ROOT)
         if (!AutomationRule.ID_RE.matches(wanted)) return false
@@ -130,6 +132,7 @@ class AutomationLibrary(private val root: File) {
      * because the journal - and so the cooldown and the daily count - is keyed
      * by id.
      */
+    @Synchronized
     fun update(id: String, changes: JsonObject): AutomationRule {
         val existing = get(id) ?: throw AutomationFormatException(
             "rule_not_found",
@@ -155,6 +158,7 @@ class AutomationLibrary(private val root: File) {
     }
 
     /** Turn a rule on or off without rewriting it. Returns null when there is no such rule. */
+    @Synchronized
     fun setEnabled(id: String, enabled: Boolean): AutomationRule? {
         val rule = get(id) ?: return null
         if (rule.enabled == enabled) return rule

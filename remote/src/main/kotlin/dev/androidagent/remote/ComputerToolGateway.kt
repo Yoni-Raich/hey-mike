@@ -53,6 +53,11 @@ class ComputerToolGateway(
     /** Read by the app's screen, which clears it once shown. */
     private val requests: MutableStateFlow<ComputerUiRequest?>,
     private val tasks: ComputerTasks? = null,
+    /**
+     * Take the phone for the chat with this session id before Mike's own screen is raised over
+     * whatever is on it. False when that chat's run stopped or another chat kept the phone.
+     */
+    private val takeScreen: suspend (sessionId: String?) -> Boolean = { true },
     private val bringToForeground: () -> Unit,
 ) : DeviceToolGateway {
 
@@ -85,7 +90,7 @@ class ComputerToolGateway(
         if (name != NAME) throw ToolNotServiceable("computers_unsupported", "The computers tool does not implement \"$name\".")
         return try {
             when (val mode = arguments.text("mode") ?: "status") {
-                "status" -> status()
+                "status" -> status(arguments)
                 "browse" -> browse(arguments)
                 "new_project" -> newProject(arguments)
                 "open_chat" -> openChat(arguments)
@@ -99,7 +104,8 @@ class ComputerToolGateway(
         }
     }
 
-    private suspend fun status(): ToolResult {
+    /** Every computer, or only the one named. */
+    private suspend fun status(arguments: JsonObject): ToolResult {
         val state = store.state.value
         if (state.computers.isEmpty()) {
             return ok {
@@ -109,12 +115,13 @@ class ComputerToolGateway(
         }
         // A computer not tried in this app run is connected quietly first,
         // so the answer has its projects. Nothing is installed here.
-        state.computers.forEach { c ->
+        val asked = if (arguments.text("computer") == null) state.computers else listOf(computer(arguments))
+        asked.forEach { c ->
             if (hub.setup.value[c.id] == null) hub.connectQuietly(c.id) else hub.refreshThreads(c.id)
         }
         return ok {
             put("computers", buildJsonArray {
-                state.computers.forEach { c ->
+                asked.forEach { c ->
                     val setup = hub.setup.value[c.id]
                     val threads = hub.threads.value[c.id].orEmpty()
                     add(buildJsonObject {
@@ -184,6 +191,8 @@ class ComputerToolGateway(
         if (setup !is RemoteSetup.Ready) {
             throw Refused("not_ready", "${computer.label} is not ready: ${describe(setup)}. Ask the user to open it from the side panel.")
         }
+        // Before anything is made, so a chat stopped while it waits leaves nothing behind.
+        claimScreen()
         val session = sessions.createSession()
         store.bind(session.id, RemoteBinding(computer.id, path))
         store.addProject(computer.id, path)
@@ -210,11 +219,16 @@ class ComputerToolGateway(
         }
     }
 
-    private fun add(arguments: JsonObject): ToolResult {
+    private suspend fun claimScreen() {
+        if (!takeScreen(sourceSessionId) || revoked) throw Refused("phone_busy", "The phone's screen could not be taken for this. Nothing was opened or changed.")
+    }
+
+    private suspend fun add(arguments: JsonObject): ToolResult {
         val host = arguments.text("host").orEmpty()
         val vpnHost = arguments.text("vpnHost").orEmpty()
         if (host.isBlank() && vpnHost.isBlank()) throw Refused("missing_address", "Give the computer's home network address, its VPN address, or both.")
         val user = arguments.text("user").orEmpty()
+        claimScreen()
         requests.value = ComputerUiRequest.AddComputer(host, vpnHost, user, arguments.text("name").orEmpty())
         bringToForeground()
         return ok {
@@ -334,7 +348,7 @@ class ComputerToolGateway(
                         put("enum", JsonArray(MODES.map { JsonPrimitive(it) }))
                         put("description", "Defaults to status.")
                     })
-                    put("computer", prop("string", "Computer name or id. Leave out for the default computer."))
+                    put("computer", prop("string", "Computer name or id. Leave out for the default computer; status then lists them all."))
                     put("path", prop("string", "browse, new_project: a path on the computer, such as C:\\Users\\me\\src or /home/me/src. browse: blank is the home folder."))
                     put("create", prop("boolean", "new_project: make the folder if it does not exist."))
                     put("project", prop("string", "open_chat, start_task: a project's name or its folder's full path."))

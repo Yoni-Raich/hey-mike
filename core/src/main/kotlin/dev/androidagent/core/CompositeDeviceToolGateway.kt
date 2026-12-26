@@ -100,7 +100,8 @@ class CompositeDeviceToolGateway(
         routes[name]?.firstOrNull()?.needsControl(name, arguments) ?: true
 
     override fun requiresDeviceLease(name: String): Boolean =
-        routes[name]?.firstOrNull()?.requiresDeviceLease(name) ?: true
+        // Answered here from every backend's own line, so there is nothing to arm or to wait for.
+        name != DEVICE_STATUS && (routes[name]?.firstOrNull()?.requiresDeviceLease(name) ?: true)
 
     override fun beginIndependentTool(name: String, runId: String, workspace: File) {
         // The member's own hook, not beginRun: arming a member as if the run

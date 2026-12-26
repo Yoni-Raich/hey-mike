@@ -105,6 +105,7 @@ class PhoneToolEndpoint(
 
         val key = ActiveToolKey(session.peerIdentity.deviceId, req.runId, req.requestId)
         val job = scope.launch {
+            var holdsPhone = false
             try {
                 // 1. Bound approval for screen-control / sensitive phone tools.
                 if (requiresApproval(req.toolName, args)) {
@@ -200,12 +201,15 @@ class PhoneToolEndpoint(
                     }
                 }
 
+                holdsPhone = needsLease
                 val showsOverlay = deviceGateway.needsControl(req.toolName, args)
                 try {
                     if (showsOverlay) {
                         overlay.show("Controlling · ${req.toolName}")
                     }
-                    deviceGateway.beginRun(req.runId, workspaceForChat(req.chatId))
+                    // Without the phone, only what serves this tool is armed: a run here may hold the rest.
+                    if (needsLease) deviceGateway.beginRun(req.runId, workspaceForChat(req.chatId))
+                    else deviceGateway.beginIndependentTool(req.toolName, req.runId, workspaceForChat(req.chatId))
                     val result: ToolResult = deviceGateway.invoke(req.toolName, args)
                     session.reply(
                         envelope,
@@ -221,8 +225,11 @@ class PhoneToolEndpoint(
                     if (needsLease) deviceLease.release(leaseOwner)
                 }
             } catch (_: CancellationException) {
-                runCatching { deviceGateway.revoke() }
-                runCatching { deviceGateway.cancel() }
+                // A call that never got the phone must not stop the run that has it.
+                if (holdsPhone) {
+                    runCatching { deviceGateway.revoke() }
+                    runCatching { deviceGateway.cancel() }
+                } else runCatching { deviceGateway.revokeIndependentTools() }
                 session.reply(
                     envelope,
                     NodeWireMessage.ToolReply(

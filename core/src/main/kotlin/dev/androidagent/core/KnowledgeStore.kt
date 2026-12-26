@@ -119,6 +119,7 @@ class KnowledgeStore(
      *
      * @return the stored record, with `lastVerified` stamped.
      */
+    @Synchronized
     fun upsert(record: Record): Record {
         val file = requireNotNull(fileFor(record.packageName)) {
             "\"${record.packageName}\" is not a valid Android package name"

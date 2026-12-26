@@ -286,7 +286,8 @@ class AgentGraph(private val app: Application) {
      * saved computer as places. A use case is a recipe in the
      * files-across-devices skill, never another tool.
      */
-    val copyFiles = dev.androidagent.core.CopyFileGateway(
+    val copyFiles = newCopyFiles()
+    private fun newCopyFiles() = dev.androidagent.core.CopyFileGateway(
         phone = PhoneStoragePlace(app, adb),
         computers = { remote.filePlaces() },
         home = { workspace -> remote.fileHome(workspace) },
@@ -476,7 +477,8 @@ class AgentGraph(private val app: Application) {
     // Saved and reported dormant when this phone cannot serve a rule's trigger,
     // so the point of failure is when it is written rather than the first night
     // it quietly does not fire.
-    val automationTools = AutomationToolGateway(
+    val automationTools = newAutomationTools()
+    private fun newAutomationTools() = AutomationToolGateway(
         library = automations,
         history = automationJournal,
         supportedTriggers = { if (::automationHost.isInitialized) automationHost.supportedTriggers() else emptySet() },
@@ -513,9 +515,11 @@ class AgentGraph(private val app: Application) {
         },
     )
     /** The user's computers, from any chat. Passwords and bindings stay with the app. */
-    val computerTools = dev.androidagent.remote.ComputerToolGateway(
+    val computerTools = newComputerTools { true }
+    private fun newComputerTools(takeScreen: suspend (String?) -> Boolean) = dev.androidagent.remote.ComputerToolGateway(
         remote, sessions, computerRequests,
         tasks = computerTasks,
+        takeScreen = takeScreen,
         bringToForeground = ::bringAppForward,
     )
     /** The coordinator running [key]'s chat (a chat's page is keyed by its workspace), if it is running. */
@@ -570,7 +574,18 @@ class AgentGraph(private val app: Application) {
         WorkspaceSeeder.updateJev(runtime.homeDirectory, app, claudeHost.homeDirectory, enabled)
     }
 
-    private fun runTools(): CompositeDeviceToolGateway {
+    /**
+     * A chat's own copies of the tools that leave the screen alone, so they work while another chat
+     * drives the phone. Not in the shared [tools], whose copies a run arms for its workflow steps.
+     */
+    private fun leaseFreeTools(): List<DeviceToolGateway> = listOf(
+        KnowledgeToolGateway(knowledge), newAutomationTools(), newCopyFiles(),
+        newComputerTools { chat ->
+            coordinator.slots.firstOrNull { it.state.value.active && it.state.value.sessionId == chat }?.claimBrowserScreen() == true
+        },
+    ).map { dev.androidagent.core.LeaseFreeToolGateway(it) }
+
+    private fun runTools(own: List<DeviceToolGateway> = emptyList()): CompositeDeviceToolGateway {
         // Jev's loop acts through this chat's own tools (its browser page, its
         // screen), so it routes through the composite it belongs to.
         lateinit var composite: CompositeDeviceToolGateway
@@ -583,11 +598,11 @@ class AgentGraph(private val app: Application) {
             },
             credential = jev::active,
         )
-        composite = runToolsWith(jevTools)
+        composite = runToolsWith(jevTools, own)
         return composite
     }
-    private fun runToolsWith(jevTools: DeviceToolGateway): CompositeDeviceToolGateway = CompositeDeviceToolGateway(
-        listOf(dev.androidagent.web.WebToolGateway(browserHost, jev::active) { android.util.Log.i("MikeBrowserTiming", it) }, jevTools, workflowTools, knowledgeTools,
+    private fun runToolsWith(jevTools: DeviceToolGateway, own: List<DeviceToolGateway>): CompositeDeviceToolGateway = CompositeDeviceToolGateway(
+        own + listOf(dev.androidagent.web.WebToolGateway(browserHost, jev::active) { android.util.Log.i("MikeBrowserTiming", it) }, jevTools, workflowTools, knowledgeTools,
             dev.androidagent.core.UserMemoryToolGateway(userMemory), automationTools,
             computerTools, copyFiles, dev.androidagent.core.ChatToolGateway(), connectedTools(),
             dev.androidagent.core.connections.AccountReadGateway(phoneEngine) {
@@ -732,7 +747,7 @@ class AgentGraph(private val app: Application) {
             else computerTasks.stopAll()
         }, create = { share ->
             AgentCoordinator(
-                scope, engine, sessions, runTools(), overlay,
+                scope, engine, sessions, runTools(leaseFreeTools()), overlay,
                 sendGrants = sendGrants,
                 adbStatus = { adb.status.value },
                 // An approval card lives only in the app, and device control means

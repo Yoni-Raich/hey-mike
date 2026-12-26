@@ -50,6 +50,14 @@ class KnowledgeStoreTest {
         does = does,
     )
 
+    @Test fun chatsLearningAtTheSameTimeLoseNothing() {
+        val shared = store()
+        (1..8).map { chat ->
+            kotlin.concurrent.thread { repeat(4) { shared.upsert(record(selector = "id$chat-$it")) } }
+        }.forEach { it.join() }
+        assertEquals(32, shared.read("com.whatsapp").size)
+    }
+
     @Test fun aRecordSurvivesIntoAFreshStore() {
         // The whole point: a different chat is a different object over the
         // same directory, and must see what the first one learned.

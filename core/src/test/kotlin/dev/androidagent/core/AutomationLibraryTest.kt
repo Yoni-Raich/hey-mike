@@ -187,6 +187,20 @@ class AutomationLibraryTest {
         assertEquals(1, library().get("x")!!.actions.size)
     }
 
+    @Test fun changesFromTwoChatsAtOnceAreBothKept() {
+        write("x")
+        val shared = library()
+        repeat(20) { round ->
+            listOf(
+                kotlin.concurrent.thread { shared.update("x", obj("""{"description":"round $round"}""")) },
+                kotlin.concurrent.thread { shared.setEnabled("x", round % 2 == 1) },
+            ).forEach { it.join() }
+            val now = shared.get("x")!!
+            assertEquals("round $round", now.description)
+            assertEquals(round % 2 == 1, now.enabled)
+        }
+    }
+
     @Test fun anEditCannotRenameTheRule() {
         write("x")
         val refused = runCatching { library().update("x", obj("""{"id":"y"}""")) }.exceptionOrNull()

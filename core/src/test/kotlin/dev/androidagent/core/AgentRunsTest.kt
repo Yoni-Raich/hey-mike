@@ -958,6 +958,53 @@ class AgentRunsTest {
         rig.close()
     }
 
+    @Test fun aChatsOwnToolsRunBesideAnotherChatsScreen() = runTest {
+        val rig = Rig(this)
+        rig.runs.send("one", "Use the screen")
+        rig.runs.send("two", "Copy a file")
+        runCurrent()
+        val gate = CompletableDeferred<Unit>()
+        rig.copyGates["session-two"] = gate
+        rig.engine.emit(EngineEvent.ToolCall("copy", "copy_file", buildJsonObject {}, "thread-two", "turn-thread-two"))
+        runCurrent()
+        // While the copy of "two" is under way, "one" makes a call that hands the phone back, then takes the screen.
+        rig.engine.emit(EngineEvent.ToolCall("c", "contacts", buildJsonObject {}, "thread-one", "turn-thread-one"))
+        runCurrent()
+        assertTrue(rig.tools.revoked)
+        rig.engine.emit(EngineEvent.ToolCall("s", "read_ui", buildJsonObject {}, "thread-one", "turn-thread-one"))
+        runCurrent()
+        // Its own copy too, and then its run ends: none of it stops the copy of "two".
+        rig.engine.emit(EngineEvent.ToolCall("own", "copy_file", buildJsonObject {}, "thread-one", "turn-thread-one"))
+        runCurrent()
+        assertEquals(listOf("c", "s", "own"), rig.engine.answered)
+        rig.runs.stop("one"); runCurrent()
+        gate.complete(Unit); runCurrent()
+        assertTrue(rig.engine.results["copy"]!!.success)
+        assertEquals("Copied in session-two", rig.engine.results["copy"]!!.text)
+        assertEquals("Copied in session-one", rig.engine.results["own"]!!.text)
+        rig.close()
+    }
+
+    @Test fun stoppingAChatInItsOwnToolLeavesTheScreenRunAlone() = runTest {
+        val rig = Rig(this)
+        rig.runs.send("one", "Use the screen")
+        rig.runs.send("two", "Copy a file")
+        runCurrent()
+        rig.engine.emit(EngineEvent.ToolCall("s", "read_ui", buildJsonObject {}, "thread-one", "turn-thread-one"))
+        val gate = CompletableDeferred<Unit>()
+        rig.copyGates["session-two"] = gate
+        rig.engine.emit(EngineEvent.ToolCall("copy", "copy_file", buildJsonObject {}, "thread-two", "turn-thread-two"))
+        runCurrent()
+        rig.runs.stop("two"); runCurrent()
+        gate.complete(Unit); runCurrent()
+        assertTrue(rig.copied.isEmpty())
+        assertFalse(rig.tools.revoked)
+        rig.engine.emit(EngineEvent.ToolCall("t", "tap", buildJsonObject {}, "thread-one", "turn-thread-one"))
+        runCurrent()
+        assertTrue(rig.engine.results["t"]!!.success)
+        rig.close()
+    }
+
     @Test fun aChatAboutToUseTheScreenTellsTheBrowserToStepAside() = runTest {
         val rig = Rig(this)
         rig.runs.send("one", "Use the screen")
@@ -988,6 +1035,27 @@ class AgentRunsTest {
         var browserCalls = 0
         /** Workspaces whose run told the browser it is about to use the screen. */
         val screenUses = mutableListOf<String>()
+        /** Holds the copy of the run with this workspace until completed. */
+        val copyGates = mutableMapOf<String, CompletableDeferred<Unit>>()
+        val copied = mutableListOf<String>()
+        /** As the real ones do, it keeps its run's folder and stop flag in itself. */
+        private fun copyTool() = object : DeviceToolGateway {
+            var armed = false
+            var folder = ""
+            override val definitions = listOf(ToolDefinition("copy_file", "test", buildJsonObject {}))
+            override fun beginRun(runId: String, workspace: File) { armed = true; folder = workspace.name }
+            override fun revoke() { armed = false }
+            override fun needsControl(name: String) = false
+            override suspend fun invoke(name: String, arguments: JsonObject): ToolResult {
+                check(armed)
+                copyGates[folder]?.await()
+                check(armed) { "Run stopped" }
+                copied += folder
+                return ToolResult("Copied in $folder")
+            }
+            override suspend fun cancel() = Unit
+        }
+        private val sharedCopy = copyTool()
         val runs = AgentRuns(scope, engine, onStopSession = { id -> agents.stop(id); onStopSession(id) }) { share ->
             val browser = object : DeviceToolGateway {
                 var armed = false
@@ -1001,7 +1069,7 @@ class AgentRunsTest {
                 override suspend fun invoke(name: String, arguments: JsonObject): ToolResult { check(armed); browserCalls++; return ToolResult("Page") }
                 override suspend fun cancel() = Unit
             }
-            AgentCoordinator(scope, engine, store, CompositeDeviceToolGateway(listOf(browser, tools)), overlay, share = share, sessionAgents = { agents })
+            AgentCoordinator(scope, engine, store, CompositeDeviceToolGateway(listOf(LeaseFreeToolGateway(copyTool()), browser, sharedCopy, tools)), overlay, share = share, sessionAgents = { agents })
         }
         val opened = mutableListOf<String>()
         init { agents = SessionAgents(store, scope, { RunsSessionAgentRunner(runs) }, openChat = { opened += it }) }

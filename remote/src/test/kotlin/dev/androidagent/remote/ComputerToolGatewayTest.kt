@@ -2,6 +2,8 @@ package dev.androidagent.remote
 
 import dev.androidagent.core.*
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -13,6 +15,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
@@ -207,6 +210,52 @@ class ComputerToolGatewayTest {
         gateway.beginRun("run", sessions.workspace("source"))
         assertEquals("missing_request_id", invoke(gateway, *args)["errorType"]!!.jsonPrimitive.content)
         assertTrue(store.state.value.tasks.isEmpty())
+    }
+
+    @Test fun statusOfOneComputerLeavesOutTheOthers() = runTest {
+        val store = RemoteStore(File(temp.root, "two.bin"), PlainBox)
+        store.save(RemoteComputer("pc", "Desk", "test.invalid", user = "test"), "fixture-only")
+        store.save(RemoteComputer("srv", "Server", "test.invalid", user = "test"), "fixture-only")
+        val hub = RemoteHub(store)
+        markReady(hub, "pc")
+        val gateway = ComputerToolGateway(hub, NoSessions, requests) { raised++ }
+        gateway.beginRun("run", temp.root)
+        val listed = invoke(gateway, "mode" to "status", "computer" to "desk")["computers"]!!.jsonArray
+        assertEquals(listOf("Desk"), listed.map { it.jsonObject["name"]!!.jsonPrimitive.content })
+        // The other one was not even tried.
+        assertNull(hub.setup.value["srv"])
+        assertEquals("unknown_computer", invoke(gateway, "mode" to "status", "computer" to "Laptop")["errorType"]!!.jsonPrimitive.content)
+    }
+
+    @Test fun aChatThatDoesNotGetTheScreenOpensAndMakesNothing() = runTest {
+        val store = RemoteStore(File(temp.root, "busy.bin"), PlainBox)
+        store.save(RemoteComputer("pc", "Desk", "test.invalid", user = "test"), "fixture-only")
+        store.addProject("pc", "/src/project")
+        val sessions = Sessions(temp.root)
+        val hub = RemoteHub(store)
+        markReady(hub, "pc")
+        val asked = mutableListOf<String?>()
+        val gateway = ComputerToolGateway(hub, sessions, requests, takeScreen = { asked += it; false }) { raised++ }
+        gateway.beginRun("run", sessions.workspace("source"))
+        assertEquals("phone_busy", invoke(gateway, "mode" to "open_chat", "project" to "project", "message" to "go")["errorType"]!!.jsonPrimitive.content)
+        assertEquals("phone_busy", invoke(gateway, "mode" to "add", "host" to "10.0.0.5")["errorType"]!!.jsonPrimitive.content)
+        assertEquals(listOf<String?>("source", "source"), asked)
+        assertEquals(0, sessions.created)
+        assertEquals(0, raised)
+        assertNull(requests.value)
+    }
+
+    @Test fun twoChatsStartingTasksAtOnceKeepTheirOwnSource() = runTest {
+        val store = RemoteStore(File(temp.root, "both.bin"), PlainBox)
+        store.save(RemoteComputer("pc", "Desk", "test.invalid", user = "test"), "fixture-only")
+        val sessions = Sessions(temp.root)
+        val manager = ComputerTasks(store, sessions, backgroundScope, { Runner() }) { _, _ -> kotlinx.coroutines.delay(10) }
+        fun chat(id: String) = ComputerToolGateway(RemoteHub(store), sessions, requests, manager) { raised++ }.also { it.beginRun(id, sessions.workspace(id)) }
+        val one = chat("source"); val two = chat("other")
+        val tasks = listOf(one, two).map { gateway ->
+            async { invoke(gateway, "mode" to "start_task", "project" to "/src", "requestId" to "key", "message" to "go")["task"]!!.jsonObject }
+        }.awaitAll()
+        assertEquals(listOf("source", "other"), tasks.map { it["originSessionId"]!!.jsonPrimitive.content })
     }
 
     private suspend fun invoke(gateway: ComputerToolGateway, vararg args: Pair<String, String>): JsonObject =
