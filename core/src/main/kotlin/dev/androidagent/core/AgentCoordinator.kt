@@ -444,7 +444,9 @@ class AgentCoordinator(
         }
         // Another chat may be driving the phone; the rule waits for it as long
         // as it would have waited for a busy coordinator.
-        val leased = withTimeoutOrNull(waitMs.coerceAtLeast(1)) { share.lease.acquire(this@AgentCoordinator) } != null
+        withTimeoutOrNull(waitMs.coerceAtLeast(1)) { share.lease.acquire(this@AgentCoordinator) }
+        // Asked of the lease, not of the timer: with both at the same moment the phone would stay taken.
+        val leased = share.lease.isHeldBy(this)
         val armed = synchronized(lifecycleLock) {
             val ours = epoch.get() == token
             if (leased && ours) {

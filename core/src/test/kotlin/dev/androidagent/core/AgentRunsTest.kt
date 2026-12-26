@@ -1026,6 +1026,26 @@ class AgentRunsTest {
         rig.close()
     }
 
+    @Test fun callsOfOneChatThatWaitTogetherForTheScreenAllRunOnceItIsFree() = runTest {
+        val rig = Rig(this)
+        rig.runs.send("one", "Use the screen")
+        rig.runs.send("two", "Read the screen")
+        runCurrent()
+        rig.engine.emit(EngineEvent.ToolCall("s", "read_ui", buildJsonObject {}, "thread-one", "turn-thread-one"))
+        runCurrent()
+        rig.engine.emit(EngineEvent.ToolCall("first", "read_ui", buildJsonObject {}, "thread-two", "turn-thread-two"))
+        rig.engine.emit(EngineEvent.ToolCall("second", "read_ui", buildJsonObject {}, "thread-two", "turn-thread-two"))
+        runCurrent()
+        assertNull(rig.engine.results["first"])
+        rig.finish("one"); runCurrent()
+        // The chat has the phone now, so its second call has nothing left to wait for.
+        assertTrue(rig.engine.results["first"]!!.success)
+        assertTrue(rig.engine.results["second"]?.success == true)
+        rig.finish("two"); runCurrent()
+        assertNull(rig.runs.lease.holder)
+        rig.close()
+    }
+
     @Test fun aChatAboutToUseTheScreenTellsTheBrowserToStepAside() = runTest {
         val rig = Rig(this)
         rig.runs.send("one", "Use the screen")
