@@ -1026,17 +1026,19 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun send(text: String, attachments: List<PendingAttachment>) {
         val id = current.value ?: return
-        if (id in mutable.value.compacting) { error("Wait for compaction to finish before sending a message."); return }
+        // The composer is empty by now: whatever does not go out is put back in it.
+        if (id in mutable.value.compacting) { restoreDraft(id, text); error("Wait for compaction to finish before sending a message."); return }
         // A subagent's existing gate is also answerable in its source chat.
         if (attachments.isEmpty()) {
             if (answerRunGate(id, text)) return
         }
         if (id in mutable.value.pcSyncing || id in mutable.value.pcDesktopOpening) {
+            restoreDraft(id, text)
             error("Wait for the computer history or Desktop handoff to finish before sending.")
             return
         }
         if (graph.voice.state.value.active && id == graph.voiceConversation.sessionId.value) {
-            if (attachments.isNotEmpty()) { error("End voice before sending attachments."); return }
+            if (attachments.isNotEmpty()) { restoreDraft(id, text); error("End voice before sending attachments."); return }
             task { graph.voiceConversation.type(text) }
             return
         }
@@ -1046,8 +1048,9 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
             // A model of the other engine picked during the last run moves the chat now.
             try { applyNextPick(id) } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) { restoreDraft(id, text); throw failure }
-            val turn = prepareTurn(draft) ?: return@task
-            graph.stops.send(turn)
+            val turn = prepareTurn(draft) ?: run { restoreDraft(id, text); return@task }
+            try { graph.stops.send(turn) } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) { restoreDraft(id, text); throw failure }
             mutable.update { if (it.activeSessionId == id) it.copy(attachments = emptyList(), errorMessage = null) else it }
         }
     }
