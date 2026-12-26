@@ -66,6 +66,16 @@ class ScriptedEngineTest {
         completes()
     }
 
+    @Test fun aNamedToolIsCalledWithItsArgumentsAndItsAnswerIsTheReply() = rig {
+        start("qa:call copy_file {\"from\":\"a b.txt\",\"replace\":false}")
+        val call = next<EngineEvent.ToolCall>()
+        assertEquals("copy_file", call.name)
+        assertEquals("a b.txt", call.arguments.getValue("from").jsonPrimitive.content)
+        engine.answerTool(call.requestId, ToolResult("no such file", success = false))
+        assertEquals("failed: no such file", reply())
+        completes()
+    }
+
     @Test fun toolCallWaitsForItsResult() = rig {
         start("qa:tool")
         val call = next<EngineEvent.ToolCall>()

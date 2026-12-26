@@ -23,10 +23,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import java.io.File
 import java.util.UUID
@@ -47,6 +49,9 @@ internal fun scriptedEngine(context: Context, scope: CoroutineScope): AgentEngin
  * `qa:text`, `qa:long` (streamed), `qa:tool`, `qa:approval`, `qa:question`, `qa:slow`, `qa:fail`,
  * `qa:limit`, `qa:offline`, `qa:signin` and `qa:died` (half a reply, then the engine's process ends), `qa:stuck`, `qa:child` (one child), `qa:children` (one slow, one that asks, one that
  * fails). The names are those of the desktop's `QaEngines`. Anything else replies `ok: ...`.
+ *
+ * `qa:call <tool> <arguments as JSON>` calls that tool as a model would, through the app's own
+ * approvals, Stop and trace, and replies with what the tool answered.
  *
  * [tick] is the length of one step in milliseconds.
  */
@@ -164,7 +169,12 @@ internal class ScriptedEngine(
             emit(EngineEvent.Activity("Thinking", turn.thread, turn.id))
             delay(tick / 5)
             var end: EngineEvent = EngineEvent.TurnFinished("completed", threadId = turn.thread, turnId = turn.id)
-            when (script) {
+            when (script?.substringBefore(' ')) {
+                "qa:call" -> {
+                    val call = script.split(' ', limit = 3)
+                    val result = tool(call[1], call.getOrNull(2)?.let { Json.parseToJsonElement(it).jsonObject } ?: JsonObject(emptyMap()))
+                    say("${if (result.success) "worked" else "failed"}: ${result.text}")
+                }
                 "qa:text" -> say("This is a scripted reply. No model was asked.", chunks = 4, pause = tick / 20)
                 "qa:long" -> say(longText(), chunks = 120, pause = tick / 20)
                 // The chat both apps play: the desktop's QA engines play the same object.
