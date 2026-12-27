@@ -27,6 +27,13 @@
 - Known limits: "Send now" on a waiting voice message steers with its text only; no recording
   while the chat works; a recording that is still running is lost if Android ends the app.
 - Build 1363 was installed on the user's phone on 2026-12-27.
+- Build 1365 (1.0.0-rc.10; 1364 was a desktop test build) holds this work and the desktop side
+  panel. The first full gate failed twice: lint refused the loader of a recording, which could
+  also show the previous recording's length in a reused row, and an Antigravity test with a
+  150 ms idle time lost a race on the busy computer. Both fixed; the second full gate passed
+  (tests, lint, Windows package self-check). Signed with the test key, v3; permissions,
+  native files and certificate equal 1363. APK SHA-256
+  `ce5b2dbec0b801aff1d22bad170842c619e500052f86480e6ec0b2d87048e87c`.
 
 ## 2026-12-27 - Trial `exp/desktop-panel`: the phone's side panel on Windows
 
