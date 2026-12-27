@@ -1,5 +1,17 @@
 # Progress
 
+## 27 December 2026 · Local Android dev build 1.0.0-rc.15 (1370)
+
+- Ran the rc.13 Gradle command set on JDK 17, offline, no daemon. Passed.
+  Reports total 2,561 passed and 7 skipped, including unchanged results.
+  All 224 app tests passed, including a switch between account snapshots.
+  Lint reported 0 errors and 95 warnings. git diff --check passed.
+- aapt verified dev.androidagent.app.dev 1370 / 1.0.0-rc.15. zipalign
+  and apksigner (v2 debug) passed. SHA-256
+  d1126f207e68ee19560daba6cca65bccfc514cdaf5e15a885ed8d7ddf69df19d.
+  copy_file completed, 355,979,913 bytes in the artifact. Network
+  bytes were not measured. Still needs a phone pass on rc.15.
+
 ## 27 December 2026 · Compact usage sheet
 
 - The owner found the expanded rows and controls hard to scan on rc.13.
