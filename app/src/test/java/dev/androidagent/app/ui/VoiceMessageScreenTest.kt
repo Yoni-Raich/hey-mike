@@ -100,6 +100,22 @@ class VoiceMessageScreenTest {
         largeTextFits()
         bubbles()
         playing()
+        theMotion()
+    }
+
+    /** Frame by frame, to lay beside the recording of a messenger it is measured from. */
+    private fun theMotion() = scene(rtl = true) {
+        press(); film("grow", 26)
+        assertEquals(listOf("start"), did)
+        repeat(15) { moveBy(0f, -125f / 15, steps = 1); film("up", 1, first = it) }
+        assertEquals("lock", did.last())
+        film("badge", 60); lift()
+        tap("Send voice message"); film("back", 10); pass(600)
+        hold(); lift(); film("release", 34)
+        assertNotNull("the button is its own again", voiceButton())
+        state = state.copy(voiceNotes = listOf(VoiceNote("0f8fad5b-d9cb-469f-a165-708677289509", "chat", recording(9, 4_000), 5, 50, QueuedTurn(sessionId = "chat", prompt = ""), VoiceNoteState.SENDING, null, null)))
+        film("sent", 26)
+        assertNotNull(text("Sending…"))
     }
 
     private fun lettingGoSends(name: String, rtl: Boolean) = scene(rtl = rtl) {
@@ -109,8 +125,8 @@ class VoiceMessageScreenTest {
         assertNotNull("said once", label("Recording a voice message"))
         draw("hold-$name")
         moveBy(aside * 60f, 0f); draw("hold-aside-$name")
-        moveBy(aside * -60f, -50f); draw("hold-up-$name")
-        moveBy(0f, 50f); lift()
+        moveBy(aside * -60f, -72f); draw("hold-up-$name")
+        moveBy(0f, 72f); lift()
         assertEquals(listOf("start", "release"), did)
         pass(500)
         assertTrue("no call was started", calls == 0)
@@ -118,7 +134,7 @@ class VoiceMessageScreenTest {
     }
 
     private fun upLocksIt(name: String, rtl: Boolean) = scene(rtl = rtl) {
-        hold(); moveBy(0f, -90f)
+        hold(); moveBy(0f, -125f)
         assertEquals(listOf("start", "lock"), did)
         lift(); pass(400)
         assertEquals("letting go does nothing now", listOf("start", "lock"), did)
@@ -128,7 +144,7 @@ class VoiceMessageScreenTest {
         tap("Send voice message")
         assertEquals(listOf("start", "lock", "pause", "resume", "send"), did)
         pass(300)
-        hold(); moveBy(0f, -90f); lift(); pass(300)
+        hold(); moveBy(0f, -125f); lift(); pass(300)
         tap("Delete recording")
         assertEquals("cancel", did.last())
     }
@@ -169,13 +185,13 @@ class VoiceMessageScreenTest {
 
     private fun aRefusedStartHoldsNothing() = scene {
         allowed = false
-        hold(); moveBy(0f, -100f); lift(); pass(200)
+        hold(); moveBy(0f, -125f); lift(); pass(200)
         assertEquals(listOf("start"), did)
         assertEquals("and it is not a tap", 0, calls)
     }
 
     private fun largeTextFits() = scene(font = 1.5f) {
-        hold(); draw("hold-large-text"); moveBy(0f, -90f); lift(); pass(300)
+        hold(); draw("hold-large-text"); moveBy(0f, -125f); lift(); pass(300)
         state = state.copy(recording = state.recording!!.copy(phase = RecordingPhase.PAUSED, full = true)); pass(300)
         draw("full-large-text")
     }
@@ -274,18 +290,24 @@ class VoiceMessageScreenTest {
             while (!done()) { check(System.nanoTime() < end) { "it did not come" }; Thread.sleep(10); pass(1) }
         }
         /** In steps, as a finger moves. */
-        fun moveBy(x: Float, y: Float) = repeat(6) { finger += Offset(x, y) * (density / 6); send(MotionEvent.ACTION_MOVE); pass(16) }
+        fun moveBy(x: Float, y: Float, steps: Int = 6) = repeat(steps) { finger += Offset(x, y) * (density / steps); send(MotionEvent.ACTION_MOVE); pass(16) }
         fun lift() = send(MotionEvent.ACTION_UP)
         fun send(action: Int) = MotionEvent.obtain(downAt, SystemClock.uptimeMillis(), action, finger.x, finger.y, 0).let { it.source = android.view.InputDevice.SOURCE_TOUCHSCREEN; root.dispatchTouchEvent(it); it.recycle() }
 
         fun lay() = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888).also { root.draw(Canvas(it)) }
 
-        fun draw(name: String) {
-            pass(200); lay(); pass(50)
-            val picture = lay()
-            val folder = System.getenv("MIKE_SHOTS")?.let(::File) ?: return
+        /** One picture for each frame. */
+        fun film(name: String, frames: Int, first: Int = 0) = repeat(frames) { at ->
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+            save("film/$name-%02d".format(first + at), lay())
+        }
+
+        fun draw(name: String) { pass(200); lay(); pass(50); save(name, lay()) }
+
+        private fun save(name: String, picture: Bitmap) {
+            val folder = File(System.getenv("MIKE_SHOTS") ?: return, name).parentFile!!
             folder.mkdirs()
-            File(folder, "$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            File(folder, "${name.substringAfterLast('/')}.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
     }
 

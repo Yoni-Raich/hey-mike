@@ -891,7 +891,7 @@ internal fun AgentChatContent(
                                     onContinue = { actions.onContinueFrom(message.sessionId, message.id) }.takeIf { placed },
                                     note = note, controls = actions.recording)
                             }
-                            if (key in sentIds) SentEntrance(key, listState, sendMotion) { bubble() } else bubble()
+                            if (key in sentIds) SentEntrance(key, listState, sendMotion, grows = key in recorded) { bubble() } else bubble()
                         }
                     }
                     is ActionsRow -> DeviceActionsRow(row)

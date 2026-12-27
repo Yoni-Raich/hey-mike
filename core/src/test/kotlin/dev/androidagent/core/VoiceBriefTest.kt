@@ -35,5 +35,8 @@ class VoiceBriefTest {
         fun message(role: String, text: String) = ChatMessage("$role$text", "chat", role, text, 1)
         assertEquals(listOf(VoiceLine(VoiceLine.USER, "hi"), VoiceLine(VoiceLine.ASSISTANT, "hello")),
             VoiceBrief.lines(listOf(message("user", " hi "), message("tool", "tap"), message("system", "note"), message("assistant", "hello"), message("assistant", " "))))
+        // A model heard this one: the voice is told that something was said.
+        val heard = message("user", "").copy(attachmentPaths = listOf("/x/voice-01234567-89ab-cdef-0123-456789abcdef.m4a"))
+        assertEquals(listOf(VoiceLine(VoiceLine.USER, VoiceNotes.UNWRITTEN)), VoiceBrief.lines(listOf(heard)))
     }
 }

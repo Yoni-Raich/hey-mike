@@ -423,13 +423,21 @@ no peer call. The shared contracts are in `:core` (`ConnectedNodes`,
   Android only records and plays. `VoiceMessages` in `:core` owns a note from the end of the
   recording until its text is sent: it belongs to the chat it was recorded in, is kept on disk
   so a restart does not lose it, and goes out once, or into the queue like typed text.
-  Every engine gets text only. The text comes from one Codex turn with a `localAudio` input
+  A model that listens gets the recording itself: `CodexEngine` looks in the model list of
+  that chat's Codex for `audio` in `inputModalities`, so a later model needs no change here.
+  Codex drops sound for any other model without a word, so the choice is made again when the
+  thread is open, and a model that does not listen gets the words in the same message. A chat
+  on a computer sends the sound inside the message, up to 10 MB; a longer one is written down.
+  Every other model, and Claude and Antigravity, get text.
+  The text comes from one Codex turn with a `localAudio` input
   (`VoiceNoteTranscriber`): no saved thread, a Codex home of its own that holds a sign-in only
   while the turn runs, and nothing to act with, because what is said is often a command
   (`NOTHING_TO_ACT_WITH`: no shell, web, apps or subagents; read-only). A reply that is not
   marked as a transcript is refused. It needs a model whose `inputModalities` list `audio`;
   Mike asks for no other service and never sends the recording to Claude or Antigravity.
   A recording that is still running is lost if Android ends the app.
+  The motion (`VoiceRecordingUi`) follows a 60 fps screen recording of WhatsApp that the user
+  sent. Its distances are in `HoldGesture`: the slide to the lock starts at 24 dp and ends at 120.
 - **Gemini Live as the voice.** `GeminiLiveVoice` in `:voice` is a second
   `RealtimeVoiceEngine` over Google's documented WebSocket (`gemini-4-live`, v1beta: the
   model with a free tier and history at the opening). It only listens, speaks and passes work

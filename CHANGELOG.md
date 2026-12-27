@@ -4,11 +4,14 @@
 
 - Voice messages. Hold the voice button to record and release it to send. Slide up while you
   hold to lock the recording and let go: then you can pause, continue, delete or send it.
-  Slide to the side to cancel. A short tap still starts a voice call. The message shows at
-  once, is written down, and goes to the chat's own agent as text; you can play the recording
-  and read its text under it. If it cannot be written down, nothing is lost: try again or
-  delete it. OpenAI writes it down through your ChatGPT sign-in, in every chat, also one on
-  Claude or Antigravity, so voice messages need that sign-in.
+  Slide to the side to cancel. A short tap still starts a voice call. The button grows under
+  your finger, rises to the lock and shrinks back, and the message grows out of it. The
+  message shows at once and you can play it. A model that can listen, such as GPT-6.3 Astra,
+  gets the recording itself, with your tone and nothing written down first; Mike asks the
+  model list, so later models that listen work the same way. For every other model, also
+  Claude and Antigravity, OpenAI writes it down through your ChatGPT sign-in, and the text
+  is under the recording. If it cannot be written down, nothing is lost: try again or
+  delete it.
 - Live voice works in every chat, not only in Codex chats. In a chat on Claude or
   Antigravity, that agent does the work with its own model, files and tools, and the voice
   passes on what you say and tells you what came of it. The speaking voice is ChatGPT's

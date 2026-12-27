@@ -26,8 +26,9 @@ import org.junit.Test
 
 class HoldGestureTest {
     @Test fun `up locks`() {
-        assertNull(holdProgress(0f, -40f, rtl = false).move)
-        assertEquals(0.5f, holdProgress(0f, -40f, rtl = false).lock)
+        assertEquals("a resting finger", HoldProgress(), holdProgress(0f, -LOCK_FROM_DP, rtl = false))
+        assertNull(holdProgress(0f, -72f, rtl = false).move)
+        assertEquals(0.5f, holdProgress(0f, -72f, rtl = false).lock)
         assertEquals(HoldMove.LOCK, holdProgress(-60f, -LOCK_DP, rtl = false).move)
     }
 

@@ -27,6 +27,7 @@ import dev.androidagent.app.ui.theme.MikeType
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -112,6 +113,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
@@ -394,6 +396,8 @@ internal fun AgentComposer(
         val focused by interaction.collectIsFocusedAsState()
         val border by animateColorAsState(if (focused) FieldBorderFocused else FieldBorder, tween(200), label = "composer-border")
         val held = recording?.phase == RecordingPhase.HOLDING
+        // The field makes room for the recording, and comes back after it.
+        val away by animateFloatAsState(if (recording != null) 1f else 0f, tween(if (recording != null) 100 else 80), label = "composer-field")
         // The held button and its lock stand out of the field, over the chat.
         Box(Modifier.zIndex(1f)) {
         Surface(shape = MikeShapes.sheet, color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, border)) {
@@ -420,7 +424,7 @@ internal fun AgentComposer(
             else Row(Modifier.padding(4.dp), verticalAlignment = Alignment.Bottom) {
                 Box(Modifier.weight(1f)) {
                 // Kept while the button is held: without the field the keyboard would close and move the button.
-                Row(if (held) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier, verticalAlignment = Alignment.Bottom) {
+                Row(Modifier.graphicsLayer { alpha = 1f - away }.then(if (held) Modifier.clearAndSetSemantics {} else Modifier), verticalAlignment = Alignment.Bottom) {
                 // While the chat runs, files go with a queued message.
                 AttachMenu(
                     enabled = !voiceActive && state.activeSessionId != null,
@@ -480,11 +484,15 @@ internal fun AgentComposer(
                     }
                 }
                 }
-                if (held) RecordingStrip(actions.recording.meter, hold, Modifier.align(Alignment.BottomStart).fillMaxWidth().height(48.dp))
+                if (held || hold.leaving) RecordingStrip(
+                    actions.recording.meter, hold,
+                    Modifier.align(Alignment.BottomStart).fillMaxWidth().height(48.dp).graphicsLayer { if (!held) alpha = away },
+                )
                 }
                 if (!waiting && (action == ComposerAction.STEER || action == ComposerAction.QUEUE || edited != null && active)) {
                     ComposerButton(ComposerAction.STOP, enabled = !stopping, onClick = actions.onStop, outlined = true)
                 }
+                QuickHold {
                 ComposerButton(
                     action = action,
                     enabled = when (action) {
@@ -504,12 +512,13 @@ internal fun AgentComposer(
                     onHold = { beginHold(hold, actions.recording) }.takeIf { action == ComposerAction.VOICE && !voiceActive && !voiceBusy && recording == null },
                     modifier = Modifier.onGloballyPositioned { onVoiceButtonPlaced(it.boundsInRoot().center) }.followHold(hold, actions.recording)
                         // The grown button is drawn in its place.
-                        .alpha(if (held) 0f else 1f),
+                        .alpha(if (held || hold.leaving && action == ComposerAction.VOICE) 0f else 1f),
                 )
+                }
             }
             }
         }
-        if (held) HeldMicrophone(actions.recording.meter, hold)
+        if (held || hold.ended != null) HeldMicrophone(hold, held, button = action == ComposerAction.VOICE)
         var hint by remember(hold) { mutableStateOf(false) }
         LaunchedEffect(hold, hold.tooShort) {
             hint = hold.tooShort > 0

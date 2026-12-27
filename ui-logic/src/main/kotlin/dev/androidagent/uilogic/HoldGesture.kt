@@ -37,8 +37,10 @@ fun holdProgress(x: Float, y: Float, rtl: Boolean): HoldProgress {
     val up = 0f - y
     val aside = if (rtl) x else 0f - x
     // The clearer direction wins, so a finger that goes up in an arc does not delete.
-    return if (up >= aside) HoldProgress(lock = (up / LOCK_DP).coerceIn(0f, 1f)) else HoldProgress(cancel = (aside / CANCEL_DP).coerceIn(0f, 1f))
+    return if (up >= aside) HoldProgress(lock = ((up - LOCK_FROM_DP) / (LOCK_DP - LOCK_FROM_DP)).coerceIn(0f, 1f)) else HoldProgress(cancel = (aside / CANCEL_DP).coerceIn(0f, 1f))
 }
 
-const val LOCK_DP = 80f
+/** A finger that rests moves a little; the way up starts here. */
+const val LOCK_FROM_DP = 24f
+const val LOCK_DP = 120f
 const val CANCEL_DP = 110f

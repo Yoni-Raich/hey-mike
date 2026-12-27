@@ -21,7 +21,9 @@
 package dev.androidagent.app.ui
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.lazy.LazyListState
@@ -37,6 +39,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import dev.androidagent.uilogic.FollowSpring
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -71,14 +75,20 @@ internal class SendMotion(known: List<String>) {
  * Raises a message from the composer to its place, once. In a chat longer than
  * the screen the bubble starts below the edge and [glideToEnd] does the
  * raising; in a short one the list has nothing to scroll and this does it.
+ * A voice message was not in the field, so it [grows] out of its own corner.
  */
 @Composable
-internal fun SentEntrance(key: String, list: LazyListState, motion: SendMotion, content: @Composable () -> Unit) {
+internal fun SentEntrance(key: String, list: LazyListState, motion: SendMotion, grows: Boolean = false, content: @Composable () -> Unit) {
     val progress = remember { Animatable(if (motion.hasEntered(key)) 1f else 0f) }
     var rise by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(Unit) {
         if (progress.value == 1f) return@LaunchedEffect
         val top = snapshotFlow { list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }?.offset }.filterNotNull().first()
+        if (grows) {
+            motion.enter(key)
+            progress.animateTo(1f, keyframes { durationMillis = 300; 0.2f at 0 using LinearOutSlowInEasing; 1.01f at 160 })
+            return@LaunchedEffect
+        }
         rise = (list.layoutInfo.viewportEndOffset - top).coerceAtLeast(0).toFloat()
         motion.enter(key)
         // The same curve as the glide, so the two add up to one motion.
@@ -87,14 +97,20 @@ internal fun SentEntrance(key: String, list: LazyListState, motion: SendMotion, 
             initialVelocity = FollowSpring.START * FollowSpring.RATE,
         )
     }
+    val corner = TransformOrigin(if (LocalLayoutDirection.current == LayoutDirection.Rtl) 0f else 1f, 1f)
     Box(
         Modifier.graphicsLayer {
+            transformOrigin = corner
+            if (grows) {
+                scaleX = progress.value
+                scaleY = progress.value
+                return@graphicsLayer
+            }
             val left = 1f - progress.value
             translationY = rise * left
             alpha = (progress.value * 2.5f).coerceIn(0f, 1f)
             scaleX = 1f - 0.05f * left
             scaleY = scaleX
-            transformOrigin = TransformOrigin(1f, 1f)
         },
     ) { content() }
 }

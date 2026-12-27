@@ -146,8 +146,10 @@
   Its pictures were looked at. That test found three faults, now fixed: a touch taken away by the
   system sent the message, the button showed under the moving microphone, and a missing
   recording said "0:00".
-- **Not checked: a real recording or playback on a phone, a transcript from a signed-in
-  account, how good Hebrew is, and `VoiceNoteController` has no unit test.** The speech
+- On 1365 the user sent two voice messages in Hebrew in a Claude chat on their phone. Both were
+  written down well and answered: the first live proof.
+- **Not checked on a phone: lock, pause, cancel and playback, and a voice message in a Codex
+  chat. `VoiceNoteController` has no unit test.** The speech
   service of Android is not used: Hebrew there is unproven.
 - Known limits: "Send now" on a waiting voice message steers with its text only; no recording
   while the chat works; a recording that is still running is lost if Android ends the app.
@@ -158,7 +160,29 @@
   150 ms idle time lost a race on the busy computer. Both fixed; the second full gate passed
   (tests, lint, Windows package self-check). Signed with the test key, v3; permissions,
   native files and certificate equal 1363. APK SHA-256
-  `ce5b2dbec0b801aff1d22bad170842c619e500052f86480e6ec0b2d87048e87c`.
+  `ce5b2dbec0b801aff1d22bad170842c619e500052f86480e6ec0b2d87048e87c`. Installed on the user's
+  phone on 2026-12-27.
+
+## 2026-12-27 - Voice messages: models that listen, and the motion of the video
+
+- The user asked that a model that takes audio gets the recording itself, now and for later
+  models. The model list of the chat's Codex decides. In 0.177.3 only `gpt-6.3-astra` listens.
+  Claude Code takes text and images, and `agy` 1.5.18 says it takes no audio.
+- Proven on the phone's own Codex 0.177.3 binary, in an empty home and against a local fake
+  server: a recording inside the message (`audio` with a data URL, as a chat on a computer sends
+  it) reaches the model request as `input_audio`, also at 10 MB (13.4 MB as sent).
+- The user asked for the motion to be exactly as in their video. Its sizes and times were
+  measured frame by frame: the growth, the way up to the lock, the lock's badge, the way back
+  and the message growing from its corner. `VoiceMessageScreenTest` draws the same moments
+  and they were compared with the video in both directions and with large text.
+- Different on purpose: Mike's own colours, and the button grows after 0.22 s and not at the
+  first touch, because a short tap is a call.
+- Known limits: when a chat moves from a model that heard a message to Claude and back to an
+  older thread of a model that does not listen, that thread is not told the words. A message
+  that failed and is sent again leaves two bubbles. A chat that starts with a heard message is
+  called "Voice message".
+- **Not checked: a heard voice message with a real account, in a phone chat and in a chat on a
+  computer; the motion on a phone, where only the finger can tell.**
 
 ## 2026-12-27 - Trial `exp/desktop-panel`: the phone's side panel on Windows
 
