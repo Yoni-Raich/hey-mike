@@ -347,6 +347,12 @@ class AutomationToolGatewayTest {
         assertTrue(outcome["tryAgainLater"]!!.jsonPrimitive.content.toBoolean())
     }
 
+    @Test fun aRuleRunByNameNeedsNoEventInATest() {
+        val gateway = gateway()
+        create(gateway, """{"id":"tidy","when":{"type":"manual"},"then":[{"type":"run_workflow","workflow":"news"}]}""")
+        assertEquals("1", call(gateway, """{"mode":"test","rule":"tidy"}""")["firing"]!!.jsonPrimitive.content)
+    }
+
     @Test fun aTestWithNoEventSaysWhatAnEventLooksLike() {
         val reply = call(gateway(), """{"mode":"test","rule":"x"}""")
         assertEquals("event_required", reply["errorType"]!!.jsonPrimitive.content)

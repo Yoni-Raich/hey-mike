@@ -13,7 +13,8 @@
   task no longer waits 10 minutes for each phone tool. It is told that the phone is away,
   and goes on.
 - An automation that starts a workflow is refused when one of its fields is not known, so a
-  wrong name no longer drops the workflow's values. When the Codex usage limit is
+  wrong name no longer drops the workflow's values. A workflow that calls a tool it
+  cannot use is refused when saved, not when it runs. When the Codex usage limit is
   reached, the chat shows Codex's own sentence without the technical part.
 - A question from Mike no longer pushes the text field behind the keyboard. Questions
   and approvals have one calmer card, and its buttons stay in view.

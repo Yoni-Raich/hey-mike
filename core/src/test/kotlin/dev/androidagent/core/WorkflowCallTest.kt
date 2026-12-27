@@ -622,6 +622,22 @@ class WorkflowCallTest {
         assertTrue(parse(result)["outputs"]!!.jsonObject.containsKey("found"))
     }
 
+    @Test fun aWorkflowThatCallsAToolItCannotUseIsNotSaved() {
+        fun save(tool: String) = runBlocking {
+            gateway().invoke(
+                "workflow_runner",
+                Json.parseToJsonElement(
+                    """{"mode":"save","definition":{"id":"peek","package":"com.example.app","version":1,
+                       "steps":[{"id":"look","action":"call","tool":"$tool","arguments":{}}]}}""",
+                ).jsonObject,
+            )
+        }
+        val refused = save("read_ui")
+        assertFalse(refused.text, refused.success)
+        assertEquals("unknown_tool", Json.parseToJsonElement(refused.text).jsonObject["errorType"]!!.jsonPrimitive.content)
+        assertTrue(save("recall_capability").success)
+    }
+
     @Test fun theGatewayRefusesUnregisteredToolsWithoutDispatching() {
         val result = runBlocking {
             gateway(WorkflowCallRegistry.EMPTY).invoke(

@@ -315,6 +315,14 @@ class WorkflowToolGateway(
         if (library.all().any { it.id == definition.id && it.packageName != definition.packageName }) {
             return refusal("workflow_id_taken", "That workflow id belongs to another package. Choose a new id.")
         }
+        // A run would stop at such a step, maybe at night in a rule. Say it now.
+        definition.steps.firstOrNull { it.callTool != null && callRegistry.resolve(it.callTool) == null }?.let {
+            return refusal(
+                "unknown_tool",
+                "Step \"${it.id}\": a workflow cannot call \"${it.callTool}\". It can call: " +
+                    callRegistry.names.sorted().joinToString(", ") + ". To look at the screen use action \"observe\". Nothing was saved.",
+            )
+        }
         return try {
             library.save(definition)
             ToolResult(

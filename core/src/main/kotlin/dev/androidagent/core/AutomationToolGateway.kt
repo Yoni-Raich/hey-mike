@@ -465,6 +465,10 @@ class AutomationToolGateway(
      */
     private fun test(arguments: JsonObject): ToolResult {
         val eventJson = arguments["event"] as? JsonObject
+            // A manual rule has one event: being run by name.
+            ?: ruleName(arguments)?.let { lookup(arguments) }?.takeIf { it.trigger.kind == AutomationTriggerKind.MANUAL }?.let {
+                buildJsonObject { put("type", AutomationTriggerKind.MANUAL.wire); put("rule", it.id) }
+            }
             ?: return toolRefusal(
                 "event_required",
                 "\"event\" describes what to pretend happened, e.g. " +
@@ -715,6 +719,7 @@ class AutomationToolGateway(
                                 put("parameters", buildJsonObject {
                                     put("type", "object")
                                     put("description", "For run_workflow: the workflow's parameter values by name.")
+                                    put("additionalProperties", true)
                                 })
                                 put("opening", buildJsonObject {
                                     put("type", "string")
