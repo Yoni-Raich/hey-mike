@@ -1,5 +1,34 @@
 # Progress
 
+## 27 December 2026 · Local Android dev build 1.0.0-rc.13 (1368)
+
+- The owner confirmed the rc.12 gap fix on the phone. In rc.13 tap the
+  compact controls to expand, then tap the header again to dock the orb.
+  The chat keeps sync notices and moves idle Claude controls into status.
+  The owner withdrew approval of the two icon sets. Neither ships here.
+- Media accepts photos and videos. A share waits for a chat choice.
+  The Android and Windows file flows no longer cap size or count.
+  The first SFTP test caught a change to the one-folder-per-message rule.
+  The corrected test also checks names differing only by case.
+  Widget bars and the status sheet share saved quota readings.
+- JDK 17, offline, no daemon. Ran :checkModuleMap, :core:test,
+  :overlay:testDebugUnitTest, :app:testDevDebugUnitTest, :node:test,
+  :remote:test, :engine-claude:test, :ui-logic:test, :app:assembleDevDebug,
+  :app:lintDevDebug, :core:animalsnifferMain, :remote:animalsnifferMain
+  and :app:assembleDevDebugAndroidTest together. Passed. Reports total
+  2,558 passed, 7 skipped (6 remote, 1 node), 0 failed. Gradle reused
+  unchanged results. The app ran 221 tests again including the 28-item
+  share, 216 MiB stream, account rows, widget layout and tap-to-dock.
+  Lint reported 0 errors and 95 warnings. git diff --check passed.
+- Verified dev.androidagent.app.dev 1368 / 1.0.0-rc.13, zipalign -c 4
+  and the v2 debug signature. DEX includes the share sheet and usage
+  banners. Neither withdrawn icon class was present. SHA-256
+  1070a192cf34b7b858814a5cc55ecb88e33e3833c430b3ed6c85a1e9c81462ed.
+  copy_file completed and the chat copy has 360,190,343 bytes. Network
+  byte count was not measured. No production release or full CI gate.
+  Phone checks still needed for the gesture, external shares, launcher
+  sizing and switching live accounts.
+
 ## 27 December 2026 · Local Android dev build 1.0.0-rc.12 (1367)
 
 - Verified dev.androidagent.app.dev, version 1367 / 1.0.0-rc.12 with aapt,
