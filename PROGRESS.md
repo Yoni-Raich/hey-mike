@@ -1,5 +1,18 @@
 # Progress
 
+## 27 December 2026 · Local Android dev build 1.0.0-rc.11 (1366)
+
+- Based on 93cdd4ae. Ran the tests below with :core:animalsnifferMain,
+  :app:lintDevDebug (0 errors, 94 warnings) and :app:assembleDevDebug.
+  The first offline attempt missed a lint dependency and returned HTTP 401
+  for the musl license. Used the tracked license and cached CA bundle with
+  the pinned hashes in the worktree build cache and allowed Gradle to
+  resolve its dependencies. The retry passed on JDK 17 with --no-daemon.
+- aapt verified dev.androidagent.app.dev, 1366 and 1.0.0-rc.11. zipalign -c 4
+  passed and apksigner verified v2. This is a debug build for testing.
+  SHA-256 721cbf282b50f4933c8cc83160bd3e4a6fd1995a899edaaef04d0b3ee1eb5507.
+  No production build or full release gate.
+
 ## 27 December 2026 · Floating controls between screen actions
 
 - Added a screen-idle signal separate from the phone lease. Android hides
