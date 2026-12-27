@@ -80,9 +80,6 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.PhotoCamera
-import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -1333,9 +1330,9 @@ private fun AttachMenu(enabled: Boolean, onPhoto: () -> Unit, onCamera: () -> Un
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                AttachTile("Camera", Icons.Outlined.PhotoCamera, Modifier.weight(1f)) { open = false; onCamera() }
-                AttachTile("Media", Icons.Outlined.Image, Modifier.weight(1f)) { open = false; onPhoto() }
-                AttachTile("Files", Icons.Outlined.UploadFile, Modifier.weight(1f)) { open = false; onFile() }
+                AttachTile("Camera", AttachmentIcons.Camera, Modifier.weight(1f)) { open = false; onCamera() }
+                AttachTile("Media", AttachmentIcons.Media, Modifier.weight(1f)) { open = false; onPhoto() }
+                AttachTile("Files", AttachmentIcons.Files, Modifier.weight(1f)) { open = false; onFile() }
             }
         }
     }
