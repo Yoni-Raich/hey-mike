@@ -135,7 +135,7 @@ class RoutingAgentEngine(
 
     private fun phoneEvents(source: Flow<EngineEvent>, kind: EngineKind): Flow<EngineEvent> = source.transform { event ->
         // A request still goes on: no run owns it, so it is refused rather than left open.
-        if (event.threadIdOrNull() in voiceFronts && event !is EngineEvent.ToolCall && event !is EngineEvent.Approval) return@transform
+        if (event.threadIdOrNull()?.let(voiceFronts::contains) == true && event !is EngineEvent.ToolCall && event !is EngineEvent.Approval) return@transform
         val events = if (event is EngineEvent.Failure && event.threadId.isNullOrBlank()) {
             phoneThreadIds(kind).map { event.copy(threadId = it, turnId = null, uncertain = true) }
         } else listOf(event)
