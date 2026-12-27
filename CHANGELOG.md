@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Live voice starts sooner and knows the chat from its first word: what was said in the
+  chat, the screen it was opened over and what Mike remembers go in with the opening, not
+  as messages before the sound. It speaks as Mike, in your language.
+- A voice call no longer goes silent when the network drops: it says "Reconnecting", and
+  after a few seconds without a connection it ends with a clear message. A phone call or
+  another app's short sound puts it on hold for up to two minutes instead of ending it.
+  When a call cannot start, the real reason is shown.
 - Go back to any point of a chat. Hold one of your messages and choose "Edit and run
   again": it comes back to the text field, and sending it replaces it and everything after
   it. Or hold any message and choose "Continue in a new chat": the first chat stays whole.

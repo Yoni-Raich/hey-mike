@@ -653,7 +653,14 @@ interface RealtimeVoiceEngine {
         model: String? = null,
         transport: RealtimeTransport = RealtimeTransport.WEBSOCKET,
         offerSdp: String? = null,
+        start: VoiceStart = VoiceStart(),
     )
+
+    /**
+     * Whether a session on [threadId] takes [VoiceStart.history]. Known once the thread is open. A session
+     * that does not is told the same things with [appendText] instead.
+     */
+    suspend fun takesVoiceHistory(threadId: String, transport: RealtimeTransport): Boolean = false
     suspend fun appendAudio(audio: RealtimeAudioChunk)
     suspend fun appendText(text: String, role: String = "user")
     suspend fun appendSpeech(text: String)

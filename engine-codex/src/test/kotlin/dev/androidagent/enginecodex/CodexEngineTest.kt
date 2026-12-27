@@ -317,6 +317,30 @@ class CodexEngineTest {
         assertFalse(params.containsKey("model"))
     }
 
+    @Test fun realtimeStartCarriesWhatTheVoiceIsTold() {
+        val start = dev.androidagent.core.VoiceStart("You are Mike", listOf(dev.androidagent.core.VoiceLine("developer", "guidance"), dev.androidagent.core.VoiceLine("user", "hi")),
+            threadContext = false, delegate = true, workerInstructions = "Reply OK")
+        val params = CodexEngine.realtimeStartParams("thread-1", null, dev.androidagent.core.RealtimeTransport.WEBRTC, "v=0", start)
+        assertEquals("You are Mike", params["prompt"]?.jsonPrimitive?.content)
+        assertEquals("false", params["includeStartupContext"]?.jsonPrimitive?.content)
+        assertEquals("true", params["clientManagedHandoffs"]?.jsonPrimitive?.content)
+        assertEquals("Reply OK", params["realtimeStartInstructions"]?.jsonPrimitive?.content)
+        assertEquals(listOf("developer" to "guidance", "user" to "hi"), params["initialItems"]!!.jsonArray.map {
+            it.jsonObject["role"]!!.jsonPrimitive.content to it.jsonObject["text"]!!.jsonPrimitive.content
+        })
+        // The WebSocket session is an older one that refuses earlier lines.
+        assertFalse(CodexEngine.realtimeStartParams("thread-1", null, start = start, transport = dev.androidagent.core.RealtimeTransport.WEBSOCKET, offerSdp = null).containsKey("initialItems"))
+        val plain = CodexEngine.realtimeStartParams("thread-1", null, dev.androidagent.core.RealtimeTransport.WEBRTC, "v=0")
+        assertTrue(listOf("prompt", "includeStartupContext", "initialItems", "clientManagedHandoffs").none(plain::containsKey))
+    }
+
+    @Test fun voiceHistoryNeedsAServerThatTakesIt() {
+        assertTrue(CodexEngine.takesVoiceHistory("codex_cli_rs/0.177.3 (Linux)"))
+        assertTrue(CodexEngine.takesVoiceHistory("codex_cli_rs/0.150.0 (Linux)"))
+        assertFalse(CodexEngine.takesVoiceHistory("codex_cli_rs/0.149.9 (Linux)"))
+        assertFalse(CodexEngine.takesVoiceHistory("something else"))
+    }
+
     @Test fun realtimeStartRejectsMissingWebRtcOffer() {
         try {
             CodexEngine.realtimeStartParams(

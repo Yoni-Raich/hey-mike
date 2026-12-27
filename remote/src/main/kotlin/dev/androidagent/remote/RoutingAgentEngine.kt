@@ -20,6 +20,7 @@ import dev.androidagent.core.SessionStore
 import dev.androidagent.core.ToolDefinition
 import dev.androidagent.core.ToolResult
 import dev.androidagent.core.VoiceEvent
+import dev.androidagent.core.VoiceStart
 import dev.androidagent.core.VoiceState
 import dev.androidagent.engineclaude.ClaudeCodeEngine
 import dev.androidagent.enginecodex.CodexEngine
@@ -88,12 +89,17 @@ class RoutingAgentEngine(
         .flatMapLatest { it.voiceState }
         .stateIn(voiceScope, SharingStarted.Eagerly, localVoice.voiceState.value)
 
-    override suspend fun startVoice(threadId: String, model: String?, transport: RealtimeTransport, offerSdp: String?) {
+    override suspend fun startVoice(threadId: String, model: String?, transport: RealtimeTransport, offerSdp: String?, start: VoiceStart) {
         check(!isClaude(threadId) && !threadId.startsWith(AntigravityEngine.PREFIX)) { "Voice works only in Codex chats." }
-        val owner: RealtimeVoiceEngine = computerOf(threadId)?.let { hub.engine(it) } ?: localVoice
+        val owner = voiceOwner(threadId)
         voiceEngine.value = owner
-        owner.startVoice(threadId, model, transport, offerSdp)
+        owner.startVoice(threadId, model, transport, offerSdp, start)
     }
+
+    private suspend fun voiceOwner(threadId: String): RealtimeVoiceEngine = computerOf(threadId)?.let { hub.engine(it) } ?: localVoice
+
+    override suspend fun takesVoiceHistory(threadId: String, transport: RealtimeTransport): Boolean =
+        voiceOwner(threadId).takesVoiceHistory(threadId, transport)
 
     override suspend fun appendAudio(audio: RealtimeAudioChunk) = voiceEngine.value.appendAudio(audio)
     override suspend fun appendText(text: String, role: String) = voiceEngine.value.appendText(text, role)

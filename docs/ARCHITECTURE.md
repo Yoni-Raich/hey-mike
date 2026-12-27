@@ -371,7 +371,12 @@ no peer call. The shared contracts are in `:core` (`ConnectedNodes`,
   local-network approval across navigation. Hidden pages must remain invisible
   through rotation. Verify a visible page before returning control to the user.
 - **Voice.** Keep audio, interruption and routing in `:voice`. Check headset,
-  speaker, microphone permission and app lifecycle on hardware.
+  speaker, microphone permission and app lifecycle on hardware. What a voice
+  knows is given with its opening (`VoiceStart`), inside the service's limits
+  (`VoiceBrief`); an engine that cannot take it is told with messages. While a
+  call starts, only the start reports what went wrong. A lost connection gets a
+  short grace; a temporary loss of the sound holds the call. Times to the first
+  sound are in the log under `MikeVoice`, without anything that was said.
 - **Rules and panels.** Match events locally. Pass only needed fields to a
   model. Keep user approvals for actions. Test triggers separately from the
   actions they run. Recheck actual state after a live panel action.

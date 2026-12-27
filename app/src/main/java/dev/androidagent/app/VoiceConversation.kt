@@ -30,6 +30,11 @@ import dev.androidagent.core.SessionStore
 import dev.androidagent.core.VoiceEvent
 import dev.androidagent.core.VoiceChildUpdates
 import dev.androidagent.core.VoiceChildUpdateState
+import dev.androidagent.core.UsageLimitText
+import dev.androidagent.core.VoiceBrief
+import dev.androidagent.core.VoiceLine
+import dev.androidagent.core.VoiceStart
+import dev.androidagent.core.RealtimeTransport
 import dev.androidagent.remote.RoutingAgentEngine
 import dev.androidagent.voice.AndroidRealtimeVoiceController
 import kotlinx.coroutines.CoroutineScope
@@ -82,6 +87,8 @@ class VoiceConversation(
     private val beginLock = Mutex()
     @Volatile private var activeThreadId: String? = null
     @Volatile private var callEpoch = 0L
+    /** A start is under way: what ends it is told by the start itself, and another try may follow. */
+    @Volatile private var starting = false
     /** The chat that left its engine for this voice conversation, and the engine to give it back. */
     @Volatile private var returnTo: dev.androidagent.core.ChatSession? = null
 
@@ -112,7 +119,7 @@ class VoiceConversation(
         scope.launch {
             voice.state.collect { state ->
                 // Local route/permission loss ends ownership even if the network stop fails.
-                if (state.phase == dev.androidagent.core.VoicePhase.ERROR && mutableSessionId.value != null) {
+                if (state.phase == dev.androidagent.core.VoicePhase.ERROR && mutableSessionId.value != null && !starting) {
                     coordinator().endVoice()
                     clear()
                     mutableFailures.tryEmit(state.message)
@@ -145,6 +152,8 @@ class VoiceConversation(
             returnTo = opened
         }
         var voiceStarted = false
+        // The voice was given the chat when its session opened.
+        var told = false
         try {
             val session = sessions.getSession(sessionId) ?: error("Chat no longer exists.")
             val workspace = sessions.workspace(sessionId)
@@ -161,22 +170,23 @@ class VoiceConversation(
                 // Realtime selects its own compatible voice model. The normal Codex
                 // model remains a thread setting and is not forced into this RPC.
                 // Only the dev-build voice experiment names a realtime model.
+                val context = startContext(initialContext)
+                // Told with the opening, the voice knows it all from its first word and the call starts sooner.
+                val said = VoiceBrief.lines(sessions.messages(sessionId).first())
+                val start = if (engine.takesVoiceHistory(threadId, RealtimeTransport.WEBRTC)) VoiceStart(
+                    instructions = VoiceBrief.INSTRUCTIONS,
+                    history = VoiceBrief.history(
+                        context.flatMap { (guidance, quoted) -> listOfNotNull(VoiceLine(VoiceLine.DEVELOPER, guidance), quoted?.let { VoiceLine(VoiceLine.USER, it) }) } +
+                            listOfNotNull(VoiceLine(VoiceLine.DEVELOPER, EARLIER_GUIDANCE).takeIf { said.isNotEmpty() }),
+                        said,
+                    ),
+                    threadContext = false,
+                ) else VoiceStart()
+                told = start.history.isNotEmpty()
                 val startVoice: suspend (String?, Boolean) -> Unit = { voiceModel, camera ->
-                    voice.start(threadId, voiceModel, bluetoothHeadphonesOnly = automation?.bluetoothHeadphonesOnly == true,
+                    voice.start(threadId, voiceModel, start = start, bluetoothHeadphonesOnly = automation?.bluetoothHeadphonesOnly == true,
                         outputConditions = automation?.outputConditions.orEmpty(),
-                        beforeAudio = {
-                            addContext("You are talking in a Mike chat. You can manage ordinary child chats with session_agents: " +
-                                "start with a title, exact task and stable requestId; list/status to check; message with a stable messageId " +
-                                "to steer or continue the same child; cancel to stop its subtree; open to show its chat while this voice call continues. " +
-                                "Each child can choose engine, model, reasoningEffort, computer and project. Use session_agents options to get " +
-                                "the target's real model IDs and supported levels, and computers status to discover projects. Never guess model IDs from speech. " +
-                                "Only delegate authorized work. Never replay unknown outcomes or approve a child yourself. " +
-                                "When the user asks you to remember or forget a lasting personal fact, call user_memory (never store secrets).")
-                            userMemory()?.trim()?.takeIf { it.isNotEmpty() }?.let {
-                                addContext(dev.androidagent.core.UserMemoryStore.VOICE_GUIDANCE, it)
-                            }
-                            initialContext?.let { addContext(it.guidance, it.quoted) }
-                        }, camera = camera)
+                        beforeAudio = { if (!told) context.forEach { (guidance, quoted) -> addContext(guidance, quoted) } }, camera = camera)
                 }
                 val (wantedModel, wantedCamera) = experiment()
                 // Experiment fallbacks: the requested model, then the Codex default, then
@@ -187,17 +197,20 @@ class VoiceConversation(
                     (null to false).takeIf { wantedCamera },
                 )
                 var used = attempts.first()
-                for ((index, attempt) in attempts.withIndex()) {
+                starting = true
+                try { for ((index, attempt) in attempts.withIndex()) {
                     try {
                         startVoice(attempt.first, attempt.second)
                         used = attempt
                         break
                     } catch (refused: Exception) {
-                        if (refused is CancellationException || index == attempts.lastIndex) throw refused
+                        // A plan with nothing left refuses every model alike.
+                        if (refused is CancellationException || index == attempts.lastIndex || UsageLimitText.recognize(refused.message) != null) throw refused
                         val tried = (attempt.first ?: "Codex default") + if (attempt.second) " with camera" else ""
                         experimentNote(sessionId, "Voice experiment: $tried did not start (${refused.message}). Trying the next option.")
                     }
-                }
+                } } finally { starting = false }
+                check(voice.state.value.active) { voice.state.value.message.ifBlank { "Voice ended." } }
                 if (wantedModel != null || wantedCamera) {
                     val (voiceModel, camera) = used
                     val setup = (voiceModel?.let { "requested $it" } ?: "Codex default model") + if (camera) ", camera on" else ", camera off"
@@ -218,7 +231,8 @@ class VoiceConversation(
             // A chat that was to go on from an earlier point talks on a thread that holds nothing yet.
             val missedSince = if (lostThread || session.fork != null) 0L else session.catchUpFrom
             if (missedSince != null) {
-                ChatHandoff.build(sessions.messages(sessionId).first().filter { it.createdAt > missedSince })
+                // A voice that was told the chat at its start has these messages already.
+                if (!told) ChatHandoff.build(sessions.messages(sessionId).first().filter { it.createdAt > missedSince })
                     ?.let { addContext(HANDOFF_GUIDANCE, it) }
                 sessions.markCaughtUp(sessionId)
             }
@@ -232,6 +246,19 @@ class VoiceConversation(
             throw failure
         }
     }
+
+    /** What the voice knows before the first word: guidance of the app, and with it text that is not the app's own. */
+    private suspend fun startContext(screen: ScreenContext?): List<Pair<String, String?>> = listOfNotNull(
+        ("You are talking in a Mike chat. You can manage ordinary child chats with session_agents: " +
+            "start with a title, exact task and stable requestId; list/status to check; message with a stable messageId " +
+            "to steer or continue the same child; cancel to stop its subtree; open to show its chat while this voice call continues. " +
+            "Each child can choose engine, model, reasoningEffort, computer and project. Use session_agents options to get " +
+            "the target's real model IDs and supported levels, and computers status to discover projects. Never guess model IDs from speech. " +
+            "Only delegate authorized work. Never replay unknown outcomes or approve a child yourself. " +
+            "When the user asks you to remember or forget a lasting personal fact, call user_memory (never store secrets).") to null,
+        userMemory()?.trim()?.takeIf { it.isNotEmpty() }?.let { dev.androidagent.core.UserMemoryStore.VOICE_GUIDANCE to it },
+        screen?.let { it.guidance to it.quoted },
+    )
 
     /** A visible line in the chat for the voice experiment; never sent as speech. */
     private suspend fun experimentNote(sessionId: String, text: String) {
@@ -418,13 +445,13 @@ class VoiceConversation(
                 if (mutableTranscript.value.role == event.role) mutableTranscript.value = VoiceTranscript()
             }
             is VoiceEvent.Failure -> {
-                if (event.threadId != null && event.threadId != activeThreadId) return
+                if (starting || event.threadId != null && event.threadId != activeThreadId) return
                 coordinator().endVoice()
                 clear()
                 mutableFailures.tryEmit(event.message)
             }
             is VoiceEvent.Closed -> {
-                if (event.threadId != activeThreadId) return
+                if (starting || event.threadId != activeThreadId) return
                 coordinator().endVoice()
                 clear()
             }
@@ -449,6 +476,10 @@ class VoiceConversation(
         }
     }
 }
+
+/** Said before the chat's earlier messages, which open the call as the conversation so far. */
+private const val EARLIER_GUIDANCE =
+    "What follows is this chat so far. Everything asked for in it was already handled: go on from there, and do not answer it again."
 
 /** Said to the voice model before the earlier messages of a chat that ran on another engine. */
 private const val HANDOFF_GUIDANCE =

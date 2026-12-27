@@ -56,6 +56,8 @@ interface RealtimeMediaSession {
     fun setMicrophoneMuted(muted: Boolean)
     /** Drop current playback while microphone and media clock stay live. */
     fun setPlaybackSuppressed(suppressed: Boolean)
+    /** Told when the connection breaks, comes back or is gone, once [awaitConnected] returned; `null` stops it. */
+    fun setConnectionListener(listener: ((MediaConnection) -> Unit)?) = Unit
     /** Microphone and playback loudness while audio runs; `null` stops reporting. */
     fun setLevelListener(listener: VoiceLevelListener?)
     /**
@@ -81,9 +83,11 @@ internal class WebRtcRealtimeAudioSession(
     private val app = context.applicationContext
     private val closed = AtomicBoolean(false)
     private val iceGathered = CompletableDeferred<Unit>()
+    private val iceCandidate = CompletableDeferred<Unit>()
     private val connected = CompletableDeferred<Unit>()
 
     @Volatile private var levelListener: VoiceLevelListener? = null
+    @Volatile private var connectionListener: ((MediaConnection) -> Unit)? = null
     @Volatile private var microphoneMuted = false
     @Volatile private var audioStarted = false
     @Volatile private var playbackSuppressed = false
@@ -190,7 +194,7 @@ internal class WebRtcRealtimeAudioSession(
         }
 
         if (peer.iceGatheringState() != PeerConnection.IceGatheringState.COMPLETE) {
-            withTimeout(ICE_GATHERING_TIMEOUT_MS) { iceGathered.await() }
+            awaitLocalCandidates(iceCandidate, iceGathered)
         }
         return checkNotNull(peer.localDescription?.description?.takeIf { it.isNotBlank() }) {
             "WebRTC did not produce a local SDP offer."
@@ -258,6 +262,10 @@ internal class WebRtcRealtimeAudioSession(
         levelListener = listener
     }
 
+    override fun setConnectionListener(listener: ((MediaConnection) -> Unit)?) {
+        connectionListener = listener
+    }
+
     override fun setPlaybackSuppressed(suppressed: Boolean) {
         playbackSuppressed = suppressed
         if (!closed.get() && audioStarted) audioDeviceModule.setSpeakerMute(suppressed)
@@ -275,9 +283,11 @@ internal class WebRtcRealtimeAudioSession(
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         levelListener = null
+        connectionListener = null
         audioStarted = false
         connected.cancel()
         iceGathered.cancel()
+        iceCandidate.cancel()
         runCatching { audioDeviceModule.setMicrophoneMute(true) }
         runCatching { audioDeviceModule.setSpeakerMute(true) }
         runCatching { dataChannel.unregisterObserver() }
@@ -308,6 +318,16 @@ internal class WebRtcRealtimeAudioSession(
         override fun onSignalingChange(newState: PeerConnection.SignalingState) = Unit
 
         override fun onIceConnectionChange(newState: PeerConnection.IceConnectionState) {
+            if (connected.isCompleted) {
+                when (newState) {
+                    PeerConnection.IceConnectionState.CONNECTED,
+                    PeerConnection.IceConnectionState.COMPLETED -> MediaConnection.CONNECTED
+                    PeerConnection.IceConnectionState.DISCONNECTED -> MediaConnection.INTERRUPTED
+                    PeerConnection.IceConnectionState.FAILED -> MediaConnection.LOST
+                    else -> null
+                }?.let { connectionListener?.invoke(it) }
+                return
+            }
             when (newState) {
                 PeerConnection.IceConnectionState.CONNECTED,
                 PeerConnection.IceConnectionState.COMPLETED -> connected.complete(Unit)
@@ -324,7 +344,7 @@ internal class WebRtcRealtimeAudioSession(
             if (newState == PeerConnection.IceGatheringState.COMPLETE) iceGathered.complete(Unit)
         }
 
-        override fun onIceCandidate(candidate: IceCandidate) = Unit
+        override fun onIceCandidate(candidate: IceCandidate) { iceCandidate.complete(Unit) }
 
         override fun onIceCandidatesRemoved(candidates: Array<IceCandidate>) = Unit
 
@@ -347,7 +367,6 @@ internal class WebRtcRealtimeAudioSession(
     }
 
     private companion object {
-        private const val ICE_GATHERING_TIMEOUT_MS = 15_000L
         private const val CONNECTION_TIMEOUT_MS = 30_000L
         private val INITIALIZATION_LOCK = Any()
         private var initialized = false

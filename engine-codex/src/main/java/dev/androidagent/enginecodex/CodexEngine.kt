@@ -152,6 +152,7 @@ class CodexEngine(
     private val chatAccess = ConcurrentHashMap<String, Boolean>()
     /** Whether the running server is known to copy a thread up to a turn; when not, each copy is checked. */
     @Volatile private var forksAtTurn = false
+    @Volatile private var takesVoiceHistory = false
     private val compactions = ConcurrentHashMap<String, Compaction>()
     /** The commands each running turn started, by turn and item ID, so Stop can end those that go on without it. */
     private val turnCommands = ConcurrentHashMap<String, MutableSet<String>>()
@@ -238,6 +239,7 @@ class CodexEngine(
                 put("capabilities", buildJsonObject { put("experimentalApi", true) })
             })
             forksAtTurn = forksAtTurn(server.string("userAgent"))
+            takesVoiceHistory = takesVoiceHistory(server.string("userAgent"))
             notify("initialized", buildJsonObject {})
             check(process === started && started.isAlive) { "Codex stopped during startup" }
             // A chat server that started again holds no token: it gets the last one before anything else.
@@ -636,6 +638,7 @@ class CodexEngine(
         model: String?,
         transport: RealtimeTransport,
         offerSdp: String?,
+        start: VoiceStart,
     ) = voiceLock.withLock {
         require(threadId.isNotBlank()) { "threadId must not be blank" }
         if (mutableVoiceState.value.active) error("A voice session is already active")
@@ -650,7 +653,7 @@ class CodexEngine(
         mutableVoiceState.value = VoiceState(VoicePhase.STARTING, "Starting voice", threadId)
         try {
             connect()
-            request("thread/realtime/start", realtimeStartParams(threadId, model, transport, offerSdp))
+            request("thread/realtime/start", realtimeStartParams(threadId, model, transport, offerSdp, start))
             Unit
         } catch (error: CancellationException) {
             throw error
@@ -663,13 +666,15 @@ class CodexEngine(
         }
     }
 
+    override suspend fun takesVoiceHistory(threadId: String, transport: RealtimeTransport): Boolean =
+        takesVoiceHistory && transport == RealtimeTransport.WEBRTC
+
     override suspend fun appendAudio(audio: RealtimeAudioChunk) = voiceLock.withLock {
         val threadId = requireVoiceThread()
         try {
+            // Audio and text go up all through a call; who speaks is not decided by sending them.
             request("thread/realtime/appendAudio", realtimeAppendAudioParams(threadId, audio))
-            if (mutableVoiceState.value.phase !in setOf(VoicePhase.STOPPING, VoicePhase.ERROR)) {
-                mutableVoiceState.value = VoiceState(VoicePhase.LISTENING, "Listening", threadId)
-            }
+            Unit
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -682,9 +687,7 @@ class CodexEngine(
         val threadId = requireVoiceThread()
         try {
             request("thread/realtime/appendText", realtimeAppendTextParams(threadId, text, role))
-            if (mutableVoiceState.value.phase !in setOf(VoicePhase.STOPPING, VoicePhase.ERROR)) {
-                mutableVoiceState.value = VoiceState(VoicePhase.LISTENING, "Listening", threadId)
-            }
+            Unit
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -1309,9 +1312,14 @@ class CodexEngine(
         private val NO_FORK = listOf("turn not found", "no rollout found", "thread not found", "is archived", "in-progress turn")
 
         /** Whether the server that named itself [userAgent] is known to copy up to a turn. */
-        internal fun forksAtTurn(userAgent: String): Boolean {
+        internal fun forksAtTurn(userAgent: String): Boolean = atLeast(userAgent, 177)
+
+        /** Whether that server takes `initialItems` and `clientManagedHandoffs`: read in the source of every tenth release from 0.150 on. */
+        internal fun takesVoiceHistory(userAgent: String): Boolean = atLeast(userAgent, 150)
+
+        private fun atLeast(userAgent: String, minorVersion: Int): Boolean {
             val (major, minor) = Regex("""/(\d+)\.(\d+)\.""").find(userAgent)?.destructured?.let { (a, b) -> (a.toIntOrNull() ?: 0) to (b.toIntOrNull() ?: 0) } ?: return false
-            return major > 0 || minor >= 177
+            return major > 0 || minor >= minorVersion
         }
 
         internal fun resumeSessionParams(
@@ -1459,6 +1467,7 @@ class CodexEngine(
             model: String?,
             transport: RealtimeTransport,
             offerSdp: String?,
+            start: VoiceStart = VoiceStart(),
         ): JsonObject = buildJsonObject {
             if (transport == RealtimeTransport.WEBRTC) {
                 require(!offerSdp.isNullOrBlank()) { "WebRTC voice requires a local SDP offer" }
@@ -1480,6 +1489,17 @@ class CodexEngine(
                 })
             }
             if (!model.isNullOrBlank()) put("model", model)
+            start.instructions?.let { put("prompt", it) }
+            if (!start.threadContext) put("includeStartupContext", false)
+            // The service takes earlier lines only in its V3 sessions, which are the WebRTC ones.
+            if (start.history.isNotEmpty() && transport == RealtimeTransport.WEBRTC) {
+                put("initialItems", JsonArray(start.history.map { line ->
+                    require(line.role in REALTIME_TEXT_ROLES) { "Realtime text role must be user, developer, or assistant" }
+                    buildJsonObject { put("role", line.role); put("text", line.text) }
+                }))
+            }
+            if (start.delegate) put("clientManagedHandoffs", true)
+            start.workerInstructions?.let { put("realtimeStartInstructions", it) }
         }
 
         /** A picture the app-server cannot open by path, carried in the request. */
