@@ -29,8 +29,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material.icons.outlined.Compress
-import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -202,7 +200,7 @@ internal fun ContextMenu(
                 )
             }
             OutlinedButton(onClick = { onDismiss(); onCompact() }, enabled = canCompact, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Outlined.Compress, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(PulseIcons.Compress, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Compact")
             }

@@ -24,12 +24,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Computer
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.PhoneAndroid
-import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -169,8 +163,8 @@ private fun TransferCard(transfer: FileTransfer) {
 private fun Route(from: String, to: String, done: Boolean, failed: Boolean) {
     Box(Modifier.size(width = 64.dp, height = 36.dp).background(MikeColors.raised, MikeShapes.medium), contentAlignment = Alignment.Center) {
         when {
-            done -> Icon(Icons.Outlined.Check, null, tint = TransferDone, modifier = Modifier.size(20.dp))
-            failed -> Icon(Icons.Outlined.ErrorOutline, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
+            done -> Icon(PulseIcons.Check, null, tint = TransferDone, modifier = Modifier.size(20.dp))
+            failed -> Icon(PulseIcons.Error, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
             else -> Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(placeIcon(from), null, Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Box(Modifier.width(22.dp).height(15.dp), contentAlignment = Alignment.CenterStart) {
@@ -189,7 +183,7 @@ private fun Route(from: String, to: String, done: Boolean, failed: Boolean) {
 
 /** The phone and this chat's folder are on the phone; any other place is a computer. */
 private fun placeIcon(place: String) =
-    if (place == "phone" || place == "this chat") Icons.Outlined.PhoneAndroid else Icons.Outlined.Computer
+    if (place == "phone" || place == "this chat") PulseIcons.Phone else PulseIcons.Laptop
 
 internal fun sizeLabel(bytes: Long): String = when {
     bytes >= 1L shl 30 -> String.format(java.util.Locale.US, "%.1f GB", bytes / (1L shl 30).toDouble())

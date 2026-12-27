@@ -37,9 +37,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -111,7 +108,7 @@ internal fun DeviceActionsRow(row: ActionsRow) {
                         StatusDot(color = MaterialTheme.colorScheme.secondary, size = 8.dp, pulsing = true)
                     }
                 } else {
-                    Icon(Icons.Outlined.PhoneAndroid, contentDescription = null, modifier = Modifier.size(18.dp), tint = StepInk)
+                    Icon(PulseIcons.Phone, contentDescription = null, modifier = Modifier.size(18.dp), tint = StepInk)
                 }
                 Text(
                     label,
@@ -119,7 +116,7 @@ internal fun DeviceActionsRow(row: ActionsRow) {
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Icon(Icons.Outlined.ExpandMore, contentDescription = null, modifier = Modifier.size(18.dp).rotate(chevron), tint = StepInk)
+                Icon(PulseIcons.ExpandMore, contentDescription = null, modifier = Modifier.size(18.dp).rotate(chevron), tint = StepInk)
             }
             if (expanded) {
                 Column(Modifier.padding(start = 22.dp, end = 14.dp, bottom = 10.dp)) {

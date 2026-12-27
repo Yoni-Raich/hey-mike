@@ -7,9 +7,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -206,7 +203,7 @@ import kotlinx.coroutines.withContext
             }
             TextButton(onClick = { expanded = !expanded; if (expanded) onLoadDetails() }) {
                 Text(if (expanded) "Hide details" else "Details")
-                Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, contentDescription = null, modifier = Modifier.padding(start = 4.dp))
+                Icon(if (expanded) PulseIcons.ExpandLess else PulseIcons.ExpandMore, contentDescription = null, modifier = Modifier.padding(start = 4.dp))
             }
             if (expanded) ConnectedAppDetails(app, caps, grant, on, recent, developer)
         }

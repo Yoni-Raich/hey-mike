@@ -37,18 +37,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AudioFile
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.FolderZip
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
-import androidx.compose.material.icons.outlined.PictureAsPdf
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.VideoFile
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -101,16 +89,15 @@ internal fun workspaceListing(items: List<WorkspaceFileItem>): WorkspaceListing 
 private val FilesSheetFill = MikeColors.surface
 private val FilesMuted = MikeColors.text3
 private val AgentTileFill = MikeColors.raised
-private val AgentTileInk = MikeColors.text2
 
 private fun FileKind.icon(): ImageVector = when (this) {
-    FileKind.IMAGE -> Icons.Outlined.Image
-    FileKind.PDF -> Icons.Outlined.PictureAsPdf
-    FileKind.TEXT -> Icons.Outlined.Description
-    FileKind.AUDIO -> Icons.Outlined.AudioFile
-    FileKind.VIDEO -> Icons.Outlined.VideoFile
-    FileKind.ARCHIVE -> Icons.Outlined.FolderZip
-    FileKind.OTHER -> Icons.AutoMirrored.Outlined.InsertDriveFile
+    FileKind.IMAGE -> PulseIcons.ImageFile
+    FileKind.PDF -> PulseIcons.PdfFile
+    FileKind.TEXT -> PulseIcons.TextFile
+    FileKind.AUDIO -> PulseIcons.AudioFile
+    FileKind.VIDEO -> PulseIcons.VideoFile
+    FileKind.ARCHIVE -> PulseIcons.ArchiveFile
+    FileKind.OTHER -> PulseIcons.Document
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -134,7 +121,7 @@ internal fun WorkspaceFilesSheet(state: AgentUiState, actions: AgentUiActions) {
                     CircularProgressIndicator(modifier = Modifier.padding(14.dp).size(20.dp), strokeWidth = 2.dp)
                 } else {
                     IconButton(onClick = actions.onOpenWorkspaceFiles) {
-                        Icon(Icons.Outlined.Refresh, contentDescription = "Refresh files", tint = FilesMuted)
+                        Icon(PulseIcons.Refresh, contentDescription = "Refresh files", tint = FilesMuted)
                     }
                 }
             }
@@ -182,7 +169,7 @@ private fun FileRow(entry: FileEntry, now: Long, actions: AgentUiActions) {
             Modifier.size(40.dp).background(AgentTileFill, MikeShapes.medium),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(entry.kind.icon(), contentDescription = null, modifier = Modifier.size(20.dp), tint = AgentTileInk)
+            Icon(entry.kind.icon(), contentDescription = null, modifier = Modifier.size(20.dp), tint = Color.Unspecified)
         }
         Column(Modifier.weight(1f)) {
             Text(entry.name, style = MikeType.bodyLg, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -191,7 +178,7 @@ private fun FileRow(entry: FileEntry, now: Long, actions: AgentUiActions) {
             }
         }
         IconButton(onClick = { actions.onShareWorkspaceFile(entry.item) }) {
-            Icon(Icons.Outlined.Share, contentDescription = "Share ${entry.name}", modifier = Modifier.size(20.dp), tint = FilesMuted)
+            Icon(PulseIcons.Share, contentDescription = "Share ${entry.name}", modifier = Modifier.size(20.dp), tint = Color.Unspecified)
         }
     }
 }
@@ -208,7 +195,7 @@ private fun AgentFilesToggle(count: Int, open: Boolean, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(Modifier.size(40.dp).background(AgentTileFill, MikeShapes.medium), contentAlignment = Alignment.Center) {
-            Icon(Icons.Outlined.Folder, contentDescription = null, modifier = Modifier.size(20.dp), tint = AgentTileInk)
+            Icon(PulseIcons.Files, contentDescription = null, modifier = Modifier.size(20.dp), tint = Color.Unspecified)
         }
         Column(Modifier.weight(1f)) {
             Text("Agent files · $count", style = MikeType.bodyLg, color = MaterialTheme.colorScheme.onSurface)
@@ -221,7 +208,7 @@ private fun AgentFilesToggle(count: Int, open: Boolean, onClick: () -> Unit) {
             )
         }
         Icon(
-            Icons.Outlined.ExpandMore,
+            PulseIcons.ExpandMore,
             contentDescription = if (open) "Hide agent files" else "Show agent files",
             tint = FilesMuted,
             modifier = Modifier.rotate(if (open) 180f else 0f),

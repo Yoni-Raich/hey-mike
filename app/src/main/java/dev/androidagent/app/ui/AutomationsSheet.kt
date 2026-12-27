@@ -48,13 +48,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -145,7 +138,7 @@ internal fun AutomationsSheet(state: AgentUiState, actions: AgentUiActions) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = back) {
                     Icon(
-                        Icons.AutoMirrored.Outlined.ArrowBack,
+                        PulseIcons.ArrowBack,
                         contentDescription = when {
                             isEditing -> "Back to the rule"
                             selected != null -> "Back to rules"
@@ -382,7 +375,7 @@ private fun ColumnScope.RuleDetail(
             modifier = Modifier.padding(14.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(Icons.Outlined.Shield, contentDescription = null, modifier = Modifier.size(17.dp), tint = RuleReady)
+            Icon(PulseIcons.Shield, contentDescription = null, modifier = Modifier.size(17.dp), tint = RuleReady)
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(rule.sends, style = MaterialTheme.typography.bodyMedium)
                 Text(
@@ -402,7 +395,7 @@ private fun ColumnScope.RuleDetail(
         ) {
             Row(modifier = Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Icon(
-                    Icons.Outlined.Info,
+                    PulseIcons.Info,
                     contentDescription = null,
                     modifier = Modifier.size(17.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -426,7 +419,7 @@ private fun ColumnScope.RuleDetail(
             .fillMaxWidth()
             .heightIn(min = 48.dp),
     ) {
-        Icon(Icons.Outlined.PlayArrow, contentDescription = null)
+        Icon(PulseIcons.Play, contentDescription = null)
         Spacer(Modifier.width(8.dp))
         Text("Run it now")
     }
@@ -445,7 +438,7 @@ private fun ColumnScope.RuleDetail(
                 .weight(1f)
                 .heightIn(min = 48.dp),
         ) {
-            Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(PulseIcons.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Text("Edit")
         }
@@ -456,7 +449,7 @@ private fun ColumnScope.RuleDetail(
                 .weight(1f)
                 .heightIn(min = 48.dp),
         ) {
-            Icon(Icons.Outlined.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(PulseIcons.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Text("Delete")
         }

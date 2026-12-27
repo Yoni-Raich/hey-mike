@@ -26,10 +26,6 @@ import dev.androidagent.app.ui.theme.MikeType
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -137,7 +133,7 @@ internal fun ModelMenu(
                             )
                         }
                     },
-                    trailingIcon = { Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface) },
+                    trailingIcon = { Icon(PulseIcons.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface) },
                     onClick = { page = ModelPage.MODELS },
                 )
                 if (state.selectedEngine == EngineKind.CLAUDE) {
@@ -151,7 +147,7 @@ internal fun ModelMenu(
             } else {
                 DropdownMenuItem(
                     text = { Text("Model", style = MikeType.body, color = MenuMuted) },
-                    leadingIcon = { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = MenuMuted) },
+                    leadingIcon = { Icon(PulseIcons.ArrowBack, contentDescription = "Back", tint = MenuMuted) },
                     onClick = { page = ModelPage.MAIN },
                 )
                 Text("New chats start with your choice too.", style = MikeType.caption, color = MenuMuted, modifier = Modifier.padding(horizontal = 16.dp))
@@ -178,7 +174,7 @@ internal fun ModelMenu(
                     MenuHeader(providerName(EngineKind.CLAUDE))
                     DropdownMenuItem(
                         text = { Text(if (computerId != null) "Set up on $computerName" else "Set up in Settings", style = MikeType.bodyLg, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface) },
-                        trailingIcon = { Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface) },
+                        trailingIcon = { Icon(PulseIcons.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface) },
                         onClick = {
                             onDismiss()
                             if (computerId != null) actions.onOpenComputers() else actions.onOpenSettings()
@@ -247,7 +243,7 @@ private fun ChoiceRow(label: String, selected: Boolean, note: String? = null, la
             }
         },
         trailingIcon = if (selected) {
-            { Icon(Icons.Outlined.Check, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface) }
+            { Icon(PulseIcons.Check, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface) }
         } else {
             null
         },

@@ -39,11 +39,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.Remove
-import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
@@ -160,7 +155,7 @@ internal fun LiveCardView(card: LiveCard, key: String, modifier: Modifier = Modi
                                 }
                             }) {
                                 Icon(
-                                    if (action.kind == LiveAction.Kind.RESET) Icons.Outlined.RestartAlt else Icons.Outlined.ContentCopy,
+                                    if (action.kind == LiveAction.Kind.RESET) PulseIcons.Reset else PulseIcons.Copy,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp),
                                 )
@@ -351,7 +346,7 @@ private fun LiveStepper(block: LiveBlock.Input, value: Double, onChange: (Double
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(block.label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
         FilledTonalIconButton(onClick = { onChange(value - block.step) }, enabled = value > block.min) {
-            Icon(Icons.Outlined.Remove, contentDescription = "Less ${block.label}")
+            Icon(PulseIcons.Remove, contentDescription = "Less ${block.label}")
         }
         Text(
             block.format.showIsolated(value),
@@ -361,7 +356,7 @@ private fun LiveStepper(block: LiveBlock.Input, value: Double, onChange: (Double
             modifier = Modifier.widthIn(min = 56.dp).semantics { contentDescription = "${block.label} ${block.format.show(value)}"; liveRegion = LiveRegionMode.Polite },
         )
         FilledTonalIconButton(onClick = { onChange(value + block.step) }, enabled = value < block.max) {
-            Icon(Icons.Outlined.Add, contentDescription = "More ${block.label}")
+            Icon(PulseIcons.Add, contentDescription = "More ${block.label}")
         }
     }
 }

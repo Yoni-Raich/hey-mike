@@ -33,19 +33,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.ArrowUpward
-import androidx.compose.material.icons.outlined.Computer
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.Star
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -232,7 +219,7 @@ internal fun ComputersSheet(state: AgentUiState, actions: AgentUiActions) {
 private fun SheetHeader(title: String, subtitle: String, onBack: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(start = if (onBack == null) 20.dp else 4.dp, end = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back") }
+            IconButton(onClick = onBack) { Icon(PulseIcons.ArrowBack, contentDescription = "Back") }
         }
         Column(Modifier.weight(1f)) {
             Text(title, style = MikeType.titleLg, fontWeight = FontWeight.Medium, color = Ink)
@@ -278,7 +265,7 @@ private fun ColumnScope.ComputerList(
                 Spacer(Modifier.height(10.dp))
             }
             OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Icon(Icons.Outlined.Add, contentDescription = null)
+                Icon(PulseIcons.Add, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
                 Text("Add SSH computer")
             }
@@ -292,7 +279,7 @@ private fun EmptyComputers(onAdd: () -> Unit) {
         Modifier.fillMaxWidth().background(CardFill, MikeShapes.large).padding(18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(Icons.Outlined.Computer, contentDescription = null, tint = ReadyInk, modifier = Modifier.size(36.dp))
+        Icon(PulseIcons.Laptop, contentDescription = null, tint = ReadyInk, modifier = Modifier.size(36.dp))
         Text("No computers yet", style = MikeType.bodyLg, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 10.dp))
         Text(
             "Add your Windows or Ubuntu computer and Mike can read, edit and run code there, in chats organized by project. " +
@@ -301,7 +288,7 @@ private fun EmptyComputers(onAdd: () -> Unit) {
             modifier = Modifier.padding(top = 6.dp, bottom = 14.dp),
         )
         Button(onClick = onAdd, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            Icon(Icons.Outlined.Add, contentDescription = null)
+            Icon(PulseIcons.Add, contentDescription = null)
             Spacer(Modifier.width(8.dp))
             Text("Add a computer")
         }
@@ -330,7 +317,7 @@ private fun ComputerCard(
             .padding(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.Computer, contentDescription = null, tint = ReadyInk, modifier = Modifier.size(22.dp))
+            Icon(PulseIcons.Laptop, contentDescription = null, tint = ReadyInk, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(10.dp))
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -340,10 +327,10 @@ private fun ComputerCard(
                 if (isDefault) DefaultPill(Modifier.padding(start = 8.dp))
             }
             IconButton(onClick = { onEdit(computer) }, enabled = !busy) {
-                Icon(Icons.Outlined.Edit, contentDescription = "Edit ${computer.label}", tint = Muted)
+                Icon(PulseIcons.Edit, contentDescription = "Edit ${computer.label}", tint = Muted)
             }
             IconButton(onClick = { confirmRemove = true }, enabled = !busy) {
-                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove ${computer.label}", tint = Muted)
+                Icon(PulseIcons.Delete, contentDescription = "Remove ${computer.label}", tint = Muted)
             }
         }
         Column(Modifier.padding(start = 32.dp)) {
@@ -382,13 +369,13 @@ private fun ComputerCard(
             enabled = !busy,
             modifier = Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 48.dp),
         ) {
-            Icon(Icons.Outlined.Folder, contentDescription = null)
+            Icon(PulseIcons.Files, contentDescription = null)
             Spacer(Modifier.width(8.dp))
             Text("New project")
         }
         if (!isDefault) {
             TextButton(onClick = { actions.onSetDefaultComputer(computer.id) }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                Icon(Icons.Outlined.Star, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(PulseIcons.Star, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("Make this the default")
             }
@@ -504,7 +491,7 @@ private fun UbuntuChecklist(onShare: () -> Unit) {
         "Mike installs Codex on the computer the first time it connects. Remote chats use the ChatGPT account selected in Mike.",
     )
     OutlinedButton(onClick = onShare, modifier = Modifier.fillMaxWidth().padding(top = 6.dp).heightIn(min = 44.dp)) {
-        Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+        Icon(PulseIcons.Share, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
         Text("Send these steps to the computer")
     }
@@ -531,7 +518,7 @@ private fun WindowsChecklist(onShare: () -> Unit) {
         "Mike installs Codex on the PC the first time it connects (about 120 MB). Remote chats use the ChatGPT account selected in Mike.",
     )
     OutlinedButton(onClick = onShare, modifier = Modifier.fillMaxWidth().padding(top = 6.dp).heightIn(min = 44.dp)) {
-        Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+        Icon(PulseIcons.Share, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
         Text("Send these steps to the PC")
     }
@@ -562,7 +549,7 @@ private fun CodeLine(command: String) {
     ) {
         Text(command, style = MikeType.caption, fontFamily = FontFamily.Monospace, color = Ink, modifier = Modifier.weight(1f).padding(vertical = 8.dp))
         IconButton(onClick = { clipboard.setText(AnnotatedString(command)) }) {
-            Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy command", tint = Muted, modifier = Modifier.size(18.dp))
+            Icon(PulseIcons.Copy, contentDescription = "Copy command", tint = Muted, modifier = Modifier.size(18.dp))
         }
     }
 }
@@ -625,7 +612,7 @@ private fun ColumnScope.ComputerForm(
             trailingIcon = {
                 IconButton(onClick = { showPassword = !showPassword }) {
                     Icon(
-                        if (showPassword) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                        if (showPassword) PulseIcons.VisibilityOff else PulseIcons.Visibility,
                         contentDescription = if (showPassword) "Hide password" else "Show password",
                     )
                 }
@@ -739,13 +726,13 @@ private fun ColumnScope.FolderPicker(state: AgentUiState, browser: FolderBrowser
     }
     LazyColumn(Modifier.fillMaxWidth().weight(1f).padding(top = 6.dp)) {
         listing?.parent?.let { parent ->
-            item(key = "..") { FolderRow("Up one folder", Icons.Outlined.ArrowUpward, enabled = !browser.loading) { actions.onBrowseFolder(browser.computerId, parent) } }
+            item(key = "..") { FolderRow("Up one folder", PulseIcons.ArrowUp, enabled = !browser.loading) { actions.onBrowseFolder(browser.computerId, parent) } }
         }
         if (listing != null && listing.folders.isEmpty() && !browser.loading) {
             item(key = "empty") { Text("No folders here.", style = MikeType.body, color = Muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) }
         }
         items(listing?.folders.orEmpty(), key = { it }) { name ->
-            FolderRow(name, Icons.Outlined.Folder, enabled = !browser.loading) {
+            FolderRow(name, PulseIcons.Files, enabled = !browser.loading) {
                 actions.onBrowseFolder(browser.computerId, childPath(listing!!.path, name))
             }
         }

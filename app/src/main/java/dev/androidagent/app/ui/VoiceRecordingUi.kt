@@ -48,15 +48,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -202,7 +193,7 @@ internal fun RecordingStrip(meter: StateFlow<RecordingMeter>, hold: HoldState, m
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = null, Modifier.size(20.dp), tint = MikeColors.text2)
+            Icon(PulseIcons.ChevronLeft, contentDescription = null, Modifier.size(20.dp), tint = MikeColors.text2)
             Text("Slide to cancel", style = MikeType.body, color = MikeColors.text2, maxLines = 1)
         }
     }
@@ -241,7 +232,7 @@ internal fun BoxScope.HeldMicrophone(meter: StateFlow<RecordingMeter>, hold: Hol
             ) {
                 Box(Modifier.requiredSize(HELD).scale(1f + 0.35f * loud).background(MikeColors.voice.copy(alpha = 0.28f), CircleShape))
                 Box(Modifier.requiredSize(HELD).background(MikeColors.voice, CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.Mic, contentDescription = null, Modifier.size(32.dp), tint = MikeColors.primary)
+                    Icon(PulseIcons.Mic, contentDescription = null, Modifier.size(32.dp), tint = Color.Unspecified)
                 }
             }
         }
@@ -263,8 +254,8 @@ private fun LockPill(hold: HoldState) {
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         val near = hold.progress.lock > 0.5f
-        Icon(if (near) Icons.Outlined.Lock else Icons.Outlined.LockOpen, contentDescription = null, Modifier.size(20.dp), tint = if (near) MikeColors.primary else MikeColors.text2)
-        Icon(Icons.Filled.KeyboardArrowUp, contentDescription = null, Modifier.size(20.dp).graphicsLayer { translationY = -hold.progress.lock * 6.dp.toPx() }, tint = MikeColors.text2)
+        Icon(if (near) PulseIcons.Lock else PulseIcons.LockOpen, contentDescription = null, Modifier.size(20.dp), tint = if (near) MikeColors.primary else MikeColors.text2)
+        Icon(PulseIcons.ExpandLess, contentDescription = null, Modifier.size(20.dp).graphicsLayer { translationY = -hold.progress.lock * 6.dp.toPx() }, tint = MikeColors.text2)
     }
 }
 
@@ -303,7 +294,7 @@ internal fun RecordingPanel(recording: Recording, controls: RecordingControls) {
         if (recording.full) Text(FULL, style = MikeType.caption, color = MikeColors.text2)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             IconButton(onClick = controls::cancel, Modifier.offset(x = (-12).dp)) {
-                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete recording", tint = MikeColors.failed)
+                Icon(PulseIcons.Delete, contentDescription = "Delete recording", tint = MikeColors.failed)
             }
             FilledTonalButton(
                 onClick = if (recording.running) controls::pause else controls::resume,
@@ -312,11 +303,11 @@ internal fun RecordingPanel(recording: Recording, controls: RecordingControls) {
                 shape = MikeShapes.full,
                 colors = ButtonDefaults.filledTonalButtonColors(containerColor = MikeColors.raised, contentColor = MikeColors.text),
             ) {
-                Icon(if (recording.running) Icons.Filled.Pause else Icons.Filled.Mic, contentDescription = null, Modifier.size(18.dp))
+                Icon(if (recording.running) PulseIcons.Pause else PulseIcons.Mic, contentDescription = null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(if (recording.running) "Pause" else "Continue", style = MikeType.label, maxLines = 1)
             }
-            VoiceRoundButton(Icons.Filled.ArrowUpward, "Send voice message", onClick = controls::send)
+            VoiceRoundButton(PulseIcons.Send, "Send voice message", onClick = controls::send)
         }
     }
 }
@@ -326,7 +317,12 @@ internal fun RecordingPanel(recording: Recording, controls: RecordingControls) {
 internal fun VoiceRoundButton(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
     IconButton(onClick, enabled = enabled) {
         Box(Modifier.size(40.dp).background(if (enabled) MikeColors.voice else MikeColors.lineRaised, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = label, tint = if (enabled) MikeColors.primary else MikeColors.text3)
+            val tint = when {
+                !enabled -> MikeColors.text3
+                icon === PulseIcons.Send -> Color.Unspecified
+                else -> MikeColors.primary
+            }
+            Icon(icon, contentDescription = label, tint = tint)
         }
     }
 }

@@ -39,9 +39,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -144,7 +141,7 @@ private fun SubagentRow(child: ChildAgentItem, state: AgentUiState, actions: Age
                 Row(Modifier.padding(start = 16.dp, top = 12.dp, end = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     SubagentText(child, Modifier.weight(1f), lines = if (open) 0 else 2)
                     Spacer(Modifier.width(8.dp))
-                    Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, Modifier.size(20.dp), tint = MikeColors.text3)
+                    Icon(if (open) PulseIcons.ExpandLess else PulseIcons.ExpandMore, null, Modifier.size(20.dp), tint = MikeColors.text3)
                 }
             }
             if (open) Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

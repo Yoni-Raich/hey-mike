@@ -34,9 +34,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -108,7 +105,7 @@ internal fun AutomationStrip(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 Icon(
-                    Icons.Outlined.Schedule,
+                    PulseIcons.Schedule,
                     contentDescription = null,
                     modifier = Modifier.size(15.dp),
                     tint = RuleReady,
@@ -127,7 +124,7 @@ internal fun AutomationStrip(
                     )
                 }
                 Icon(
-                    Icons.Outlined.ChevronRight,
+                    PulseIcons.ChevronRight,
                     contentDescription = null,
                     modifier = Modifier.size(16.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -19,25 +19,6 @@
  */
 
 package dev.androidagent.app.ui
-
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Assistant
-import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Key
-import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material.icons.outlined.MicNone
-import androidx.compose.material.icons.outlined.NotificationsNone
-import androidx.compose.material.icons.outlined.PhoneAndroid
-import androidx.compose.material.icons.outlined.PictureInPictureAlt
-import androidx.compose.material.icons.outlined.Psychology
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.ui.graphics.vector.ImageVector
 import dev.androidagent.core.SetupChecklist
 import dev.androidagent.core.SetupImportance
@@ -53,32 +34,32 @@ import dev.androidagent.core.SetupState
  * MODEL and SEND_APPROVALS have no page of their own: a panel shows them alone.
  */
 internal enum class SettingsRoute(val title: String, val icon: ImageVector, val parent: SettingsRoute? = null) {
-    ACCOUNT("Accounts and usage", Icons.Outlined.Key),
-    MEMORY("Memory", Icons.Outlined.Psychology),
-    AUTOMATIONS("Standing rules", Icons.Outlined.Schedule),
+    ACCOUNT("Accounts and usage", PulseIcons.Key),
+    MEMORY("Memory", PulseIcons.Brain),
+    AUTOMATIONS("Standing rules", PulseIcons.Schedule),
 
-    PERMISSIONS("Permissions", Icons.Outlined.PhoneAndroid),
-    SCREEN_CONTROL("See and tap the screen", Icons.Outlined.Visibility, PERMISSIONS),
-    FLOATING_CONTROL("Floating Stop button", Icons.Outlined.PictureInPictureAlt, PERMISSIONS),
-    NOTIFICATIONS("Show progress", Icons.Outlined.NotificationsNone, PERMISSIONS),
-    WIRELESS_ADB("Run commands and install apps", Icons.Outlined.Wifi, PERMISSIONS),
-    RULE_ACCESS("Read notifications for rules", Icons.Outlined.Schedule, PERMISSIONS),
-    MICROPHONE("Hear you", Icons.Outlined.MicNone, PERMISSIONS),
-    INSTALL_UPDATES("Install app updates", Icons.Outlined.Download, PERMISSIONS),
-    ASSISTANT("Power button assistant", Icons.Outlined.Assistant, PERMISSIONS),
+    PERMISSIONS("Permissions", PulseIcons.Phone),
+    SCREEN_CONTROL("See and tap the screen", PulseIcons.Visibility, PERMISSIONS),
+    FLOATING_CONTROL("Floating Stop button", PulseIcons.FloatingWindow, PERMISSIONS),
+    NOTIFICATIONS("Show progress", PulseIcons.Notifications, PERMISSIONS),
+    WIRELESS_ADB("Run commands and install apps", PulseIcons.Wifi, PERMISSIONS),
+    RULE_ACCESS("Read notifications for rules", PulseIcons.Schedule, PERMISSIONS),
+    MICROPHONE("Hear you", PulseIcons.Mic, PERMISSIONS),
+    INSTALL_UPDATES("Install app updates", PulseIcons.Download, PERMISSIONS),
+    ASSISTANT("Power button assistant", PulseIcons.Assistant, PERMISSIONS),
 
-    PRIVACY("Privacy and approvals", Icons.Outlined.Shield),
+    PRIVACY("Privacy and approvals", PulseIcons.Shield),
 
-    CONNECTIONS("Connections", Icons.Outlined.Link),
-    ACCOUNT_CONNECTIONS("Account connections", Icons.Outlined.Key, CONNECTIONS),
-    CONNECTED_APPS("Connected apps", Icons.Outlined.PhoneAndroid, CONNECTIONS),
-    JEV("Jev", Icons.Outlined.Bolt, CONNECTIONS),
+    CONNECTIONS("Connections", PulseIcons.Link),
+    ACCOUNT_CONNECTIONS("Account connections", PulseIcons.Key, CONNECTIONS),
+    CONNECTED_APPS("Connected apps", PulseIcons.Phone, CONNECTIONS),
+    JEV("Jev", PulseIcons.Bolt, CONNECTIONS),
 
-    ABOUT("About and updates", Icons.Outlined.Info),
-    PROBLEMS("Problems", Icons.Outlined.ErrorOutline),
+    ABOUT("About and updates", PulseIcons.Info),
+    PROBLEMS("Problems", PulseIcons.Error),
 
-    MODEL("Model", Icons.Outlined.Tune),
-    SEND_APPROVALS("Ask before sending", Icons.Outlined.Shield),
+    MODEL("Model", PulseIcons.Tune),
+    SEND_APPROVALS("Ask before sending", PulseIcons.Shield),
 }
 
 /** The page where [this] is fixed. */

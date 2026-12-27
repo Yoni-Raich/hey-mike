@@ -41,22 +41,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Computer
-import androidx.compose.material.icons.outlined.EditNote
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.Forum
-import androidx.compose.material.icons.outlined.Layers
-import androidx.compose.material.icons.outlined.PhoneAndroid
-import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.SearchOff
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -234,7 +218,7 @@ internal fun ChatLibraryDrawer(state: AgentUiState, actions: AgentUiActions, clo
                             pinnedScope -> "Search pinned chats"
                             else -> "Search chats"
                         }) },
-                        trailingIcon = if (query.isNotEmpty()) ({ IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, "Clear search") } }) else null,
+                        trailingIcon = if (query.isNotEmpty()) ({ IconButton(onClick = { query = "" }) { Icon(PulseIcons.Close, "Clear search") } }) else null,
                         shape = MikeShapes.large,
                         colors = TextFieldDefaults.colors(
                             focusedContainerColor = LibraryTile, unfocusedContainerColor = LibraryTile,
@@ -278,7 +262,7 @@ internal fun ChatLibraryDrawer(state: AgentUiState, actions: AgentUiActions, clo
                         }
                         if (projects.isEmpty() && state.computerSetup[computer.id] is RemoteSetup.Ready) item(key = "no-projects", contentType = "empty") {
                             LibraryEmpty(
-                                icon = if (query.isNotBlank()) Icons.Outlined.SearchOff else Icons.Outlined.Folder,
+                                icon = if (query.isNotBlank()) PulseIcons.SearchOff else PulseIcons.Files,
                                 title = if (query.isNotBlank()) "Nothing matches" else "No projects yet",
                                 detail = if (query.isNotBlank()) "Try another name." else "Start a new chat to pick a folder on ${computer.label}.",
                             )
@@ -287,7 +271,7 @@ internal fun ChatLibraryDrawer(state: AgentUiState, actions: AgentUiActions, clo
                     } else if (pinnedProjects) {
                         if (projects.isEmpty()) item(key = "empty-projects", contentType = "empty") {
                             LibraryEmpty(
-                                icon = if (query.isNotBlank()) Icons.Outlined.SearchOff else Icons.Outlined.Folder,
+                                icon = if (query.isNotBlank()) PulseIcons.SearchOff else PulseIcons.Files,
                                 title = if (query.isNotBlank()) "Nothing matches" else "No pinned projects",
                                 detail = if (query.isNotBlank()) "Try another word." else "Press and hold a project to pin it here.",
                             )
@@ -310,7 +294,7 @@ internal fun ChatLibraryDrawer(state: AgentUiState, actions: AgentUiActions, clo
                             }
                         } else if (chats.isEmpty()) item(key = "empty", contentType = "empty") {
                             LibraryEmpty(
-                                icon = if (query.isNotBlank()) Icons.Outlined.SearchOff else if (pinnedScope) Icons.Outlined.PushPin else Icons.Outlined.Forum,
+                                icon = if (query.isNotBlank()) PulseIcons.SearchOff else if (pinnedScope) PulseIcons.Pin else PulseIcons.Forum,
                                 title = if (query.isNotBlank()) "Nothing matches" else if (pinnedScope) "No pinned chats" else "No chats yet",
                                 detail = if (query.isNotBlank()) "Try another word." else if (pinnedScope) "Press and hold a chat to pin it here." else "Start one with New chat.",
                             )
@@ -354,10 +338,10 @@ internal fun ChatLibraryDrawer(state: AgentUiState, actions: AgentUiActions, clo
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = LibraryLine)
                     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (state.automations.total > 0) {
-                            FooterLink(Icons.Outlined.Schedule, "Automations", Modifier.weight(1f).semantics { contentDescription = "Automations, $automationSummary" }, alert = state.automations.overview.needsAttention) { dismiss(); actions.onOpenAutomations() }
+                            FooterLink(PulseIcons.Schedule, "Automations", Modifier.weight(1f).semantics { contentDescription = "Automations, $automationSummary" }, alert = state.automations.overview.needsAttention) { dismiss(); actions.onOpenAutomations() }
                         }
-                        FooterLink(Icons.Outlined.Folder, "Files", Modifier.weight(1f)) { dismiss(); actions.onOpenWorkspaceFiles() }
-                        FooterLink(Icons.Outlined.Settings, "Settings", Modifier.weight(1f).semantics { if (attention) contentDescription = "Settings, needs attention" }, alert = attention) { dismiss(); actions.onOpenSettings() }
+                        FooterLink(PulseIcons.Files, "Files", Modifier.weight(1f)) { dismiss(); actions.onOpenWorkspaceFiles() }
+                        FooterLink(PulseIcons.Settings, "Settings", Modifier.weight(1f).semantics { if (attention) contentDescription = "Settings, needs attention" }, alert = attention) { dismiss(); actions.onOpenSettings() }
                     }
                 }
             }
@@ -388,14 +372,14 @@ private fun DeviceRail(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             RailButton("All devices", scope == ChatLibrary.ALL, onClick = { onChoose(ChatLibrary.ALL) }) {
-                Icon(Icons.Outlined.Layers, null, Modifier.size(22.dp))
+                Icon(PulseIcons.Layers, null, Modifier.size(22.dp))
             }
             RailButton("Pinned", scope == ChatLibrary.PINNED, onClick = { onChoose(ChatLibrary.PINNED) }) {
-                Icon(Icons.Outlined.PushPin, null, Modifier.size(20.dp))
+                Icon(PulseIcons.Pin, null, Modifier.size(20.dp))
             }
             Box(Modifier.width(28.dp).height(1.dp).background(LibraryLine))
             RailButton("This phone", scope == ChatLibrary.PHONE, onClick = { onChoose(ChatLibrary.PHONE) }) {
-                Icon(Icons.Outlined.PhoneAndroid, null, Modifier.size(20.dp))
+                Icon(PulseIcons.Phone, null, Modifier.size(20.dp))
             }
             sections.forEach { computer ->
                 val setup = state.computerSetup[computer.id]
@@ -421,12 +405,12 @@ private fun DeviceRail(
                 border = BorderStroke(1.dp, LibraryLine),
                 modifier = Modifier.size(48.dp).semantics { contentDescription = "Manage computers" },
             ) {
-                Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Add, null, Modifier.size(18.dp), tint = LibraryMuted) }
+                Box(contentAlignment = Alignment.Center) { Icon(PulseIcons.Add, null, Modifier.size(18.dp), tint = LibraryMuted) }
             }
         }
-        RailIcon(Icons.Outlined.Schedule, "Automations, $automationSummary", alert = state.automations.overview.needsAttention, onClick = onAutomations)
-        RailIcon(Icons.Outlined.Folder, "Files", onClick = onFiles)
-        RailIcon(Icons.Outlined.Settings, if (attention) "Settings, needs attention" else "Settings", alert = attention, onClick = onSettings)
+        RailIcon(PulseIcons.Schedule, "Automations, $automationSummary", alert = state.automations.overview.needsAttention, onClick = onAutomations)
+        RailIcon(PulseIcons.Files, "Files", onClick = onFiles)
+        RailIcon(PulseIcons.Settings, if (attention) "Settings, needs attention" else "Settings", alert = attention, onClick = onSettings)
     }
 }
 
@@ -472,7 +456,7 @@ private fun RailButton(
 private fun RailIcon(icon: ImageVector, description: String, alert: Boolean = false, onClick: () -> Unit) {
     Box {
         IconButton(onClick = onClick, modifier = Modifier.semantics { contentDescription = description }) {
-            Icon(icon, null, Modifier.size(20.dp), tint = LibraryMuted)
+            Icon(icon, null, Modifier.size(20.dp), tint = Color.Unspecified)
         }
         if (alert) Box(Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 10.dp).size(7.dp).background(MaterialTheme.colorScheme.error, CircleShape))
     }
@@ -491,9 +475,10 @@ private fun LibraryHeader(title: String, searching: Boolean, onSearch: () -> Uni
             modifier = Modifier.weight(1f),
         )
         IconButton(onClick = onSearch) {
-            Icon(if (searching) Icons.Outlined.Close else Icons.Outlined.Search, contentDescription = if (searching) "Close search" else "Search")
+            Icon(if (searching) PulseIcons.Close else PulseIcons.Search, contentDescription = if (searching) "Close search" else "Search",
+                tint = Color.Unspecified)
         }
-        IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, contentDescription = "Close chats", tint = LibraryMuted) }
+        IconButton(onClick = onClose) { Icon(PulseIcons.Close, contentDescription = "Close chats", tint = LibraryMuted) }
     }
 }
 
@@ -543,7 +528,7 @@ private fun PinnedTabs(selected: PinnedTab, onSelect: (PinnedTab) -> Unit) {
                     .semantics { contentDescription = "Pinned ${tab.label.lowercase()}" },
             ) {
                 Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                    Icon(if (tab == PinnedTab.PROJECTS) Icons.Outlined.Folder else Icons.Outlined.Forum, null, Modifier.size(18.dp))
+                    Icon(if (tab == PinnedTab.PROJECTS) PulseIcons.Files else PulseIcons.Forum, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(tab.label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
                 }
@@ -562,7 +547,7 @@ private fun NewChatCard(hint: String?, onClick: () -> Unit) {
         modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
     ) {
         Row(Modifier.heightIn(min = 52.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.EditNote, null, Modifier.size(20.dp))
+            Icon(PulseIcons.NewChatOnLight, null, Modifier.size(20.dp), tint = Color.Unspecified)
             Spacer(Modifier.width(12.dp))
             Text("New chat", fontWeight = FontWeight.SemiBold, style = MikeType.bodyLg)
             Spacer(Modifier.weight(1f))
@@ -598,15 +583,15 @@ private fun ProjectHeader(
                 .heightIn(min = 48.dp).padding(start = 12.dp, end = 0.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(if (open) Icons.Outlined.ExpandMore else Icons.Outlined.ChevronRight, if (open) "Close $name" else "Open $name", Modifier.size(18.dp), tint = LibraryMuted)
+            Icon(if (open) PulseIcons.ExpandMore else PulseIcons.ChevronRight, if (open) "Close $name" else "Open $name", Modifier.size(18.dp), tint = LibraryMuted)
             Spacer(Modifier.width(10.dp))
             Text(name, style = MikeType.bodyLg, fontWeight = if (open) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            if (pinned) Icon(Icons.Outlined.PushPin, "Pinned", Modifier.padding(end = 8.dp).size(14.dp), tint = LibraryFaint)
+            if (pinned) Icon(PulseIcons.Pin, "Pinned", Modifier.padding(end = 8.dp).size(14.dp), tint = LibraryFaint)
             Text("$count", fontFamily = FontFamily.Monospace, style = MikeType.caption, color = LibraryFaint)
             // A new chat in this project, where the project is named: it was a
             // row of its own under every open project.
             IconButton(onClick = onNewChat, modifier = Modifier.semantics { contentDescription = "New chat in $name" }) {
-                Icon(Icons.Outlined.Add, contentDescription = null, Modifier.size(20.dp), tint = LibraryAmber)
+                Icon(PulseIcons.Add, contentDescription = null, Modifier.size(20.dp), tint = LibraryAmber)
             }
         }
     }
@@ -618,7 +603,7 @@ private fun ProjectHeader(
 @Composable
 private fun PlaceBadge(computer: RemoteComputer?) {
     Box(Modifier.size(28.dp).background(LibraryTile, CircleShape), contentAlignment = Alignment.Center) {
-        if (computer == null) Icon(Icons.Outlined.PhoneAndroid, "This phone", Modifier.size(14.dp), tint = LibraryMuted)
+        if (computer == null) Icon(PulseIcons.Phone, "This phone", Modifier.size(14.dp), tint = LibraryMuted)
         else Text(monogram(computer.label), fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold, style = MikeType.body,
             modifier = Modifier.semantics { contentDescription = computer.label })
     }
@@ -677,7 +662,7 @@ private fun LibraryChatRow(
                         Text(detail, style = MikeType.caption, color = LibraryMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                if (pinned) Icon(Icons.Outlined.PushPin, "Pinned", Modifier.padding(start = 8.dp).size(14.dp), tint = LibraryFaint)
+                if (pinned) Icon(PulseIcons.Pin, "Pinned", Modifier.padding(start = 8.dp).size(14.dp), tint = LibraryFaint)
                 ChatRowEnd(null, rowTime(entry.updatedAt))
             }
         }
@@ -698,7 +683,7 @@ private fun PinMenu(expanded: Boolean, pinned: Boolean, onDismiss: () -> Unit, o
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         DropdownMenuItem(
             text = { Text(if (pinned) "Unpin" else "Pin") },
-            leadingIcon = { Icon(Icons.Outlined.PushPin, contentDescription = null) },
+            leadingIcon = { Icon(PulseIcons.Pin, contentDescription = null, tint = Color.Unspecified) },
             onClick = { onDismiss(); onTogglePin() },
         )
     }
@@ -791,14 +776,14 @@ private fun AddComputerCard(onClick: () -> Unit) {
     ) {
         Row(Modifier.heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(36.dp).background(LibraryTeal.copy(alpha = 0.14f), CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Computer, null, Modifier.size(20.dp), tint = LibraryTeal)
+                Icon(PulseIcons.Laptop, null, Modifier.size(20.dp), tint = LibraryTeal)
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text("Add a computer", fontWeight = FontWeight.SemiBold, style = MikeType.bodyLg)
                 Text("Let Mike work on your computer", style = MaterialTheme.typography.bodySmall, color = LibraryMuted)
             }
-            Icon(Icons.Outlined.Add, null, Modifier.size(20.dp), tint = LibraryMuted)
+            Icon(PulseIcons.Add, null, Modifier.size(20.dp), tint = LibraryMuted)
         }
     }
 }
@@ -807,7 +792,7 @@ private fun AddComputerCard(onClick: () -> Unit) {
 private fun FooterLink(icon: ImageVector, label: String, modifier: Modifier = Modifier, alert: Boolean = false, onClick: () -> Unit) {
     Surface(onClick = onClick, color = Color.Transparent, contentColor = LibraryLight, shape = MikeShapes.medium, modifier = modifier) {
         Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-            Icon(icon, null, Modifier.size(18.dp), tint = LibraryMuted)
+            Icon(icon, null, Modifier.size(18.dp), tint = Color.Unspecified)
             Spacer(Modifier.width(8.dp))
             Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
             if (alert) { Spacer(Modifier.width(6.dp)); StatusDot(MaterialTheme.colorScheme.error, size = 6.dp) }
@@ -833,7 +818,7 @@ private fun LibraryConnection(state: AgentUiState, id: String, actions: AgentUiA
                     Text(notice, style = MaterialTheme.typography.labelSmall, color = LibraryMuted, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                 }
             }
-            null -> QuietLink("Connect to load its projects", icon = Icons.Outlined.Computer) { actions.onReconnectComputer(id) }
+            null -> QuietLink("Connect to load its projects", icon = PulseIcons.Laptop) { actions.onReconnectComputer(id) }
         }
     }
 }
