@@ -77,16 +77,38 @@ class UsageSheetTest {
         assertEquals(5, rows.size)
     }
 
+    @Test fun currentChatChoosesTheProviderAndHostEvenWithASignedInCodexAccount() {
+        val fixture = example()
+        val now = System.currentTimeMillis()
+        val claude = fixture.copy(activeEngine = EngineKind.CLAUDE, usageLimits = emptyList())
+        assertEquals("claude", usageRows(claude, now).first().accountId)
+        val server = fixture.copy(activeEngine = EngineKind.ANTIGRAVITY, activeSessionId = "chat",
+            remoteBindings = mapOf("chat" to dev.androidagent.remote.RemoteBinding("server", "/work",
+                engine = EngineKind.ANTIGRAVITY)), usageLimits = emptyList())
+        assertEquals("antigravity:server", usageRows(server, now).first().accountId)
+        assertEquals(4, usageRows(server, now).first().windows.size)
+        assertEquals("current", usageRows(AgentUiState(), now).single().accountId)
+    }
+
+    @Test fun countdownsAdvanceForTheChatAndSavedRowsWithoutAnotherReading() {
+        val fixture = example()
+        val reset = fixture.usageLimits.first().resetsAt!!
+        val rows = usageRows(fixture, (reset - 900) * 1000)
+        assertTrue(rows.all { it.windows.first().resetText == "Resets in 15m" })
+        val after = usageRows(fixture, reset * 1000)
+        assertTrue(after.all { it.windows.first().resetText == null && it.windows.first().fraction == 0f })
+    }
+
     @Test fun accountDetailsOpenOneAtATimeAndSwitchingIsExplicit() {
         val taps = mutableListOf<String>()
-        val fixture = example()
+        val model = androidx.compose.runtime.mutableStateOf(example())
         Robolectric.buildActivity(ComponentActivity::class.java).use { controller ->
             val activity = controller.setup().get()
             val root = activity.window.decorView
             activity.setContent {
                 AndroidAgentTheme {
                     Surface(Modifier.fillMaxWidth(), color = MikeColors.surface) {
-                        StatusContent(fixture, AgentUiActions(onSwitchAccount = { taps.add(it) })) {}
+                        StatusContent(model.value, AgentUiActions(onSwitchAccount = { taps.add(it) })) {}
                     }
                 }
             }
@@ -115,18 +137,27 @@ class UsageSheetTest {
                 File(folder, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
             }
             val initial = text()
-            listOf("72%", "65%", "0%", "69%", "94%", "13%", "Server").forEach { assertTrue(initial, it in initial) }
-            listOf("Add another", "Phone control", "Updated", "Resets", "Gemini", "Switch account").forEach { assertFalse(initial, it in initial) }
-            assertEquals(5, nodes().count { it.config.getOrNull(SemanticsProperties.StateDescription) == "Collapsed" })
+            listOf("72% left", "65% left", "Resets in 1h", "Resets in 4d", "0%", "69%", "94%", "13%", "Server").forEach { assertTrue(initial, it in initial) }
+            listOf("Add another", "Phone control", "Updated", "Gemini", "Switch account").forEach { assertFalse(initial, it in initial) }
+            assertEquals(4, nodes().count { it.config.getOrNull(SemanticsProperties.StateDescription) == "Collapsed" })
             picture("summary")
             click("Pc, Antigravity")
             assertTrue(text(), "Claude & GPT" in text() && "Gemini" in text())
+            assertTrue("72% left" in text())
             picture("expanded")
+            click("Pc, Antigravity")
+            assertFalse("Gemini" in text())
             click("personal, Codex")
             assertFalse(text(), "Gemini" in text())
             assertTrue(taps.isEmpty())
             click("Switch account")
             assertEquals(listOf("b"), taps)
+            val fixture = model.value
+            model.value = fixture.copy(savedAccounts = fixture.savedAccounts.copy(activeId = "b"), usageLimits = emptyList())
+            assertTrue("0% left" in text() && "69% left" in text())
+            assertFalse("Switch account" in text())
+            model.value = fixture
+            assertFalse("Switch account" in text())
             click("Controls")
             assertTrue("Phone control" in text())
             assertFalse("Weekly" in text())

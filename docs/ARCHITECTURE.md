@@ -222,12 +222,14 @@ and disambiguate names after sanitizing, including case-only collisions.
 The Android usage widget and status sheet read the same account overview.
 Tap the banner to open all rows. The launcher gets as many horizontal bars
 as fit, with an overflow count. Each bar shows remaining quota in the most
-constrained window. The sheet opens on a comparison of accounts. Standard
-5-hour and weekly limits share columns, with the least remaining per
-period when several model groups share a host. Other periods fall back
-to a single remaining figure. Expanding a row shows the individual limits,
-reset times and reading age. Switching a saved account requires a separate
-action. Phone controls and settings live on the Controls tab. Inactive
+constrained window. The sheet keeps the current chat's
+provider and account open at the top, with a quota bar and reset
+countdown for each window. Local time updates once a minute while open.
+Other accounts start collapsed. Their 5-hour and weekly columns show
+the least remaining per period across model groups. Other periods fall
+back to one remaining figure. Expand one other row at a time to compare
+its windows and reset times with the current chat. Switching a saved
+account requires a separate action. Phone controls and settings live on the Controls tab. Inactive
 Codex accounts, Claude and known Antigravity hosts use saved readings.
 Opening the overview never changes the active login. Refresh applies to
 the selected provider. A missing reading is distinct from zero remaining.
