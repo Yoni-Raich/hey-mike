@@ -36,12 +36,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -71,18 +73,20 @@ private val shapes = ConcurrentHashMap<String, RecordingShape>()
 /** What a bubble knows of its recording. [shape] is null when only the sound is there. */
 private class RecordingFile(val there: Boolean, val shape: RecordingShape?)
 
+private suspend fun readRecording(path: String): RecordingFile = withContext(Dispatchers.IO) {
+    val recording = File(path)
+    RecordingFile(recording.isFile, shapes[path] ?: VoiceNotes.shape(recording)?.also { shapes[path] = it })
+}
+
 /** A voice message that can be played: play, how it sounds, how long it is. */
 @Composable
 internal fun VoiceMessagePlayer(path: String, onLongPress: () -> Unit, modifier: Modifier = Modifier) {
     val player = LocalVoicePlayer.current
     val now by player.now.collectAsState()
     val mine by remember(path) { derivedStateOf { now?.takeIf { it.path == path } } }
-    val file by produceState(RecordingFile(true, shapes[path]), path) {
-        value = withContext(Dispatchers.IO) {
-            val recording = File(path)
-            RecordingFile(recording.isFile, shapes[path] ?: VoiceNotes.shape(recording)?.also { shapes[path] = it })
-        }
-    }
+    // Kept by path: a row that turns to another recording never shows the one before.
+    var file by remember(path) { mutableStateOf(RecordingFile(true, shapes[path])) }
+    LaunchedEffect(path) { file = readRecording(path) }
     val length = file.shape?.millis?.takeIf { it > 0 } ?: mine?.length ?: 0L
     val playing = mine?.playing == true
     val longPress by rememberUpdatedState(onLongPress)
