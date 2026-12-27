@@ -17,12 +17,13 @@ Screen density, contrast on real launchers and RTL still need a phone pass.
 - Keep the dotted orb for the chat and the floating Stop control. Replace
   the widget orbs with labelled bars. Keep the launcher foreground,
   monochrome launcher, agent notification and working animation drawables.
-- The plus menu pairs labels with three approved custom symbols for
-  Camera, Media and Files. The image symbol elsewhere still means photo.
+- Keep the current icons and text labels in the plus menu for now. The
+  owner withdrew approval of both outline sets. The next designs should
+  use Mike's own visual language and need a separate review.
 
 ## Material references by family
 
-Counts are source references before custom replacements. The same symbol may serve different actions.
+Counts are source references. The same symbol may serve different actions.
 Each list uses the keep rule for its family after the changes above.
 
 ### AutoMirrored.Filled (1)
