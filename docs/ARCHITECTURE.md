@@ -222,7 +222,12 @@ and disambiguate names after sanitizing, including case-only collisions.
 The Android usage widget and status sheet read the same account overview.
 Tap the banner to open all rows. The launcher gets as many horizontal bars
 as fit, with an overflow count. Each bar shows remaining quota in the most
-constrained window. The sheet lists all windows and timestamps. Inactive
+constrained window. The sheet opens on a comparison of accounts. Standard
+5-hour and weekly limits share columns, with the least remaining per
+period when several model groups share a host. Other periods fall back
+to a single remaining figure. Expanding a row shows the individual limits,
+reset times and reading age. Switching a saved account requires a separate
+action. Phone controls and settings live on the Controls tab. Inactive
 Codex accounts, Claude and known Antigravity hosts use saved readings.
 Opening the overview never changes the active login. Refresh applies to
 the selected provider. A missing reading is distinct from zero remaining.

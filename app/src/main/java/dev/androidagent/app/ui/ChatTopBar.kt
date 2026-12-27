@@ -61,7 +61,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -84,6 +83,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -334,6 +334,48 @@ private fun AgentStatusButton(state: AgentUiState, onClick: () -> Unit) {
 @Composable
 private fun StatusSheet(state: AgentUiState, actions: AgentUiActions, onDismiss: () -> Unit) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    androidx.compose.runtime.LaunchedEffect(state.savedAccounts, state.usageLimits, state.isRefreshingAccount, state.usageReadAtMillis) {
+        actions.onReadOverview()
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = StatusSheetFill) {
+        StatusContent(state, actions, onDismiss)
+    }
+}
+
+@Composable
+internal fun StatusContent(state: AgentUiState, actions: AgentUiActions, onDismiss: () -> Unit) {
+    var usage by androidx.compose.runtime.saveable.rememberSaveable(state.usageRequested) { mutableStateOf(true) }
+    Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            StatusTab("Usage left", usage) { usage = true }
+            StatusTab("Controls", !usage) { usage = false }
+            Box(Modifier.weight(1f))
+            if (usage) IconButton(onClick = actions.onRefreshUsage, enabled = !state.isRefreshingAccount) {
+                if (state.isRefreshingAccount) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                else Icon(Icons.Outlined.Refresh, "Refresh " + providerName(state.activeEngine),
+                    Modifier.size(20.dp), tint = StatusMuted)
+            }
+        }
+        androidx.compose.runtime.key(usage) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (usage) UsageBanners(state, actions) else ControlPanel(state, actions, onDismiss)
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusTab(title: String, active: Boolean, onSelect: () -> Unit) {
+    Box(Modifier.heightIn(min = 48.dp).clickable(role = androidx.compose.ui.semantics.Role.Tab, onClick = onSelect)
+        .semantics { selected = active }.padding(end = 22.dp), contentAlignment = Alignment.CenterStart) {
+        Text(title, style = MikeType.titleLg, color = if (active) MikeColors.text else MikeColors.text3)
+        if (active) Box(Modifier.align(Alignment.BottomStart).size(24.dp, 2.dp).background(MikeColors.accent))
+    }
+}
+
+@Composable
+private fun ControlPanel(state: AgentUiState, actions: AgentUiActions, onDismiss: () -> Unit) {
     val control = phoneControl(state.a11yStatus.connected, state.adbStatus.phase, state.runs.isNotEmpty())
     val dot = when (control.state) {
         ControlState.WORKING -> WorkingBlue
@@ -341,83 +383,62 @@ private fun StatusSheet(state: AgentUiState, actions: AgentUiActions, onDismiss:
         ControlState.BLOCKED -> BlockedAmber
     }
     val adbFix = adbFix(state.adbStatus)
-    androidx.compose.runtime.LaunchedEffect(state.savedAccounts, state.usageLimits, state.isRefreshingAccount, state.usageReadAtMillis) {
-        actions.onReadOverview()
-    }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = StatusSheetFill) {
-        // Scrolls: with banked resets listed, the Settings row at the end was
-        // cut in half and could not be reached.
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            StatusLabel("Usage left")
-            if (state.savedAccounts.accounts.isNotEmpty()) AccountSwitcher(state, actions, showUsage = true)
-            UsageBanners(state)
-            TextButton(onClick = actions.onRefreshUsage, enabled = !state.isRefreshingAccount) {
-                LoadingButtonContent(loading = state.isRefreshingAccount, icon = Icons.Outlined.Refresh,
-                    label = "Refresh " + providerName(state.activeEngine), loadingLabel = "Refreshing…")
-            }
-            HorizontalDivider(color = RingTrack)
-            state.activeSessionId?.let { id ->
-                val binding = state.remoteBindings[id]
-                if (binding?.engine == EngineKind.CLAUDE && binding.threadId != null && state.activeEngine == EngineKind.CLAUDE) {
-                    ClaudeSessionStrip(
-                        computer = state.computers.firstOrNull { it.id == binding.computerId }?.label ?: "the computer",
-                        syncing = id in state.pcSyncing, opening = id in state.pcDesktopOpening, notice = state.pcSyncProblems[id],
-                        enabled = !state.runState.active && id !in state.pcSyncing && id !in state.pcDesktopOpening,
-                        canOpenDesktop = id !in state.pcBusyChats,
-                        onRefresh = { actions.onSyncPcChat(id) }, onOpenDesktop = { actions.onOpenClaudeDesktop(id) },
-                    )
-                }
-            }
-            Row(
-                Modifier.padding(vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                StatusDot(color = dot, size = 10.dp, pulsing = control.state == ControlState.WORKING)
-                Text(control.sentence(), style = MikeType.bodyLg, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-            }
-            StatusLabel("Phone control")
-            Column {
-                BackendRow(
-                    icon = Icons.Outlined.AccessibilityNew,
-                    title = "Accessibility",
-                    note = a11yNote(state.a11yStatus),
-                    on = state.a11yStatus.connected,
-                    busy = false,
-                    fixLabel = if (state.a11yStatus.blockedByRestrictedSetting) "Allow" else "Turn on",
-                    onFix = if (state.a11yStatus.blockedByRestrictedSetting) actions.onOpenAppInfo else actions.onOpenAccessibilitySettings,
-                )
-                BackendRow(
-                    icon = Icons.Outlined.Terminal,
-                    title = "Wireless ADB",
-                    note = adbNote(state.adbStatus),
-                    on = state.adbStatus.phase == ConnectionPhase.CONNECTED,
-                    busy = adbFix == null,
-                    fixLabel = when (adbFix) {
-                        AdbFix.TURN_ON -> "Turn on"
-                        AdbFix.PAIR -> "Pair"
-                        else -> "Set up"
-                    },
-                    onFix = when (adbFix) {
-                        // Stays open: the row turns into a spinner, then a check.
-                        AdbFix.TURN_ON -> actions.onTurnOnWireless
-                        // Pairing lives in the app's settings; the switch alone is not enough.
-                        else -> ({ onDismiss(); actions.onOpenSettings() })
-                    },
-                )
-            }
-            HorizontalDivider(color = RingTrack)
-            Column {
-                // The composer shows the ones at work; those that ended are found from here.
-                if (state.childAgents.isNotEmpty()) LinkRow(Icons.Outlined.AccountTree, "Subagents") { onDismiss(); actions.onOpenSubagents(null) }
-                LinkRow(Icons.Outlined.Folder, "Workspace files") { onDismiss(); actions.onOpenWorkspaceFiles() }
-                LinkRow(Icons.Outlined.Settings, "Settings") { onDismiss(); actions.onOpenSettings() }
-            }
+    state.activeSessionId?.let { id ->
+        val binding = state.remoteBindings[id]
+        if (binding?.engine == EngineKind.CLAUDE && binding.threadId != null && state.activeEngine == EngineKind.CLAUDE) {
+            ClaudeSessionStrip(
+                computer = state.computers.firstOrNull { it.id == binding.computerId }?.label ?: "the computer",
+                syncing = id in state.pcSyncing, opening = id in state.pcDesktopOpening, notice = state.pcSyncProblems[id],
+                enabled = !state.runState.active && id !in state.pcSyncing && id !in state.pcDesktopOpening,
+                canOpenDesktop = id !in state.pcBusyChats,
+                onRefresh = { actions.onSyncPcChat(id) }, onOpenDesktop = { actions.onOpenClaudeDesktop(id) },
+            )
         }
+    }
+    Row(
+        Modifier.padding(vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        StatusDot(color = dot, size = 10.dp, pulsing = control.state == ControlState.WORKING)
+        Text(control.sentence(), style = MikeType.bodyLg, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+    }
+    StatusLabel("Phone control")
+    Column {
+        BackendRow(
+            icon = Icons.Outlined.AccessibilityNew,
+            title = "Accessibility",
+            note = a11yNote(state.a11yStatus),
+            on = state.a11yStatus.connected,
+            busy = false,
+            fixLabel = if (state.a11yStatus.blockedByRestrictedSetting) "Allow" else "Turn on",
+            onFix = if (state.a11yStatus.blockedByRestrictedSetting) actions.onOpenAppInfo else actions.onOpenAccessibilitySettings,
+        )
+        BackendRow(
+            icon = Icons.Outlined.Terminal,
+            title = "Wireless ADB",
+            note = adbNote(state.adbStatus),
+            on = state.adbStatus.phase == ConnectionPhase.CONNECTED,
+            busy = adbFix == null,
+            fixLabel = when (adbFix) {
+                AdbFix.TURN_ON -> "Turn on"
+                AdbFix.PAIR -> "Pair"
+                else -> "Set up"
+            },
+            onFix = when (adbFix) {
+                // Stays open: the row turns into a spinner, then a check.
+                AdbFix.TURN_ON -> actions.onTurnOnWireless
+                // Pairing lives in the app's settings; the switch alone is not enough.
+                else -> ({ onDismiss(); actions.onOpenSettings() })
+            },
+        )
+    }
+    HorizontalDivider(color = RingTrack)
+    Column {
+        // The composer shows the ones at work; those that ended are found from here.
+        if (state.childAgents.isNotEmpty()) LinkRow(Icons.Outlined.AccountTree, "Subagents") { onDismiss(); actions.onOpenSubagents(null) }
+        LinkRow(Icons.Outlined.Folder, "Workspace files") { onDismiss(); actions.onOpenWorkspaceFiles() }
+        LinkRow(Icons.Outlined.Settings, "Settings") { onDismiss(); actions.onOpenSettings() }
     }
 }
 

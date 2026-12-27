@@ -1,5 +1,20 @@
 # Progress
 
+## 27 December 2026 · Compact usage sheet
+
+- The owner found the expanded rows and controls hard to scan on rc.13.
+  Compare 5-hour and weekly balances in one row per account. Open one
+  row at a time for model groups, reset times and the reading age.
+  A row tap never changes the login. Account switching has a separate
+  button with the same run and voice checks as Settings. Add and remove
+  stay in Settings. Phone controls have their own tab.
+- On JDK 17, :app:compileDevDebugKotlin and :app:testDevDebugUnitTest
+  filtered to UsageSheetTest, AccountSwitcherTest and UsageBannerTest
+  passed. Reviewed native Compose renders with five sample rows on a
+  411 by 911 dp test device at 420 dpi. The collapsed table fit in under
+  half the height. The test also opened a host, changed rows and selected
+  the Controls tab. These are test fixtures, not live accounts.
+
 ## 27 December 2026 · Local Android dev build 1.0.0-rc.14 (1369)
 
 - Built and checked dev.androidagent.app.dev version 1369 / 1.0.0-rc.14

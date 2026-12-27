@@ -32,10 +32,6 @@ class AccountSwitcherTest {
         val idle = AgentUiState(
             savedAccounts = AccountVaultState(listOf(SavedAccount("a", "A", 1), SavedAccount("b", "B", 2)), "a"),
             accountStatus = AccountStatus(true, "A"),
-            usageLimits = listOf(dev.androidagent.core.UsageLimit("Weekly", 28.0)),
-            usageOverview = listOf(dev.androidagent.core.AccountUsageRow("b", "B", false,
-                dev.androidagent.core.UsageSummary.windows(listOf(dev.androidagent.core.UsageLimit("Weekly", 94.0)), 0).single(), null)),
-
         )
         val other = RunState(RunPhase.THINKING, "other", "Working", startedAt = 1)
         val state = mutableStateOf(idle.copy(runs = mapOf("other" to other)))
@@ -43,7 +39,7 @@ class AccountSwitcherTest {
         Robolectric.buildActivity(ComponentActivity::class.java).use { controller ->
             val activity = controller.setup().get()
             val actions = AgentUiActions(onSwitchAccount = { taps.add(it) })
-            activity.setContent { AccountSwitcher(state.value, actions, showUsage = true) }
+            activity.setContent { AccountSwitcher(state.value, actions) }
             fun nodes(): List<SemanticsNode> {
                 finishComposeFrames()
                 val root = checkNotNull(activity.window.decorView.composeRoot())
@@ -54,8 +50,6 @@ class AccountSwitcherTest {
             fun row() = nodes().first { it.config.getOrNull(SemanticsProperties.Selected) == false }
             fun text() = nodes().flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }.joinToString()
             assertTrue(row().config.contains(SemanticsProperties.Disabled))
-            assertTrue(text(), text().contains("72% left"))
-            assertTrue(text(), text().contains("6% left"))
             assertFalse(text(), text().contains("Tap to switch"))
             assertTrue(text(), text().contains("chat", ignoreCase = true))
             state.value = idle.copy(voiceState = VoiceState(VoicePhase.LISTENING))

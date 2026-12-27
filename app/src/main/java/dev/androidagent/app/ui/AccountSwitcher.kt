@@ -51,27 +51,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.androidagent.core.AccountUsageOverview
 
-/**
- * Saved Codex sign-ins, one tap to make any of them live.
- *
- * Switching never touches a chat: only the quota changes, so this sits
- * with the usage bars as well as in account settings.
- */
+internal fun switchBlock(state: AgentUiState): String? = when {
+    state.isSwitchingAccount -> "Switching…"
+    state.voiceState.active -> "End the voice call to switch accounts."
+    state.runs.isNotEmpty() -> "Wait for all chats to finish or stop them to switch accounts."
+    else -> null
+}
+
 @Composable
 fun AccountSwitcher(
     state: AgentUiState,
     actions: AgentUiActions,
     modifier: Modifier = Modifier,
     allowRemove: Boolean = false,
-    showUsage: Boolean = false,
 ) {
     val saved = state.savedAccounts
-    val blocked = when {
-        state.isSwitchingAccount -> "Switching…"
-        state.voiceState.active -> "End the voice call to switch accounts."
-        state.runs.isNotEmpty() -> "Wait for all chats to finish or stop them to switch accounts."
-        else -> null
-    }
+    val blocked = switchBlock(state)
     val busy = blocked != null
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (blocked != null && !state.isSwitchingAccount) {
@@ -105,7 +100,7 @@ fun AccountSwitcher(
                 )
                 Column(Modifier.weight(1f)) {
                     Text(
-                        if (showUsage) "Codex · " + account.label else account.label,
+                        account.label,
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = if (live) FontWeight.SemiBold else FontWeight.Normal,
                         maxLines = 1,
@@ -121,10 +116,6 @@ fun AccountSwitcher(
                     val details = listOfNotNull(hint, resets).joinToString(" · ")
                     if (details.isNotEmpty()) {
                         Text(details, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    if (showUsage) {
-                        val row = state.usageOverview.find { it.accountId == account.id }
-                        UsageBreakdown(row, if (live && state.activeEngine == dev.androidagent.core.EngineKind.CODEX) state.usageLimits else emptyList())
                     }
                 }
                 if (live && state.isSwitchingAccount) {
