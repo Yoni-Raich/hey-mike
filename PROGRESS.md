@@ -1,5 +1,22 @@
 # Progress
 
+## 27 December 2026 · Local Android dev build 1.0.0-rc.18 (1373)
+
+- One build with both lines of work: voice messages for models that listen and the motion of
+  the user's video (see "Voice messages: models that listen" below), and the Pulse icons of
+  rc.17 (1372), which was built apart and never installed. Later builds must start from this
+  branch, `build/1.0-with-send-motion`, or they lose the voice work.
+- The recording keeps its own two locks, because the motion draws them; all its other signs
+  are Pulse icons. The pictures of every state were looked at again, in both directions.
+- The first full gate failed on one test: `VoiceMessageScreenTest` counted on the time that
+  taking pictures costs. The test now waits for the hold itself.
+- The full gate of AGENTS.md then passed on the merged code, with the Python checks and
+  `Mike.exe --self-check` (exit 0). The APK is signed with the debug key (v3 only, for tests),
+  with the same 42 permissions, 15 native files and certificate as 1365. SHA-256:
+  `c166ec8ee3db51867be71ae42d3654f56ebc626c8e1ea8ddac631cb37d1ac53e`.
+- **Not checked on a phone: the motion under a finger, a heard voice message with a real
+  account, and the Pulse icons on real screens.**
+
 ## 27 December 2026 · Current account banner in local Android 1.0.0-rc.16 (1371)
 
 - rc.15 was installed (1370). Its compact table hid time to reset.
