@@ -21,6 +21,7 @@
 package dev.androidagent.app.widget
 
 import android.app.Application
+import android.view.View
 import android.widget.*
 import dev.androidagent.app.R
 import dev.androidagent.core.*
@@ -34,6 +35,32 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class UsageBannerTest {
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w411dp-h911dp-420dpi")
+    fun launcherWidthShowsTheProviderAndPeriodWithoutClipping() {
+        val context = RuntimeEnvironment.getApplication()
+        val rows = listOf(
+            EngineKind.CODEX to 10080L, EngineKind.CODEX to 300L, EngineKind.CLAUDE to 10080L,
+            EngineKind.ANTIGRAVITY to 300L, EngineKind.ANTIGRAVITY to 10080L,
+        ).mapIndexed { index, (engine, period) ->
+            val limit = UsageLimit("Base subscription", 17.0, windowMinutes = period)
+            AccountUsageRow("test$index", "example", index == 0, UsageSummary.windows(listOf(limit), 0).single(), null, engine)
+        }
+        val view = UsageWidget.build(context, rows).apply(context, FrameLayout(context))
+        // Actual launcher content bounds after the host applies its own padding.
+        fun exact(px: Int) = View.MeasureSpec.makeMeasureSpec(px, View.MeasureSpec.EXACTLY)
+        view.measure(exact(957), exact(557))
+        view.layout(0, 0, 957, 557)
+        val accounts = view.findViewById<LinearLayout>(R.id.widget_usage_accounts)
+        val expected = listOf("Codex · 7d", "Codex · 5h", "Claude · 7d", "Antigravity · 5h", "Antigravity · 7d")
+        expected.forEachIndexed { index, label ->
+            val detail = accounts.getChildAt(index).findViewById<TextView>(R.id.widget_account_detail)
+            assertEquals(detail.text.toString(), 0, detail.layout.getEllipsisCount(0))
+            assertEquals(label, detail.text.toString())
+        }
+    }
+
     @Test fun actualRemoteViewsShowRemainingAndDistinguishUnknownFromEmpty() {
         val context = RuntimeEnvironment.getApplication()
         val rows = listOf(25.0, null, 100.0).mapIndexed { i, used ->

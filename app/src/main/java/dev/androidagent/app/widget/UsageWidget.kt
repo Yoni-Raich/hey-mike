@@ -136,15 +136,42 @@ object UsageWidget {
         val item = RemoteViews(context.packageName, R.layout.widget_usage_account)
         val fraction = row.window?.fraction
         val left = fraction?.let { ((1f - it) * 100).roundToInt().coerceIn(0, 100) }
-        val provider = dev.androidagent.app.ui.providerName(row.engine)
         item.setTextViewText(R.id.widget_account_percent, left?.let { "$it%" } ?: "—")
         item.setTextColor(R.id.widget_account_percent, fraction?.let { quotaColor(it).toArgb() } ?: Unknown)
         item.setProgressBar(R.id.widget_account_bar, 100, left ?: 0, false)
         item.setTextViewText(R.id.widget_account_name, row.name)
         item.setTextColor(R.id.widget_account_name, if (row.live) Live else android.graphics.Color.WHITE)
-        item.setTextViewText(R.id.widget_account_detail, listOfNotNull(provider, row.window?.label).joinToString(" · "))
+        item.setTextViewText(R.id.widget_account_detail, compactDetail(row))
         item.setContentDescription(R.id.widget_account_root, spoken(row))
         return item
+    }
+
+    private fun provider(engine: EngineKind) = when (engine) {
+        EngineKind.CODEX -> "Codex"
+        EngineKind.CLAUDE -> "Claude"
+        EngineKind.ANTIGRAVITY -> "Antigravity"
+    }
+
+    // The launcher column is about 116 dp wide. Keep the full limit name in
+    // the spoken description and details sheet, and show the exact period here.
+    private fun compactDetail(row: AccountUsageRow): String {
+        val window = row.window ?: return provider(row.engine)
+        val minutes = window.limit.windowMinutes
+        val period = when {
+            minutes != null && minutes > 0 -> when {
+                minutes % 1440L == 0L -> (minutes / 1440).toString() + "d"
+                minutes % 60L == 0L -> (minutes / 60).toString() + "h"
+                else -> minutes.toString() + "m"
+            }
+            else -> when (window.label.lowercase()) {
+                "weekly" -> "7d"
+                "daily" -> "1d"
+                "hourly" -> "1h"
+                "5-hour" -> "5h"
+                else -> null
+            }
+        }
+        return listOfNotNull(provider(row.engine), period).joinToString(" · ")
     }
 
     internal fun statusText(row: AccountUsageRow): String = when {
@@ -165,11 +192,7 @@ object UsageWidget {
         val window = row.window
         val quota = window?.fraction?.let { "${((1f - it) * 100).roundToInt()}% of ${window.label.lowercase()} quota left" }
             ?: "quota not read yet"
-        val provider = when (row.engine) {
-            EngineKind.CLAUDE -> "Claude"
-            EngineKind.ANTIGRAVITY -> "Antigravity"
-            EngineKind.CODEX -> null
-        }
+        val provider = provider(row.engine)
         val resets = AccountUsageOverview.resetCreditsText(row.resetCredits, System.currentTimeMillis() / 1000L)
         return listOfNotNull(row.name, provider, quota, window?.resetText, resets, if (row.live) "in use" else row.readText).joinToString(", ")
     }

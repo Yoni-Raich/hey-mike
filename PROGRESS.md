@@ -1,5 +1,36 @@
 # Progress
 
+## 27 December 2026 · Short labels on the usage widget
+
+- Use the provider name and exact duration in days, hours or minutes.
+  Keep the full window label in the sheet and accessibility description.
+- The launcher-width regression below now passes on all five rows.
+  Repeated the rc.13 Gradle command set on JDK 17, offline, no daemon.
+  All tasks succeeded, including 222 app tests. The seven module reports
+  total 2,559 passed and 7 skipped, including unchanged Gradle results.
+  Lint reported 0 errors and 95 warnings. git diff --check passed.
+
+## 27 December 2026 · rc.13 phone checks
+
+- The installed dev package reported 1368. SHA-256 of base.apk matched
+  the rc.13 build below. Accessibility and Wireless ADB were connected.
+- Over Calculator, tapping the header expanded the window from 681 by
+  156 px to 969 by 378. The next header tap moved it through intermediate
+  frames into a 156 px orb at the right edge. Tapping the orb restored
+  the compact controls. The same window ID survived these transitions.
+  A separate idle check found one control at 0, 4 and 6 seconds and none
+  at 9 seconds.
+- Nothing Launcher displayed two Codex rows, Claude and two Antigravity
+  hosts. Tapping the widget brought MainActivity and a dialog forward.
+  A synthetic ACTION_SEND also reached MainActivity and opened a dialog.
+  The app masks its own UI. The dialog contents, final draft, live login
+  changes and sending to providers were not verified on this phone.
+  No message was sent to a provider during the share check.
+- Long provider names hid the quota period on every launcher row.
+  A native RemoteViews regression test at 957 by 557 px and 420 dpi
+  reproduced clipping on the original widget, including four hidden
+  characters in the Codex weekly row.
+
 ## 27 December 2026 · Local Android dev build 1.0.0-rc.13 (1368)
 
 - The owner confirmed the rc.12 gap fix on the phone. In rc.13 tap the
