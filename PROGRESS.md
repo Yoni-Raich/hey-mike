@@ -1,5 +1,15 @@
 # Progress
 
+## 27 December 2026 · All 1.0.0 work goes into dev (1.0.0-beta.1374)
+
+- The user decided to bring all of the 1.0.0 work into `dev`, including the GPT-Live-1.2 voice
+  trial with the live camera. New work starts from `dev` after the merge, no longer from
+  `build/1.0-with-send-motion` or `release/1.0.0`.
+- The app code is the same as 1.0.0-rc.18 (1373), which is on the user's phone. Only the
+  version changed: the workflow check accepts `dev.N` and `beta.N`, not `rc.N`.
+- Before the push, the added lines of all commits since `dev` were searched for keys, tokens,
+  private names, addresses and phone numbers. The two matches are made-up test values.
+
 ## 27 December 2026 · Local Android dev build 1.0.0-rc.18 (1373)
 
 - One build with both lines of work: voice messages for models that listen and the motion of
