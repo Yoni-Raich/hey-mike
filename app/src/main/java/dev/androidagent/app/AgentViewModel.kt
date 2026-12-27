@@ -221,6 +221,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                 project()
             }
         }
+        viewModelScope.launch { graph.geminiVoice.status.collect { status -> mutable.update { it.copy(geminiVoice = status == GeminiVoiceStatus.ON) } } }
         viewModelScope.launch { graph.remote.setup.collect { steps -> mutable.update { it.copy(computerSetup = steps) } } }
         viewModelScope.launch { graph.remote.codexVersions.collect { versions -> mutable.update { it.copy(computerCodexVersions = versions) } } }
         viewModelScope.launch { graph.runtime.updates.state.collect { info -> mutable.update { it.copy(codexUpdate = info) } } }
@@ -1582,7 +1583,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         mutable.update { it.copy(errorMessage = null) }
         val chat = graph.sessions.getSession(sessionId)
         // What is asked for in the call runs on the model the picker shows, also before the chat's first turn.
-        if (chat != null && chat.engine != EngineKind.CODEX && chat.model == null) engines.of(chat.engine).let {
+        if (chat != null && graph.voiceConversation.bridges(chat.engine) && chat.model == null) engines.of(chat.engine).let {
             graph.sessions.setModelChoice(sessionId, it.model, it.effort)
         }
         graph.voiceConversation.begin(sessionId, mutable.value.selectedModel.takeIf { mutable.value.activeEngine == EngineKind.CODEX }

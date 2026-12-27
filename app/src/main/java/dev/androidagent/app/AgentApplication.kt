@@ -195,7 +195,10 @@ class AgentGraph(private val app: Application) {
     private val chatCodex: dev.androidagent.core.AgentEngine = scriptedEngine(app, scope) ?: phoneEngine
     /** Chats play test scripts instead of asking Codex. Never true in a release build. */
     internal val scripted: Boolean = chatCodex !== phoneEngine
-    val engine = dev.androidagent.remote.RoutingAgentEngine(chatCodex, phoneEngine, remote, claudeEngine, sessions)
+    /** The user's own Gemini key, and whether calls use it. */
+    val geminiVoice = GeminiVoiceStore(app)
+    val geminiLive = dev.androidagent.voice.GeminiLiveVoice(scope, { geminiVoice.active() })
+    val engine = dev.androidagent.remote.RoutingAgentEngine(chatCodex, phoneEngine, remote, claudeEngine, sessions, geminiLive)
     private val windowPreferences = app.getSharedPreferences("ui", 0)
     /** Whether chats may use a model's long context window (Claude's 1M). Kept on this phone, read at start. */
     var longContext: Boolean = windowPreferences.getBoolean(KEY_LONG_CONTEXT, true)
@@ -730,7 +733,8 @@ class AgentGraph(private val app: Application) {
     val accountSwitched = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 4)
     /** The live voice conversation, shared by the chat screen and the assistant panel. */
     val voiceConversation = VoiceConversation(scope, sessions, engine, voice, tools, { runCoordinator }, userMemory = userMemory::voiceMemoryText,
-        experiment = { VoiceExperiment.model(app) to VoiceExperiment.camera(app) })
+        experiment = { VoiceExperiment.model(app) to VoiceExperiment.camera(app) },
+        provider = { if (geminiVoice.on) dev.androidagent.core.VoiceProvider.GEMINI else dev.androidagent.core.VoiceProvider.CODEX })
     init {
         scope.launch {
             A11yServiceHandle.service.collect { overlay.refreshWindowHost() }

@@ -387,6 +387,15 @@ no peer call. The shared contracts are in `:core` (`ConnectedNodes`,
   Claude's voice calls and Antigravity's live voice are not used: neither has a documented
   way in for another app (Claude: its own apps; Antigravity: its app and interactive
   terminal, not print mode). Checked 2026-12-27.
+- **Gemini Live as the voice.** `GeminiLiveVoice` in `:voice` is a second
+  `RealtimeVoiceEngine` over Google's documented WebSocket (`gemini-4-live`, v1beta: the
+  model with a free tier and history at the opening). It only listens, speaks and passes work
+  on with one function, so every chat, also one on Codex, works as in the entry above. It
+  uses only the user's own key: Settings owns it, sealed with Android Keystore in a no-backup
+  file (`GeminiVoiceStore`), sent in a header, never in a URL or a log. It is off until the
+  user adds a key, and Mike never falls back to it alone. The service closes connections
+  regularly; the session resumes on a new one. Sound over a WebSocket comes faster than it
+  plays: all of it is kept, and an interruption drops what was not heard yet.
 - **Rules and panels.** Match events locally. Pass only needed fields to a
   model. Keep user approvals for actions. Test triggers separately from the
   actions they run. Recheck actual state after a live panel action.

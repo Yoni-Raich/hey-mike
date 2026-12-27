@@ -397,6 +397,7 @@ private fun ColumnScope.PrivacySettings(state: AgentUiState, actions: AgentUiAct
     )
     Explanation("ChatGPT (Codex) chats go to OpenAI.")
     TextButton(onClick = { uriHandler.openUri(POLICIES_URL) }) { Text("Read the Codex and OpenAI policies") }
+    Explanation("Calls go to OpenAI, or to Google when Gemini Live is your voice for calls. The voice also gets what Mike remembers about you.")
     Explanation("Claude chats go to Anthropic, through Anthropic's Claude Code running on this phone, or on your computer for a chat that runs there.")
     TextButton(onClick = { uriHandler.openUri(ANTHROPIC_PRIVACY_URL) }) { Text("Read Anthropic's privacy policy") }
 
@@ -1187,6 +1188,7 @@ private fun ColumnScope.MicrophoneSettings(state: AgentUiState, actions: AgentUi
             spinnerColor = MaterialTheme.colorScheme.onPrimary,
         )
     }
+    CallVoiceSettings()
     VoiceExperimentSettings()
 }
 

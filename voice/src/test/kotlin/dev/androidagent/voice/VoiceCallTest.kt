@@ -36,6 +36,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowAudioTrack
 
 /** A whole call with a scripted service and no sound. */
 @RunWith(RobolectricTestRunner::class)
@@ -69,7 +70,8 @@ class VoiceCallTest {
             told = start
             onStart()
         }
-        override suspend fun appendAudio(audio: RealtimeAudioChunk) = Unit
+        val heard = java.util.concurrent.CopyOnWriteArrayList<RealtimeAudioChunk>()
+        override suspend fun appendAudio(audio: RealtimeAudioChunk) { heard += audio }
         override suspend fun appendText(text: String, role: String) = Unit
         override suspend fun appendSpeech(text: String) = Unit
         override suspend fun stopVoice() { stops++ }
@@ -80,7 +82,7 @@ class VoiceCallTest {
     private val media = Media()
 
     @Before fun allowTheMicrophone() { shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO) }
-    @After fun end() { scope.cancel() }
+    @After fun end() { scope.cancel(); ShadowAudioTrack.resetTest() }
 
     private suspend fun call(service: Service): AndroidRealtimeVoiceController {
         val voice = AndroidRealtimeVoiceController(app, service, scope, webRtcSessionFactory = { _, _ -> media })
@@ -106,6 +108,46 @@ class VoiceCallTest {
 
     private fun focusListener(request: android.media.AudioFocusRequest) =
         android.media.AudioFocusRequest::class.java.getMethod("getOnAudioFocusChangeListener").invoke(request) as AudioManager.OnAudioFocusChangeListener
+
+    /** What reaches the speaker over a WebSocket, as the first byte of each write. */
+    private suspend fun overWebSocket(played: MutableList<Byte>): Pair<AndroidRealtimeVoiceController, Service> {
+        ShadowAudioTrack.addAudioDataListener { _, data, _ -> played += data[0]; Thread.sleep(5) }
+        val service = Service { voiceEvents.emit(VoiceEvent.Started("t", null)) }
+        val voice = call(service)
+        voice.start("t", transport = RealtimeTransport.WEBSOCKET, microphoneRate = 16_000)
+        return voice to service
+    }
+
+    private fun sound(mark: Int, ms: Int) = VoiceEvent.OutputAudio("t", RealtimeAudioChunk(ByteArray(48 * ms) { mark.toByte() }, 24_000, 1))
+
+    @Test fun anAnswerThatArrivesAtOnceIsHeardWhole() = runBlocking {
+        val played = java.util.concurrent.CopyOnWriteArrayList<Byte>()
+        val (voice, service) = overWebSocket(played)
+        (1..60).forEach { service.voiceEvents.emit(sound(it, 40)) }
+        until { played.toSet().size == 60 }
+        assertEquals("in order", played.toList().sorted(), played.toList())
+        until { service.heard.isNotEmpty() }
+        assertEquals("the service names its microphone rate", 16_000, service.heard.first().sampleRate)
+        assertTrue(service.heard.all { it.data.size <= 640 })
+        voice.stop()
+    }
+
+    @Test fun speakingOverTheVoiceDropsWhatWasNotHeardYet() = runBlocking {
+        val played = java.util.concurrent.CopyOnWriteArrayList<Byte>()
+        val (voice, service) = overWebSocket(played)
+        service.voiceEvents.emit(sound(1, 8_000))
+        until { played.isNotEmpty() }
+        service.voiceEvents.emit(VoiceEvent.Interrupted("t"))
+        service.voiceEvents.emit(sound(2, 40))
+        until { 2.toByte() in played }
+        assertTrue("${played.size} pieces of the old answer", played.count { it == 1.toByte() } < 150)
+        assertTrue(voice.state.value.active)
+        service.voiceEvents.emit(VoiceEvent.Connection("t", false))
+        until { voice.state.value.message == "Reconnecting" }
+        service.voiceEvents.emit(VoiceEvent.Connection("t", true))
+        until { voice.state.value.message == "Listening" }
+        voice.stop()
+    }
 
     @Test fun theVoiceIsToldItsHistoryWhenTheSessionOpens() = runBlocking {
         media.connected.complete(Unit)

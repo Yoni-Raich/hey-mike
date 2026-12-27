@@ -4,9 +4,14 @@
 
 - Live voice works in every chat, not only in Codex chats. In a chat on Claude or
   Antigravity, that agent does the work with its own model, files and tools, and the voice
-  passes on what you say and tells you what came of it. The speaking voice is still
-  ChatGPT's and needs the ChatGPT sign-in. Ending the call leaves the work running; Stop on
+  passes on what you say and tells you what came of it. The speaking voice is ChatGPT's
+  (with the ChatGPT sign-in) or Gemini Live. Ending the call leaves the work running; Stop on
   the work leaves the call open. You can answer an approval by voice, in your own words.
+- Gemini Live can be the voice for calls, with your own Google API key: Settings >
+  Microphone > Voice for calls. The key is tried before it is saved and is encrypted on the
+  phone. During a call Google gets your voice, the chat's messages and what Mike remembers
+  about you. With a free key Google may use them to improve its products; with a paid key
+  it charges for each call. ChatGPT's voice stays the default.
 - Live voice starts sooner and knows the chat from its first word: what was said in the
   chat, the screen it was opened over and what Mike remembers go in with the opening, not
   as messages before the sound. It speaks as Mike, in your language.

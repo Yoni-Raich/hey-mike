@@ -605,6 +605,9 @@ data class VoiceState(
     val active: Boolean get() = phase !in setOf(VoicePhase.IDLE, VoicePhase.ERROR)
 }
 
+/** Whose voice carries a call. Who does the work is the chat's engine, never this. */
+enum class VoiceProvider { CODEX, GEMINI }
+
 /** Transport used by a realtime voice session. WebRTC is the account-auth path. */
 enum class RealtimeTransport { WEBRTC, WEBSOCKET }
 
@@ -641,6 +644,12 @@ sealed interface VoiceEvent {
     data class TranscriptDelta(val threadId: String, val role: String, val delta: String) : VoiceEvent
     data class TranscriptDone(val threadId: String, val role: String, val text: String) : VoiceEvent
     data class OutputAudio(val threadId: String, val audio: RealtimeAudioChunk) : VoiceEvent
+
+    /** The user spoke over the voice: what was sent but not yet heard is dropped. */
+    data class Interrupted(val threadId: String) : VoiceEvent
+
+    /** The service was lost for a moment and is being reached again, or is back. */
+    data class Connection(val threadId: String, val up: Boolean) : VoiceEvent
 
     /** The voice passed a request on to the agent behind it. [request] is the voice's own wording of it. */
     data class Delegated(val threadId: String, val id: String, val request: String) : VoiceEvent

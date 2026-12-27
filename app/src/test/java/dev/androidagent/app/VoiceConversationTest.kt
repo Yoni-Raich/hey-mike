@@ -65,8 +65,10 @@ class VoiceConversationTest {
         val models = CopyOnWriteArrayList<String?>()
         val approvals = CopyOnWriteArrayList<Pair<String, Boolean>>()
         val stopped = CopyOnWriteArrayList<String>()
-        override suspend fun connect() = Unit
-        override suspend fun account() = AccountStatus(true, name)
+        override suspend fun connect() { connects.incrementAndGet() }
+        @Volatile var signedIn = true
+        val connects = java.util.concurrent.atomic.AtomicInteger()
+        override suspend fun account() = AccountStatus(signedIn, name)
         override suspend fun login() = account()
         override suspend fun logout() = Unit
         override suspend fun models() = listOf("m")
@@ -93,7 +95,7 @@ class VoiceConversationTest {
         }
     }
 
-    private class Codex : Engine("codex"), RealtimeVoiceEngine {
+    private class Codex(val front: String = FRONT) : Engine("codex"), RealtimeVoiceEngine {
         override val voiceState = MutableStateFlow(VoiceState())
         override val voiceEvents = MutableSharedFlow<VoiceEvent>(extraBufferCapacity = 16)
         var start: VoiceStart? = null
@@ -101,18 +103,19 @@ class VoiceConversationTest {
         val spoken = CopyOnWriteArrayList<String>()
         val texts = CopyOnWriteArrayList<Pair<String, String>>()
         override suspend fun startVoice(threadId: String, model: String?, transport: RealtimeTransport, offerSdp: String?, start: VoiceStart) {
-            this.start = start
+            this.start = start; this.transport = transport
             voiceEvents.emit(VoiceEvent.Started(threadId, null))
             voiceEvents.emit(VoiceEvent.SdpAnswer(threadId, "answer"))
         }
         override suspend fun takesVoiceHistory(threadId: String, transport: RealtimeTransport) = true
-        override suspend fun openVoiceFront(cwd: String, instructions: String): String { fronts++; return FRONT }
+        override suspend fun openVoiceFront(cwd: String, instructions: String): String { fronts++; return front }
         override suspend fun appendAudio(audio: RealtimeAudioChunk) = Unit
         override suspend fun appendText(text: String, role: String) { texts += role to text }
         override suspend fun appendSpeech(text: String) { spoken += text }
         override suspend fun stopVoice() = Unit
-        suspend fun hears(text: String) = voiceEvents.emit(VoiceEvent.TranscriptDone(FRONT, "user", text))
-        suspend fun hands(id: String, text: String) = voiceEvents.emit(VoiceEvent.Delegated(FRONT, id, text))
+        @Volatile var transport: RealtimeTransport? = null
+        suspend fun hears(text: String) = voiceEvents.emit(VoiceEvent.TranscriptDone(front, "user", text))
+        suspend fun hands(id: String, text: String) = voiceEvents.emit(VoiceEvent.Delegated(front, id, text))
     }
 
     private object NoTools : DeviceToolGateway {
@@ -134,6 +137,9 @@ class VoiceConversationTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val codex = Codex()
     private val claude = Engine("claude")
+    /** Speaks like the other voice. Only the way it is chosen and reached differs. */
+    private val gemini = Codex("gemini-front")
+    @Volatile private var provider = VoiceProvider.CODEX
     private lateinit var store: LocalSessionStore
     private lateinit var runs: AgentRuns
     private lateinit var voice: AndroidRealtimeVoiceController
@@ -148,12 +154,12 @@ class VoiceConversationTest {
             override fun open(sealed: ByteArray) = sealed
         }
         val hub = RemoteHub(RemoteStore(File(app.filesDir, "computers.bin"), box), { _, _ -> error("no account") }) { _, _ -> error("no computer") }
-        val router = RoutingAgentEngine(codex, codex, hub, claude, store)
+        val router = RoutingAgentEngine(codex, codex, hub, claude, store, gemini)
         voice = AndroidRealtimeVoiceController(app, router, scope, webRtcSessionFactory = { _, _ -> Media() })
         runs = AgentRuns(scope, router, onStopSession = { conversation.workStopped(it) }) { share ->
             AgentCoordinator(scope, router, store, NoTools, NoOverlay, share = share)
         }
-        conversation = VoiceConversation(scope, store, router, voice, NoTools, { runs })
+        conversation = VoiceConversation(scope, store, router, voice, NoTools, { runs }, provider = { provider })
         chat = store.createSession(EngineKind.CLAUDE).id
         store.setModelChoice(chat, "opus", null)
         codex.voiceEvents.subscriptionCount.first { it > 1 }
@@ -192,6 +198,34 @@ class VoiceConversationTest {
         assertFalse(conversation.bridged.value)
         assertEquals("opus", store.getSession(chat)!!.model)
         assertNull("Claude knows it all", store.getSession(chat)!!.catchUpFrom)
+    }
+
+    @Test fun geminisVoiceCarriesACodexChatsCallWithNoSignInToChatGpt() = runBlocking {
+        provider = VoiceProvider.GEMINI
+        codex.signedIn = false
+        val coded = store.createSession(EngineKind.CODEX).id
+        conversation.begin(coded, "gpt")
+        assertTrue("the chat's own agent works behind it", conversation.bridged.value)
+        assertEquals(RealtimeTransport.WEBSOCKET, gemini.transport)
+        assertEquals("nothing of the call went to Codex", 0, codex.connects.get() + codex.fronts)
+        // The work of a Codex chat does need it.
+        codex.signedIn = true
+        conversation.tell("The screen", "words of another app")
+        assertEquals(VoiceLine.QUOTED to "words of another app", gemini.texts.last())
+        gemini.hears("Tidy it"); gemini.hands("h1", "tidy it")
+        until("Codex works") { codex.prompts.size == 1 }
+        assertTrue(codex.prompts.single().contains("User: Tidy it"))
+        codex.answer("Tidied.")
+        until("Gemini is given the result") { gemini.spoken.any { it.contains("Tidied.") } }
+        assertTrue(codex.spoken.isEmpty())
+        conversation.stop()
+
+        // The choice holds for the next call.
+        provider = VoiceProvider.CODEX
+        conversation.begin(chat, null)
+        assertEquals(1, codex.fronts)
+        conversation.tell("The screen", "words")
+        assertEquals("Codex knows no quoted lines", VoiceLine.USER to "words", codex.texts.last())
     }
 
     @Test fun hangingUpLeavesTheWorkAndAnotherCallPicksItUp() = runBlocking {

@@ -100,6 +100,8 @@ object Redactor {
         rule("""eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}""") { MARK },
         // Row 3, OpenAI and Anthropic keys.
         rule("""sk-(ant-)?[A-Za-z0-9_-]{16,}""") { "sk-" + g(it, 1) + MARK },
+        // Google API keys, in both of their shapes.
+        rule("""\b(AIza|AQ\.)[A-Za-z0-9_-]{30,}""") { g(it, 1) + MARK },
         // Row 4, GitHub tokens.
         rule("""(gh[pousr]_)[A-Za-z0-9]{20,}""") { g(it, 1) + MARK },
         // Extra: a sign-in code in plain text (`code: ABCD-1234`). A value with no letter (an exit code) stays.

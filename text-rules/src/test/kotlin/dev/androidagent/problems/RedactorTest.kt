@@ -58,6 +58,13 @@ class RedactorTest {
     }
 
     @Test
+    fun `Google API keys`() {
+        assertGone("key AIzaSyABCDEFGHIJKLMNOPQRSTUVWXYZ0123456 used", "ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+        assertGone("key AQ.Ab8RABCDEFGHIJKLMNOPQRSTUVWXYZ0123456 used", "ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+        assertNearMissesStay()
+    }
+
+    @Test
     fun `row 3 - OpenAI and Anthropic keys`() {
         assertGone("key sk-proj-ABCDEFGHIJKLMNOPQRST used", "ABCDEFGHIJKLMNOPQRST")
         assertGone("key sk-ant-api03-ABCDEFGHIJKLMNOPQRST used", "ABCDEFGHIJKLMNOPQRST")

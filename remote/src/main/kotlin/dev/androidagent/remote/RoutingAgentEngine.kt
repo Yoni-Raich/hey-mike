@@ -20,6 +20,8 @@ import dev.androidagent.core.SessionStore
 import dev.androidagent.core.ToolDefinition
 import dev.androidagent.core.ToolResult
 import dev.androidagent.core.VoiceEvent
+import dev.androidagent.core.VoiceLine
+import dev.androidagent.core.VoiceProvider
 import dev.androidagent.core.VoiceStart
 import dev.androidagent.core.VoiceState
 import dev.androidagent.core.threadIdOrNull
@@ -77,15 +79,22 @@ class RoutingAgentEngine(
     private val claude: AgentEngine? = null,
     /** Where a chat's engine is read. Without it every phone chat is Codex. */
     private val sessions: SessionStore? = null,
+    /** Gemini's own voice, or null in a build without it. It carries calls only: the work is the chat's engine's. */
+    private val gemini: RealtimeVoiceEngine? = null,
 ) : AgentEngine, RealtimeVoiceEngine {
 
-    constructor(local: CodexEngine, hub: RemoteHub, claude: AgentEngine? = null, sessions: SessionStore? = null) :
-        this(local, local, hub, claude, sessions)
+    constructor(local: CodexEngine, hub: RemoteHub, claude: AgentEngine? = null, sessions: SessionStore? = null, gemini: RealtimeVoiceEngine? = null) :
+        this(local, local, hub, claude, sessions, gemini)
 
     private val voiceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     /** The engine running voice now, or the one that ran it last. */
     private val voiceEngine = MutableStateFlow(localVoice)
+    /** Whether [gemini] carries the call. */
+    @Volatile private var onGemini = false
+    private val carrier: RealtimeVoiceEngine get() = gemini?.takeIf { onGemini } ?: voiceEngine.value
     override val voiceEvents: Flow<VoiceEvent> = voiceEngine.flatMapLatest { it.voiceEvents }
+        // Always heard: it speaks from the moment it opens, before a switch to it could take hold.
+        .let { codex -> if (gemini == null) codex else merge(codex, gemini.voiceEvents) }
     override val voiceState: StateFlow<VoiceState> = voiceEngine
         .flatMapLatest { it.voiceState }
         .stateIn(voiceScope, SharingStarted.Eagerly, localVoice.voiceState.value)
@@ -93,11 +102,13 @@ class RoutingAgentEngine(
     override suspend fun startVoice(threadId: String, model: String?, transport: RealtimeTransport, offerSdp: String?, start: VoiceStart) {
         check(!isClaude(threadId) && !threadId.startsWith(AntigravityEngine.PREFIX)) { "Voice works only in Codex chats." }
         val owner = voiceOwner(threadId)
-        voiceEngine.value = owner
+        onGemini = owner === gemini
+        if (!onGemini) voiceEngine.value = owner
         owner.startVoice(threadId, model, transport, offerSdp, start)
     }
 
-    private suspend fun voiceOwner(threadId: String): RealtimeVoiceEngine = computerOf(threadId)?.let { hub.engine(it) } ?: localVoice
+    private suspend fun voiceOwner(threadId: String): RealtimeVoiceEngine =
+        gemini?.takeIf { threadId in geminiFronts } ?: computerOf(threadId)?.let { hub.engine(it) } ?: localVoice
 
     override suspend fun takesVoiceHistory(threadId: String, transport: RealtimeTransport): Boolean =
         voiceOwner(threadId).takesVoiceHistory(threadId, transport)
@@ -106,16 +117,24 @@ class RoutingAgentEngine(
     override suspend fun openVoiceFront(cwd: String, instructions: String): String =
         localVoice.openVoiceFront(cwd, instructions).also { voiceFronts += it }
 
-    override suspend fun appendAudio(audio: RealtimeAudioChunk) = voiceEngine.value.appendAudio(audio)
-    override suspend fun appendText(text: String, role: String) = voiceEngine.value.appendText(text, role)
-    override suspend fun appendSpeech(text: String) = voiceEngine.value.appendSpeech(text)
-    override suspend fun stopVoice() = voiceEngine.value.stopVoice()
+    /** The same on [provider]'s voice. Gemini's needs no Codex at all. */
+    suspend fun openVoiceFront(provider: VoiceProvider, cwd: String, instructions: String): String =
+        if (provider == VoiceProvider.CODEX) openVoiceFront(cwd, instructions)
+        else checkNotNull(gemini) { "This build has no Gemini voice." }.openVoiceFront(cwd, instructions).also { geminiFronts += it }
+
+    override suspend fun appendAudio(audio: RealtimeAudioChunk) = carrier.appendAudio(audio)
+    override suspend fun appendText(text: String, role: String) =
+        // Codex knows quoted text only as conversation text.
+        carrier.let { it.appendText(text, if (role == VoiceLine.QUOTED && it !== gemini) VoiceLine.USER else role) }
+    override suspend fun appendSpeech(text: String) = carrier.appendSpeech(text)
+    override suspend fun stopVoice() = carrier.stopVoice()
 
     private val store get() = hub.store
     /** Remote thread -> computer. Rebuilt from the store after a restart. */
     private val threads = ConcurrentHashMap<String, String>()
     /** Threads that only carried a call. What Codex writes there is no chat's. */
     private val voiceFronts = ConcurrentHashMap.newKeySet<String>()
+    private val geminiFronts = ConcurrentHashMap.newKeySet<String>()
     private val localCodexThreads = ConcurrentHashMap.newKeySet<String>()
     /** Threads Claude owns. Rebuilt from the chats after a restart. */
     private val claudeThreads = ConcurrentHashMap.newKeySet<String>()

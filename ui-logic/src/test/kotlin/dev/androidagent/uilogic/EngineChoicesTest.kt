@@ -178,6 +178,7 @@ class EngineChoicesTest {
         assertTrue(ChatEngines.hasVoice(EngineKind.CODEX, codexSignedIn = false))
         assertTrue(ChatEngines.hasVoice(EngineKind.CLAUDE, codexSignedIn = true))
         assertFalse(ChatEngines.hasVoice(EngineKind.CLAUDE, codexSignedIn = false))
+        assertTrue(ChatEngines.hasVoice(EngineKind.CLAUDE, codexSignedIn = false, geminiVoice = true))
     }
 
     @Test fun theDefaultEngineIsReadBackAndFallsBackToCodex() {

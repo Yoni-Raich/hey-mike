@@ -268,7 +268,7 @@ internal fun AgentComposer(
         hasDraft = hasDraft,
         runActive = state.runState.active,
         voiceActive = voiceActive,
-        voiceAllowed = !state.voiceState.active && ChatEngines.hasVoice(state.activeEngine, codexSignedIn = state.accountStatus?.signedIn == true),
+        voiceAllowed = !state.voiceState.active && ChatEngines.hasVoice(state.activeEngine, codexSignedIn = state.accountStatus?.signedIn == true, geminiVoice = state.geminiVoice),
     ).let { if (edited != null) ComposerAction.SEND else if ((waiting && hasDraft) || (it == ComposerAction.STEER && delivery == Delivery.QUEUE)) ComposerAction.QUEUE else it }
     val runCommand: (ComposerCommand) -> Unit = { command ->
         updateDraft("")

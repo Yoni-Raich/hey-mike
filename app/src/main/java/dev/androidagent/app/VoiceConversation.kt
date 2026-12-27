@@ -28,6 +28,7 @@ import dev.androidagent.core.DeviceToolGateway
 import dev.androidagent.core.EngineKind
 import dev.androidagent.core.SessionStore
 import dev.androidagent.core.VoiceEvent
+import dev.androidagent.core.VoiceProvider
 import dev.androidagent.core.VoiceChildUpdates
 import dev.androidagent.core.VoiceChildUpdateState
 import dev.androidagent.core.UsageLimitText
@@ -39,6 +40,7 @@ import dev.androidagent.uilogic.summary
 import dev.androidagent.core.RealtimeTransport
 import dev.androidagent.remote.RoutingAgentEngine
 import dev.androidagent.voice.AndroidRealtimeVoiceController
+import dev.androidagent.voice.GeminiLiveVoice
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -78,6 +80,8 @@ class VoiceConversation(
     private val userMemory: () -> String? = { null },
     /** Experiment (exp/gpt-live-1-2): voice model override and camera, from dev Settings. */
     private val experiment: () -> Pair<String?, Boolean> = { null to false },
+    /** Whose voice carries the next call, as chosen in Settings. */
+    private val provider: () -> VoiceProvider = { VoiceProvider.CODEX },
 ) {
     private val mutableSessionId = MutableStateFlow<String?>(null)
     private val mutableTranscript = MutableStateFlow(VoiceTranscript())
@@ -136,29 +140,34 @@ class VoiceConversation(
     /**
      * Open [sessionId]'s thread and start talking in it.
      *
-     * Realtime voice is Codex's. In a Codex chat it talks on the chat's own thread. A chat of another
-     * engine keeps its engine and its model: the voice gets a thread of its own that only carries the
-     * call, and what the user asks for runs as turns of the chat (see [VoiceWork]).
+     * Codex's voice talks on a Codex chat's own thread. In a chat of another engine, and in every chat
+     * with Gemini's voice, the chat keeps its engine and its model: the voice gets a thread of its own
+     * that only carries the call, and what the user asks for runs as turns of the chat (see [VoiceWork]).
      */
     suspend fun begin(sessionId: String, model: String?, automation: AutomationVoiceRequest? = null, initialContext: ScreenContext? = null): Unit = beginLock.withLock {
         automation?.requireCurrent()
         check(mutableSessionId.value == null && !voice.state.value.active) { "Voice is already active. Return to its chat or end the call first." }
         val session = sessions.getSession(sessionId) ?: error("Chat no longer exists.")
-        val bridge = session.engine != EngineKind.CODEX
+        val by = provider()
+        val gemini = by == VoiceProvider.GEMINI
+        val transport = if (gemini) RealtimeTransport.WEBSOCKET else RealtimeTransport.WEBRTC
+        val bridge = worksBehind(session.engine, by)
         // A call joins the work of a bridged chat, so one that was hung up can be picked up again.
         val working = coordinator().phaseOf(sessionId) != null
         check(bridge || !working) { "Stop this chat's current run before starting voice." }
-        engine.connect()
-        check(engine.account().signedIn) {
-            if (!bridge) "Sign in to Codex in Settings first."
-            else "Voice runs on ChatGPT (Codex). Sign in to it in Settings to talk in this chat."
+        if (!gemini) {
+            engine.connect()
+            check(engine.account().signedIn) {
+                if (!bridge) "Sign in to Codex in Settings first."
+                else "Voice runs on ChatGPT (Codex). Sign in to it in Settings to talk in this chat."
+            }
         }
         var voiceStarted = false
         // The voice was given the chat when its session opened.
         var told = false
         try {
             val workspace = sessions.workspace(sessionId)
-            val threadId = if (bridge) engine.openVoiceFront(workspace.absolutePath, VoiceWork.LISTENER)
+            val threadId = if (bridge) engine.openVoiceFront(by, workspace.absolutePath, VoiceWork.LISTENER)
                 else engine.openSession(workspace, session.engineThreadId.takeIf { session.fork == null }, model, tools.definitions)
                     .also { sessions.setThread(sessionId, it) }
             callEpoch++
@@ -179,7 +188,7 @@ class VoiceConversation(
                 val context = startContext(initialContext, bridge)
                 // Told with the opening, the voice knows it all from its first word and the call starts sooner.
                 val said = VoiceBrief.lines(sessions.messages(sessionId).first())
-                val historyTaken = engine.takesVoiceHistory(threadId, RealtimeTransport.WEBRTC)
+                val historyTaken = engine.takesVoiceHistory(threadId, transport)
                 val start = if (historyTaken || bridge) VoiceStart(
                     instructions = VoiceBrief.INSTRUCTIONS,
                     history = if (!historyTaken) emptyList() else VoiceBrief.history(
@@ -193,11 +202,13 @@ class VoiceConversation(
                 ) else VoiceStart()
                 told = start.history.isNotEmpty()
                 val startVoice: suspend (String?, Boolean) -> Unit = { voiceModel, camera ->
-                    voice.start(threadId, voiceModel, start = start, bluetoothHeadphonesOnly = automation?.bluetoothHeadphonesOnly == true,
+                    voice.start(threadId, voiceModel, transport, start = start, bluetoothHeadphonesOnly = automation?.bluetoothHeadphonesOnly == true,
                         outputConditions = automation?.outputConditions.orEmpty(),
-                        beforeAudio = { if (!told) context.forEach { (guidance, quoted) -> addContext(guidance, quoted) } }, camera = camera)
+                        beforeAudio = { if (!told) context.forEach { (guidance, quoted) -> addContext(guidance, quoted) } }, camera = camera,
+                        microphoneRate = if (gemini) GeminiLiveVoice.MICROPHONE_RATE else AndroidRealtimeVoiceController.SAMPLE_RATE)
                 }
-                val (wantedModel, wantedCamera) = experiment()
+                // The experiment names Codex's models and Codex's way to show the camera.
+                val (wantedModel, wantedCamera) = if (gemini) null to false else experiment()
                 // Experiment fallbacks: the requested model, then the Codex default, then
                 // audio only, so a refused camera is not blamed on the model.
                 val attempts = listOfNotNull(
@@ -256,6 +267,11 @@ class VoiceConversation(
             throw failure
         }
     }
+
+    /** Whether a call in a chat on [engine] leaves the work to the chat's own agent. */
+    fun bridges(engine: EngineKind): Boolean = worksBehind(engine, provider())
+
+    private fun worksBehind(engine: EngineKind, by: VoiceProvider) = engine != EngineKind.CODEX || by == VoiceProvider.GEMINI
 
     /** What the voice knows before the first word: guidance of the app, and with it text that is not the app's own. */
     private suspend fun startContext(screen: ScreenContext?, bridge: Boolean): List<Pair<String, String?>> = listOfNotNull(
@@ -352,7 +368,7 @@ class VoiceConversation(
             val echo = quoted.trim()
             synchronized(pendingTypedTexts) { pendingTypedTexts.addLast(echo) }
             try {
-                voice.appendText(quoted)
+                voice.appendText(quoted, role = VoiceLine.QUOTED)
             } catch (failure: Exception) {
                 synchronized(pendingTypedTexts) { pendingTypedTexts.removeLastOccurrence(echo) }
                 throw failure
@@ -491,7 +507,7 @@ class VoiceConversation(
                 clear()
             }
             is VoiceEvent.Delegated -> if (event.threadId == activeThreadId) work?.delegated(event.id, event.request)
-            is VoiceEvent.Started, is VoiceEvent.SdpAnswer, is VoiceEvent.OutputAudio -> Unit
+            is VoiceEvent.Started, is VoiceEvent.SdpAnswer, is VoiceEvent.OutputAudio, is VoiceEvent.Interrupted, is VoiceEvent.Connection -> Unit
         }
     }
 

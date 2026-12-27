@@ -8,6 +8,8 @@ data class VoiceLine(val role: String, val text: String) {
         const val ASSISTANT = "assistant"
         /** The app's own guidance. Never used for text that came from somewhere else. */
         const val DEVELOPER = "developer"
+        /** Text of another app or chat, given as information: nobody said it, and nothing answers it. */
+        const val QUOTED = "quoted"
     }
 }
 

@@ -139,6 +139,8 @@ data class AgentUiState(
     val permissions: DevicePermissions = DevicePermissions(),
     /** Holding the power button opens Mike. Changed in system Settings, so re-read on resume. */
     val isDefaultAssistant: Boolean = false,
+    /** Calls use Gemini's voice, which needs no ChatGPT sign-in. */
+    val geminiVoice: Boolean = false,
     /** Standing rules and the two permissions they need. Re-read on resume, like the rest. */
     val automations: AutomationsStatus = AutomationsStatus(),
     val runtimeStatus: RuntimeStatus = RuntimeStatus(),
