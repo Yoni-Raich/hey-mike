@@ -76,6 +76,13 @@ The screen renders app events. Engine adapters translate provider messages.
   would end the work. Cancelling such a child ends the relay that holds it.
 - The Windows relay ends an engine five minutes after its last client, but not
   while a turn is open. A turn without a client ends after two hours at most.
+- While no client is attached, that relay answers phone tool calls itself with an
+  error, so that the turn goes on. A call no phone ever got is answered 45 seconds
+  after the last contact ("was not run"), and later ones at once. A call a phone did
+  get is answered after the five minutes in which the same app may still reconnect
+  ("may or may not have run"). An answered call is never replayed to a phone that
+  comes back, and a late answer to it is dropped. Permission questions are never
+  answered this way.
 - Stop revokes new calls first, then interrupts active work. Preserve completed
   side effects in the record. Never report rollback without evidence.
 

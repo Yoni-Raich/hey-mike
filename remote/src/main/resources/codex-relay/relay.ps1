@@ -1,12 +1,12 @@
 # Hey Mike. Copyright (C) 2026 Yoni Raich. SPDX-License-Identifier: AGPL-3.0-only
 param([string]$Mode, [string]$Executable, [string]$Arguments = '--listen stdio://',
-      [string]$Token, [string]$Metadata, [int]$Port, [long]$After = 0, [int]$LeaseSeconds = 300, [int]$WorkSeconds = 7200,
+      [string]$Token, [string]$Metadata, [int]$Port, [long]$After = 0, [int]$LeaseSeconds = 300, [int]$WorkSeconds = 7200, [int]$AwaySeconds = 45,
       [string]$LaunchConfig, [string]$Owner)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Console]::InputEncoding = New-Object Text.UTF8Encoding($false)
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
-Add-Type -Path (Join-Path $PSScriptRoot 'relay.cs')
+Add-Type -Path (Join-Path $PSScriptRoot 'relay.cs') -ReferencedAssemblies 'System.Web.Extensions'
 
 # Ends a process only if its PID still has the recorded start time; a reused PID is never touched.
 function Stop-Recorded($ProcessId, $StartedTicks) {
@@ -64,10 +64,10 @@ if ($Mode -eq 'host') {
             }
             [MikeCodexRelay]::Host([string]$config.executable,
                 [MikeCodexRelay]::Arguments([string[]]$config.arguments), $Token, $Metadata,
-                $LeaseSeconds, [string]$config.cwd, $environment, $WorkSeconds)
+                $LeaseSeconds, [string]$config.cwd, $environment, $WorkSeconds, $AwaySeconds)
         } else {
             if ($Owner) { $ownerLock = Open-Owner $Owner }
-            [MikeCodexRelay]::Host($Executable, $Arguments, $Token, $Metadata, $LeaseSeconds, '', $null, $WorkSeconds)
+            [MikeCodexRelay]::Host($Executable, $Arguments, $Token, $Metadata, $LeaseSeconds, '', $null, $WorkSeconds, $AwaySeconds)
         }
     }
     finally { if ($ownerLock) { $ownerLock.Dispose() }; $lease.Dispose() }

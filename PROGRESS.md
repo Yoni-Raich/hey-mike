@@ -1,5 +1,20 @@
 # Progress
 
+## 2026-12-27 - A task on a computer no longer waits for a phone that is gone
+
+- Cause of the hang found at the install of 1360: the Windows relay keeps the engine alive
+  when Mike's process ends, but nobody answered the engine's phone tool calls, so Claude
+  Code waited its own 10 minutes for each. The relay now answers them; the rules are in
+  `docs/ARCHITECTURE.md`.
+- Tests against the real relay script: four new cases in `CodexRelayHostTest` (a call that
+  no phone got, a phone back in time, a late answer, Codex ids and other questions). All of
+  `:remote:test` and `:checkModuleMap` passed.
+- Tried with the real Claude Code on the PC in a script, with short limits: the client left
+  during a tool call, Claude got the error, ended its turn and said what was left, and the
+  client that came back saw the whole output and no call twice.
+- Not checked yet: a real restart of Mike during a turn (the relay script comes from the
+  app that starts the chat, so only turns after the next build have it), and a real Codex.
+
 ## 2026-12-27 - Build 1360: going back in a chat, on the desktop and between devices
 
 - `1.0.0-rc.6`, version code 1360, on `build/1.0-with-send-motion`. Installed over 1359 on

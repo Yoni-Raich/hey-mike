@@ -64,7 +64,7 @@ internal object CodexRelayScripts {
         ${'$'}script=${quote(instance.script)}
         ${'$'}metadata=${quote(instance.metadata)}
         ${'$'}arguments='-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + ${'$'}script + '" -Mode host ' + ${quote(launch)} + ' -Token ${instance.token} -Metadata "' + ${'$'}metadata + '"'
-        Add-Type -Path (Join-Path (Split-Path -Parent ${'$'}script) 'relay.cs')
+        Add-Type -Path (Join-Path (Split-Path -Parent ${'$'}script) 'relay.cs') -ReferencedAssemblies 'System.Web.Extensions'
         ${'$'}started=[MikeCodexRelay]::StartDetached((Get-Command powershell.exe).Source, ${'$'}arguments)
         ${'$'}deadline=[DateTime]::UtcNow.AddSeconds(${STARTUP_SECONDS})
         do {

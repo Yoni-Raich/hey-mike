@@ -9,6 +9,9 @@
   the phone or in files is not undone. Mike Desktop has both as icons next to a message
   under the pointer. A paired device removes the same messages, once both run this
   version.
+- When Mike restarts or loses its connection during a task on a Windows computer, the
+  task no longer waits 10 minutes for each phone tool. It is told that the phone is away,
+  and goes on.
 - A question from Mike no longer pushes the text field behind the keyboard. Questions
   and approvals have one calmer card, and its buttons stay in view.
 - Subagents at work are a line on top of the text field, only while there are any. They

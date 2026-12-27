@@ -151,6 +151,116 @@ class CodexRelayHostTest {
         assertFalse(processExists(child))
     }
 
+    // Phone tool calls while no client is attached. The child asks for the tools, so its input shows every answer it gets.
+
+    @Test fun aCallThatNoPhoneGotIsAnsweredOnceAndNeverReplayed() = withHost(away = 2, child = ::toolCaller) { host ->
+        host.client(0).use { it.input(1, "LATER ${mcpCall("m1", 7)}|||${mcpCall("m2", 8)}") }
+        await(12_000) { host.said().size == 2 }
+        val first = Json.parseToJsonElement(host.said()[0].second).jsonObject
+        val response = first["response"]!!.jsonObject
+        assertEquals("control_response", first["type"]!!.jsonPrimitive.content)
+        assertEquals("m1", response["request_id"]!!.jsonPrimitive.content)
+        val reply = response["response"]!!.jsonObject["mcp_response"]!!.jsonObject
+        assertEquals("7", reply["id"].toString())
+        assertEquals("true", reply["result"]!!.jsonObject["isError"].toString())
+        assertTrue(reply.toString().contains("this call was not run"))
+        // The phone is known to be away now, so the next call does not wait again.
+        assertTrue(host.said()[1].second.contains("m2"))
+        assertTrue("${host.said()}", host.said()[1].first - host.said()[0].first < 1_500)
+        Thread.sleep(2_500)
+        assertEquals("One answer for each call", 2, host.said().size)
+
+        // A phone that comes back sees whole numbering, and neither of the calls.
+        host.client(0).use { back ->
+            for (expected in 1L..2L) {
+                val line = back.frame()
+                assertTrue(line, line.startsWith("D "))
+                assertEquals(expected, CodexRelayProcess.payload(line).first)
+            }
+            back.input(2, "LATER {\"type\":\"assistant\"}")
+            val (seq, bytes) = CodexRelayProcess.payload(back.frame())
+            assertEquals(3L, seq)
+            assertTrue(String(bytes).contains("assistant"))
+        }
+    }
+
+    @Test fun aPhoneThatComesBackInTimeAnswersItsOwnCall() = withHost(lease = 8, away = 1, child = ::toolCaller) { host ->
+        host.client(0).use { it.input(1, "{\"type\":\"user\"}"); it.input(2, "LATER ${mcpCall("m1", 7)}"); it.frame() }
+        Thread.sleep(3_000)
+        assertEquals("The phone has the call and may still answer it", emptyList<String>(), host.said().drop(1).map { it.second })
+        val answer = "{\"type\":\"control_response\",\"response\":{\"request_id\":\"m1\",\"response\":{}}}"
+        host.client(1).use { it.input(3, answer) }
+        Thread.sleep(9_000)
+        assertEquals(listOf(answer), host.said().drop(1).map { it.second })
+        assertTrue("The turn is still open", host.process.isAlive)
+    }
+
+    @Test fun aLateAnswerOfThePhoneIsReceivedButNotPassedOn() = withHost(lease = 3, away = 1, child = ::toolCaller) { host ->
+        host.client(0).use { it.input(1, "{\"type\":\"user\"}"); it.input(2, "LATER ${mcpCall("m1", 7)}"); it.frame() }
+        await(10_000) { host.said().size == 2 }
+        assertTrue(host.said()[1].second, host.said()[1].second.contains("may or may not have run"))
+        host.client(1).use {
+            it.input(3, "{\"type\":\"control_response\",\"response\":{\"request_id\":\"m1\",\"response\":{}}}")
+            it.input(4, "next")
+        }
+        await { host.said().size == 3 }
+        assertEquals("next", host.said()[2].second)
+    }
+
+    @Test fun codexCallsKeepTheirIdAndOtherQuestionsWaitForTheUser() = withHost(away = 1, child = ::toolCaller) { host ->
+        fun codex(id: String) = "{\"method\":\"item/tool/call\",\"id\":$id,\"params\":{\"tool\":\"tap\",\"arguments\":{\"id\":99,\"method\":\"x\"}}}"
+        val questions = listOf(
+            "{\"type\":\"control_request\",\"request_id\":\"q1\",\"request\":{\"subtype\":\"can_use_tool\",\"tool_name\":\"Bash\",\"input\":{\"command\":\"echo \\\"mcp_message\\\"\",\"subtype\":\"mcp_message\"}}}",
+            "{\"method\":\"item/commandExecution/requestApproval\",\"id\":50,\"params\":{\"method\":\"item/tool/call\"}}",
+            mcpCall("o1", 1).replace("\"mike\"", "\"other\""),
+        )
+        host.client(0).use {
+            // The app's own request 4 is not an answer to the engine's request 4.
+            it.input(1, "LATER ${codex("4")}"); it.frame()
+            it.input(2, "{\"id\":4,\"method\":\"turn/steer\"}")
+            it.input(3, "{\"id\":4,\"result\":{\"success\":true}}")
+            it.input(4, "LATER ${(questions + codex("5") + codex("\"five\"")).joinToString("|||")}")
+            // Nobody answers the questions here, so the child moves on by itself.
+        }
+        await(15_000) { host.said().size == 4 }
+        Thread.sleep(2_000)
+        val answers = host.said().drop(2).map { Json.parseToJsonElement(it.second).jsonObject }
+        assertEquals(listOf("5", "\"five\""), answers.map { it["id"].toString() })
+        for (answer in answers) {
+            val result = answer["result"]!!.jsonObject
+            assertEquals("false", result["success"].toString())
+            assertTrue(result["contentItems"].toString().contains("\"type\":\"inputText\""))
+        }
+    }
+
+    private fun mcpCall(request: String, id: Int) = "{\"type\":\"control_request\",\"request_id\":\"$request\",\"request\":{\"subtype\":\"mcp_message\"," +
+        "\"server_name\":\"mike\",\"message\":{\"method\":\"tools/call\",\"params\":{\"name\":\"tap\",\"arguments\":{\"request_id\":\"no\"}},\"jsonrpc\":\"2.0\",\"id\":$id}}}"
+
+    /**
+     * On "LATER a|||b" it waits until the client is gone and writes a, then b once a phone call was answered.
+     * What is not a phone call it writes without waiting. Every other input line goes to said.txt with its time.
+     */
+    private fun toolCaller(folder: File) = """
+        ${'$'}ProgressPreference = 'SilentlyContinue'
+        [Console]::InputEncoding = New-Object Text.UTF8Encoding(${'$'}false)
+        [Console]::OutputEncoding = New-Object Text.UTF8Encoding(${'$'}false)
+        [IO.File]::WriteAllText('${File(folder, "child-pid.txt").absolutePath}', ${'$'}PID.ToString())
+        ${'$'}next = New-Object Collections.Generic.Queue[string]
+        while ((${'$'}line = [Console]::ReadLine()) -ne ${'$'}null) {
+            if (${'$'}line.StartsWith('LATER ')) {
+                foreach (${'$'}one in ${'$'}line.Substring(6) -split '\|\|\|') { ${'$'}next.Enqueue(${'$'}one) }
+                Start-Sleep -Milliseconds 700
+            } else {
+                [IO.File]::AppendAllText('${File(folder, "said.txt").absolutePath}', [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds().ToString() + ' ' + ${'$'}line + "`n")
+                if (${'$'}line -notmatch 'request_id|"result"') { continue }
+            }
+            while (${'$'}next.Count -gt 0) {
+                ${'$'}one = ${'$'}next.Dequeue(); [Console]::WriteLine(${'$'}one)
+                if (${'$'}one -match '^\{"method":"item/tool/call"|"server_name":"mike"') { break }
+            }
+        }
+    """.trimIndent()
+
     /** Stands in for Codex: one turn of a few seconds that is saved the way Codex saves it. */
     private fun scriptedCodex(folder: File) = """
         [Console]::InputEncoding = New-Object Text.UTF8Encoding(${'$'}false)
@@ -265,6 +375,16 @@ class CodexRelayHostTest {
         override fun workspace(sessionId: String) = File(root, sessionId)
     }
 
+    private fun Host.said(): List<Pair<Long, String>> = File(metadata.parentFile, "said.txt").takeIf { it.isFile }?.readLines().orEmpty()
+        .map { it.substringBefore(' ').toLong() to it.substringAfter(' ') }
+
+    /** Sends one input line and waits for its receipt only. Output that comes first waits for [frame]. */
+    private fun Client.input(seq: Long, line: String) {
+        send(CodexRelayProcess.frame("I", seq, (line + "\n").toByteArray(Charsets.UTF_8)))
+        while (true) { val got = read(); if (got == "A $seq") return; early += got }
+    }
+    private fun Client.frame(): String = early.removeFirstOrNull() ?: read()
+
     private fun Client.say(seq: Long, line: String) {
         send(CodexRelayProcess.frame("I", seq, (line + "\n").toByteArray(Charsets.UTF_8)))
         // Both the receipt and the echo, so the relay has seen the line come out of the child.
@@ -276,7 +396,7 @@ class CodexRelayHostTest {
         }
     }
 
-    private fun withHost(lease: Int = 30, configured: Boolean = false, work: Int = 7200, child: ((File) -> String)? = null, check: (Host) -> Unit) {
+    private fun withHost(lease: Int = 30, configured: Boolean = false, work: Int = 7200, away: Int = 45, child: ((File) -> String)? = null, check: (Host) -> Unit) {
         assumeTrue("Windows helper execution", System.getProperty("os.name").orEmpty().startsWith("Windows"))
         val folder = File(temp.newFolder(), "relay with spaces")
         for (name in listOf("codex/sessions", "codex/thread-writer-locks")) File(folder, name).mkdirs()
@@ -312,7 +432,7 @@ class CodexRelayHostTest {
         } else listOf("-Executable", "powershell.exe", "-Arguments", "-NoProfile -NonInteractive -EncodedCommand $encoded")
         val command = listOf("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
             "-File", File(folder, "relay.ps1").absolutePath, "-Mode", "host") + launch + listOf("-Token", token,
-            "-Metadata", metadata.absolutePath, "-LeaseSeconds", lease.toString(), "-WorkSeconds", work.toString())
+            "-Metadata", metadata.absolutePath, "-LeaseSeconds", lease.toString(), "-WorkSeconds", work.toString(), "-AwaySeconds", away.toString())
         val process = ProcessBuilder(command).redirectErrorStream(true).start()
         try {
             await(20_000) {
@@ -346,6 +466,7 @@ class CodexRelayHostTest {
         private val socket = Socket("127.0.0.1", port).apply { soTimeout = 8_000 }
         private val writer = socket.getOutputStream().bufferedWriter(Charsets.UTF_8)
         private val reader = socket.getInputStream().bufferedReader(Charsets.UTF_8)
+        val early = ArrayDeque<String>()
         init { send("H1 $token $after"); assertEquals("H1", read()) }
         fun send(line: String) { writer.write(line); writer.newLine(); writer.flush() }
         fun read() = reader.readLine() ?: throw IllegalStateException("Relay closed")
