@@ -28,6 +28,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -99,6 +100,18 @@ class AutomationToolGatewayTest {
             val refused = call(gateway(), """{"mode":"create","rule":$bad}""")
             assertEquals(bad, "rule_required", refused["errorType"]!!.jsonPrimitive.content)
         }
+    }
+
+    @Test fun aWorkflowStepWithAFieldNobodyReadsIsRefused() {
+        fun rule(field: String) = """{"id":"morning","when":{"type":"schedule","at":"08:00"},
+            "then":[{"type":"run_workflow","workflow":"news","$field":{"city":"Haifa"}}]}"""
+        val refused = call(gateway(), """{"mode":"create","rule":${rule("params")}}""")
+        assertEquals("unknown_field", refused["errorType"]!!.jsonPrimitive.content)
+        assertNull(library().get("morning"))
+        create(gateway(), rule("parameters"))
+        val changed = call(gateway(), """{"mode":"update","rule":"morning","changes":{"then":[{"type":"run_workflow","workflow":"news","params":{}}]}}""")
+        assertEquals("unknown_field", changed["errorType"]!!.jsonPrimitive.content)
+        assertTrue("parameters" in library().get("morning")!!.actions[0].raw)
     }
 
     @Test fun aSavedRuleThatThePhoneCannotArmSaysSo() {

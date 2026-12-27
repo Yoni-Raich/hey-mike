@@ -155,13 +155,14 @@ data class AutomationCondition(
     }
 
     fun describe(): String {
+        val bluetooth = listOfNotNull(deviceAddress, profile).joinToString("") { " $it" }
         val body = when (kind) {
             Kind.TIME_BETWEEN -> "the time is between ${after ?: "00:00"} and ${before ?: "24:00"}"
             Kind.DAY_OF_WEEK -> "the day is " + DayOfWeek.entries.filter { it in days }.joinToString("/") { it.wire() }
             Kind.AT_PLACE -> "the phone is at \"$place\""
             Kind.TEXT -> "$field " + (equals?.let { "is \"$it\"" } ?: contains?.let { "contains \"$it\"" } ?: "is set")
-            Kind.DEVICE_STATE -> if (stateName == AutomationDeviceStates.BLUETOOTH_HEADPHONES) "Bluetooth headphones ${deviceAddress.orEmpty()} ${profile.orEmpty()} are $equals"
-                else if (stateName == "bluetooth_device") "Bluetooth device ${deviceAddress.orEmpty()} ${profile.orEmpty()} is $equals"
+            Kind.DEVICE_STATE -> if (stateName == AutomationDeviceStates.BLUETOOTH_HEADPHONES) "Bluetooth headphones$bluetooth are $equals"
+                else if (stateName == "bluetooth_device") "Bluetooth device$bluetooth is $equals"
                 else if (stateName == "wifi") "Wi-Fi ${ssid ?: bssid ?: "network"} is $equals"
                 else "$stateName " + (equals?.let { "is \"$it\"" } ?: "is set")
         }

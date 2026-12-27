@@ -232,6 +232,22 @@ class AutomationToolGateway(
     }
 
     /**
+     * A workflow step with a field nobody reads, such as "params", would run without its values and
+     * look right. It is refused when written; a rule that is already saved still loads.
+     */
+    private fun ignoredField(rule: JsonObject): ToolResult? {
+        val extra = (rule["then"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+            .filter { it.str("type") == AutomationActionKind.RUN_WORKFLOW.wire }
+            .flatMap { it.keys - WORKFLOW_FIELDS }.distinct()
+        if (extra.isEmpty()) return null
+        return toolRefusal(
+            "unknown_field",
+            "A \"run_workflow\" action has no " + extra.joinToString(", ") { "\"$it\"" } +
+                ". The workflow's values go in \"parameters\". Nothing was saved.",
+        )
+    }
+
+    /**
      * The whole rule, also when it comes as JSON text. The schema leaves `rule`
      * typeless, because other modes take an id there, and Claude Code sends an
      * argument without a type as a string.
@@ -256,6 +272,7 @@ class AutomationToolGateway(
         val json = ruleObject(arguments["rule"])
             ?: return toolRefusal("rule_required", "\"rule\" must be the rule object itself.")
         val rule = AutomationRule.parse(json)
+        ignoredField(json)?.let { return it }
         val existing = library.get(rule.id)
         // Silently replacing a standing rule because a new one happened to get
         // the same id is how a working rule disappears. Replacing is allowed,
@@ -416,6 +433,7 @@ class AutomationToolGateway(
                     "null removes it.",
             )
         if (changes.isEmpty()) return toolRefusal("changes_required", "\"changes\" is empty: there is nothing to change.")
+        ignoredField(changes)?.let { return it }
         val updated = library.update(rule.id, changes)
         runCatching { onChanged() }
         val supported = isSupported(updated)
@@ -611,6 +629,8 @@ class AutomationToolGateway(
     private companion object {
         val MODES = listOf("create", "update", "list", "describe", "enable", "disable", "delete", "test", "run", "signals", "places", "save_place", "delete_place")
 
+        private val WORKFLOW_FIELDS = setOf("type", "workflow", "parameters", "requiresApproval")
+
         private fun enumOf(values: List<String>): JsonArray = JsonArray(values.map { JsonPrimitive(it) })
 
         /**
@@ -687,6 +707,14 @@ class AutomationToolGateway(
                                 put("type", buildJsonObject {
                                     put("type", "string")
                                     put("enum", enumOf(AutomationActionKind.WIRE_NAMES))
+                                })
+                                put("workflow", buildJsonObject {
+                                    put("type", "string")
+                                    put("description", "For run_workflow: the saved workflow's name.")
+                                })
+                                put("parameters", buildJsonObject {
+                                    put("type", "object")
+                                    put("description", "For run_workflow: the workflow's parameter values by name.")
                                 })
                                 put("opening", buildJsonObject {
                                     put("type", "string")
