@@ -58,8 +58,8 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Key
-import androidx.compose.material.icons.outlined.Login
-import androidx.compose.material.icons.outlined.Logout
+import androidx.compose.material.icons.automirrored.outlined.Login
+import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.MicNone
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.PictureInPictureAlt
@@ -712,13 +712,13 @@ private fun ColumnScope.CodexAccountSettings(state: AgentUiState, actions: Agent
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
         if (account?.signedIn == true) {
             OutlinedButton(onClick = actions.onLogout, modifier = Modifier.weight(1f)) {
-                LoadingButtonContent(loading = false, icon = Icons.Outlined.Logout, label = "Log out")
+                LoadingButtonContent(loading = false, icon = Icons.AutoMirrored.Outlined.Logout, label = "Log out")
             }
         } else {
             Button(onClick = actions.onLogin, modifier = Modifier.weight(1f)) {
                 LoadingButtonContent(
                     loading = false,
-                    icon = Icons.Outlined.Login,
+                    icon = Icons.AutoMirrored.Outlined.Login,
                     label = "Log in",
                     spinnerColor = MaterialTheme.colorScheme.onPrimary,
                 )

@@ -49,7 +49,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
@@ -145,7 +145,7 @@ internal fun AutomationsSheet(state: AgentUiState, actions: AgentUiActions) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = back) {
                     Icon(
-                        Icons.Outlined.ArrowBack,
+                        Icons.AutoMirrored.Outlined.ArrowBack,
                         contentDescription = when {
                             isEditing -> "Back to the rule"
                             selected != null -> "Back to rules"

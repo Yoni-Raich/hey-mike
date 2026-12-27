@@ -44,7 +44,7 @@ import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderZip
 import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.InsertDriveFile
+import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Share
@@ -110,7 +110,7 @@ private fun FileKind.icon(): ImageVector = when (this) {
     FileKind.AUDIO -> Icons.Outlined.AudioFile
     FileKind.VIDEO -> Icons.Outlined.VideoFile
     FileKind.ARCHIVE -> Icons.Outlined.FolderZip
-    FileKind.OTHER -> Icons.Outlined.InsertDriveFile
+    FileKind.OTHER -> Icons.AutoMirrored.Outlined.InsertDriveFile
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
