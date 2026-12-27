@@ -106,6 +106,7 @@ class VoiceMessageScreenTest {
     /** Frame by frame, to lay beside the recording of a messenger it is measured from. */
     private fun theMotion() = scene(rtl = true) {
         press(); film("grow", 26)
+        until { did.isNotEmpty() } // without pictures the frames are over before the real clock has held long enough
         assertEquals(listOf("start"), did)
         repeat(15) { moveBy(0f, -125f / 15, steps = 1); film("up", 1, first = it) }
         assertEquals("lock", did.last())
