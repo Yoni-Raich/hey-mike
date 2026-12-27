@@ -63,6 +63,51 @@ class VoiceMessagesTest {
         rig.close()
     }
 
+    @Test fun aModelThatHearsGetsTheRecordingAndNothingIsWrittenDown() = runTest {
+        val rig = Rig(this)
+        rig.engine.hears = true
+        val note = rig.note("A", 1)
+        rig.voice.send(note)
+        assertEquals("not called transcribing before that is known", VoiceNoteState.CHECKING, rig.voice.pending.value.single().state)
+        advanceUntilIdle()
+        val turn = rig.runs.started.single()
+        assertTrue(turn.sendRecording)
+        assertEquals(note.path, turn.recording)
+        assertEquals("the chat shows only the recording", "", turn.displayPrompt)
+        assertEquals(VoiceNotes.NOTE, turn.prompt)
+        assertEquals(0, rig.heard)
+        assertEquals("sonnet", rig.engine.asked.single())
+        rig.close()
+    }
+
+    @Test fun anEngineThatCannotSayWhetherItsModelHearsGetsTheWords() = runTest {
+        val rig = Rig(this)
+        rig.engine.fails = true
+        rig.voice.send(rig.note("A", 1)); advanceUntilIdle()
+        rig.engine.fails = false; rig.engine.hangs = true
+        rig.voice.send(rig.note("B", 2)); advanceUntilIdle()
+        assertEquals(listOf("said 1", "said 2"), rig.runs.started.map { it.prompt })
+        assertTrue(rig.runs.started.none { it.sendRecording })
+        rig.close()
+    }
+
+    @Test fun aRecordingForTheModelWaitsForARunAndKeepsItsKindInTheQueue() = runTest {
+        val rig = Rig(this)
+        rig.stops.send(QueuedTurn(sessionId = "A", prompt = "typed")); advanceUntilIdle()
+        rig.engine.hears = true
+        rig.voice.send(rig.note("A", 1)); advanceUntilIdle()
+        val waiting = rig.queue.turns.value.single()
+        assertTrue(waiting.sendRecording)
+        val json = kotlinx.serialization.json.Json
+        assertEquals(waiting, json.decodeFromString(QueuedTurn.serializer(), json.encodeToString(QueuedTurn.serializer(), waiting)))
+        // A queue saved by an earlier version has only words.
+        assertFalse(json.decodeFromString(QueuedTurn.serializer(), json.encodeToString(QueuedTurn.serializer(), waiting.copy(sendRecording = false))).sendRecording)
+        rig.end("A")
+        assertTrue(rig.runs.started.last().sendRecording)
+        assertTrue(rig.runs.steered.isEmpty())
+        rig.close()
+    }
+
     @Test fun aRunThatStartedMeanwhileIsNotSteered() = runTest {
         val rig = Rig(this)
         rig.hearing = CompletableDeferred()
@@ -245,12 +290,34 @@ class VoiceMessagesTest {
         assertTrue("/x/a.png" in text)
     }
 
+    @Test fun aMessageWithoutWordsIsNamedWhereItCannotBeHeard() {
+        val spoken = ChatMessage("1", "A", "user", "", 1, attachmentPaths = listOf("/x/voice-0f8fad5b-d9cb-469f-a165-70867728950e.m4a"))
+        assertTrue(VoiceNotes.UNWRITTEN in ChatHandoff.build(listOf(spoken))!!)
+        assertFalse(VoiceNotes.wordless(spoken.copy(text = "open Chrome")))
+        assertFalse(VoiceNotes.wordless(spoken.copy(attachmentPaths = listOf("/x/a.png"))))
+        val told = VoiceWords.told(listOf(spoken.copy(id = "2", createdAt = 2), spoken), mapOf("1" to "first", "2" to "second"))
+        assertTrue(told.indexOf("first") in 0 until told.indexOf("second"))
+    }
+
+    @Test fun wordsOfEarlierRecordingsComeNewestFirstAndAFailureEndsIt() = runTest {
+        fun at(time: Long) = ChatMessage("$time", "A", "user", "", time,
+            attachmentPaths = listOf("/x/voice-0f8fad5b-d9cb-469f-a165-70867728950$time.m4a"))
+        val tried = mutableListOf<String>()
+        val words = VoiceWords { file, _ -> tried += file.name.takeLast(5).take(1); if (tried.size == 2) error("No network") else "said" }
+        assertEquals(mapOf("3" to "said"), words.of(listOf(at(1), at(3), at(2))))
+        assertEquals(listOf("3", "2"), tried)
+        assertEquals(setOf("1", "2"), words.of(listOf(at(1), at(2))).keys)
+        val slow = VoiceWords { _, _ -> kotlinx.coroutines.delay(45_000); "said" }
+        assertEquals("a turn does not wait for all of them", setOf("3"), slow.of(listOf(at(1), at(2), at(3))).keys)
+    }
+
     private inner class Rig(private val test: TestScope) {
         val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(test.testScheduler))
         val store = Store()
         val runs = Runs(store)
         val queue = SessionRunQueue(scope, runs, store, holdPerChat = true)
         val stops = ChatStops(scope, queue, runs)
+        val engine = Ears()
         var hearing: CompletableDeferred<Unit>? = null
         val slow = mutableMapOf<String, Long>()
         var fail: String? = null
@@ -266,7 +333,7 @@ class VoiceMessagesTest {
             kotlinx.coroutines.delay(slow[chats[recording.path]] ?: 0L)
             fail?.let { error(it) }
             if (silent) null else said[recording.path] ?: "again"
-        }, ChatVoiceNotes(store, queue, stops, { refuse?.let { why -> error(why) } }, { limited }))
+        }, ChatVoiceNotes(store, queue, stops, { refuse?.let { why -> error(why) } }, { limited }, engine))
 
         fun note(chat: String, number: Int): VoiceNote {
             val id = java.util.UUID.randomUUID().toString()
@@ -278,6 +345,24 @@ class VoiceMessagesTest {
         }
         suspend fun end(chat: String) { runs.phases.remove(chat); runs.freed.emit(Unit); test.advanceUntilIdle() }
         fun close() = scope.cancel()
+    }
+
+    /** An engine that is only asked whether its model listens. */
+    private class Ears(
+        private val none: AgentEngine = java.lang.reflect.Proxy.newProxyInstance(
+            AgentEngine::class.java.classLoader, arrayOf(AgentEngine::class.java),
+        ) { _, method, _ -> error("${method.name} is not for this test") } as AgentEngine,
+    ) : AgentEngine by none {
+        var hears = false
+        var fails = false
+        var hangs = false
+        val asked = mutableListOf<String?>()
+        override suspend fun hears(kind: EngineKind, workspace: File, threadId: String?, model: String?, recording: File?): Boolean {
+            asked += model
+            if (fails) error("Not connected")
+            if (hangs) kotlinx.coroutines.awaitCancellation()
+            return hears
+        }
     }
 
     private class Runs(private val store: Store) : StoppableRuns {

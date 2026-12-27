@@ -28,6 +28,7 @@ import dev.androidagent.core.AgentSkill
 import dev.androidagent.core.ChatContext
 import dev.androidagent.core.CompactResult
 import dev.androidagent.core.DeviceCapabilities
+import dev.androidagent.core.EngineKind
 import dev.androidagent.core.EngineEvent
 import dev.androidagent.core.EngineTurn
 import dev.androidagent.core.HandoffTurn
@@ -242,6 +243,14 @@ class CodexPair(
         threadId: String, prompt: String, images: List<File>, reasoningEffort: String?, skill: AgentSkill?,
         capabilities: DeviceCapabilities, planModel: String?,
     ): String = chatEngine().startTurn(threadId, prompt, images, reasoningEffort, skill, capabilities, planModel)
+
+    override suspend fun startTurn(
+        threadId: String, prompt: String, images: List<File>, reasoningEffort: String?, skill: AgentSkill?,
+        capabilities: DeviceCapabilities, planModel: String?, recording: File?,
+    ): String = chatEngine().startTurn(threadId, prompt, images, reasoningEffort, skill, capabilities, planModel, recording)
+
+    override suspend fun hears(kind: EngineKind, workspace: File, threadId: String?, model: String?, recording: File?): Boolean =
+        chatEngine().hears(kind, workspace, threadId, model, recording)
 
     override suspend fun compact(threadId: String): CompactResult? = chatEngine().compact(threadId)
     override suspend fun seedHistory(threadId: String, turns: List<HandoffTurn>): Boolean = chatEngine().seedHistory(threadId, turns)

@@ -37,6 +37,8 @@ object ChatWords {
 
     /** Puts the message of a failed run back into the composer; it never sends by itself. */
     const val USE_AGAIN = "Edit and send again"
+    /** For a voice message: there are no words to edit. */
+    const val SEND_AGAIN = "Send again"
 
     /** On an earlier message of the user's: it goes back into the composer, and sending replaces it and what followed. */
     const val EDIT_EARLIER = "Edit and run again"

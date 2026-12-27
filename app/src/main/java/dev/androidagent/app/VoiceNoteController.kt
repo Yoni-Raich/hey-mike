@@ -22,6 +22,7 @@ package dev.androidagent.app
 
 import dev.androidagent.app.ui.AgentUiState
 import dev.androidagent.app.ui.RecordingControls
+import dev.androidagent.core.EngineKind
 import dev.androidagent.core.QueuedTurn
 import dev.androidagent.core.RecordingShape
 import dev.androidagent.core.VoiceNote
@@ -108,7 +109,7 @@ internal class VoiceNoteController(
             return false
         }
         if (graph.voice.state.value.active) { show("End the voice conversation first."); return false }
-        if (mutable.value.accountStatus?.signedIn == false) { show(VoiceNoteTranscriber.SIGN_IN); return false }
+        if (mutable.value.accountStatus?.signedIn == false && !codexElsewhere(chat)) { show(VoiceNoteTranscriber.SIGN_IN); return false }
         turn = turnOf(chat) ?: return false
         graph.voicePlayer.pause()
         return recorder.start(chat)
@@ -148,6 +149,34 @@ internal class VoiceNoteController(
                 show(failure.message ?: "The recording could not be saved.")
             } finally {
                 ending.remove(chat, take.id)
+            }
+        }
+    }
+
+    /** A Codex on a computer has its own sign-in, and its model may listen with nothing written down. */
+    private fun codexElsewhere(chat: String): Boolean = mutable.value.let {
+        chat in it.remoteBindings && it.sessions.firstOrNull { row -> row.id == chat }?.engine == EngineKind.CODEX
+    }
+
+    /** The run a voice message started failed, and nobody wrote down what it says: the same recording goes as a new message. */
+    override fun sendAgain(chat: String, path: String) {
+        val turn = turnOf(chat) ?: return
+        val seenStops = graph.stops.stopsOf(chat)
+        graph.scope.launch {
+            try {
+                val id = java.util.UUID.randomUUID().toString()
+                val old = File(path)
+                val (file, millis) = withContext(Dispatchers.IO) {
+                    check(old.isFile) { "The recording is gone." }
+                    val shape = VoiceNotes.shape(old)
+                    val copy = VoiceNotes.file(checkNotNull(old.parentFile), id)
+                    old.copyTo(copy)
+                    shape?.let { VoiceNotes.saveShape(copy, it) }
+                    copy to (shape?.millis ?: 0L)
+                }
+                graph.voiceMessages.send(VoiceNote(id, chat, file.absolutePath, millis, System.currentTimeMillis(), turn, seenStops = seenStops))
+            } catch (failure: Exception) {
+                show(failure.message ?: "The recording could not be sent again.")
             }
         }
     }

@@ -103,6 +103,7 @@ class MainActivity : ComponentActivity() {
             override fun release(): Boolean { ensureService(); return model.voiceNotes.release() }
             override fun send() { ensureService(); model.voiceNotes.send() }
             override fun retry(id: String) { ensureService(); model.voiceNotes.retry(id) }
+            override fun sendAgain(chat: String, path: String) { ensureService(); model.voiceNotes.sendAgain(chat, path) }
         }
     }
     override fun onSaveInstanceState(outState: Bundle) {

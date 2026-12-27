@@ -141,8 +141,8 @@ internal fun VoiceNoteProgress(note: VoiceNote, controls: RecordingControls) {
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         CircularProgressIndicator(Modifier.size(12.dp).clearAndSetSemantics {}, color = MikeColors.text2, strokeWidth = 1.5.dp)
-        Text(if (note.state == VoiceNoteState.SENDING) "Sending…" else "Transcribing…", style = MikeType.caption, color = MikeColors.text2)
-        if (note.state == VoiceNoteState.TRANSCRIBING) {
+        Text(if (note.state == VoiceNoteState.TRANSCRIBING) "Transcribing…" else "Sending…", style = MikeType.caption, color = MikeColors.text2)
+        if (note.state != VoiceNoteState.SENDING) {
             Spacer(Modifier.weight(1f))
             Action("Delete", MikeColors.text2) { controls.discard(note.id) }
         }

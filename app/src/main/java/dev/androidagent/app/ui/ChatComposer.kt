@@ -923,7 +923,8 @@ private fun QueuedTurnRow(position: Int, turn: dev.androidagent.core.QueuedTurn,
         Text("$position", Modifier.width(16.dp), style = MikeType.body, fontWeight = FontWeight.Medium, color = MutedInk)
         Column(Modifier.weight(1f).padding(start = 6.dp, end = 4.dp)) {
             Text(
-                (turn.displayPrompt ?: turn.prompt).lineSequence().firstOrNull { it.isNotBlank() }.orEmpty(),
+                (turn.displayPrompt ?: turn.prompt).lineSequence().firstOrNull { it.isNotBlank() }
+                    ?: if (turn.sendRecording) dev.androidagent.core.VoiceNotes.TITLE else "",
                 style = MikeType.body,
                 color = ChipInk,
                 maxLines = 1,

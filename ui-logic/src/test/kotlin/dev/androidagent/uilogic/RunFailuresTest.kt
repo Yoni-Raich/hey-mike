@@ -60,6 +60,15 @@ class RunFailuresTest {
         assertNull(failedPrompt(listOf(broke), broke))
     }
 
+    @Test fun aVoiceMessageNobodyWroteDownIsOfferedAsItsRecording() {
+        val path = "/x/voice-0f8fad5b-d9cb-469f-a165-70867728950e.m4a"
+        val heard = row("u", "user", "", files = listOf(path))
+        assertNull(failedPrompt(listOf(heard, broke), broke))
+        assertEquals(path, failedRecording(listOf(heard, broke), broke))
+        assertNull("its words are enough", failedRecording(listOf(heard.copy(text = "Book a table"), broke), broke))
+        assertNull(failedRecording(listOf(row("p", "user", "", files = listOf("/a.png")), broke), broke))
+    }
+
     @Test fun theBannerSaysAReadableLineAndKeepsTheRawTextApart() {
         val raw = "java.net.UnknownHostException: Unable to resolve host \"chatgpt.com\""
         val banner = bannerText(raw)

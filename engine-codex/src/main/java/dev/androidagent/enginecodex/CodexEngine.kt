@@ -143,6 +143,10 @@ class CodexEngine(
     /** Dynamic tool calls not yet answered, with their thread and turn, so a server cancel reaches the app. */
     private val pendingToolCalls = ConcurrentHashMap<String, Pair<String, String>>()
     private val selectedModels = ConcurrentHashMap<String, String>()
+    /** The model the server named when it opened a thread, which runs what the user left to it. */
+    private val threadModels = ConcurrentHashMap<String, String>()
+    /** Which models listen, from the server's last list. */
+    @Volatile private var hearing: Hearing? = null
     /**
      * With [EngineProfile.permissionPerChat]: each thread's level as its chat
      * last opened it, true for FULL. A thread not in it gets the profile's
@@ -285,8 +289,26 @@ class CodexEngine(
 
     override suspend fun modelCatalog(): List<AgentModel> {
         connect()
-        return parseModelCatalog(request("model/list", buildJsonObject {}))
+        val result = request("model/list", buildJsonObject {})
+        return parseModelCatalog(result).also { models -> hearing = Hearing(models.associate { it.id to it.hears }, defaultModel(result)) }
     }
+
+    override suspend fun hears(kind: EngineKind, workspace: File, threadId: String?, model: String?, recording: File?): Boolean {
+        if (kind != EngineKind.CODEX || recording != null && !takes(recording)) return false
+        return listens(model?.takeIf(String::isNotBlank) ?: threadId?.let { selectedModels[it] ?: threadModels[it] })
+    }
+
+    /** What the server's list says of [model], or of its default. A model it does not list cannot hear. */
+    private suspend fun listens(model: String?): Boolean {
+        val known = hearing?.takeIf { model == null || model in it.models }
+        if (known == null) modelCatalog()
+        val now = hearing ?: return false
+        return now.models[model ?: now.default] == true
+    }
+
+    /** A recording that goes inside the request must also fit in it. */
+    private fun takes(recording: File): Boolean =
+        VoiceNotes.fits(recording) && (!profile.inlineImages || recording.length() <= INLINE_AUDIO_BYTES)
 
     override suspend fun skillCatalog(workspace: File, forceReload: Boolean): List<AgentSkill> {
         connect()
@@ -395,6 +417,7 @@ class CodexEngine(
         if (!forksAtTurn && lastTurnOf(fork) != point) return null
         catalog?.record(fork, tools)
         if (fullAccess != null) chatAccess[fork] = fullAccess
+        keepModel(fork, result)
         if (!model.isNullOrBlank()) selectedModels[fork] = model else selectedModels.remove(fork)
         return fork
     }
@@ -529,6 +552,7 @@ class CodexEngine(
                     val result = request("thread/resume", resumeSessionParams(cwd, resumeId, model, attempt, sessionProfile))
                     val resumedId = result["thread"]?.jsonObject?.string("id")?.takeIf { it.isNotBlank() }
                     if (resumedId != null) {
+                        keepModel(resumedId, result)
                         if (!model.isNullOrBlank()) selectedModels[resumedId] = model else selectedModels.remove(resumedId)
                         return resumedId
                     }
@@ -552,8 +576,13 @@ class CodexEngine(
         val result = request("thread/start", startParams)
         val opened = result["thread"]?.jsonObject?.string("id")?.takeIf { it.isNotBlank() } ?: error("Codex returned no thread ID")
         catalog?.record(opened, tools)
+        keepModel(opened, result)
         if (!model.isNullOrBlank()) selectedModels[opened] = model else selectedModels.remove(opened)
         return opened
+    }
+
+    private fun keepModel(threadId: String, result: JsonObject) {
+        result.string("model").takeIf(String::isNotBlank)?.let { threadModels[threadId] = it } ?: threadModels.remove(threadId)
     }
 
     override suspend fun startTurn(threadId: String, prompt: String, images: List<File>): String =
@@ -600,11 +629,26 @@ class CodexEngine(
         skill: AgentSkill?,
         capabilities: DeviceCapabilities,
         planModel: String?,
+    ): String = startTurn(threadId, prompt, images, reasoningEffort, skill, capabilities, planModel, recording = null)
+
+    override suspend fun startTurn(
+        threadId: String,
+        prompt: String,
+        images: List<File>,
+        reasoningEffort: String?,
+        skill: AgentSkill?,
+        capabilities: DeviceCapabilities,
+        planModel: String?,
+        recording: File?,
     ): String {
+        // The server takes sound for any model and drops it without a word for one that cannot hear.
+        if (recording != null) check(takes(recording) && listens(planModel ?: selectedModels[threadId] ?: threadModels[threadId])) {
+            "This model cannot listen to the recording."
+        }
         val result = request(
             "turn/start",
             turnStartParams(threadId, prompt, images, reasoningEffort, skill, capabilities, planModel, profile.inlineImages,
-                selectedModels[threadId], if (profile.permissionPerChat) chatAccess[threadId] else null, profile.askReadOnly),
+                selectedModels[threadId], if (profile.permissionPerChat) chatAccess[threadId] else null, profile.askReadOnly, recording),
         )
         return result["turn"]?.jsonObject?.string("id")?.takeIf { it.isNotBlank() } ?: error("Codex returned no turn ID")
     }
@@ -626,6 +670,9 @@ class CodexEngine(
         }
         return null
     }
+
+    /** The models of one list and whether each hears; [default] is what a thread gets without a choice. */
+    private class Hearing(val models: Map<String, Boolean>, val default: String?)
 
     private class Compaction {
         var turnId: String? = null
@@ -1307,8 +1354,17 @@ class CodexEngine(
                         .ifBlank { id },
                     reasoningEfforts = efforts,
                     defaultReasoningEffort = defaultEffort,
+                    hears = (model["inputModalities"] as? JsonArray).orEmpty().any { (it as? JsonPrimitive)?.contentOrNull == "audio" },
                 )
             }
+
+        /** The model a thread gets when none is asked for. */
+        private fun defaultModel(result: JsonObject): String? = (result["data"] as? JsonArray).orEmpty()
+            .mapNotNull { it as? JsonObject }.firstOrNull { (it["isDefault"] as? JsonPrimitive)?.booleanOrNull == true }
+            ?.let { model -> model.string("model").ifBlank { model.string("id") }.trim().ifBlank { null } }
+
+        /** Base64 of this stays well below what one request may hold. */
+        internal const val INLINE_AUDIO_BYTES = 10L * 1024 * 1024
 
         /**
          * Resume an existing thread.
@@ -1457,6 +1513,8 @@ class CodexEngine(
             fullAccess: Boolean? = null,
             /** [EngineProfile.askReadOnly]: with [fullAccess] false, the turn's sandbox is `readOnly`. */
             askReadOnly: Boolean = false,
+            /** What the user said, for a model that hears; [prompt] says that it is their message. */
+            recording: File? = null,
         ): JsonObject = buildJsonObject {
             put("threadId", threadId)
             put("input", buildJsonArray {
@@ -1472,6 +1530,17 @@ class CodexEngine(
                     put("name", skill.name)
                     put("path", skill.path)
                 })
+                recording?.let { file ->
+                    add(buildJsonObject {
+                        if (inlineImages) {
+                            put("type", "audio")
+                            put("url", "data:audio/mp4;base64," + Base64.getEncoder().encodeToString(file.readBytes()))
+                        } else {
+                            put("type", "localAudio")
+                            put("path", file.absolutePath)
+                        }
+                    })
+                }
                 images.forEach { file ->
                     add(buildJsonObject {
                         if (inlineImages) {
@@ -1609,7 +1678,8 @@ class CodexEngine(
                 "userMessage" -> {
                     val text = (item["content"] as? JsonArray).orEmpty()
                         .mapNotNull { part -> (part as? JsonObject)?.takeIf { it.string("type") == "text" }?.string("text") }
-                        .joinToString("\n").trim()
+                        // Mike's own words around a recording are not the user's.
+                        .joinToString("\n") { it.replace(VoiceNotes.NOTE, VoiceNotes.UNWRITTEN) }.trim()
                     text.takeIf { it.isNotEmpty() }?.let { CodexThreadMessage("user", it) }
                 }
                 "agentMessage" -> item.string("text").trim().takeIf { it.isNotEmpty() }?.let { CodexThreadMessage("assistant", it) }

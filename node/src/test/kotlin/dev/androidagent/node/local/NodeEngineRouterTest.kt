@@ -65,6 +65,29 @@ class NodeEngineRouterTest {
     private fun long() = ScriptedRun.build { thinking(60_000); reply("done") }
 
     @Test
+    fun `a recording goes to the engine of the chat and only one that says it hears`() = runTest {
+        val work = workScope()
+        class Ears(kind: EngineKind, inner: FakeAgentEngine = FakeAgentEngine(kind, work)) : AgentEngine by inner {
+            val heard = mutableListOf<File?>()
+            override suspend fun hears(kind: EngineKind, workspace: File, threadId: String?, model: String?, recording: File?) = model == "ears"
+            override suspend fun startTurn(
+                threadId: String, prompt: String, images: List<File>, reasoningEffort: String?, skill: dev.androidagent.core.AgentSkill?,
+                capabilities: dev.androidagent.core.DeviceCapabilities, planModel: String?, recording: File?,
+            ): String { heard += recording; return "turn" }
+        }
+        val codex = Ears(EngineKind.CODEX)
+        val claude = FakeAgentEngine(EngineKind.CLAUDE, work)
+        val router = NodeEngineRouter(mapOf(EngineKind.CODEX to codex, EngineKind.CLAUDE to claude)) { emptyList() }
+        val note = File(folder("c1"), "note.m4a")
+        assertTrue(router.hears(EngineKind.CODEX, folder("c1"), null, "ears", note))
+        assertTrue(!router.hears(EngineKind.CODEX, folder("c1"), null, "plain", note))
+        assertTrue(!router.hears(EngineKind.CLAUDE, folder("c1"), null, "ears", note))
+        val thread = router.openSession(ChatContext("c1", EngineKind.CODEX, fullAccess = false), folder("c1"), null, "ears", emptyList())
+        router.startTurn(thread, "note", emptyList(), null, null, dev.androidagent.core.DeviceCapabilities(), null, note)
+        assertEquals(listOf<File?>(note), codex.heard)
+    }
+
+    @Test
     fun `a fork, its points and its end go to the engine of the chat`() = runTest {
         val work = workScope()
         class Forks(val name: String, private val inner: FakeAgentEngine) : AgentEngine by inner {

@@ -201,6 +201,32 @@ class RoutingAgentEngineTest {
         assertTrue(claude.closed)
     }
 
+    @Test fun aRecordingIsAskedOfTheChatsCodexAndNeverOfClaude() = runBlocking {
+        val box = object : SecretBox {
+            override fun seal(plain: ByteArray) = plain
+            override fun open(sealed: ByteArray) = sealed
+        }
+        val store = RemoteStore(File(temp.root, "computers.bin"), box)
+        store.save(RemoteComputer("pc", "PC", "localhost", user = "test"), "test-only")
+        store.bind("there", RemoteBinding("pc", "C:\\project", "old"))
+        fun runtime(ears: Boolean) = ReplyRuntime().apply {
+            models = """{"data":[{"model":"m","inputModalities":["text"${if (ears) ",\"audio\"" else ""}]}]}"""
+        }
+        val local = runtime(false)
+        val peer = runtime(true)
+        val hub = RemoteHub(store, { _, _ -> ExternalChatgptTokens("test-token", "test-account") }) { _, profile -> CodexEngine(peer, profile) }
+        val router = RoutingAgentEngine(CodexEngine(local), hub)
+        try {
+            fun chat(id: String) = File(temp.root, "sessions/$id/workspace").apply { mkdirs() }
+            val note = dev.androidagent.core.VoiceNotes.file(temp.root, "0f8fad5b-d9cb-469f-a165-70867728950e").apply { writeText("x") }
+            assertTrue(router.hears(EngineKind.CODEX, chat("there"), null, "m", note))
+            assertEquals(false, router.hears(EngineKind.CODEX, chat("here"), null, "m", note))
+            assertEquals(false, router.hears(EngineKind.CLAUDE, chat("there"), null, "m", note))
+            assertEquals("a computer gets it inside the request, which has an end", false,
+                router.hears(EngineKind.CODEX, chat("there"), null, "m", note.apply { writeBytes(ByteArray(11 * 1024 * 1024)) }))
+        } finally { router.close() }
+    }
+
     @Test fun aCodexChatBesideAClaudeChatStillOpensOnThePhonesCodex() = runBlocking {
         val (router, claude, root) = claudeRig(listOf(ChatSession("p1", "P", 0, 0)))
         try {
@@ -377,6 +403,8 @@ class RoutingAgentEngineTest {
         var userAgent: String? = null
         /** The id of the thread a fork makes. */
         var fork: String? = null
+        /** What this runtime answers to model/list. */
+        var models: String? = null
         private val input = PipedInputStream()
         private val replies = PipedOutputStream(input)
         private val output = object : ByteArrayOutputStream() {
@@ -392,7 +420,8 @@ class RoutingAgentEngineTest {
                         ?: (request["params"] as? JsonObject)?.get("threadId") ?: JsonPrimitive("new-thread")
                     val reply = buildJsonObject {
                         put("id", id)
-                        put("result", if (method == "initialize") buildJsonObject { userAgent?.let { put("userAgent", it) } } else buildJsonObject {
+                        put("result", if (method == "initialize") buildJsonObject { userAgent?.let { put("userAgent", it) } }
+                        else if (method == "model/list" && models != null) Json.parseToJsonElement(models!!) else buildJsonObject {
                             put("thread", buildJsonObject { put("id", thread) })
                         })
                     }

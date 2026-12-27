@@ -379,6 +379,18 @@ class RoutingAgentEngine(
         capabilities: DeviceCapabilities, planModel: String?,
     ): String = route(threadId).startTurn(threadId, prompt, images, reasoningEffort, skill, capabilities, planModel)
 
+    override suspend fun startTurn(
+        threadId: String, prompt: String, images: List<File>, reasoningEffort: String?, skill: AgentSkill?,
+        capabilities: DeviceCapabilities, planModel: String?, recording: File?,
+    ): String = route(threadId).startTurn(threadId, prompt, images, reasoningEffort, skill, capabilities, planModel, recording)
+
+    /** Only Codex has a model that listens; which one is asked of the Codex the chat runs on. */
+    override suspend fun hears(kind: EngineKind, workspace: File, threadId: String?, model: String?, recording: File?): Boolean {
+        if (kind != EngineKind.CODEX) return false
+        val engine = bindingOf(workspace)?.let { hub.engine(it.computerId) } ?: local
+        return engine.hears(kind, workspace, threadId, model, recording)
+    }
+
     override suspend fun compact(threadId: String) = engineFor(threadId).compact(threadId)
     override suspend fun renameThread(threadId: String, title: String) {
         engineFor(threadId).renameThread(threadId, title)

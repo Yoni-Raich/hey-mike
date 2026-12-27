@@ -115,7 +115,7 @@ object ChatHandoff {
      */
     fun turns(missed: List<ChatMessage>, maxChars: Int = MAX_CHARS): List<HandoffTurn> {
         val parts = missed.mapNotNull { message ->
-            val text = message.text.trim()
+            val text = VoiceNotes.text(message).trim()
             when (message.role.lowercase()) {
                 "user" -> HandoffTurn(HandoffTurn.USER, clip(text, MAX_MESSAGE_CHARS) + attachments(message))
                 "assistant" -> if (text.isEmpty() && message.attachmentPaths.isEmpty()) null
@@ -143,7 +143,7 @@ object ChatHandoff {
     }
 
     private fun line(message: ChatMessage): String? {
-        val text = message.text.trim()
+        val text = VoiceNotes.text(message).trim()
         return when (message.role.lowercase()) {
             "user" -> "User: " + clip(text, MAX_MESSAGE_CHARS) + attachments(message)
             "assistant" -> if (text.isEmpty() && message.attachmentPaths.isEmpty()) null
@@ -153,7 +153,7 @@ object ChatHandoff {
         }
     }
 
-    /** The files of a message, but not the recording its text was written down from: that says the same. */
+    /** The files of a message, but not its recording: the text says the same, or that there is one. */
     private fun attachments(message: ChatMessage): String =
         message.attachmentPaths.filterNot(VoiceNotes::isRecording).ifEmpty { return "" }.joinToString(prefix = " [attached: ", postfix = "]", transform = { RemoteMediaRef.parse(it)?.name ?: it })
 

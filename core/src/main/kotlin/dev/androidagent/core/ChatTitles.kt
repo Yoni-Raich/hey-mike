@@ -33,7 +33,8 @@ class ChatTitleManager(private val sessions: SessionStore, private val engine: A
 
     suspend fun seed(sessionId: String, prompt: String) = lock.withLock {
         if (sessions.getSession(sessionId)?.titlePending != true) return@withLock
-        val firstRequest = sessions.messages(sessionId).first().firstOrNull { it.role == "user" }?.text ?: prompt
+        val first = sessions.messages(sessionId).first().firstOrNull { it.role == "user" }
+        val firstRequest = if (first != null && VoiceNotes.wordless(first)) VoiceNotes.TITLE else first?.text ?: prompt
         sessions.setAutomaticTitle(sessionId, ChatTitles.fallback(firstRequest), complete = false)
         Unit
     }

@@ -39,7 +39,8 @@ import kotlinx.serialization.Transient
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-enum class VoiceNoteState { TRANSCRIBING, SENDING, FAILED }
+/** [CHECKING]: does the chat's model listen itself? Only when it does not is the recording written down. */
+enum class VoiceNoteState { CHECKING, TRANSCRIBING, SENDING, FAILED }
 
 /** A voice message that is not in its chat yet. */
 @Serializable
@@ -51,7 +52,7 @@ data class VoiceNote(
     val createdAt: Long,
     /** The model, level and mode of the chat when the recording was sent; its prompt is still empty. */
     val turn: QueuedTurn,
-    val state: VoiceNoteState = VoiceNoteState.TRANSCRIBING,
+    val state: VoiceNoteState = VoiceNoteState.CHECKING,
     /** What was said, once known. Kept when the delivery fails, so that a retry does not listen again. */
     val transcript: String? = null,
     val problem: String? = null,
@@ -65,13 +66,16 @@ interface VoiceNoteTarget {
     suspend fun has(note: VoiceNote): Boolean
     /** The chat is still there. */
     suspend fun exists(note: VoiceNote): Boolean
-    /** Returns once the chat or its queue holds the message; throws the reason it does not. */
-    suspend fun deliver(note: VoiceNote, text: String)
+    /** The model that will answer takes the recording itself. */
+    suspend fun hears(note: VoiceNote): Boolean = false
+    /** Returns once the chat or its queue holds the message; throws the reason it does not. Without [text] the recording goes to the model. */
+    suspend fun deliver(note: VoiceNote, text: String?)
 }
 
 /**
- * Voice messages on their way into a chat: written down, then delivered to the
- * chat they were recorded in, whichever chat is open by then.
+ * Voice messages on their way into a chat: written down unless the chat's model
+ * listens itself, then delivered to the chat they were recorded in, whichever
+ * chat is open by then.
  *
  * A message leaves [pending] only when the chat or its queue holds it. Until
  * then it is saved in [file], and one that fails stays, with its recording,
@@ -99,7 +103,7 @@ class VoiceMessages(
     }
 
     fun send(note: VoiceNote) {
-        notes.update { it + note.copy(state = VoiceNoteState.TRANSCRIBING, problem = null) }
+        notes.update { it + note.copy(state = VoiceNoteState.CHECKING, problem = null) }
         start(note)
     }
 
@@ -108,7 +112,7 @@ class VoiceMessages(
         val note = synchronized(lock) {
             val failed = find(id)?.takeIf { it.state == VoiceNoteState.FAILED } ?: return
             // A Stop pressed before this tap was for what ran then.
-            failed.copy(state = if (failed.transcript == null) VoiceNoteState.TRANSCRIBING else VoiceNoteState.SENDING, problem = null, seenStops = null)
+            failed.copy(state = if (failed.transcript == null) VoiceNoteState.CHECKING else VoiceNoteState.SENDING, problem = null, seenStops = null)
                 .also { change(id) { _ -> it } }
         }
         start(note)
@@ -156,7 +160,10 @@ class VoiceMessages(
             save()
             val note = find(id) ?: return
             if (!target.has(note)) {
-                val text = note.transcript ?: checkNotNull(transcribe(File(note.path), note.millis)) { SILENT }
+                val text = note.transcript ?: if (hears(note)) null else {
+                    synchronized(lock) { change(id) { it.copy(state = VoiceNoteState.TRANSCRIBING) } }
+                    checkNotNull(transcribe(File(note.path), note.millis)) { SILENT }
+                }
                 val sending = synchronized(lock) {
                     change(id) { it.copy(state = VoiceNoteState.SENDING, transcript = text) }
                     find(id)
@@ -173,6 +180,15 @@ class VoiceMessages(
             }
         }
         save()
+    }
+
+    /** An engine that cannot say it now gets the words, as one that cannot listen. */
+    private suspend fun hears(note: VoiceNote): Boolean = try {
+        withTimeoutOrNull(HEARS_MS) { target.hears(note) } ?: false
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        false
     }
 
     private fun find(id: String) = notes.value.firstOrNull { it.id == id }
@@ -192,6 +208,7 @@ class VoiceMessages(
         private val JSON = Json { ignoreUnknownKeys = true; encodeDefaults = false }
         const val CLOSED = "Mike was closed before this was sent."
         const val SILENT = "No words were heard."
+        private const val HEARS_MS = 15_000L
     }
 }
 
@@ -204,6 +221,8 @@ class ChatVoiceNotes(
     private val ready: suspend (VoiceNote) -> Unit = {},
     /** The chat waits for a usage limit: what is sent now goes after the task that stopped. */
     private val afterLimit: (sessionId: String) -> Boolean = { false },
+    /** Says whether the chat's model listens; without one every recording is written down. */
+    private val engine: AgentEngine? = null,
 ) : VoiceNoteTarget {
     override suspend fun exists(note: VoiceNote) = sessions.getSession(note.sessionId) != null
 
@@ -212,10 +231,18 @@ class ChatVoiceNotes(
         return inQueue(queue.turns.value, note) || inChat(sessions.messages(note.sessionId).first(), note)
     }
 
-    override suspend fun deliver(note: VoiceNote, text: String) {
+    override suspend fun hears(note: VoiceNote): Boolean {
+        val chat = sessions.getSession(note.sessionId) ?: return false
+        val kind = note.turn.engine ?: chat.engine
+        val thread = if (kind == chat.engine) chat.engineThreadId else chat.parked[kind]?.threadId
+        return engine?.hears(kind, sessions.workspace(chat.id), thread, note.turn.model, File(note.path)) == true
+    }
+
+    override suspend fun deliver(note: VoiceNote, text: String?) {
         check(exists(note)) { "Chat no longer exists." }
         ready(note)
-        stops.sendAsTurn(note.turn.copy(id = note.id, sessionId = note.sessionId, prompt = text, recording = note.path,
+        stops.sendAsTurn(note.turn.copy(id = note.id, sessionId = note.sessionId, prompt = text ?: VoiceNotes.NOTE,
+            displayPrompt = if (text == null) "" else note.turn.displayPrompt, recording = note.path, sendRecording = text == null,
             afterLimit = afterLimit(note.sessionId)),
             note.seenStops ?: stops.stopsOf(note.sessionId))
         val there = withTimeoutOrNull(LANDING_MS) {

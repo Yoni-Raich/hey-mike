@@ -203,6 +203,17 @@ internal class NodeEngineRouter(
             target.startTurn(threadId, words, pictures, reasoningEffort, skill, capabilities, planModel)
         }
 
+    override suspend fun startTurn(
+        threadId: String, prompt: String, images: List<File>, reasoningEffort: String?, skill: AgentSkill?,
+        capabilities: DeviceCapabilities, planModel: String?, recording: File?,
+    ): String = forThread(threadId).let { target ->
+            val (words, pictures) = images.forTurn(requireNotNull(kindOrNull(threadId)), prompt)
+            target.startTurn(threadId, words, pictures, reasoningEffort, skill, capabilities, planModel, recording)
+        }
+
+    override suspend fun hears(kind: EngineKind, workspace: File, threadId: String?, model: String?, recording: File?): Boolean =
+        engine(kind).hears(kind, workspace, threadId, model, recording)
+
     override suspend fun compact(threadId: String): CompactResult? = forThread(threadId).compact(threadId)
     override suspend fun seedHistory(threadId: String, turns: List<HandoffTurn>): Boolean = forThread(threadId).seedHistory(threadId, turns)
     override suspend fun steer(threadId: String, turnId: String, prompt: String) = forThread(threadId).steer(threadId, turnId, prompt)

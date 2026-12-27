@@ -306,6 +306,8 @@ data class AgentModel(
     val description: String = "",
     /** The engine that runs this model. Picking the model picks the engine. */
     val engine: EngineKind = EngineKind.CODEX,
+    /** The engine's own list says this model takes sound, so a voice message can go to it as it was spoken. */
+    val hears: Boolean = false,
 )
 
 /** Skill metadata returned by Codex's native skills/list catalog. */
@@ -572,6 +574,27 @@ interface AgentEngine {
         capabilities: DeviceCapabilities,
         planModel: String?,
     ): String = startTurn(threadId, prompt, images, reasoningEffort, skill, capabilities)
+    /**
+     * Whether the model that would answer in this chat can listen: [model], or
+     * without one what the thread runs on, or without a thread the engine's
+     * default. With a [recording] also whether that one can be sent. Asked again
+     * once the thread is open, which is when its model is known for certain.
+     */
+    suspend fun hears(kind: EngineKind, workspace: File, threadId: String?, model: String?, recording: File? = null): Boolean = false
+    /** Start a turn with a [recording] the model hears itself. Only after [hears]; an engine that cannot refuses it before anything is sent. */
+    suspend fun startTurn(
+        threadId: String,
+        prompt: String,
+        images: List<File> = emptyList(),
+        reasoningEffort: String?,
+        skill: AgentSkill?,
+        capabilities: DeviceCapabilities,
+        planModel: String?,
+        recording: File?,
+    ): String {
+        check(recording == null) { "This model cannot listen to a recording." }
+        return startTurn(threadId, prompt, images, reasoningEffort, skill, capabilities, planModel)
+    }
     /**
      * Summarize the thread's history to free up context. Returns when the
      * summary is in place, with the sizes the engine reported, if it did.

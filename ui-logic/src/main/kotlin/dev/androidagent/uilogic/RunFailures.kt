@@ -49,6 +49,11 @@ fun failedPrompt(messages: List<ChatMessage>, failure: ChatMessage): String? =
     messages.takeWhile { it.id != failure.id }.lastOrNull { it.role.equals("user", true) }
         ?.takeIf { it.attachmentPaths.all(VoiceNotes::isRecording) }?.text?.takeIf { it.isNotBlank() }
 
+/** The recording of the message whose run failed, when nothing in the chat says what is on it: only the recording can go again. */
+fun failedRecording(messages: List<ChatMessage>, failure: ChatMessage): String? =
+    messages.takeWhile { it.id != failure.id }.lastOrNull { it.role.equals("user", true) }
+        ?.takeIf(VoiceNotes::wordless)?.let(VoiceNotes::of)
+
 /**
  * What the banner over a chat says: one readable headline, what to do when Mike knows it, and the raw text.
  * A usage limit says only that and when it ends: the engine's own sentence is long and holds addresses.

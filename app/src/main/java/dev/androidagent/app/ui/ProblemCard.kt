@@ -62,11 +62,12 @@ import dev.androidagent.uilogic.ChatWords
 /**
  * The run this chat stands at failed: what failed, what Mike did about it and what to do next. The raw
  * text is one tap away. [onUseAgain] puts the message back into the composer; it never sends by itself,
- * because a step of the failed run may already have happened.
+ * because a step of the failed run may already have happened. A voice message has no words to put back:
+ * [onSendAgain] sends the recording once more, only when it is tapped.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ProblemCard(problem: Problem, key: String, onUseAgain: (() -> Unit)?, modifier: Modifier = Modifier) {
+internal fun ProblemCard(problem: Problem, key: String, onUseAgain: (() -> Unit)?, modifier: Modifier = Modifier, onSendAgain: (() -> Unit)? = null) {
     var open by rememberSaveable(key) { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     Surface(
@@ -87,6 +88,7 @@ internal fun ProblemCard(problem: Problem, key: String, onUseAgain: (() -> Unit)
             Text(problem.next, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (onUseAgain != null) TextButton(onClick = onUseAgain) { Text(ChatWords.USE_AGAIN) }
+                if (onSendAgain != null) TextButton(onClick = onSendAgain) { Text(ChatWords.SEND_AGAIN) }
                 if (problem.detail.isNotBlank()) TextButton(onClick = { open = !open }) { Text(if (open) ChatWords.HIDE_DETAILS else ChatWords.DETAILS) }
                 if (open) TextButton(onClick = { clipboard.setText(AnnotatedString(problem.detail)) }) { Text(ChatWords.COPY_DETAILS) }
             }

@@ -55,6 +55,78 @@ class AgentCoordinatorTest {
         assertEquals("open Chrome", rig.engine.prompts.single())
         rig.close()
     }
+
+    private val heardPath = "/chat/voice-0f8fad5b-d9cb-469f-a165-70867728950e.m4a"
+    private fun spoken(chat: String = "one", model: String? = null, engine: EngineKind? = null) = QueuedTurn(
+        sessionId = chat, prompt = VoiceNotes.NOTE, displayPrompt = "", recording = heardPath, sendRecording = true, model = model, engine = engine)
+
+    @Test fun aModelThatHearsGetsTheRecordingItself() = runTest {
+        val rig = Rig(this)
+        rig.engine.hearing = setOf("ears")
+        rig.coordinator.send(spoken(model = "ears"))
+        runCurrent()
+        assertEquals(File(heardPath), rig.engine.recordings.single())
+        assertEquals(VoiceNotes.NOTE, rig.engine.prompts.single())
+        rig.store.messages.single { it.role == "user" }.let {
+            assertEquals("", it.text); assertEquals(listOf(heardPath), it.attachmentPaths)
+        }
+        assertTrue(rig.written.isEmpty())
+        rig.close()
+    }
+
+    @Test fun aModelThatTurnsOutDeafGetsTheWordsInTheSameMessage() = runTest {
+        val rig = Rig(this)
+        rig.coordinator.send(spoken(model = "deaf"))
+        runCurrent()
+        assertEquals("open Chrome", rig.engine.prompts.single())
+        assertEquals(listOf<File?>(null), rig.engine.recordings)
+        assertEquals("open Chrome", rig.store.messages.single { it.role == "user" }.text)
+        assertEquals(1, rig.written.size)
+        rig.close()
+    }
+
+    @Test fun anotherModelOfTheSameThreadIsToldWhatItCannotHearOnce() = runTest {
+        val rig = Rig(this)
+        rig.engine.hearing = setOf("ears")
+        suspend fun turn(turn: QueuedTurn) {
+            rig.coordinator.send(turn); runCurrent()
+            rig.engine.emit(EngineEvent.TurnFinished("completed", threadId = "thread", turnId = "turn")); advanceUntilIdle()
+        }
+        turn(spoken(model = "ears"))
+        turn(QueuedTurn(sessionId = "one", prompt = "Still with ears", model = "ears"))
+        assertEquals("nothing is written down while the model hears", 0, rig.written.size)
+        turn(QueuedTurn(sessionId = "one", prompt = "Now you", model = "deaf"))
+        assertTrue(rig.engine.prompts.last().let { "open Chrome" in it && it.endsWith("Now you") })
+        turn(QueuedTurn(sessionId = "one", prompt = "Again", model = "deaf"))
+        assertEquals("Again", rig.engine.prompts.last())
+        assertEquals(1, rig.written.size)
+        rig.close()
+    }
+
+    @Test fun anotherEngineGetsTheWordsInItsHistory() = runTest {
+        val rig = Rig(this)
+        rig.engine.hearing = setOf("ears")
+        rig.engine.threads = mapOf(EngineKind.CODEX to "c", EngineKind.CLAUDE to "a")
+        rig.coordinator.send(spoken(model = "ears")); runCurrent()
+        rig.engine.emit(EngineEvent.TurnFinished("completed", threadId = "c", turnId = "turn")); advanceUntilIdle()
+        rig.coordinator.send(QueuedTurn(sessionId = "one", prompt = "Go on", engine = EngineKind.CLAUDE)); runCurrent()
+        val prompt = rig.engine.prompts.last()
+        assertTrue(prompt, "open Chrome" in prompt && VoiceNotes.UNWRITTEN !in prompt && prompt.endsWith("Go on"))
+        assertEquals("open Chrome", rig.store.messages.first { it.role == "user" }.text)
+        rig.close()
+    }
+
+    @Test fun wordsThatCannotBeHadDoNotStopTheNextTurn() = runTest {
+        val rig = Rig(this)
+        rig.engine.hearing = setOf("ears")
+        rig.coordinator.send(spoken(model = "ears")); runCurrent()
+        rig.engine.emit(EngineEvent.TurnFinished("completed", threadId = "thread", turnId = "turn")); advanceUntilIdle()
+        rig.words = null
+        rig.coordinator.send(QueuedTurn(sessionId = "one", prompt = "Go on", model = "deaf")); runCurrent()
+        assertEquals("Go on", rig.engine.prompts.last())
+        rig.close()
+    }
+
     @Test fun stopRevokesBeforeWaitingForEngineAndBlocksAnActionWaitingForOverlay() = runTest {
         val rig = Rig(this)
         rig.overlay.waitForShow = CompletableDeferred()
@@ -1777,6 +1849,9 @@ class AgentCoordinatorTest {
         var foregroundRequests = 0
         /** Addresses show_media asked for, in order. */
         val fetched = mutableListOf<String>()
+        /** Recordings that were written down, and what is said in them. */
+        val written = mutableListOf<File>()
+        var words: String? = "open Chrome"
         val coordinator = AgentCoordinator(
             scope, engine, store, tools, overlay,
             sendGrants = grants,
@@ -1793,6 +1868,7 @@ class AgentCoordinatorTest {
             },
             fullAccess = { fullAccess },
             panelHost = host,
+            voiceWords = VoiceWords { file, _ -> written += file; words },
         ) { adbStatus.value }
         fun close() { scope.cancel() }
     }
@@ -1835,7 +1911,7 @@ class AgentCoordinatorTest {
         override suspend fun logout() = Unit
         override suspend fun models() = listOf("test")
         override suspend fun openSession(workspace: File, threadId: String?, model: String?, tools: List<ToolDefinition>) = threads[kind] ?: "thread"
-        override suspend fun startTurn(threadId: String, prompt: String, images: List<File>): String { turns++; prompts += prompt; return "turn" }
+        override suspend fun startTurn(threadId: String, prompt: String, images: List<File>): String { turns++; prompts += prompt; recordings += heard; heard = null; return "turn" }
         override suspend fun startTurn(threadId: String, prompt: String, images: List<File>, reasoningEffort: String?): String {
             this.reasoningEffort = reasoningEffort
             return startTurn(threadId, prompt, images)
@@ -1873,6 +1949,15 @@ class AgentCoordinatorTest {
             this.planModel = planModel
             return startTurn(threadId, prompt, images, reasoningEffort, skill, capabilities)
         }
+        /** Models that listen, and the recording each turn got. */
+        var hearing = emptySet<String>()
+        val recordings = mutableListOf<File?>()
+        override suspend fun hears(kind: EngineKind, workspace: File, threadId: String?, model: String?, recording: File?) = model in hearing
+        override suspend fun startTurn(
+            threadId: String, prompt: String, images: List<File>, reasoningEffort: String?, skill: AgentSkill?,
+            capabilities: DeviceCapabilities, planModel: String?, recording: File?,
+        ): String { heard = recording; return startTurn(threadId, prompt, images, reasoningEffort, skill, capabilities, planModel) }
+        private var heard: File? = null
         val steers = mutableListOf<String>()
         override suspend fun seedHistory(threadId: String, turns: List<HandoffTurn>): Boolean {
             if (threadId !in seedable) return false

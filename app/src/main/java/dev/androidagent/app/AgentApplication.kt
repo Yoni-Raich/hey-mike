@@ -733,6 +733,19 @@ class AgentGraph(private val app: Application) {
             now = android.os.SystemClock::elapsedRealtime,
         )
     }
+    private val voiceTranscriber by lazy {
+        VoiceNoteTranscriber(
+            app,
+            signedIn = { File(runtime.codexHomeDirectory, "auth.json").isFile },
+            liveTokens = { refresh, previous ->
+                dev.androidagent.remote.PhoneAccountTokens(phoneEngine, File(runtime.codexHomeDirectory, "auth.json"))
+                    .current(refresh, previous)
+            },
+            accountFiles = accountFiles,
+        )
+    }
+    /** For a chat that goes on with a model that cannot hear what an earlier one listened to. */
+    private val voiceWords = dev.androidagent.core.VoiceWords { recording, millis -> voiceTranscriber.transcribe(recording, millis) }
     val voicePlayerProblems = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 2)
     val voicePlayer: dev.androidagent.app.ui.VoicePlayer by lazy {
         AndroidVoicePlayer(app, scope) { voicePlayerProblems.tryEmit(it) }
@@ -788,6 +801,7 @@ class AgentGraph(private val app: Application) {
                 fullAccess = { chat -> permissions.isFull(chat) || runCoordinator.ancestorsOf(chat).any(permissions::isFull) },
                 panelHost = panels,
                 statusReads = kotlinx.coroutines.Dispatchers.IO,
+                voiceWords = voiceWords,
             )
         })
         panelSurfaces = dev.androidagent.app.panels.SavedPanelSurfaces(
@@ -868,16 +882,10 @@ class AgentGraph(private val app: Application) {
         voiceMessages = dev.androidagent.core.VoiceMessages(
             scope,
             File(app.filesDir, "voice-notes/pending.json"),
-            VoiceNoteTranscriber(
-                app,
-                signedIn = { File(runtime.codexHomeDirectory, "auth.json").isFile },
-                liveTokens = { refresh, previous ->
-                    dev.androidagent.remote.PhoneAccountTokens(phoneEngine, File(runtime.codexHomeDirectory, "auth.json"))
-                        .current(refresh, previous)
-                },
-                accountFiles = accountFiles,
-            )::transcribe,
-            dev.androidagent.core.ChatVoiceNotes(sessions, queue, stops, ready = { voiceNoteReady(it) }, afterLimit = ::waitsForLimit),
+            voiceTranscriber::transcribe,
+            dev.androidagent.core.ChatVoiceNotes(
+                sessions, queue, stops, ready = { voiceNoteReady(it) }, afterLimit = ::waitsForLimit, engine = engine,
+            ),
         )
         limitRecovery = dev.androidagent.core.UsageLimitRecovery(
             CoroutineScope(scope.coroutineContext + Dispatchers.Default),

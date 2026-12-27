@@ -34,8 +34,9 @@ data class RecordingShape(val millis: Long, val levels: List<Int> = emptyList())
  * The files of voice messages and the words of the turn that writes one down.
  *
  * A recording is a plain attachment of the user's message, known by its name,
- * so the chat store needs nothing new. The message's text is what was said:
- * that is all an engine gets, as no engine but one can listen.
+ * so the chat store needs nothing new. The message's text is what was said, and
+ * that is what a model that cannot listen gets. One that can gets the recording
+ * itself, and the message has no text until another model needs the words.
  */
 object VoiceNotes {
     private val NAME = Regex("""voice-([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.m4a""")
@@ -54,6 +55,16 @@ object VoiceNotes {
     /** The recording among a message's attachments. */
     fun of(message: ChatMessage): String? =
         if (message.role.equals("user", true)) message.attachmentPaths.firstOrNull(::isRecording) else null
+
+    /** The user said this and nobody wrote it down: a model heard it. */
+    fun wordless(message: ChatMessage): Boolean = message.text.isBlank() && of(message) != null
+
+    /** The text of [message] for a reader that cannot listen. */
+    fun text(message: ChatMessage): String = if (wordless(message)) UNWRITTEN else message.text
+
+    /** Short and small enough for a model to take whole. */
+    fun fits(recording: File): Boolean =
+        recording.length() in 1..MAX_BYTES && (shape(recording)?.millis ?: 0L) <= MAX_MILLIS
 
     private fun shapeFile(recording: File) = File(recording.path.removeSuffix(".m4a") + ".json")
 
@@ -90,6 +101,17 @@ object VoiceNotes {
         "Reply with <transcript>the words</transcript> and nothing else. When no words are spoken, reply with <transcript></transcript>."
 
     const val PROMPT = "Write down this recording."
+
+    /** Goes with a recording the chat's model hears itself. */
+    const val NOTE = "[Voice message] The attached recording is my message. Listen to it and answer what I say in it, in the language I speak. Do not write it down unless I ask for that."
+
+    /** What stands in the chat for a voice message without words. */
+    const val TITLE = "Voice message"
+    const val UNWRITTEN = "[voice message, not written down]"
+
+    /** What a model takes in one message; a recording can be no longer. */
+    const val MAX_MILLIS = 20 * 60_000L
+    const val MAX_BYTES = 50L * 1024 * 1024
 
     /** The words in the model's reply. Null when nothing was said. Throws when the reply is not a transcript. */
     fun transcript(reply: String): String? {

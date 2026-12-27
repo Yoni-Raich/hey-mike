@@ -91,6 +91,16 @@ class CodexPairTest {
     }
 
     @Test
+    fun `a recording is asked of and given to the chat engine`() = runTest {
+        val p = Pair(this)
+        val note = File(folder(), "note.m4a")
+        assertTrue(p.pair.hears(EngineKind.CODEX, folder(), null, "m", note))
+        assertEquals("heard", p.pair.startTurn("t", "note", emptyList(), null, null, dev.androidagent.core.DeviceCapabilities(), null, note))
+        assertEquals(listOf(note), p.chat.recordings)
+        assertTrue(p.account.recordings.isEmpty())
+    }
+
+    @Test
     fun `phone access cannot replace a local sign in`() = runTest {
         val p = Pair(this)
         p.account.fake.signedIn = true

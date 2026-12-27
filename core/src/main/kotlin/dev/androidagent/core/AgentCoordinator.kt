@@ -123,6 +123,11 @@ class AgentCoordinator(
      * Declared before [adbStatus] so that stays the trailing parameter.
      */
     private val chatMediaInto: (suspend (sessionId: String, address: String, source: File, target: File) -> String)? = null,
+    /**
+     * Writes down a recording for a model that cannot listen; one instance for all runs.
+     * Declared before [adbStatus] so that stays the trailing parameter.
+     */
+    private val voiceWords: VoiceWords? = null,
     private val adbStatus: () -> AdbStatus = { AdbStatus() },
 ) : TurnRunner {
     // The card on the screen belongs to whichever run holds the phone. A chat
@@ -268,7 +273,7 @@ class AgentCoordinator(
 
     private fun sendTurn(turn: QueuedTurn, steerIfRunning: Boolean) = sendRequest(turn.sessionId, turn.prompt,
         turn.imagePaths.map(::File), turn.model, turn.effort, turn.skill, turn.planMode, turn.engine, turn.displayPrompt,
-        turn.agentContext, steerIfRunning && turn.replaces == null, turn.replaces, turn.spokenSince, turn.recording)
+        turn.agentContext, steerIfRunning && turn.replaces == null && !turn.sendRecording, turn.replaces, turn.spokenSince, turn.recording, turn.sendRecording)
 
     /**
      * Start a run, or, with [steerIfRunning], steer this chat's run. True when
@@ -279,6 +284,7 @@ class AgentCoordinator(
         sessionId: String, prompt: String, images: List<File>, model: String?, reasoningEffort: String?,
         skill: AgentSkill?, planMode: Boolean, engineKind: EngineKind?, displayPrompt: String?, agentContext: Boolean = false,
         steerIfRunning: Boolean = true, replaces: String? = null, spokenSince: Long? = null, recording: String? = null,
+        sendRecording: Boolean = false,
     ): Boolean {
         if (prompt.isBlank() && images.isEmpty()) return true
         synchronized(lifecycleLock) {
@@ -312,7 +318,7 @@ class AgentCoordinator(
             unsaved = null
             runWorkspace = null
             screenSticky = false
-            runJob = scope.launch { run(token, runCompletion, sessionId, prompt, images, model, reasoningEffort, skill, planMode, engineKind, displayPrompt, agentContext, replaces, spokenSince, recording) }
+            runJob = scope.launch { run(token, runCompletion, sessionId, prompt, images, model, reasoningEffort, skill, planMode, engineKind, displayPrompt, agentContext, replaces, spokenSince, recording, sendRecording) }
             return true
         }
     }
@@ -570,6 +576,7 @@ class AgentCoordinator(
         replaces: String?,
         spokenSince: Long?,
         recording: String?,
+        sendRecording: Boolean,
     ) {
         try {
             traceFailureReported.set(false)
@@ -599,7 +606,7 @@ class AgentCoordinator(
                 put("attachments", buildJsonArray { images.forEach { add(it.absolutePath) } })
                 put("fullAccess", full)
                 if (spokenSince != null) put("source", "voice")
-                recording?.let { put("source", "voice_message"); put("recording", it) }
+                recording?.let { put("source", "voice_message"); put("recording", it); put("heardByModel", sendRecording) }
                 replaces?.let { put("replaces", it) }
             })
             if (!agentContext && spokenSince == null) chatTitles.seed(sessionId, displayPrompt ?: prompt)
@@ -635,11 +642,23 @@ class AgentCoordinator(
             val lostThread = if (session.fork != null) forked == null
                 else session.engineThreadId != null && session.engineThreadId != openedThread
             val missedSince = if (lostThread) 0L else session.catchUpFrom
+            // The prompt itself tells what was said in the call.
+            val earlier = if (missedSince == null && voiceWords == null) emptyList()
+                else sessions.messages(sessionId).first().filter { it.id != sent.id && (spokenSince == null || it.createdAt < spokenSince) }
+            val unheard = earlier.filter(VoiceNotes::wordless).let { recordings ->
+                if (recordings.isEmpty() || voiceWords == null) emptyList()
+                else if (hears(kind, work, openedThread, model, null)) recordings.filter { missedSince != null && it.createdAt > missedSince }
+                else recordings
+            }
+            val words = if (unheard.isEmpty()) emptyMap() else {
+                writingDown(token)
+                voiceWords!!.of(unheard)
+            }
+            // A new thread is told in its history; one that holds the recordings, in front of the prompt.
+            val (inHistory, inThread) = unheard.filter { it.id in words }.partition { missedSince != null && it.createdAt > missedSince }
+            inHistory.forEach { sessions.updateMessage(it.id, words.getValue(it.id)) }
             val handoff = missedSince?.let { since ->
-                val missed = sessions.messages(sessionId).first().filter {
-                    // The prompt itself tells what was said in the call.
-                    it.createdAt > since && it.id != sent.id && (spokenSince == null || it.createdAt < spokenSince)
-                }
+                val missed = earlier.filter { it.createdAt > since }.map { it.copy(text = words[it.id] ?: it.text) }
                 // Into the engine's own history where it can take it, as a
                 // model switch within one engine; text before the prompt where not.
                 if (missed.none(ChatBranch::said)) null
@@ -651,6 +670,17 @@ class AgentCoordinator(
                     null
                 }
             }
+            // Now the thread's model is known for certain. The recording goes to one that hears, and the words to any other.
+            val listen = recording?.takeIf { sendRecording }?.let(::File)?.takeIf { hears(kind, work, openedThread, model, it) }
+            val told = if (!sendRecording || listen != null) prompt else {
+                writingDown(token)
+                val said = checkNotNull(voiceWords) { "This model cannot listen to a recording." }.of(File(checkNotNull(recording)))
+                checkNotNull(said) { VoiceMessages.SILENT }.also {
+                    sessions.updateMessage(sent.id, it)
+                    chatTitles.seed(sessionId, it)
+                }
+            }
+            val asked = handoff.orEmpty() + (if (inThread.isEmpty()) "" else VoiceWords.told(inThread, words)) + told
             // Each tool says what it can do now, and some read a file for it.
             val capabilities = withContext(statusReads) { DeviceCapabilities.of(tools, adbStatus()) }
             ensureCurrent(token)
@@ -660,11 +690,9 @@ class AgentCoordinator(
             }
             overlay.updateState(OverlayState(OverlayPhase.THINKING))
             beginTurn(token)
-            val startedTurn = engine.startTurn(
-                openedThread, handoff.orEmpty() + prompt, images, reasoningEffort, skill,
-                capabilities,
-                planModel = if (planMode) model else null,
-            )
+            val planModel = if (planMode) model else null
+            val startedTurn = if (listen == null) engine.startTurn(openedThread, asked, images, reasoningEffort, skill, capabilities, planModel)
+                else engine.startTurn(openedThread, asked, images, reasoningEffort, skill, capabilities, planModel, listen)
             if (!activateTurn(token, startedTurn)) {
                 // Some transports finish a sent request after cancellation.
                 // The returned ID still belongs to the original turn, so stop
@@ -675,6 +703,8 @@ class AgentCoordinator(
                 return
             }
             if (session.catchUpFrom != null || session.fork != null) sessions.markCaughtUp(sessionId)
+            // Only now does the thread have them: a turn that did not start must tell them again.
+            inThread.forEach { sessions.updateMessage(it.id, words.getValue(it.id)) }
             ensureCurrent(token)
             if (session.engineThreadId != openedThread) chatTitles.nameNewThread(sessionId, openedThread)
             ensureCurrent(token)
@@ -698,6 +728,20 @@ class AgentCoordinator(
         } finally {
             finalizeRun(token, sessionId)
         }
+    }
+
+    /** False also when the engine cannot say: the words always work. */
+    private suspend fun hears(kind: EngineKind, workspace: File, threadId: String, model: String?, recording: File?): Boolean = try {
+        engine.hears(kind, workspace, threadId, model, recording)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun writingDown(token: Long) = synchronized(lifecycleLock) {
+        ensureCurrentLocked(token)
+        mutableState.value = state.value.copy(status = "Writing down what you said")
     }
 
     /** A thread that goes on from [from], or null when no engine thread holds that point any more. */

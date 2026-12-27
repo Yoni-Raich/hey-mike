@@ -71,7 +71,7 @@ class EarlierMessages(private val sessions: SessionStore, private val engine: Ag
         val from = sessions.workspace(sessionId)
         val to = sessions.workspace(copy.session.id)
         val prompt = PromptFiles.read(message.text)
-        return Continued(copy, prompt.words, message.attachmentPaths.map { ChatFolderCopy.moved(it, from, to) },
+        return Continued(copy, prompt.words, message.attachmentPaths.filterNot(VoiceNotes::isRecording).map { ChatFolderCopy.moved(it, from, to) },
             prompt.files.map { ChatFolderCopy.moved(it, from, to) })
     }
 
@@ -115,9 +115,12 @@ class EarlierMessages(private val sessions: SessionStore, private val engine: Ag
         internal fun locate(said: List<ChatMessage>, kept: Int, turns: List<EngineTurn>): Pair<String, String>? =
             ends(said).filter { it < kept }.asReversed().firstNotNullOfOrNull { end ->
                 val reply = said[end].text.trim()
-                val user = said.subList(0, end).lastOrNull { it.role == "user" }?.text?.trim().orEmpty()
+                val asked = said.subList(0, end).lastOrNull { it.role == "user" }
+                val user = asked?.text?.trim().orEmpty()
+                // A message the model heard has words in the chat only later, and none in the engine's history.
+                val spoken = asked != null && VoiceNotes.of(asked) != null
                 if (reply.isEmpty()) null
-                else turns.filter { it.reply.trim() == reply && it.user.trim().endsWith(user) }.singleOrNull()?.let { said[end].id to it.point }
+                else turns.filter { it.reply.trim() == reply && it.user.trim().let { at -> at.endsWith(user) || spoken && at.endsWith(VoiceNotes.UNWRITTEN) } }.singleOrNull()?.let { said[end].id to it.point }
             }
 
         /** "Trip" becomes "Trip (2)", and "Trip (2)" becomes "Trip (3)". */

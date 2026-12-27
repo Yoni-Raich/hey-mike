@@ -193,6 +193,7 @@ import dev.androidagent.uilogic.ChatWords
 import dev.androidagent.uilogic.bannerText
 import dev.androidagent.uilogic.currentFailure
 import dev.androidagent.uilogic.failedPrompt
+import dev.androidagent.uilogic.failedRecording
 import dev.androidagent.uilogic.isRunFailure
 import dev.androidagent.uilogic.isStepFailure
 import dev.androidagent.uilogic.limitResetNote
@@ -870,11 +871,13 @@ internal fun AgentChatContent(
                         if (child != null) ChildAgentLine(child, actions)
                         else if (row.message.id == failure?.id) {
                             val again = remember(failure, messages) { failedPrompt(messages, failure) }
+                            val spoken = remember(failure, messages) { failedRecording(messages, failure) }
                             val uncertain = state.runState.outcomeUnknown && state.runState.sessionId == state.activeSessionId
                             ProblemCard(
                                 remember(failure, uncertain) { Problems.ofRun(failure.text, state.activeEngine.label, uncertain = uncertain) },
                                 key = failure.id,
                                 onUseAgain = again?.let { text -> { actions.onUseAgain(failure.sessionId, text) } },
+                                onSendAgain = spoken?.let { path -> { actions.recording.sendAgain(failure.sessionId, path) } },
                             )
                         }
                         else {

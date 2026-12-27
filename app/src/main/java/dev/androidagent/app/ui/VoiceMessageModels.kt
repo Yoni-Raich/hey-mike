@@ -42,6 +42,8 @@ interface RecordingControls {
     fun interrupt()
     /** Write a message down again after it failed. */
     fun retry(id: String)
+    /** Send the recording of a message whose run failed as a new message. */
+    fun sendAgain(chat: String, path: String) {}
     /** Delete a message that is not in its chat yet. */
     fun discard(id: String)
 

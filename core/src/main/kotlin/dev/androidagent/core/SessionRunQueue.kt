@@ -73,8 +73,10 @@ data class QueuedTurn(
     val spokenSince: Long? = null,
     /** App-supplied child context must never masquerade as the user's words or answer a gate. */
     val agentContext: Boolean = false,
-    /** The recording [prompt] was written down from. The chat shows it; the engine gets only the words. */
+    /** The recording [prompt] was written down from. The chat shows it; the engine gets only the words, unless [sendRecording]. */
     val recording: String? = null,
+    /** The model hears [recording] itself: [prompt] only says that it is there, and the chat has no words for it. */
+    val sendRecording: Boolean = false,
     /** A follow-up must stay behind the interrupted task across retries and restarts. */
     val afterLimit: Boolean = false,
     /** Recovery work loses permission after Stop or a restart; it must not be replayed. */
@@ -165,7 +167,7 @@ class SessionRunQueue(
             val phase = coordinator.phaseOf(request.sessionId)
             if (phase != null && !request.requiresLiveGuard) {
                 check(phase != RunPhase.STARTING && phase != RunPhase.STOPPING) { "Wait for the current turn to start or stop." }
-                check(request.imagePaths.isEmpty()) { "Send attachments after this run finishes." }
+                check(request.imagePaths.isEmpty() && !request.sendRecording) { "Send attachments after this run finishes." }
                 coordinator.steer(request.sessionId, request.prompt)
                 return
             }
@@ -283,7 +285,7 @@ class SessionRunQueue(
             val at = pending.value.indexOfFirst { it.id == id }
             if (at < 0) return@withLock false
             check(prompt.isNotBlank() || pending.value[at].imagePaths.isNotEmpty()) { "Type a message to queue." }
-            save(pending.value.toMutableList().apply { this[at] = this[at].copy(prompt = prompt, displayPrompt = null, recording = null) })
+            save(pending.value.toMutableList().apply { this[at] = this[at].copy(prompt = prompt, displayPrompt = null, recording = null, sendRecording = false) })
             true
         }
     }
@@ -334,7 +336,7 @@ class SessionRunQueue(
             // As in submit: a turn that needs a live guard is never steered, and
             // app-supplied context never passes as the user's words.
             if (phase == RunPhase.STARTING || phase == RunPhase.STOPPING || turn.imagePaths.isNotEmpty() ||
-                turn.requiresLiveGuard || turn.agentContext
+                turn.requiresLiveGuard || turn.agentContext || turn.sendRecording
             ) return@withLock SentNow.CANNOT_NOW
             if (!coordinator.trySteer(turn.sessionId, turn.prompt)) return@withLock SentNow.CANNOT_NOW
             save(pending.value.filterNot { it.id == id })
