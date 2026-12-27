@@ -41,24 +41,18 @@ import java.util.UUID
 internal fun isImageFile(file: File): Boolean =
     runCatching { URLConnection.guessContentTypeFromName(file.name) }.getOrNull()?.startsWith("image/") == true
 
-/** Only the images of [files]: what an engine is given as images. Other files are named in the prompt. */
-internal fun List<File>.onlyImages(): List<File> = filter(::isImageFile)
-
-/**
- * [this] prompt with the files of [attached] that are not images named by absolute path at its
- * end, as the phone names them; unchanged when every file is an image. The router adds it when
- * the turn starts, so a queued turn holds only the user's words and an edit keeps the files.
- */
-internal fun String.withFiles(attached: List<File>): String {
-    val others = attached.filterNot(::isImageFile)
-    return PromptFiles.write(this, others.map { it.absolutePath }, onComputer = false)
+/** Route the same files to the engine and its prompt in one pass. */
+internal fun List<File>.forTurn(kind: dev.androidagent.core.EngineKind, prompt: String): Pair<String, List<File>> {
+    val inline = dev.androidagent.core.InlineImages(kind)
+    val (images, others) = partition { isImageFile(it) && inline.accept(it.length(), it.extension) }
+    return PromptFiles.write(prompt, others.map { it.absolutePath }, onComputer = false) to images
 }
 
 /**
  * The files that wait to go with each chat's next message (rows 12–14 of facts §1).
  *
  * - `StageFiles` copies each file to `privateFolder/attachments/<uuid>/<name>`, never into the
- *   project folder (ruling 23). The copy pass counts the bytes (no more than [MAX_BYTES]) and
+ *   project folder (ruling 23). The copy pass streams bytes and
  *   computes the sha256, kept in the staged ref. All or nothing: a refused path leaves no copy.
  * - `StageChatFile` stages a file the chat already has; nothing is copied, its sha256 is computed
  *   once, now.
@@ -110,35 +104,24 @@ internal class StagedFiles(private val core: NodeCore, private val flow: Mutable
     fun of(chatId: String): List<Entry> = synchronized(lock) { entries[chatId].orEmpty() }
 
     /**
-     * Copy [paths] for [chatId]; null when every one was staged. At most [MAX_FILES] files and
-     * [MAX_TOTAL_BYTES] together, and the copy (with its hashing) is given [copyWaitMillis] of
+     * Copy [paths] for [chatId]; null when every one was staged. The copy (with hashing) is given [copyWaitMillis] of
      * real time, checked as it reads: past it every copy made is deleted and the answer is
      * [TOO_SLOW]. A read the system itself never returns from is not bounded here; a stop does not
      * wait for it (stops have their own lane in the gate).
      */
     fun stage(chatId: String, paths: List<String>): Refusal? {
-        if (paths.size > MAX_FILES) return Refusal(RefusalCode.INVALID, TOO_MANY)
         val sources = paths.map { File(it) }
-        var total = 0L
         for (source in sources) {
             if (!source.isAbsolute) return Refusal(RefusalCode.INVALID, "Give each file by its full path.")
             if (!source.exists()) return Refusal(RefusalCode.NOT_FOUND, "One of the files is not there any more.")
             if (!source.isFile) return Refusal(RefusalCode.INVALID, "One of the paths is a folder, not a file.")
-            if (source.length() > MAX_BYTES) return Refusal(RefusalCode.INVALID, TOO_BIG)
-            total += source.length()
         }
-        if (total > MAX_TOTAL_BYTES) return Refusal(RefusalCode.INVALID, TOO_MUCH)
         val made = ArrayList<Entry>()
         val deadline = System.nanoTime() + copyWaitMillis * 1_000_000
         try {
             beforeCopy?.invoke()
             for (source in sources) {
-                val entry = copy(chatId, source, deadline)
-                if (entry == null) {
-                    made.forEach(::deleteCopy)
-                    return Refusal(RefusalCode.INVALID, TOO_BIG)
-                }
-                made += entry
+                made += copy(chatId, source, deadline)
             }
         } catch (_: TooSlow) {
             made.forEach(::deleteCopy)
@@ -203,8 +186,8 @@ internal class StagedFiles(private val core: NodeCore, private val flow: Mutable
 
     // ---- Copies ----
 
-    /** [source] copied into [chatId]'s private folder, its sha256 taken on the way; null when it grew past [MAX_BYTES]. */
-    private fun copy(chatId: String, source: File, deadline: Long): Entry? {
+    /** [source] copied into [chatId]'s private folder, its sha256 taken on the way. */
+    private fun copy(chatId: String, source: File, deadline: Long): Entry {
         val folder = File(File(core.platform.sessions.privateFolder(chatId), ATTACHMENTS), UUID.randomUUID().toString())
         folder.mkdirs()
         val target = File(folder, safeName(source.name))
@@ -214,11 +197,6 @@ internal class StagedFiles(private val core: NodeCore, private val flow: Mutable
             target.delete()
             folder.delete()
             throw e
-        }
-        if (hash == null) {
-            target.delete()
-            folder.delete()
-            return null
         }
         val ref = core.refs.refOf(chatId, target)
         if (ref == null) {
@@ -266,14 +244,6 @@ internal class StagedFiles(private val core: NodeCore, private val flow: Mutable
     }
 
     internal companion object {
-        /** The largest file that can be staged: 50 MB, as on the phone. */
-        const val MAX_BYTES = 50L * 1024 * 1024
-        const val TOO_BIG = "A file must be under 50 MB."
-        /** The most files one `StageFiles` takes, and the most bytes they hold together. */
-        const val MAX_FILES = 20
-        const val MAX_TOTAL_BYTES = 200L * 1024 * 1024
-        const val TOO_MANY = "Attach up to 20 files at a time."
-        const val TOO_MUCH = "The files together must be under 200 MB."
         const val COPY_WAIT_MILLIS = 60_000L
         const val TOO_SLOW = "Copying the files took too long, so Mike stopped and attached none. Copy them to this computer first, then attach them."
         const val TOO_SLOW_TO_READ = "Reading that file took too long, so Mike did not attach it."
@@ -282,19 +252,15 @@ internal class StagedFiles(private val core: NodeCore, private val flow: Mutable
         private val json = Json { ignoreUnknownKeys = true }
 
         /**
-         * The bytes of [input], written to [output] when given, as lower-case hex sha256; null
-         * when more than [MAX_BYTES] came.
+         * The bytes of [input], written to [output] when given, as lower-case hex sha256.
          */
-        fun hashOf(input: java.io.InputStream, output: java.io.OutputStream?, deadline: Long = Long.MAX_VALUE): String? {
+        fun hashOf(input: java.io.InputStream, output: java.io.OutputStream?, deadline: Long = Long.MAX_VALUE): String {
             val digest = MessageDigest.getInstance("SHA-256")
             val buffer = ByteArray(64 * 1024)
-            var total = 0L
             while (true) {
                 if (deadline != Long.MAX_VALUE && System.nanoTime() - deadline > 0) throw TooSlow()
                 val count = input.read(buffer)
                 if (count < 0) break
-                total += count
-                if (output != null && total > MAX_BYTES) return null
                 digest.update(buffer, 0, count)
                 output?.write(buffer, 0, count)
             }

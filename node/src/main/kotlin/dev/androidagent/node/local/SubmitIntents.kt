@@ -72,8 +72,8 @@ import java.util.UUID
  * Engine, model, effort, plan mode and skill are read at submit and go into the `QueuedTurn`.
  * Every staged file goes in `imagePaths`, so the message and the queued item list each of
  * them; the turn's prompt is the user's own words, and when the turn starts the router names
- * the files that are not images by absolute path at its end ([withFiles]) and gives an engine
- * only the images ([onlyImages]). After an accepted submit that sent text, the staged list and the draft's
+ * the files that are not images by absolute path at its end ([forTurn]) and gives an engine
+ * only the images ([forTurn]). After an accepted submit that sent text, the staged list and the draft's
  * text are empty; a refused one gives its text back to an empty draft (or one that still holds
  * it) with a new version, and leaves the staged files.
  *

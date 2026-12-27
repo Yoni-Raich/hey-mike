@@ -211,6 +211,14 @@ does not control the direction of chat text, titles or file names. Keep
 bidirectional text support and test mixed-language input and selection.
 
 Use the shared `AgentOrb` for the sidebar, welcome screen and chat header.
+The Android document picker accepts multiple images and videos together.
+An external share waits for a new or existing chat and only changes its draft.
+Streaming imports keep the chosen chat ID even while the user switches chats.
+The phone and Windows node do not cap file count or total bytes. Inline image
+encoding has a separate per-turn memory budget. Images that do not fit go
+through the file path flow, as do videos. Remote batches get unique folders
+and disambiguate names after sanitizing, including case-only collisions.
+
 Keep reduced motion support. The composer places attachments, input and send
 on one row and keeps actions for the active turn below it.
 

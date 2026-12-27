@@ -34,7 +34,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.SystemBarStyle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.*
@@ -50,7 +49,6 @@ import java.io.File
 import java.util.UUID
 import dev.androidagent.uilogic.mimeTypeFor
 
-private const val MAX_PHOTOS = 10
 private const val STATE_PENDING_SHOT = "pending_shot"
 /** With [QuestionNotifier.EXTRA_OPEN_CHAT]: open that chat with its browser page in front. */
 internal const val EXTRA_OPEN_BROWSER = "dev.androidagent.app.OPEN_BROWSER"
@@ -58,10 +56,8 @@ internal const val EXTRA_OPEN_BROWSER = "dev.androidagent.app.OPEN_BROWSER"
 class MainActivity : ComponentActivity() {
     private val model: AgentViewModel by viewModels()
     private var askedForNotifications = false
-    private val filePicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> uris.forEach(model::addAttachment) }
-    // The system photo picker needs no storage permission: Android hands over
-    // only the pictures the user taps.
-    private val photoPicker = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_PHOTOS)) { uris -> uris.forEach(model::addAttachment) }
+    // DocumentsUI grants access to the chosen items and has no photo picker count cap.
+    private val filePicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { model.addAttachments(it) }
     // Where the camera is told to write. Kept across recreation: the camera
     // app can push this activity out of memory while it is open.
     private var pendingShot: File? = null
@@ -364,8 +360,10 @@ class MainActivity : ComponentActivity() {
         onOpenFolderChat = { id, path -> model.openFolderChat(id, path) },
         onNewChat = { model.newChat() },
         onSelectSession = model::select,
+        onShareTarget = model::chooseShareTarget,
+        onDismissShare = model::dismissShare,
         onAttach = { filePicker.launch(arrayOf("*/*")) },
-        onAttachPhoto = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+        onAttachPhoto = { filePicker.launch(arrayOf("image/*", "video/*")) },
         onTakePhoto = ::takePhoto,
         onRemoveAttachment = model::removeAttachment,
         onUseAgain = model::useAgain,

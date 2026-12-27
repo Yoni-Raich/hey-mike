@@ -81,37 +81,18 @@ class StagedFilesTest : SubmitNodeTest() {
     }
 
     @Test
-    fun `51 MB is INVALID and nothing is left on disk`() = runTest {
-        val h = harness()
-        val chatId = h.chatOn(EngineKind.CODEX, "too-big")
-        val small = source("small.txt")
-        val big = File(sources, "big file.bin").apply { RandomAccessFile(this, "rw").use { it.setLength(51L * 1024 * 1024) } }
-        val refused = h.refused(StageFiles(id(), chatId, listOf(small.absolutePath, big.absolutePath)))
-        assertEquals(RefusalCode.INVALID, refused.code)
-        assertEquals("A file must be under 50 MB.", refused.message)
-        assertTrue(h.chat(chatId).staged.isEmpty())
-        assertTrue(filesUnder(File(h.store.privateFolder(chatId), "attachments")).isEmpty())
-    }
-
-    /** I1 of the review: one StageFiles takes at most 20 files and 200 MB together; nothing is copied past that. */
-    @Test
-    fun `21 files, or 200 MB together, are INVALID and nothing is copied`() = runTest {
+    fun filesBeyondAllFormerLimitsAreStagedInOrder() = runTest {
         val h = harness()
         val chatId = h.chatOn(EngineKind.CODEX, "many")
-        val many = (1..21).map { source("קובץ $it.txt").absolutePath }
-        val tooMany = h.refused(StageFiles(id(), chatId, many))
-        assertEquals(RefusalCode.INVALID, tooMany.code)
-        assertEquals(StagedFiles.TOO_MANY, tooMany.message)
-        h.accepted(StageFiles(id(), chatId, many.take(20)))
-        assertEquals(20, h.chat(chatId).staged.size)
-
-        val other = h.chatOn(EngineKind.CODEX, "heavy")
-        val heavy = (1..5).map { n -> File(sources, "heavy $n.bin").apply { RandomAccessFile(this, "rw").use { it.setLength(45L * 1024 * 1024) } }.absolutePath }
-        val tooMuch = h.refused(StageFiles(id(), other, heavy))
-        assertEquals(RefusalCode.INVALID, tooMuch.code)
-        assertEquals(StagedFiles.TOO_MUCH, tooMuch.message)
-        assertTrue(h.chat(other).staged.isEmpty())
-        assertTrue(filesUnder(File(h.store.privateFolder(other), "attachments")).isEmpty())
+        val files = (1..21).map { n ->
+            File(sources, "file-$n.bin").apply {
+                RandomAccessFile(this, "rw").use { it.setLength(if (n <= 4) 51L * 1024 * 1024 else 1L) }
+            }
+        }
+        h.accepted(StageFiles(id(), chatId, files.map { it.absolutePath }))
+        val staged = h.chat(chatId).staged
+        assertEquals(files.map { it.name }, staged.map { it.name })
+        assertEquals(files.map { it.length() }, staged.map { h.node.localFile(it)!!.length() })
     }
 
     /** I1: a copy that takes too long ends with a refusal that says so, and leaves no copy. */

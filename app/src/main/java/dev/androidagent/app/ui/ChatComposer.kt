@@ -263,11 +263,12 @@ internal fun AgentComposer(
         state.activeSessionId in state.pcSyncing || state.activeSessionId in state.pcDesktopOpening ||
         (state.activeEngine == EngineKind.CLAUDE && state.activeSessionId in state.pcBusyChats)
     val compacting = state.activeSessionId in state.compacting
-    val canSend = state.activeSessionId != null && hasDraft && !loading && !stopping && !voiceStopping && !compacting
+    val importing = state.importing[state.activeSessionId] ?: 0
+    val canSend = importing == 0 && state.activeSessionId != null && hasDraft && !loading && !stopping && !voiceStopping && !compacting
     // A queued message waits for the run, so it can be left while the run stops.
     val queueDuringSync = waiting && !state.isLoadingMessages &&
         state.activeSessionId !in state.pcChatLoading && state.activeSessionId !in state.pcDesktopOpening
-    val canQueue = state.activeSessionId != null && hasDraft && (!loading || queueDuringSync) &&
+    val canQueue = importing == 0 && state.activeSessionId != null && hasDraft && (!loading || queueDuringSync) &&
         !voiceStopping && !compacting
     // A voice message of this chat, being recorded or waiting to be sent.
     val recording = state.recording?.takeIf { it.sessionId == state.activeSessionId }
@@ -321,7 +322,7 @@ internal fun AgentComposer(
         val text = draft
         val command = if (skill == null && !renaming && edited == null) exactCommand(text.trim()) else null
         when {
-            compacting -> Unit
+            compacting || importing > 0 -> Unit
             renaming -> if (text.isNotEmpty()) {
                 state.activeSessionId?.let { actions.onRenameSession(it, text) }
                 renaming = false
@@ -433,6 +434,10 @@ internal fun AgentComposer(
                         .padding(start = 2.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    if (importing > 0) {
+                        Text("Attaching files · $importing left", style = MaterialTheme.typography.labelMedium)
+                        androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+                    }
                     if (state.attachments.isNotEmpty()) {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(state.attachments, key = { it.id }) { attachment ->
@@ -1307,7 +1312,7 @@ internal fun CommandNote(text: String) {
 private fun AttachMenu(enabled: Boolean, onPhoto: () -> Unit, onCamera: () -> Unit, onFile: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     IconButton(onClick = { open = true }, enabled = enabled) {
-        Icon(Icons.Outlined.Add, "Add a photo, a camera shot or a file")
+        Icon(Icons.Outlined.Add, "Add a photo, video or file")
     }
     if (!open) return
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -1329,7 +1334,7 @@ private fun AttachMenu(enabled: Boolean, onPhoto: () -> Unit, onCamera: () -> Un
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 AttachTile("Camera", Icons.Outlined.PhotoCamera, Modifier.weight(1f)) { open = false; onCamera() }
-                AttachTile("Photos", Icons.Outlined.Image, Modifier.weight(1f)) { open = false; onPhoto() }
+                AttachTile("Media", Icons.Outlined.Image, Modifier.weight(1f)) { open = false; onPhoto() }
                 AttachTile("Files", Icons.Outlined.UploadFile, Modifier.weight(1f)) { open = false; onFile() }
             }
         }

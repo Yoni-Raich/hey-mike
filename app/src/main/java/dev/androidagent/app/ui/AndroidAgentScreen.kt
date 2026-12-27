@@ -484,6 +484,7 @@ fun AndroidAgentScreen(
             ComputersSheet(state = state, actions = actions)
         }
         OnboardingFlow(state = state, actions = actions)
+        if (!onboarding) state.incomingShares.firstOrNull()?.let { ShareTargetSheet(it, state, actions) }
     }
 }
 

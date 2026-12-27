@@ -793,9 +793,15 @@ class RemoteHub(
         val binding = requireNotNull(store.binding(sessionId)) { "This chat does not run on a computer." }
         val computer = requireNotNull(store.computer(binding.computerId)) { "That computer is no longer saved." }
         val folder = ".hey-mike/attachments/" + java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())
+        val batch = java.util.UUID.randomUUID().toString().take(12)
+        val used = java.util.TreeSet(String.CASE_INSENSITIVE_ORDER)
         return files.map { (name, file) ->
-            val full = ComputerPlace.fullPath("$folder/${safeRemoteName(name)}", binding.cwd, computer.label)
-            upload(computer.id, file, full, replace = true)
+            val base = safeRemoteName(name)
+            var unique = base
+            var n = 2
+            while (!used.add(unique)) unique = "${n++}-$base"
+            val full = ComputerPlace.fullPath("$folder-$batch/$unique", binding.cwd, computer.label)
+            upload(computer.id, file, full, replace = false)
             full
         }
     }

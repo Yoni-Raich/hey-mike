@@ -197,7 +197,8 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                     val ready = withTimeoutOrNull(OPEN_AT_ONCE_MS) { history.filterNotNull().first() }
                     // The skills and commands of the chat just left belong to its engine, not to this one.
                     val draft = savedDraft.await().orEmpty()
-                    mutable.update { it.copy(composerSeeds = if (id in it.composerSeeds) it.composerSeeds else it.composerSeeds + (id to draft), activeSessionId = id, messages = ready.orEmpty(), outgoing = settleOutgoing(it.outgoing.filter { sent -> sent.pending }, id, ready.orEmpty()), attachments = it.editing[id]?.files.orEmpty(), editing = it.keptEdit(), isDrawerOpen = false, isLoadingMessages = ready == null, availableSkills = emptyList(), availableCommands = emptyList()) }
+                    mutable.update { it.copy(composerSeeds = if (id in it.composerSeeds) it.composerSeeds else it.composerSeeds + (id to draft), activeSessionId = id, messages = ready.orEmpty(), outgoing = settleOutgoing(it.outgoing.filter { sent -> sent.pending }, id, ready.orEmpty()), attachments = if (id == it.activeSessionId) it.attachments else it.editing[id]?.files ?: it.parkedFiles[id].orEmpty(),
+                        parkedFiles = it.keepFilesFor(id), editing = it.keptEdit(), isDrawerOpen = false, isLoadingMessages = ready == null, availableSkills = emptyList(), availableCommands = emptyList()) }
                     updateTitle()
                     project()
                     refreshModels()
@@ -979,29 +980,35 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     private fun refusalText(answer: dev.androidagent.core.ToolResult): String = runCatching {
         Json.parseToJsonElement(answer.text).jsonObject.getValue("message").jsonPrimitive.content
     }.getOrDefault("Mike could not do that. Try again.")
-    /**
-     * Another app shared [text] and/or [uris] to Mike: open a new chat with
-     * the text in the composer and the files attached. Nothing is sent: the
-     * user says what to do with it.
-     */
-    fun receiveShare(text: String?, uris: List<Uri>) = task {
-        val open = current.value
-        val blank = open != null && mutable.value.messages.isEmpty() && graph.sessions.getSession(open)?.let(ChatEngines::isBlank) == true
-        val id = if (blank) open!! else graph.sessions.createSession(mutable.value.defaultEngine).id.also(graph.permissions::startChat)
-        current.value = id
-        mutable.update {
-            it.copy(isSettingsOpen = false, isDrawerOpen = false, isWorkspaceOpen = false, isComputersOpen = false, isAutomationsOpen = false, subagents = null)
+    fun receiveShare(text: String?, uris: List<Uri>) {
+        if (!text.isNullOrBlank() || uris.isNotEmpty()) mutable.update {
+            it.copy(incomingShares = it.incomingShares + IncomingShare(text, uris))
         }
-        if (!text.isNullOrBlank()) {
-            mutable.update {
-                it.copy(
-                    composerSeeds = it.composerSeeds + (id to text),
-                    composerDraftVersions = it.composerDraftVersions + (id to ((it.composerDraftVersions[id] ?: 0L) + 1L)),
-                )
+    }
+
+    fun dismissShare() { mutable.update { it.copy(incomingShares = it.incomingShares.drop(1)) } }
+
+    fun chooseShareTarget(target: String?) {
+        val share = mutable.value.incomingShares.firstOrNull() ?: return
+        dismissShare()
+        task {
+            val id = target ?: graph.sessions.createSession(mutable.value.defaultEngine).id.also(graph.permissions::startChat)
+            check(graph.sessions.getSession(id) != null) { "This chat no longer exists." }
+            check(id !in mutable.value.editing) { "Finish editing before sharing to this chat." }
+            mutable.update { it.copy(isSettingsOpen = false, isDrawerOpen = false, isWorkspaceOpen = false,
+                isComputersOpen = false, isAutomationsOpen = false, subagents = null, browserOpenFor = null) }
+            if (!share.text.isNullOrBlank()) {
+                val saved = graph.sessions.composerDraft(id).orEmpty()
+                var draft = ""
+                mutable.update {
+                    draft = intoDraft(it.composerSeeds[id] ?: saved, share.text)
+                    it.withDraft(id, draft)
+                }
+                draftWrites.trySend(id to draft)
             }
-            draftWrites.trySend(id to text)
+            select(id)
+            importFiles(id, share.uris)
         }
-        uris.take(MAX_SHARED_FILES).forEach { uri -> copyAttachment(uri, null) }
     }
 
     fun composerDraftChanged(id: String, text: String) {
@@ -1326,8 +1333,6 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
 
     /** The open chat's next turn from [text], with the model picked for the next message; null, with the reason shown, when it cannot go. */
     private fun draftTurn(id: String, text: String, attachments: List<PendingAttachment>): TurnDraft? {
-        val paths = attachments.mapNotNull { it.path?.let(::File) }
-        val images = attachments.filter { it.mimeType?.startsWith("image/") == true }.mapNotNull { it.path?.let(::File) }
         val snapshot = mutable.value
         val invokedSkillName = text.trimStart()
             .takeIf { it.startsWith("\$") }
@@ -1341,14 +1346,20 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         // other engine made while it ran. Plan mode is carried by a model name,
         // so it falls back to the first offered model when none is picked.
         val kind = nextPicks[id]?.engine ?: ChatEngines.of(snapshot.sessions, id)
+        val inline = InlineImages(kind)
+        val (pictures, others) = attachments.filter { it.path != null }.partition {
+            it.mimeType?.startsWith("image/") == true &&
+                inline.accept(it.sizeBytes ?: File(requireNotNull(it.path)).length(), it.name.substringAfterLast('.', ""))
+        }
         val choice = ModelChoice(catalog = snapshot.modelCatalog.filter { it.engine == kind },
             model = snapshot.selectedModel, effort = snapshot.selectedReasoningEffort)
         val model = choice.modelFor(snapshot.planMode)
         if (snapshot.planMode && model == null) { error("Choose a model before using plan mode."); return null }
         return TurnDraft(
-            sessionId = id, text = text, onComputer = graph.computers.binding(id) != null, images = images,
-            otherFiles = paths.filter { it !in images },
-            otherNames = attachments.filter { it.path != null && it.mimeType?.startsWith("image/") != true }.map { it.name },
+            sessionId = id, text = text, onComputer = graph.computers.binding(id) != null,
+            images = pictures.map { File(requireNotNull(it.path)) },
+            otherFiles = others.map { File(requireNotNull(it.path)) },
+            otherNames = others.map { it.name },
             sentPaths = attachments.mapNotNull { it.sentPath },
             skill = invokedSkill, engine = kind, model = model,
             effort = snapshot.selectedReasoningEffort ?: choice.turnEffort, planMode = snapshot.planMode,
@@ -2292,30 +2303,57 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun addAttachment(uri: Uri, deleteAfter: File? = null, name: String? = null) = task {
         try {
-            copyAttachment(uri, name)
+            val id = mutable.value.activeSessionId ?: return@task
+            importFiles(id, listOf(uri), name)
         } finally {
             deleteAfter?.delete()
         }
     }
 
-    private suspend fun copyAttachment(uri: Uri, givenName: String?) {
-        val id = current.value ?: return
+    fun addAttachments(uris: List<Uri>) {
+        val id = mutable.value.activeSessionId ?: return
+        task { importFiles(id, uris) }
+    }
+
+    private val imports = Mutex()
+
+    private suspend fun importFiles(id: String, uris: List<Uri>, givenName: String? = null) {
+        if (uris.isEmpty()) return
+        fun pending(delta: Int) = mutable.update {
+            val left = (it.importing[id] ?: 0) + delta
+            it.copy(importing = if (left > 0) it.importing + (id to left) else it.importing - id)
+        }
+        var remaining = uris.size
+        pending(remaining)
+        try {
+            imports.withLock {
+                for (uri in uris) {
+                    val item = copyAttachment(id, uri, givenName)
+                    mutable.update { it.receiveFiles(id, listOf(item)) }
+                    remaining--
+                    pending(-1)
+                }
+            }
+        } finally {
+            if (remaining > 0) pending(-remaining)
+        }
+    }
+
+    private suspend fun copyAttachment(id: String, uri: Uri, givenName: String?) = withContext(Dispatchers.IO) {
         val resolver = getApplication<Application>().contentResolver
         val type = resolver.getType(uri) ?: "application/octet-stream"
         val name = givenName ?: resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "attachment"
         val safeName = name.replace(Regex("[^\\p{L}\\p{N}._ -]"), "_").take(100).ifBlank { "attachment" }
         val target = File(File(graph.sessions.workspace(id), "attachments").apply { mkdirs() }, "${UUID.randomUUID()}-$safeName")
-        withContext(Dispatchers.IO) {
-            try {
-                resolver.openInputStream(uri)?.use { input ->
-                    target.outputStream().use { output ->
-                        val buffer = ByteArray(8192); var total = 0L
-                        while (true) { val count = input.read(buffer); if (count < 0) break; total += count; check(total <= 50L * 1024 * 1024) { "Attachments must be under 50 MB." }; output.write(buffer, 0, count) }
-                    }
-                } ?: kotlin.error("Could not open this file.")
-            } catch (error: Exception) { target.delete(); throw error }
+        try {
+            resolver.openInputStream(uri)?.use { input ->
+                target.outputStream().use { output -> streamAttachment(input, output) }
+            } ?: kotlin.error("Could not open this file.")
+            PendingAttachment(UUID.randomUUID().toString(), name, target.absolutePath, type, target.length())
+        } catch (error: Exception) {
+            target.delete()
+            throw error
         }
-        mutable.update { it.copy(attachments = it.attachments + PendingAttachment(UUID.randomUUID().toString(), name, target.absolutePath, type, target.length())) }
     }
     fun removeAttachment(id: String) { mutable.update { it.copy(attachments = it.attachments.filterNot { item -> item.id == id }) } }
     fun listFiles() = task {
@@ -2363,8 +2401,15 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     }
 }
 
-/** A share of more files than this keeps the first ones. */
-private const val MAX_SHARED_FILES = 10
+internal suspend fun streamAttachment(input: java.io.InputStream, output: java.io.OutputStream) {
+    val buffer = ByteArray(64 * 1024)
+    while (true) {
+        currentCoroutineContext().ensureActive()
+        val count = input.read(buffer)
+        if (count < 0) break
+        output.write(buffer, 0, count)
+    }
+}
 
 /** How long opening a chat waits for its messages before it shows a loading card instead. */
 private const val OPEN_AT_ONCE_MS = 150L
