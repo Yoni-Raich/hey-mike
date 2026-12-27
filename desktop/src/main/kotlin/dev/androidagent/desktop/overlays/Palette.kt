@@ -42,7 +42,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -59,7 +58,6 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -100,6 +98,7 @@ import dev.androidagent.desktop.text.Formats
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeDimens
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.node.ChatHit
@@ -108,6 +107,7 @@ import dev.androidagent.node.IntentResult
 import dev.androidagent.node.NodeState
 import dev.androidagent.node.Query
 import dev.androidagent.node.QueryResult
+import dev.androidagent.pulse.PulseIcon
 import java.util.WeakHashMap
 import kotlinx.coroutines.delay
 
@@ -468,8 +468,8 @@ private fun Lead(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun RowIcon(icon: ImageVector, tint: Color? = null) {
-    Icon(icon, contentDescription = null, tint = tint ?: LocalMikeColors.current.text2, modifier = Modifier.size(MikeDimens.iconRow))
+private fun RowIcon(icon: PulseIcon, tint: Color? = null) {
+    MikeIcon(icon, contentDescription = null, tint = tint ?: LocalMikeColors.current.text2, modifier = Modifier.size(MikeDimens.iconRow))
 }
 
 /** The title and the second line, each one line, with the query's letters in bold. */
@@ -599,7 +599,7 @@ private fun marked(text: String, match: IntRange?, ink: Color, rtl: Boolean): An
 }
 
 /** An icon for an action row; the keyboard for any other. */
-private fun actionIcon(command: Command): ImageVector = when (command) {
+private fun actionIcon(command: Command): PulseIcon = when (command) {
     Command.NEW_CHAT, Command.NEW_CHAT_HERE -> MikeIcons.newChat
     Command.NEW_CHAT_IN_FOLDER -> MikeIcons.folder
     Command.GO_TO_WAITING -> MikeIcons.warning

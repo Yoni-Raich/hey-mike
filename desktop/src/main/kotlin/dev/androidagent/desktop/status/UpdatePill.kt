@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -40,7 +39,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -59,12 +57,14 @@ import dev.androidagent.desktop.text.Bidi
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeDimens
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.node.AppUpdate
 import dev.androidagent.node.InstallUpdate
 import dev.androidagent.node.NodeState
 import dev.androidagent.node.UpdatePhase
+import dev.androidagent.pulse.PulseIcon
 
 /** What the pill does when clicked. */
 internal enum class PillAction { NONE, ABOUT, RESTART }
@@ -102,7 +102,7 @@ internal fun UpdatePill(node: NodeState, client: NodeClient, ui: AppState, env: 
     val source = remember { MutableInteractionSource() }
     val wash by washColor(source, base = Color.Transparent)
     val ink = if (look.failed) colors.failed else colors.accent
-    val icon: ImageVector = when {
+    val icon: PulseIcon = when {
         look.failed -> MikeIcons.warning
         look.action == PillAction.RESTART -> MikeIcons.refresh
         else -> MikeIcons.download
@@ -132,7 +132,7 @@ internal fun UpdatePill(node: NodeState, client: NodeClient, ui: AppState, env: 
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8),
     ) {
-        Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(MikeDimens.iconRow))
+        MikeIcon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(MikeDimens.iconRow))
         StatusText(look.text, MikeType.labelSm, ink, Modifier.weight(1f))
         if (node.update.phase == UpdatePhase.DOWNLOADING) {
             val percent = percentOf(node.update.progress)

@@ -23,7 +23,6 @@ package dev.androidagent.desktop.composer
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import dev.androidagent.desktop.app.Command
 import dev.androidagent.desktop.app.KeyMap
@@ -32,6 +31,7 @@ import dev.androidagent.desktop.components.RoundButtonStyle
 import dev.androidagent.desktop.text.CoreStrings
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.node.Delivery
+import dev.androidagent.pulse.PulseIcon
 
 /** The label of the primary button: `Answer` while typed text answers a waiting card, else what [delivery] does. */
 fun sendLabel(delivery: Delivery, answers: Boolean, core: CoreStrings, strings: ComposerStrings): String = when {
@@ -42,7 +42,7 @@ fun sendLabel(delivery: Delivery, answers: Boolean, core: CoreStrings, strings: 
 }
 
 /** Its icon: the bolt for Steer, list-plus for Queue (mirrored), the arrow up otherwise. */
-fun sendIcon(delivery: Delivery, answers: Boolean): ImageVector = when {
+fun sendIcon(delivery: Delivery, answers: Boolean): PulseIcon = when {
     answers -> MikeIcons.send
     delivery == Delivery.STEER -> MikeIcons.steer
     delivery == Delivery.QUEUE -> MikeIcons.queue
@@ -64,7 +64,7 @@ fun sendKey(keyMap: KeyMap, ctrlEnterSends: Boolean): String =
 @Composable
 internal fun SendButton(
     label: String,
-    icon: ImageVector,
+    icon: PulseIcon,
     key: String,
     enabled: Boolean,
     reason: String?,

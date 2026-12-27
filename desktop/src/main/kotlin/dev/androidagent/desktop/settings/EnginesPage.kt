@@ -35,7 +35,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -60,6 +59,7 @@ import dev.androidagent.desktop.components.SecondaryButton
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeDimens
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.node.AccountView
@@ -144,7 +144,7 @@ private fun EngineCard(ctx: SettingsContext, engine: EngineState) {
     val offered = terminalOffered(engine, ctx.env)
     SettingCard(Modifier.testTag(control)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8)) {
-            Icon(if (kind == Engine.CODEX) MikeIcons.thought else MikeIcons.terminal, contentDescription = null, tint = colors.text, modifier = Modifier.size(MikeDimens.iconButton))
+            MikeIcon(if (kind == Engine.CODEX) MikeIcons.thought else MikeIcons.terminal, contentDescription = null, tint = colors.text, modifier = Modifier.size(MikeDimens.iconButton))
             Text(engineName(s, kind), style = MikeType.listTitle, color = colors.text)
             Box(Modifier.weight(1f))
         }

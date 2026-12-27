@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -55,6 +54,7 @@ import dev.androidagent.desktop.text.Bidi
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeDimens
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.node.ChatState
@@ -154,7 +154,7 @@ private fun Block(tag: String, title: String, modifier: Modifier, content: @Comp
         verticalArrangement = Arrangement.spacedBy(MikeDimens.space8),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8)) {
-            Icon(MikeIcons.warning, contentDescription = null, tint = colors.failed, modifier = Modifier.size(MikeDimens.iconRow))
+            MikeIcon(MikeIcons.warning, contentDescription = null, tint = colors.failed, modifier = Modifier.size(MikeDimens.iconRow))
             Text(title, style = MikeType.title.copy(fontSize = MikeType.body.fontSize, lineHeight = MikeType.body.lineHeight), color = colors.failed, modifier = Modifier.semantics { heading() })
         }
         content()

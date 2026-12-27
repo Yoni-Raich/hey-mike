@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- New icons, drawn for Mike: plain lines with small accent dots. The phone and Mike Desktop
+  use the same set, so a sign looks the same on both.
 - Voice messages. Hold the voice button to record and release it to send. Slide up while you
   hold to lock the recording and let go: then you can pause, continue, delete or send it.
   Slide to the side to cancel. A short tap still starts a voice call. The button grows under

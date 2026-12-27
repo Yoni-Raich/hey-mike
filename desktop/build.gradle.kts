@@ -9,10 +9,10 @@ java { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaV
 dependencies {
     implementation(project(":node-contract"))
     implementation(project(":text-rules"))
+    implementation(project(":pulse-icons"))
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
     implementation("com.google.zxing:core:3.5.3")
-    implementation("org.jetbrains.compose.material:material-icons-extended:1.7.3")
     implementation("org.jetbrains:markdown-jvm:0.7.18")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")

@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -40,7 +39,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
@@ -60,12 +58,14 @@ import dev.androidagent.desktop.text.Bidi
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeDimens
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.node.CreateChat
 import dev.androidagent.node.Engine
 import dev.androidagent.node.IntentResult
 import dev.androidagent.node.NodeState
+import dev.androidagent.pulse.PulseIcon
 import kotlinx.coroutines.launch
 
 /** A path shown in a row is shortened in the middle to this many characters. */
@@ -203,7 +203,7 @@ private fun EngineLine(node: NodeState, modifier: Modifier) {
         }
         for (engine in ready) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MikeDimens.gapIconText)) {
-                Icon(MikeIcons.check, contentDescription = null, tint = colors.done, modifier = Modifier.size(MikeDimens.iconRow))
+                MikeIcon(MikeIcons.check, contentDescription = null, tint = colors.done, modifier = Modifier.size(MikeDimens.iconRow))
                 val name = if (engine == Engine.CODEX) strings.firstRun.codex else strings.firstRun.claude
                 Text(strings.firstRun.readySignedIn(name), style = MikeType.body, color = colors.text2)
             }
@@ -216,7 +216,7 @@ private fun EngineLine(node: NodeState, modifier: Modifier) {
  * quiet note under it; `accent` border when chosen. A radio button to a screen reader.
  */
 @Composable
-private fun PlaceTile(selected: Boolean, onClick: () -> Unit, icon: ImageVector, title: String, note: String, modifier: Modifier) {
+private fun PlaceTile(selected: Boolean, onClick: () -> Unit, icon: PulseIcon, title: String, note: String, modifier: Modifier) {
     val colors = LocalMikeColors.current
     val shape = RoundedCornerShape(MikeDimens.cardRadius)
     Column(
@@ -230,7 +230,7 @@ private fun PlaceTile(selected: Boolean, onClick: () -> Unit, icon: ImageVector,
             .padding(MikeDimens.space16),
         verticalArrangement = Arrangement.spacedBy(MikeDimens.space4),
     ) {
-        Icon(icon, contentDescription = null, tint = if (selected) colors.accent else colors.text2, modifier = Modifier.size(MikeDimens.iconButton))
+        MikeIcon(icon, contentDescription = null, tint = if (selected) colors.accent else colors.text2, modifier = Modifier.size(MikeDimens.iconButton))
         Text(title, style = MikeType.body.copy(fontWeight = FontWeight.SemiBold), color = colors.text, modifier = Modifier.padding(top = MikeDimens.space4))
         Text(note, style = MikeType.caption, color = colors.text3)
     }

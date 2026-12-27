@@ -20,7 +20,6 @@
 
 package dev.androidagent.app.ui
 
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -31,261 +30,146 @@ import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 import dev.androidagent.app.ui.theme.MikeColors
+import dev.androidagent.pulse.Pulse
+import dev.androidagent.pulse.PulseIcon
+import dev.androidagent.pulse.PulseShape
+import dev.androidagent.pulse.PulseTone
 
 /**
- * Pulse uses a 24 dp grid and the dots from Mike's orb. Use Color.Unspecified
+ * The shared Pulse drawings (`:pulse-icons`) in the phone's colors. Use Color.Unspecified
  * for the original colors. Small labels and stateful controls can tint the
  * whole vector, just like a Material icon.
  */
 internal object PulseIcons {
     // Core 16 icons
-    val Menu by lazy {
-        pulse("Menu") {
-            line("M3 5.5H19 M3 12H11 M3 18.5H15")
-            dot(15f, 12f, 1.45f)
-            dot(19.5f, 12f, 1f)
-        }
-    }
+    val Menu by lazy { Pulse.Menu.vector() }
+    val NewChat by lazy { Pulse.NewChat.vector() }
+    val NewChatOnLight by lazy { Pulse.NewChat.vector(light = true) }
+    val Add by lazy { Pulse.Add.vector() }
+    val Voice by lazy { Pulse.Voice.vector() }
+    val Camera by lazy { Pulse.Camera.vector() }
+    val Media by lazy { Pulse.Media.vector() }
+    val Files by lazy { Pulse.Files.vector() }
+    val Search by lazy { Pulse.Search.vector() }
+    val Pin by lazy { Pulse.Pin.vector() }
+    val Share by lazy { Pulse.Share.vector() }
+    val Laptop by lazy { Pulse.Laptop.vector() }
+    val Phone by lazy { Pulse.Phone.vector() }
+    val Settings by lazy { Pulse.Settings.vector() }
+    val History by lazy { Pulse.History.vector() }
+    val Mic by lazy { Pulse.Mic.vector() }
+    val Send by lazy { Pulse.Send.vector() }
+    val SendOnLight by lazy { Pulse.Send.vector(light = true) }
 
-    val NewChat by lazy { newChat(light = false) }
-    val NewChatOnLight by lazy { newChat(light = true) }
+    // Navigation, arrows & editing actions
+    val ArrowBack by lazy { Pulse.ArrowBack.vector() }
+    val ArrowUp by lazy { Pulse.ArrowUp.vector() }
+    val ChevronRight by lazy { Pulse.ChevronRight.vector() }
+    val ChevronLeft by lazy { Pulse.ChevronLeft.vector() }
+    val ExpandMore by lazy { Pulse.ExpandMore.vector() }
+    val ExpandLess by lazy { Pulse.ExpandLess.vector() }
+    val Close by lazy { Pulse.Close.vector() }
+    val Check by lazy { Pulse.Check.vector() }
+    val Remove by lazy { Pulse.Remove.vector() }
+    val MoreHoriz by lazy { Pulse.MoreHoriz.vector() }
+    val OpenInNew by lazy { Pulse.OpenInNew.vector() }
+    val Edit by lazy { Pulse.Edit.vector() }
+    val Rename by lazy { Pulse.Rename.vector() }
+    val Copy by lazy { Pulse.Copy.vector() }
+    val Delete by lazy { Pulse.Delete.vector() }
+    val Refresh by lazy { Pulse.Refresh.vector() }
+    val Autorenew by lazy { Pulse.Autorenew.vector() }
+    val Reset by lazy { Pulse.Reset.vector() }
+    val Download by lazy { Pulse.Download.vector() }
+    val CloudDownload by lazy { Pulse.CloudDownload.vector() }
+    val Attach by lazy { Pulse.Attach.vector() }
+    val CallSplit by lazy { Pulse.CallSplit.vector() }
+    val SelectAll by lazy { Pulse.SelectAll.vector() }
+    val SwapHoriz by lazy { Pulse.SwapHoriz.vector() }
+    val Compress by lazy { Pulse.Compress.vector() }
+    val PlaylistAdd by lazy { Pulse.PlaylistAdd.vector() }
+    val Checklist by lazy { Pulse.Checklist.vector() }
+    val Sparkle by lazy { Pulse.Sparkle.vector() }
+    val Tune by lazy { Pulse.Tune.vector() }
 
-    private fun newChat(light: Boolean) = pulse("NewChat", light) {
-        line("M11 3C5.4 3 2.5 6.7 2.5 11.5Q2.5 15.8 6.5 18L5 21.5L12.5 19.5Q20.8 18.8 21 12")
-        line("M18 2V8M15 5H21", accent, 2.1f)
-        dot(7f, 11.6f, 0.72f)
-        dot(10.5f, 11.6f, 1.08f)
-        dot(14.7f, 11.6f, 1.5f)
-    }
+    // Media, status, visibility & security
+    val Play by lazy { Pulse.Play.vector() }
+    val Pause by lazy { Pulse.Pause.vector() }
+    val Stop by lazy { Pulse.Stop.vector() }
+    val SkipNext by lazy { Pulse.SkipNext.vector() }
+    val MicOff by lazy { Pulse.MicOff.vector() }
+    val VolumeUp by lazy { Pulse.VolumeUp.vector() }
+    val VolumeOff by lazy { Pulse.VolumeOff.vector() }
+    val Info by lazy { Pulse.Info.vector() }
+    val CheckCircle by lazy { Pulse.CheckCircle.vector() }
+    val Warning by lazy { Pulse.Warning.vector() }
+    val Error by lazy { Pulse.Error.vector() }
+    val InfoSolid by lazy { Pulse.InfoSolid.vector() }
+    val CheckCircleSolid by lazy { Pulse.CheckCircleSolid.vector() }
+    val WarningSolid by lazy { Pulse.WarningSolid.vector() }
+    val ErrorSolid by lazy { Pulse.ErrorSolid.vector() }
+    val Visibility by lazy { Pulse.Visibility.vector() }
+    val VisibilityOff by lazy { Pulse.VisibilityOff.vector() }
+    val Lock by lazy { Pulse.Lock.vector() }
+    val LockOpen by lazy { Pulse.LockOpen.vector() }
+    val Key by lazy { Pulse.Key.vector() }
+    val Shield by lazy { Pulse.Shield.vector() }
+    val VerifiedShield by lazy { Pulse.VerifiedShield.vector() }
 
-    val Add by lazy {
-        pulse("Add") {
-            line("M12 4V20M4 12H14")
-            dot(17.5f, 12f, 1.29f)
-            dot(21f, 12f, 0.73f)
-        }
-    }
+    // Files, library, accounts & system tools
+    val Document by lazy { Pulse.Document.vector() }
+    val TextFile by lazy { Pulse.TextFile.vector() }
+    val ImageFile by lazy { Pulse.ImageFile.vector() }
+    val PdfFile by lazy { Pulse.PdfFile.vector() }
+    val AudioFile by lazy { Pulse.AudioFile.vector() }
+    val VideoFile by lazy { Pulse.VideoFile.vector() }
+    val ArchiveFile by lazy { Pulse.ArchiveFile.vector() }
+    val NewFolder by lazy { Pulse.NewFolder.vector() }
+    val Forum by lazy { Pulse.Forum.vector() }
+    val Layers by lazy { Pulse.Layers.vector() }
+    val SearchOff by lazy { Pulse.SearchOff.vector() }
+    val Schedule by lazy { Pulse.Schedule.vector() }
+    val Timer by lazy { Pulse.Timer.vector() }
+    val TimerOff by lazy { Pulse.TimerOff.vector() }
+    val Hourglass by lazy { Pulse.Hourglass.vector() }
+    val Account by lazy { Pulse.Account.vector() }
+    val PersonAdd by lazy { Pulse.PersonAdd.vector() }
+    val Login by lazy { Pulse.Login.vector() }
+    val Logout by lazy { Pulse.Logout.vector() }
+    val Terminal by lazy { Pulse.Terminal.vector() }
+    val Brain by lazy { Pulse.Brain.vector() }
+    val Wrench by lazy { Pulse.Wrench.vector() }
+    val Subagents by lazy { Pulse.Subagents.vector() }
+    val Accessibility by lazy { Pulse.Accessibility.vector() }
+    val Assistant by lazy { Pulse.Assistant.vector() }
+    val FloatingWindow by lazy { Pulse.FloatingWindow.vector() }
+    val Link by lazy { Pulse.Link.vector() }
+    val Globe by lazy { Pulse.Globe.vector() }
 
-    val Voice by lazy {
-        pulse("Voice") {
-            line("M6 9V15M10 5V19M14 8V16M18 10V14", width = 2.45f)
-            dot(2f, 12f, 1f)
-            dot(22f, 12f, 1f)
-            dot(14f, 4f, 1.35f)
-        }
-    }
-
-    val Camera by lazy {
-        pulse("Camera") {
-            line("M16.4 6H18Q22 6 22 10V16Q22 20 18 20H6Q2 20 2 16V10Q2 6 6 6L8.3 3.5H13.8L16.4 6")
-            line("M15.6 10.5A4.4 4.4 0 1 1 10.6 8.8")
-            dot(13.1f, 12.2f, 1.5f)
-            dot(10.3f, 14.1f, 0.74f)
-        }
-    }
-
-    val Media by lazy {
-        pulse("Media") {
-            line("M14 3H7Q3 3 3 7V16Q3 21 8 21H17Q21 21 21 17V13M3.8 17L8 12.6Q9.4 11 11 13L15.5 18.5")
-            fill("M16 4Q16 2.5 17.3 3.3L22.2 6.5Q23.1 7.1 22 8L17.4 10.6Q16 11.4 16 10Z", accent)
-            dot(8f, 7.7f, 1.35f)
-        }
-    }
-
-    val Files by lazy {
-        pulse("Files") {
-            line("M2.5 16V7Q2.5 4 5.5 4H9L12 6.5H18Q22 6.5 22 10.6M3 17L6 12Q6.8 10.6 9 10.6H12M22 14L20.6 17.6Q19.6 20.3 16 20.3H5.3Q2.5 20.3 2.5 17.1V15.6")
-            dot(15.8f, 10.6f, 1.38f)
-            dot(19.1f, 10.6f, 0.75f)
-        }
-    }
-
-    val Search by lazy {
-        pulse("Search") {
-            line("M16.8 13A7.6 7.6 0 1 0 13 16.8M16.1 16.1L21.5 21.5")
-            dot(7f, 10f, 0.75f)
-            dot(10f, 10f, 1f)
-            dot(13.6f, 10f, 1.35f)
-        }
-    }
-
-    val Pin by lazy {
-        pulse("Pin") {
-            line("M4 20L9 15 M4 10.5L13.5 20L14 15L19 10L21.5 10L14 2.5L14 5L9 10Z")
-            dot(13f, 10.8f, 1.3f)
-        }
-    }
-
-    val Share by lazy {
-        pulse("Share") {
-            line("M9.2 12A3.3 3.3 0 1 1 2.6 12A3.3 3.3 0 1 1 9.2 12M9 14L15.5 17.8M21 19A2.8 2.8 0 1 1 15.4 19A2.8 2.8 0 1 1 21 19")
-            dot(10.6f, 9f, 0.78f)
-            dot(14f, 7.1f, 1.2f)
-            dot(18.5f, 4.6f, 2.5f)
-        }
-    }
-
-    val Laptop by lazy {
-        pulse("Laptop") {
-            line("M4 14V7Q4 4 7 4H17Q20 4 20 7V14M1.5 17H9L10.5 18H13.5L15 17H22.5Q21 20 18 20H6Q3 20 1.5 17Z")
-            dot(9f, 10f, 0.7f)
-            dot(12f, 10f, 1f)
-            dot(15.6f, 10f, 1.32f)
-        }
-    }
-
-    val Phone by lazy {
-        pulse("Phone") {
-            line("M17.8 9V5Q17.8 2.3 15 2.3H9Q6.2 2.3 6.2 5V19Q6.2 21.7 9 21.7H15Q17.8 21.7 17.8 19V18M10.4 18H13.6")
-            dot(17.8f, 12.4f, 1.35f)
-            dot(17.8f, 15.8f, 0.72f)
-        }
-    }
-
-    val Settings by lazy {
-        pulse("Settings") {
-            line("M3 6H10M18 6H21M3 12H5M13 12H21M3 18H12M20 18H21")
-            dot(14f, 6f, 2.28f)
-            dot(9f, 12f, 2.28f, ink)
-            dot(16f, 18f, 2.28f, ink)
-        }
-    }
-
-    val History by lazy {
-        pulse("History") {
-            line("M3 4V9H8M3.4 8.2A9 9 0 1 1 12 21M12 7V12L15.5 14")
-            dot(8f, 20f, 1.32f)
-            dot(4.8f, 17.6f, 0.92f)
-            dot(3f, 14.4f, 0.66f)
-        }
-    }
-
-    val Mic by lazy {
-        pulse("Mic") {
-            line("M8.5 11V6Q8.5 2.5 12 2.5Q15.5 2.5 15.5 6V11Q15.5 14.4 12 14.4Q8.5 14.4 8.5 11M5 11Q5.5 18 12 18Q18.5 18 19 11M12 18V21.8")
-            dot(12f, 6.5f, 1.32f)
-            dot(12f, 9.9f, 0.8f)
-        }
-    }
-
-    val Send by lazy { send(light = false) }
-    val SendOnLight by lazy { send(light = true) }
-
-    private fun send(light: Boolean) = pulse("Send", light) {
-        line("M4 11L12 3L20 11M12 4V13", width = 2.5f)
-        dot(12f, 17f, 1.4f)
-        dot(12f, 21f, 0.9f)
-    }
-
-    // Navigation, arrows & editing actions (PulseIconsNav.kt)
-    val ArrowBack by lazy { pulseArrowBack() }
-    val ArrowUp by lazy { pulseArrowUp() }
-    val ChevronRight by lazy { pulseChevronRight() }
-    val ChevronLeft by lazy { pulseChevronLeft() }
-    val ExpandMore by lazy { pulseExpandMore() }
-    val ExpandLess by lazy { pulseExpandLess() }
-    val Close by lazy { pulseClose() }
-    val Check by lazy { pulseCheck() }
-    val Remove by lazy { pulseRemove() }
-    val MoreHoriz by lazy { pulseMoreHoriz() }
-    val OpenInNew by lazy { pulseOpenInNew() }
-    val Edit by lazy { pulseEdit() }
-    val Rename by lazy { pulseRename() }
-    val Copy by lazy { pulseCopy() }
-    val Delete by lazy { pulseDelete() }
-    val Refresh by lazy { pulseRefresh() }
-    val Autorenew by lazy { pulseAutorenew() }
-    val Reset by lazy { pulseReset() }
-    val Download by lazy { pulseDownload() }
-    val CloudDownload by lazy { pulseCloudDownload() }
-    val Attach by lazy { pulseAttach() }
-    val CallSplit by lazy { pulseCallSplit() }
-    val SelectAll by lazy { pulseSelectAll() }
-    val SwapHoriz by lazy { pulseSwapHoriz() }
-    val Compress by lazy { pulseCompress() }
-    val PlaylistAdd by lazy { pulsePlaylistAdd() }
-    val Checklist by lazy { pulseChecklist() }
-    val Sparkle by lazy { pulseSparkle() }
-    val Tune by lazy { pulseTune() }
-
-    // Media, status, visibility & security (PulseIconsMediaStatus.kt)
-    val Play by lazy { pulsePlay() }
-    val Pause by lazy { pulsePause() }
-    val Stop by lazy { pulseStop() }
-    val SkipNext by lazy { pulseSkipNext() }
-    val MicOff by lazy { pulseMicOff() }
-    val VolumeUp by lazy { pulseVolumeUp() }
-    val VolumeOff by lazy { pulseVolumeOff() }
-    val Info by lazy { pulseInfo() }
-    val CheckCircle by lazy { pulseCheckCircle() }
-    val Warning by lazy { pulseWarning() }
-    val Error by lazy { pulseError() }
-    val InfoSolid by lazy { pulseInfoSolid() }
-    val CheckCircleSolid by lazy { pulseCheckCircleSolid() }
-    val WarningSolid by lazy { pulseWarningSolid() }
-    val ErrorSolid by lazy { pulseErrorSolid() }
-    val Visibility by lazy { pulseVisibility() }
-    val VisibilityOff by lazy { pulseVisibilityOff() }
-    val Lock by lazy { pulseLock() }
-    val LockOpen by lazy { pulseLockOpen() }
-    val Key by lazy { pulseKey() }
-    val Shield by lazy { pulseShield() }
-    val VerifiedShield by lazy { pulseVerifiedShield() }
-
-    // Files, library, accounts & system tools (PulseIconsFilesSystem.kt)
-    val Document by lazy { pulseDocument() }
-    val TextFile by lazy { pulseTextFile() }
-    val ImageFile by lazy { pulseImageFile() }
-    val PdfFile by lazy { pulsePdfFile() }
-    val AudioFile by lazy { pulseAudioFile() }
-    val VideoFile by lazy { pulseVideoFile() }
-    val ArchiveFile by lazy { pulseArchiveFile() }
-    val NewFolder by lazy { pulseNewFolder() }
-    val Forum by lazy { pulseForum() }
-    val Layers by lazy { pulseLayers() }
-    val SearchOff by lazy { pulseSearchOff() }
-    val Schedule by lazy { pulseSchedule() }
-    val Timer by lazy { pulseTimer() }
-    val TimerOff by lazy { pulseTimerOff() }
-    val Hourglass by lazy { pulseHourglass() }
-    val Account by lazy { pulseAccount() }
-    val PersonAdd by lazy { pulsePersonAdd() }
-    val Login by lazy { pulseLogin() }
-    val Logout by lazy { pulseLogout() }
-    val Terminal by lazy { pulseTerminal() }
-    val Brain by lazy { pulseBrain() }
-    val Wrench by lazy { pulseWrench() }
-    val Subagents by lazy { pulseSubagents() }
-    val Accessibility by lazy { pulseAccessibility() }
-    val Assistant by lazy { pulseAssistant() }
-    val FloatingWindow by lazy { pulseFloatingWindow() }
-    val Link by lazy { pulseLink() }
-    val Globe by lazy { pulseGlobe() }
-
-    // Connectivity, device & action tiles (PulseIconsDevice.kt)
-    val Wifi by lazy { pulseWifi() }
-    val Bluetooth by lazy { pulseBluetooth() }
-    val Notifications by lazy { pulseNotifications() }
-    val Bolt by lazy { pulseBolt() }
-    val Star by lazy { pulseStar() }
-    val Heart by lazy { pulseHeart() }
-    val Alarm by lazy { pulseAlarm() }
-    val FlashlightOn by lazy { pulseFlashlightOn() }
-    val FlashlightOff by lazy { pulseFlashlightOff() }
-    val Sun by lazy { pulseSun() }
-    val Moon by lazy { pulseMoon() }
-    val Music by lazy { pulseMusic() }
-    val Message by lazy { pulseMessage() }
-    val Location by lazy { pulseLocation() }
-    val Home by lazy { pulseHome() }
-    val Power by lazy { pulsePower() }
-    val Lightbulb by lazy { pulseLightbulb() }
-    val Fan by lazy { pulseFan() }
-    val Tv by lazy { pulseTv() }
-    val Car by lazy { pulseCar() }
-    val Rotate by lazy { pulseRotate() }
-    val Airplane by lazy { pulseAirplane() }
-    val Battery by lazy { pulseBattery() }
+    // Connectivity, device & action tiles
+    val Wifi by lazy { Pulse.Wifi.vector() }
+    val Bluetooth by lazy { Pulse.Bluetooth.vector() }
+    val Notifications by lazy { Pulse.Notifications.vector() }
+    val Bolt by lazy { Pulse.Bolt.vector() }
+    val Star by lazy { Pulse.Star.vector() }
+    val Heart by lazy { Pulse.Heart.vector() }
+    val Alarm by lazy { Pulse.Alarm.vector() }
+    val FlashlightOn by lazy { Pulse.FlashlightOn.vector() }
+    val FlashlightOff by lazy { Pulse.FlashlightOff.vector() }
+    val Sun by lazy { Pulse.Sun.vector() }
+    val Moon by lazy { Pulse.Moon.vector() }
+    val Music by lazy { Pulse.Music.vector() }
+    val Message by lazy { Pulse.Message.vector() }
+    val Location by lazy { Pulse.Location.vector() }
+    val Home by lazy { Pulse.Home.vector() }
+    val Power by lazy { Pulse.Power.vector() }
+    val Lightbulb by lazy { Pulse.Lightbulb.vector() }
+    val Fan by lazy { Pulse.Fan.vector() }
+    val Tv by lazy { Pulse.Tv.vector() }
+    val Car by lazy { Pulse.Car.vector() }
+    val Rotate by lazy { Pulse.Rotate.vector() }
+    val Airplane by lazy { Pulse.Airplane.vector() }
+    val Battery by lazy { Pulse.Battery.vector() }
 
     /** Every distinct symbol in the Pulse catalog, for verification and previews. */
     val catalog: List<Pair<String, ImageVector>> by lazy {
@@ -324,12 +208,10 @@ internal object PulseIcons {
     }
 }
 
-internal inline fun pulse(
-    name: String,
-    light: Boolean = false,
-    autoMirror: Boolean = false,
-    draw: PulseDrawing.() -> Unit,
-): ImageVector {
+/** The drawing as a Compose vector; [light] is for an icon on a filled primary control. */
+private fun PulseIcon.vector(light: Boolean = false): ImageVector {
+    val ink = if (light) MikeColors.onPrimary else MikeColors.text
+    val accent = if (light) lerp(MikeColors.onAccent, MikeColors.accent, 0.3f) else MikeColors.accent
     val builder = ImageVector.Builder(
         name = "Pulse.$name",
         defaultWidth = 24.dp,
@@ -338,38 +220,29 @@ internal inline fun pulse(
         viewportHeight = 24f,
         autoMirror = autoMirror,
     )
-    PulseDrawing(builder, light).draw()
-    return builder.build()
-}
-
-internal class PulseDrawing(private val builder: ImageVector.Builder, light: Boolean) {
-    val ink = if (light) MikeColors.onPrimary else MikeColors.text
-    val accent = if (light) lerp(MikeColors.onAccent, MikeColors.accent, 0.3f) else MikeColors.accent
-
-    fun line(data: String, color: Color = ink, width: Float = 1.85f) {
-        builder.addPath(
-            pathData = addPathNodes(data),
-            stroke = SolidColor(color),
-            strokeLineWidth = width,
-            strokeLineCap = StrokeCap.Round,
-            strokeLineJoin = StrokeJoin.Round,
-        )
-    }
-
-    fun fill(data: String, color: Color = ink, evenOdd: Boolean = false) {
-        builder.addPath(
-            pathData = addPathNodes(data),
-            pathFillType = if (evenOdd) PathFillType.EvenOdd else PathFillType.NonZero,
-            fill = SolidColor(color),
-        )
-    }
-
-    fun dot(x: Float, y: Float, radius: Float, color: Color = accent) {
-        builder.path(fill = SolidColor(color)) {
-            moveTo(x - radius, y)
-            arcToRelative(radius, radius, 0f, false, true, radius * 2, 0f)
-            arcToRelative(radius, radius, 0f, false, true, -radius * 2, 0f)
-            close()
+    for (shape in shapes) {
+        val paint = SolidColor(if (shape.tone == PulseTone.INK) ink else accent)
+        when (shape) {
+            is PulseShape.Line -> builder.addPath(
+                pathData = addPathNodes(shape.path),
+                stroke = paint,
+                strokeLineWidth = shape.width,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            is PulseShape.Fill -> builder.addPath(
+                pathData = addPathNodes(shape.path),
+                pathFillType = if (shape.evenOdd) PathFillType.EvenOdd else PathFillType.NonZero,
+                fill = paint,
+            )
+            is PulseShape.Dot -> builder.path(fill = paint) {
+                val r = shape.radius
+                moveTo(shape.x - r, shape.y)
+                arcToRelative(r, r, 0f, false, true, r * 2, 0f)
+                arcToRelative(r, r, 0f, false, true, -r * 2, 0f)
+                close()
+            }
         }
     }
+    return builder.build()
 }

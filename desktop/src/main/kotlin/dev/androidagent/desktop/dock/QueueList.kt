@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -68,6 +67,7 @@ import dev.androidagent.desktop.components.ScrollArea
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeDimens
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.node.CancelQueued
@@ -121,7 +121,7 @@ internal fun QueueListView(items: List<QueuedItem>, dock: DockScope, modifier: M
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8),
             ) {
-                Icon(MikeIcons.queue, contentDescription = null, tint = colors.text2, modifier = Modifier.size(MikeDimens.iconRow))
+                MikeIcon(MikeIcons.queue, contentDescription = null, tint = colors.text2, modifier = Modifier.size(MikeDimens.iconRow))
                 Text(
                     "${strings.core.upNext} · ${items.size}", style = MikeType.labelSm.copy(fontWeight = FontWeight.W600), color = colors.text2,
                     maxLines = 1, modifier = Modifier.testTag(DockTags.queueHeader),
@@ -264,7 +264,7 @@ private fun Detail(item: QueuedItem, dock: DockScope) {
                 Modifier.testTag(DockTags.queueAttachments(item.id)),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MikeDimens.space4),
             ) {
-                Icon(MikeIcons.attach, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconChip))
+                MikeIcon(MikeIcons.attach, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconChip))
                 Text(words.files(item.attachments.size), style = MikeType.caption, color = colors.text3, maxLines = 1)
             }
         }

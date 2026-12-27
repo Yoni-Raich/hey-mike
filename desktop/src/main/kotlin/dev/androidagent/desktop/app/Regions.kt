@@ -43,7 +43,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -89,6 +88,7 @@ import dev.androidagent.desktop.pane.PaneTags
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeDimens
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
 import java.awt.Cursor
@@ -256,7 +256,7 @@ fun DrawerButton(paneIndex: Int?, client: NodeClient, ui: AppState, modifier: Mo
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(MikeDimens.space4),
     ) {
-        Icon(MikeIcons.menu, contentDescription = null, tint = colors.text2, modifier = Modifier.size(MikeDimens.iconButton))
+        MikeIcon(MikeIcons.menu, contentDescription = null, tint = colors.text2, modifier = Modifier.size(MikeDimens.iconButton))
         if (count > 0) {
             BasicText(
                 count.toString(),

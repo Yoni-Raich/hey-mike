@@ -33,6 +33,7 @@ import dev.androidagent.desktop.chips.Ring
 import dev.androidagent.desktop.components.AgentOrb
 import dev.androidagent.desktop.status.usageLine
 import dev.androidagent.desktop.status.usageWindows
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.node.RunView
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -43,7 +44,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -329,7 +329,7 @@ private fun PlaceLine(summary: ChatSummary, selection: ModelSelection?, paneInde
     ) {
         val folder = summary.folder
         if (folder != null) {
-            Icon(
+            MikeIcon(
                 if (folder.missing) MikeIcons.warning else MikeIcons.folder,
                 contentDescription = null,
                 tint = if (folder.missing) colors.needs else colors.text3,

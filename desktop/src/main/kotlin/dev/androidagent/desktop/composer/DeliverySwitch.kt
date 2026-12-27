@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,7 +38,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -51,11 +49,13 @@ import dev.androidagent.desktop.text.CoreStrings
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeDimens
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.node.ComposerState
 import dev.androidagent.node.Delivery
 import dev.androidagent.node.DeliveryForce
+import dev.androidagent.pulse.PulseIcon
 
 /**
  * What the Steer / Queue switch and the primary button show, made from `ComposerState` only
@@ -163,7 +163,7 @@ internal fun DeliverySwitch(
 
 @Composable
 private fun Choice(
-    icon: ImageVector,
+    icon: PulseIcon,
     text: String,
     selected: Boolean,
     enabled: Boolean,
@@ -194,7 +194,7 @@ private fun Choice(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(MikeDimens.space4),
     ) {
-        Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(MikeDimens.iconRow))
+        MikeIcon(icon, contentDescription = null, tint = ink, onFill = selected, modifier = Modifier.size(MikeDimens.iconRow))
         Text(text, style = MikeType.labelSm, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

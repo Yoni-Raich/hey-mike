@@ -57,7 +57,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import dev.androidagent.desktop.components.LocalTabbing
 import dev.androidagent.desktop.components.focusRing
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -72,7 +71,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -110,6 +108,7 @@ import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeColors
 import dev.androidagent.desktop.theme.MikeDimens
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
 import androidx.compose.material3.LocalContentColor
@@ -117,6 +116,7 @@ import dev.androidagent.node.Intent
 import dev.androidagent.node.IntentResult
 import dev.androidagent.node.NodeInfo
 import dev.androidagent.node.NodeState
+import dev.androidagent.pulse.PulseIcon
 
 /*
  * The frame of Settings (DESIGN §4.6, mockup 12): the page list on the start side and the page
@@ -141,7 +141,7 @@ internal val TEXT_SIZES: List<Int> = (80..200 step 10).toList()
 /** One page of Settings: its tab, its icon in the list, its name, and its content. */
 internal class SettingsPageEntry(
     val tab: SettingsTab,
-    val icon: ImageVector,
+    val icon: PulseIcon,
     val title: (SettingsStrings) -> String,
     val content: @Composable (SettingsContext) -> Unit,
 )
@@ -391,7 +391,7 @@ private fun NavItem(entry: SettingsPageEntry, selected: Boolean, modifier: Modif
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(MikeDimens.menuItemPaddingHorizontal),
     ) {
-        Icon(entry.icon, contentDescription = null, tint = ink, modifier = Modifier.size(MikeDimens.iconRow))
+        MikeIcon(entry.icon, contentDescription = null, tint = ink, modifier = Modifier.size(MikeDimens.iconRow))
         Label(entry.title(s), MikeType.menuItem, ink)
     }
 }

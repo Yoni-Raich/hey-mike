@@ -18,7 +18,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-package dev.androidagent.app.ui
+package dev.androidagent.pulse
 
 internal fun pulseWifi() = pulse("Wifi") {
     line("M3 9.2A13 13 0 0 1 21 9.2M6.2 12.8A8.5 8.5 0 0 1 17.8 12.8M9.4 16.2A4 4 0 0 1 14.6 16.2")

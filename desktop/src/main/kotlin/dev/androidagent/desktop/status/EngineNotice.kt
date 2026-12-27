@@ -35,14 +35,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -60,6 +58,7 @@ import dev.androidagent.desktop.env.AppEnvironment
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeDimens
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.node.ChatState
@@ -72,6 +71,7 @@ import dev.androidagent.node.PrepareEngine
 import dev.androidagent.node.RuntimeStage
 import dev.androidagent.node.SignIn
 import dev.androidagent.node.StartSignIn
+import dev.androidagent.pulse.PulseIcon
 
 /** Why a chat's engine cannot run it now, as the notice draws it. */
 internal sealed interface Notice {
@@ -266,11 +266,11 @@ private fun Banner(content: @Composable ColumnScope.() -> Unit) {
 
 /** One neutral line in a [Banner]: an icon in `text-3` and the sentence in `text-2`. No button. */
 @Composable
-private fun Line(icon: ImageVector, text: String, chatId: String) {
+private fun Line(icon: PulseIcon, text: String, chatId: String) {
     val colors = LocalMikeColors.current
     Banner {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8)) {
-            Icon(icon, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconRow))
+            MikeIcon(icon, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconRow))
             StatusText(text, MikeType.note, colors.text2, Modifier.weight(1f).testTag(StatusTags.noticeText(chatId)), maxLines = 2)
         }
     }
@@ -278,10 +278,10 @@ private fun Line(icon: ImageVector, text: String, chatId: String) {
 
 /** The card's first line: an icon and the sentence in 600 14/20 (mockup 14). */
 @Composable
-private fun Heading(icon: ImageVector, tint: Color, text: String, chatId: String) {
+private fun Heading(icon: PulseIcon, tint: Color, text: String, chatId: String) {
     val colors = LocalMikeColors.current
     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8)) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.padding(top = MikeDimens.space2).size(MikeDimens.iconRow))
+        MikeIcon(icon, contentDescription = null, tint = tint, modifier = Modifier.padding(top = MikeDimens.space2).size(MikeDimens.iconRow))
         StatusText(
             text,
             MikeType.body.copy(fontWeight = FontWeight.SemiBold),

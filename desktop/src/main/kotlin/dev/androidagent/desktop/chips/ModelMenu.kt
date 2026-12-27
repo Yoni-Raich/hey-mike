@@ -36,7 +36,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -87,6 +86,7 @@ import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalReducedMotion
 import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeDimens
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeMotion
 import dev.androidagent.desktop.theme.MikeType
@@ -306,7 +306,7 @@ internal fun ModelMenu(
                 checkAt = CheckAt.NONE,
                 requester = stops.of(SETTINGS),
                 onFocused = { focusedKey = SETTINGS },
-                leading = { Icon(MikeIcons.settings, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconRow)) },
+                leading = { MikeIcon(MikeIcons.settings, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconRow)) },
             )
         }
 
@@ -412,7 +412,7 @@ private fun EngineMark(state: EngineState?, ready: Boolean) {
         val left = ((100.0 - used) / 100.0).coerceIn(0.0, 1.0).toFloat()
         Ring(left, if (left <= 0.2f) colors.needs else colors.accent, track = colors.lineStrong, modifier = Modifier.size(MikeDimens.iconRow))
     } else {
-        Icon(MikeIcons.engines, contentDescription = null, tint = if (ready) colors.text2 else colors.text3, modifier = Modifier.size(MikeDimens.iconRow))
+        MikeIcon(MikeIcons.engines, contentDescription = null, tint = if (ready) colors.text2 else colors.text3, modifier = Modifier.size(MikeDimens.iconRow))
     }
 }
 

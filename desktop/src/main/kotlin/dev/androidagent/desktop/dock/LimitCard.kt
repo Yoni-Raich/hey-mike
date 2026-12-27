@@ -35,7 +35,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,7 +47,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -67,6 +65,7 @@ import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeColors
 import dev.androidagent.desktop.theme.MikeDimens
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.node.CancelLimitWait
@@ -81,6 +80,7 @@ import dev.androidagent.node.LimitStage
 import dev.androidagent.node.LimitStopView
 import dev.androidagent.node.NodeState
 import dev.androidagent.node.SwitchAfterLimit
+import dev.androidagent.pulse.PulseIcon
 import dev.androidagent.uilogic.LimitWords
 import kotlinx.coroutines.delay
 
@@ -188,10 +188,10 @@ private fun WaysOn(now: String, planned: Boolean, enabled: Boolean, onNow: () ->
 
 /** The card's first line: an icon, [title], and [end] at the end edge. */
 @Composable
-private fun Heading(icon: ImageVector, title: String, ink: Color = LocalMikeColors.current.text, end: @Composable () -> Unit) {
+private fun Heading(icon: PulseIcon, title: String, ink: Color = LocalMikeColors.current.text, end: @Composable () -> Unit) {
     val colors = LocalMikeColors.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8)) {
-        Icon(icon, contentDescription = null, tint = colors.needs, modifier = Modifier.size(MikeDimens.iconRow))
+        MikeIcon(icon, contentDescription = null, tint = colors.needs, modifier = Modifier.size(MikeDimens.iconRow))
         Text(title, style = cardHeading, color = ink, modifier = Modifier.weight(1f).testTag(DockTags.limitTitle))
         end()
     }
@@ -222,7 +222,7 @@ internal fun engineName(engine: Engine): String = when (engine) {
 }
 
 /** What one option row says and does. */
-private class OptionLook(val icon: ImageVector, val label: String, val note: String?, val waits: Boolean, val free: Boolean, val chosen: Boolean)
+private class OptionLook(val icon: PulseIcon, val label: String, val note: String?, val waits: Boolean, val free: Boolean, val chosen: Boolean)
 
 private fun optionLook(option: LimitOptionView, stop: LimitStopView, formats: Formats, now: Long, words: DockStrings): OptionLook? {
     val freeAt = option.freeAt?.takeIf { it > now }
@@ -274,7 +274,7 @@ private fun LimitOption(look: OptionLook, enabled: Boolean, tag: String, onClick
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8),
     ) {
-        Icon(look.icon, contentDescription = null, tint = if (look.chosen) colors.accent else colors.text2, modifier = Modifier.size(MikeDimens.iconRow))
+        MikeIcon(look.icon, contentDescription = null, tint = if (look.chosen) colors.accent else colors.text2, modifier = Modifier.size(MikeDimens.iconRow))
         Text(look.label, style = MikeType.body, color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         if (look.note != null) {
             Text(look.note, style = MikeType.caption, color = colors.text3, maxLines = 1, textAlign = TextAlign.End)

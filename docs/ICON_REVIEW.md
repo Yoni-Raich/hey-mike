@@ -1,11 +1,20 @@
-# Android icon review · 27 December 2026
+# Icon review · 27 December 2026
 
-This is a source review of the Android app. It covers the Pulse vector icon
-system, local Android drawables and the floating controls. Screen density,
+This is a source review of the Android app and Mike Desktop. It covers the Pulse
+vector icon system, local Android drawables and the floating controls. Screen density,
 contrast on real launchers and RTL still need a phone pass.
 
 ## Decisions
 
+- One set for both apps. The drawings live in `:pulse-icons` as plain data,
+  because the phone and Windows use different builds of Compose. Each app
+  turns them into vectors in its own colors: `PulseIcons` on the phone,
+  `MikeIcon` with the names in `MikeIcons` on Windows. Change a drawing once
+  and both apps change.
+- On Windows an icon in `text` or `text-2` keeps its accent dots. An icon
+  whose color says something (failed, needs you, disabled, a quiet hint) is
+  all in that color. On the `primary` fill the dots take another shade, since
+  that fill is light in the dark theme and dark in the light one.
 - Replace every Material icon reference across `app/src/main/java` with the
   custom **D · Pulse** vector family (`PulseIcons`, 118 distinct 24 dp icons
   with `OnLight` variants for primary light pills).
@@ -54,5 +63,9 @@ contrast on real launchers and RTL still need a phone pass.
   `Notifications`, `Bolt`, `Star`, `Heart`, `Alarm`, `FlashlightOn`,
   `FlashlightOff`, `Sun`, `Moon`, `Music`, `Message`, `Location`, `Home`,
   `Power`, `Lightbulb`, `Fan`, `Tv`, `Car`, `Rotate`, `Airplane`, `Battery`
-- **Material references remaining in `app/src/main/java`:** 0 (enforced by
-  `PulseIconsTest.noMaterialIconsRemainInAppSources`).
+- **Windows only for now (6):** `ArrowForward`, `SideArea`, `Paste`, `Usage`,
+  `Keyboard`, `Hub`
+- **Total:** 124 drawings, 118 of them on the phone (`PulseTest` counts them).
+- **Material references remaining:** 0 in `app/src/main/java` (enforced by
+  `PulseIconsTest.noMaterialIconsRemainInAppSources`) and 0 in the desktop
+  sources (`MikeIconTest`).

@@ -38,7 +38,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -79,6 +78,7 @@ import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeDimens
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.node.ChatState
@@ -198,7 +198,7 @@ internal fun FolderGoneCard(summary: ChatSummary, chat: ChatState?, actions: Pan
     PaneColumn(modifier.padding(top = MikeDimens.space12)) {
         Card(Modifier.testTag(PaneTags.folderGone(summary.id))) {
             Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8)) {
-                Icon(MikeIcons.warning, contentDescription = null, tint = colors.needs, modifier = Modifier.padding(top = MikeDimens.space2).size(MikeDimens.iconRow))
+                MikeIcon(MikeIcons.warning, contentDescription = null, tint = colors.needs, modifier = Modifier.padding(top = MikeDimens.space2).size(MikeDimens.iconRow))
                 Text(
                     s.folderGone(Bidi.ltr(path)),
                     style = MikeType.body.copy(fontWeight = FontWeight.SemiBold),
@@ -242,7 +242,7 @@ internal fun ParentBanner(summary: ChatSummary, parent: ChatSummary?, actions: P
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8),
         ) {
-            Icon(MikeIcons.back, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconRow))
+            MikeIcon(MikeIcons.back, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconRow))
             Label(s.helperOf(Bidi.auto(title)), MikeType.note, colors.text2, Modifier.weight(1f))
             QuietButton(s.openParent, { actions.open(parent.id) }, small = true)
         }

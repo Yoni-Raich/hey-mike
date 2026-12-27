@@ -66,7 +66,6 @@ internal val fontNotices = listOf(
 /** The libraries of `desktop/build.gradle.kts`. */
 internal val libraryNotices = listOf(
     Notice("Compose Multiplatform", "Apache License 2.0"),
-    Notice("Material Icons Extended", "Apache License 2.0"),
     Notice("JetBrains Markdown", "Apache License 2.0"),
     Notice("Kotlin", "Apache License 2.0"),
     Notice("kotlinx.coroutines", "Apache License 2.0"),

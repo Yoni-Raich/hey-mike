@@ -38,7 +38,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -63,6 +62,7 @@ import dev.androidagent.desktop.text.Formats
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeDimens
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.node.FileRef
@@ -131,7 +131,7 @@ internal fun AttachmentChip(file: FileRef, client: NodeClient, env: AppEnvironme
             Spacer(Modifier.width(MikeDimens.space8))
         } else {
             Spacer(Modifier.width(MikeDimens.space8))
-            Icon(MikeIcons.file, contentDescription = null, tint = colors.text2, modifier = Modifier.size(MikeDimens.iconRow))
+            MikeIcon(MikeIcons.file, contentDescription = null, tint = colors.text2, modifier = Modifier.size(MikeDimens.iconRow))
             Spacer(Modifier.width(MikeDimens.gapIconText))
         }
         Text(

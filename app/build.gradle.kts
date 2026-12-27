@@ -99,6 +99,7 @@ if (testIdSuffix == null) tasks.matching { it.name == "assembleDevDebug" }.confi
 dependencies {
     implementation(project(":connect-host"))
     implementation(project(":ui-logic"))
+    implementation(project(":pulse-icons"))
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation(project(":web"))
     implementation(project(":core")); implementation(project(":workspace")); implementation(project(":runtime"))

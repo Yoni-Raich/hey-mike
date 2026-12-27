@@ -37,7 +37,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -65,6 +64,7 @@ import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeColors
 import dev.androidagent.desktop.theme.MikeDimens
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.node.AccountView
@@ -205,8 +205,8 @@ private fun AccountRow(account: AccountView, active: Boolean, enabled: Boolean, 
         horizontalArrangement = Arrangement.spacedBy(MikeDimens.menuItemPaddingHorizontal),
     ) {
         Box(Modifier.size(MikeDimens.iconRow), contentAlignment = Alignment.Center) {
-            if (active) Icon(MikeIcons.check, contentDescription = null, tint = colors.accent, modifier = Modifier.size(MikeDimens.menuCheck))
-            else Icon(MikeIcons.account, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconRow))
+            if (active) MikeIcon(MikeIcons.check, contentDescription = null, tint = colors.accent, modifier = Modifier.size(MikeDimens.menuCheck))
+            else MikeIcon(MikeIcons.account, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconRow))
         }
         StatusText(nodeLine(account.label, ACCOUNT_MAX), MikeType.menuItem, colors.text, Modifier.weight(1f))
         if (active) StatusText(s.accountInUse, MikeType.caption, colors.text3)

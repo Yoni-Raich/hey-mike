@@ -18,7 +18,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-package dev.androidagent.app.ui
+package dev.androidagent.pulse
 
 internal fun pulseDocument() = pulse("Document", autoMirror = true) {
     line("M13.5 3H7.5Q5 3 5 5.5V18.5Q5 21 7.5 21H16.5Q19 21 19 18.5V8.5Z")

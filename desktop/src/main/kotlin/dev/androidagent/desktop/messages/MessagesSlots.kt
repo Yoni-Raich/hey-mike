@@ -51,7 +51,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -66,6 +65,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.AbsoluteAlignment
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.uilogic.firstStrongIsRtl
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -437,7 +437,7 @@ private fun JumpButton(label: String, count: Int, tag: String, onClick: () -> Un
                 .background(if (hovered) colors.tint else Color.Transparent),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(MikeIcons.expand, contentDescription = null, tint = colors.text2, modifier = Modifier.size(MikeDimens.iconButton))
+            MikeIcon(MikeIcons.expand, contentDescription = null, tint = colors.text2, modifier = Modifier.size(MikeDimens.iconButton))
         }
         if (count > 0) {
             Text(

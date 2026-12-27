@@ -23,6 +23,7 @@ package dev.androidagent.desktop.composer
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import dev.androidagent.desktop.theme.LocalReducedMotion
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.desktop.theme.MikeMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -39,7 +40,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -590,7 +590,7 @@ fun PaneDropZone(paneIndex: Int, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8, Alignment.CenterHorizontally),
     ) {
-        Icon(MikeIcons.attach, contentDescription = null, tint = colors.accent, modifier = Modifier.size(MikeDimens.iconButton))
+        MikeIcon(MikeIcons.attach, contentDescription = null, tint = colors.accent, modifier = Modifier.size(MikeDimens.iconButton))
         Text(LocalStrings.current.composer.dropToAttach, style = MikeType.label, color = colors.accent, maxLines = 1)
     }
 }

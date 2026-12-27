@@ -35,7 +35,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -60,6 +59,7 @@ import dev.androidagent.desktop.text.Bidi
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.MikeColors
 import dev.androidagent.desktop.theme.MikeDimens
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
 
@@ -129,7 +129,7 @@ internal fun MenuRow(
 @Composable
 private fun CheckSlot(on: Boolean, ink: Color) {
     Box(Modifier.size(MikeDimens.menuCheck), contentAlignment = Alignment.Center) {
-        if (on) Icon(MikeIcons.check, contentDescription = null, tint = ink, modifier = Modifier.size(MikeDimens.menuCheck))
+        if (on) MikeIcon(MikeIcons.check, contentDescription = null, tint = ink, modifier = Modifier.size(MikeDimens.menuCheck))
     }
 }
 

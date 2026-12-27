@@ -20,6 +20,7 @@
 
 package dev.androidagent.desktop.list
 
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.uilogic.RLM
 import dev.androidagent.uilogic.LRM
 import androidx.compose.animation.core.Animatable
@@ -48,7 +49,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import dev.androidagent.uilogic.containsRtl
@@ -377,7 +377,7 @@ internal fun ChatRow(
                             )
                         }
                         if (model.phonePinned) {
-                            Icon(MikeIcons.pin, contentDescription = "Pinned on phone", tint = colors.text3,
+                            MikeIcon(MikeIcons.pin, contentDescription = "Pinned on phone", tint = colors.text3,
                                 modifier = Modifier.size(MikeDimens.iconChip).tooltip("Pinned on phone"))
                         }
                         if (model.folder != null) FolderMark(model, if (model.folderMissing) Modifier else Modifier.weight(1f, fill = false))
@@ -397,7 +397,7 @@ private fun Badge(model: RowModel) {
         when {
             hasGlyph(model.status, model.unread) -> StatusGlyph(model.status, unread = model.unread)
             letter != null -> Text(letter.uppercase(), Modifier.clearAndSetSemantics { }, style = MikeType.monogram, color = colors.text2, maxLines = 1)
-            else -> Icon(if (model.folder != null) MikeIcons.folder else MikeIcons.computer, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconChip))
+            else -> MikeIcon(if (model.folder != null) MikeIcons.folder else MikeIcons.computer, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconChip))
         }
     }
 }
@@ -494,7 +494,7 @@ private fun FolderMark(model: RowModel, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(FOLDER_GAP),
     ) {
-        Icon(if (missing) MikeIcons.warning else MikeIcons.folder, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconChip))
+        MikeIcon(if (missing) MikeIcons.warning else MikeIcons.folder, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconChip))
         Text(
             if (missing) s.folderMissing else Bidi.auto(name),
             style = MikeType.caption,

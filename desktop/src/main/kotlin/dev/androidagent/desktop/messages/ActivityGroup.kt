@@ -42,7 +42,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -55,7 +54,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -84,12 +82,14 @@ import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalReducedMotion
 import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeDimens
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeMotion
 import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.node.ChatMessageView
 import dev.androidagent.node.ChatStatus
 import dev.androidagent.node.RunStage
+import dev.androidagent.pulse.PulseIcon
 import dev.androidagent.uilogic.ActivityKind
 import dev.androidagent.uilogic.ActivityStep
 import dev.androidagent.uilogic.RunMoment
@@ -152,14 +152,14 @@ internal fun ActivityGroup(row: Row.Activity, pane: PaneModel, ui: AppState, mod
                 if (row.live) {
                     PulsingDot(colors.accent)
                 } else {
-                    Icon(MikeIcons.computer, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconRow))
+                    MikeIcon(MikeIcons.computer, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconRow))
                 }
             }
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(MikeDimens.space4)) {
                 LineText(header?.text ?: strings.core.steps(row.steps.size), colors.text2, Modifier.weight(1f, fill = false))
                 header?.failed?.let { LineText("· $it", colors.failed) }
             }
-            Icon(
+            MikeIcon(
                 MikeIcons.expand, contentDescription = null, tint = colors.text3,
                 modifier = Modifier.size(MikeDimens.iconRow).graphicsLayer { rotationZ = turn },
             )
@@ -244,7 +244,7 @@ private fun Step(message: ChatMessageView, step: ActivityStep, selected: Boolean
         if (running) {
             Spinner()
         } else {
-            Icon(
+            MikeIcon(
                 if (failed) MikeIcons.warning else iconOf(step.kind), contentDescription = null,
                 tint = if (failed) colors.failed else colors.text3, modifier = Modifier.size(MikeDimens.iconRow),
             )
@@ -253,7 +253,7 @@ private fun Step(message: ChatMessageView, step: ActivityStep, selected: Boolean
     }
 }
 
-private fun iconOf(kind: ActivityKind): ImageVector = when (kind) {
+private fun iconOf(kind: ActivityKind): PulseIcon = when (kind) {
     ActivityKind.THINKING -> MikeIcons.memory
     ActivityKind.COMMAND -> MikeIcons.terminal
     ActivityKind.READ -> MikeIcons.file

@@ -18,7 +18,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-package dev.androidagent.app.ui
+package dev.androidagent.pulse
 
 internal fun pulsePlay() = pulse("Play", autoMirror = true) {
     line("M7 5.2Q7 3.6 8.5 4.4L19.4 10.8Q20.7 11.6 19.4 12.6L8.5 19.4Q7 20.3 7 18.6Z", width = 1.95f)

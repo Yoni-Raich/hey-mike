@@ -43,7 +43,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -52,7 +51,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -75,11 +73,13 @@ import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalReducedMotion
 import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeDimens
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeMotion
 import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.node.NodeKind
 import dev.androidagent.node.NodeState
+import dev.androidagent.pulse.PulseIcon
 
 /**
  * The rail at the start edge of the chat list, the phone's side panel at the desktop's size: what
@@ -150,7 +150,7 @@ internal fun Rail(node: NodeState, ui: AppState, env: AppEnvironment, modifier: 
 @Composable
 private fun ColumnScope.RailButton(
     label: String,
-    icon: ImageVector,
+    icon: PulseIcon,
     onClick: () -> Unit,
     modifier: Modifier,
     selected: Boolean = false,
@@ -201,7 +201,7 @@ private fun ColumnScope.RailButton(
                     .background(fill, shape)
                     .then(if (outlined) Modifier.border(MikeDimens.border, colors.lineStrong, shape) else Modifier),
             )
-            Icon(icon, contentDescription = null, tint = if (selected) colors.sidebar else if (quiet || outlined) colors.text3 else colors.text2, modifier = Modifier.size(ICON))
+            MikeIcon(icon, contentDescription = null, tint = if (selected) colors.sidebar else if (quiet || outlined) colors.text3 else colors.text2, onFill = selected, modifier = Modifier.size(ICON))
             if (dot != null) {
                 Box(
                     Modifier.align(Alignment.BottomEnd).offset(1.dp, 1.dp).size(DOT + RING * 2).background(colors.chrome, CircleShape).padding(RING).background(dot, CircleShape),

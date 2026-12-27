@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -42,7 +41,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
@@ -57,12 +55,14 @@ import dev.androidagent.desktop.components.SelectableArea
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeDimens
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.node.AnswerApproval
 import dev.androidagent.node.ApprovalCard
 import dev.androidagent.node.ApprovalChoice
 import dev.androidagent.node.ApprovalKind
+import dev.androidagent.pulse.PulseIcon
 
 /** Lines of a command or of a file list shown before `Show all` (DESIGN §5.5). */
 internal const val FOLD_LINES = 12
@@ -105,7 +105,7 @@ internal fun ApprovalCardView(card: ApprovalCard, dock: DockScope) {
     var overflow by remember(card.id) { mutableStateOf(false) }
     DockCard(DockTags.approvalCard, CardTone.APPROVAL, keys = keys, focus = dock.focus, announce = words.approvalNeeded(chatTitle, what)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8)) {
-            Icon(kindIcon(card.kind), contentDescription = null, tint = colors.needs, modifier = Modifier.size(MikeDimens.iconRow))
+            MikeIcon(kindIcon(card.kind), contentDescription = null, tint = colors.needs, modifier = Modifier.size(MikeDimens.iconRow))
             Text(heading(card.kind, words), style = cardHeading, color = colors.text, modifier = Modifier.testTag(DockTags.approvalHeader))
         }
         SelectableArea {
@@ -166,7 +166,7 @@ private fun foldedAway(card: ApprovalCard): Int {
     return (command - FOLD_LINES).coerceAtLeast(0) + (card.files.size - FOLD_LINES).coerceAtLeast(0)
 }
 
-private fun kindIcon(kind: ApprovalKind): ImageVector = when (kind) {
+private fun kindIcon(kind: ApprovalKind): PulseIcon = when (kind) {
     ApprovalKind.COMMAND -> MikeIcons.terminal
     ApprovalKind.FILE_CHANGE -> MikeIcons.file
     ApprovalKind.NETWORK -> MikeIcons.web
@@ -236,7 +236,7 @@ private fun FileList(files: List<String>, folded: Boolean) {
         Column(verticalArrangement = Arrangement.spacedBy(MikeDimens.space4)) {
             (if (folded) files.take(FOLD_LINES) else files).forEachIndexed { i, path ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MikeDimens.gapIconText)) {
-                    Icon(MikeIcons.file, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconRow))
+                    MikeIcon(MikeIcons.file, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconRow))
                     Text(
                         DockText.exact(path, colors.needs, colors.needsBg), style = MikeType.code.merge(ltrParagraph), color = colors.text,
                         modifier = Modifier.weight(1f).testTag(DockTags.approvalFile(i)),

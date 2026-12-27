@@ -41,7 +41,7 @@ JetBrains Markdown 0.7.18
   Licence: Apache License 2.0, text [A]
   Copyright JetBrains s.r.o.
 
-Compose Multiplatform 1.8.2, with Material 3 1.8.2 and Material Icons 1.7.3
+Compose Multiplatform 1.8.2, with Material 3 1.8.2
   Maven: org.jetbrains.compose.* (animation, desktop, foundation, material,
          material3, runtime, ui)
   Licence: Apache License 2.0, text [A]

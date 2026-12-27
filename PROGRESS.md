@@ -1,5 +1,20 @@
 # Progress
 
+## 27 December 2026 · Mike Desktop gets the Pulse icons
+
+- The user saw 1.0.0-beta.1374 on Windows and asked why it has no new icons. The set was
+  drawn inside the Android app, so the desktop kept the Material icons.
+- The drawings moved to a shared module, `:pulse-icons`. Each app only turns them into
+  its own pictures and colours. Six signs that only Windows needs were added (124 in all).
+- The phone's 118 icons are unchanged: a dump of every path, colour and size before and
+  after the move is the same, except for object addresses. The dump test was temporary.
+- On Windows the dots take the accent colour next to normal text and the icon's own colour
+  in a coloured state such as an error. `MikeIconTest` also fails if a Material icon
+  comes back.
+- The 1080 desktop pictures were drawn before and after. The icon sheets, main window,
+  settings, menus and command palette were looked at in dark or light.
+- **Not checked: the new icons in an installed Mike Desktop, and on real phone screens.**
+
 ## 27 December 2026 · All 1.0.0 work goes into dev (1.0.0-beta.1374)
 
 - The user decided to bring all of the 1.0.0 work into `dev`, including the GPT-Live-1.2 voice
