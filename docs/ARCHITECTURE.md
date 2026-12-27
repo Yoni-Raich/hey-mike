@@ -102,8 +102,9 @@ window stay for up to eight seconds while the model decides what to do.
 The next screen action cancels that timer. Switching to a background or
 chat tool, completing a final answer or ending the turn dismisses idle
 controls right away. Leaving Mike cannot bring an idle card back. Voice hides
-the card before handing the phone back between tasks. Drag the compact
-controls to either edge to dock the orb. Tap it to reveal Stop. The service
+the card before handing the phone back between tasks. Tap the compact controls to expand them. The next header tap folds
+the card and moves the orb to the nearest edge. With animations disabled it
+snaps there. Dragging to either edge also works. Tap the orb to reveal Stop. The service
 notification also offers Stop.
 
 All agent phone actions pass through `:device-tools`. Check the capability,

@@ -57,6 +57,14 @@ class FloatingControlTest {
         try {
             show()
             val full = checkNotNull(root()).width
+            checkNotNull(root()?.findDescription("Expand agent controls")).performClick()
+            tick(400)
+            checkNotNull(root()?.findDescription("Dock agent controls")).performClick()
+            tick(550)
+            assertTrue(checkNotNull(root()).width in 48 until full)
+            checkNotNull(root()?.findDescription("Show Stop")).performClick()
+            tick(50)
+            assertEquals(full, root()?.width)
             drag(4f)
             val bubble = checkNotNull(root())
             assertTrue(bubble.width in 48 until full)

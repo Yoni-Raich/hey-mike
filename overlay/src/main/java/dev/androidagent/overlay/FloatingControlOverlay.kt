@@ -78,9 +78,8 @@ import kotlin.coroutines.resume
  * Native floating controls for the screen actions in a run.
  *
  * A pill under the status bar says what the agent is doing right now, with
- * Stop on it. Drag to an edge to dock the orb, tap to restore the pill.
- * A tap on the pill grows it into a card with the agent's latest words
- * and a field to steer; another tap on the pill shrinks it back. The pill is
+ * Stop on it. Tap to expand, tap the header again to dock the orb
+ * at the nearest edge. Tap the orb to restore the pill. The pill is
  * the only touchable window, so other apps keep receiving their own input
  * outside its bounds.
  * A connected accessibility service supplies the window token; device actions
@@ -453,7 +452,12 @@ class FloatingControlOverlay(
             isClickable = true
             isFocusable = true
             setOnClickListener {
-                if (dockRight != null) setDock(null) else setCollapsed(!collapsed)
+                when {
+                    morph != null && dockRight != null -> Unit
+                    dockRight != null -> setDock(null)
+                    collapsed -> setCollapsed(false)
+                    else -> setCollapsed(true)
+                }
             }
             addView(orb, LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(10) })
             addView(headline, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -571,6 +575,14 @@ class FloatingControlOverlay(
 
         val bodyColumn = LinearLayout(appContext).apply {
             orientation = LinearLayout.VERTICAL
+            addView(TextView(appContext).apply {
+                text = "Tap the header again to dock to the side"
+                setTextColor(INK_DIM)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                gravity = Gravity.CENTER
+                setPadding(dp(12), 0, dp(12), dp(8))
+                setOnClickListener { if (!collapsed) setCollapsed(true) }
+            })
             addView(commentary, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             addView(steer, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             addView(approve, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply {
@@ -804,6 +816,12 @@ class FloatingControlOverlay(
         val previous = morph
         morph = null
         previous?.cancel()
+        val startCenter = lp.x + lp.width / 2
+        if (value) {
+            dockRight = startCenter >= screenBounds().width() / 2
+            dockTop = lp.y
+            anchorX = startCenter
+        }
         if (!showing || !ValueAnimator.areAnimatorsEnabled()) {
             settleLayout()
             return
@@ -825,16 +843,38 @@ class FloatingControlOverlay(
         // shape inside it, so the window manager relayouts twice, not per frame.
         lp.width = panel + dp(ROOT_PAD_DP) * 2
         lp.height = dp(HEADER_DP) + fullBody + dp(ROOT_PAD_DP) * 2
-        positionFromAnchor(lp)
+        val screenWidth = screenBounds().width()
+        // Keep the card centred until it folds, then glide the orb to the edge.
+        lp.x = startCenter - lp.width / 2
+        clampPosition(lp)
+        val startX = lp.x
+        val endX = if (dockRight == true) screenWidth - windowWidthPx() - dp(4) else dp(4)
         updateControlLayout(controlRoot, lp)
         setBodyHeight(bodyView, fromBody)
 
         morph = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = MORPH_MS
-            interpolator = PathInterpolator(0.2f, 0.8f, 0.2f, 1f)
+            duration = if (value) 480L else MORPH_MS
+            interpolator = if (value) android.view.animation.LinearInterpolator() else PathInterpolator(0.2f, 0.8f, 0.2f, 1f)
             addUpdateListener { animator ->
-                val progress = animator.animatedValue as Float
-                cardView.layoutParams = cardView.layoutParams.also { it.width = lerp(fromWidth, toWidth, progress) }
+                val t = animator.animatedValue as Float
+                val fold = (t / 0.62f).coerceIn(0f, 1f)
+                val progress = if (value) fold * fold * (3f - 2f * fold) else t
+                val width = lerp(fromWidth, toWidth, progress)
+                cardView.layoutParams = cardView.layoutParams.also { it.width = width }
+                if (value) {
+                    val move = ((t - 0.22f) / 0.78f).coerceIn(0f, 1f)
+                    val glide = move * move * (3f - 2f * move)
+                    val arc = kotlin.math.sin(move * Math.PI).toFloat()
+                    lp.width = width + 2 * dp(ROOT_PAD_DP)
+                    lp.x = lerp(startX + (panel - width) / 2, endX, glide)
+                    cardView.translationY = -dp(5) * arc
+                    cardView.scaleY = 1f - 0.10f * arc
+                    val fade = (1f - progress * 2.4f).coerceAtLeast(0f)
+                    headlineView?.alpha = fade
+                    stopView?.alpha = fade
+                    if (fade == 0f && stopView?.visibility != View.GONE) applyDock()
+                    updateControlLayout(controlRoot, lp)
+                }
                 setBodyHeight(bodyView, lerp(fromBody, toBody, progress))
                 // The body fades out quickly on the way in to the pill and
                 // arrives late on the way out, so text never squeezes visibly.
@@ -858,6 +898,12 @@ class FloatingControlOverlay(
     /** Final sizes for the current state, with the window fitted to the card. */
     private fun settleLayout() {
         val cardView = card ?: return
+        cardView.translationY = 0f
+        cardView.scaleY = 1f
+        headlineView?.alpha = 1f
+        stopView?.alpha = 1f
+        applyDock()
+        if (dockRight != null) orbView?.pulse()
         val bodyView = body ?: return
         val lp = controlParams ?: return
         cardView.layoutParams = cardView.layoutParams.also { it.width = cardWidthPx() }
@@ -881,7 +927,7 @@ class FloatingControlOverlay(
         header?.contentDescription = when {
             dockRight != null -> "Show Stop and agent controls · $headline"
             collapsed -> "Expand agent controls · $headline"
-            else -> "Collapse agent controls"
+            else -> "Dock agent controls to the side"
         }
     }
 
