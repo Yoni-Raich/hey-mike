@@ -173,10 +173,16 @@ private fun ColumnScope.RailButton(
         outlined || quiet -> Color.Transparent
         else -> colors.hover
     }
+    // No tooltip that only repeats the caption: it would cover the next button.
+    val hint = when {
+        state != null -> "${Bidi.auto(label)} · $state"
+        caption != label -> label
+        else -> null
+    }
     Column(
         modifier
             .fillMaxWidth()
-            .tooltip(if (state != null) "${Bidi.auto(label)} · $state" else label, key)
+            .then(if (hint != null) Modifier.tooltip(hint, key) else Modifier)
             .focusRing(RoundedCornerShape(MikeDimens.radius12))
             .hoverable(source)
             .clickable(source, indication = null, role = Role.Button, onClick = onClick)
