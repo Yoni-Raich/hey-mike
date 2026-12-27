@@ -117,6 +117,10 @@ data class AgentUiState(
     val messages: List<ChatMessage> = emptyList(),
     /** Messages sent from here, shown from the tap until, and as, the stored ones. Of any chat. */
     val outgoing: List<OutgoingMessage> = emptyList(),
+    /** Voice messages that are not in their chat yet. Of any chat. */
+    val voiceNotes: List<dev.androidagent.core.VoiceNote> = emptyList(),
+    /** The voice message being recorded, for whichever chat. */
+    val recording: dev.androidagent.uilogic.Recording? = null,
     val toolCards: List<ToolStatusCard> = emptyList(),
     val statusCards: List<AgentStatusCard> = emptyList(),
     val attachments: List<PendingAttachment> = emptyList(),
@@ -413,6 +417,8 @@ data class AgentUiActions(
     val onCancelQueued: (String) -> Unit = {},
     val onResumeQueue: () -> Unit = {},
     val onVoiceToggle: () -> Unit = {},
+    /** Voice messages: the hold on the voice button, and what became of each. */
+    val recording: RecordingControls = RecordingControls.None,
     /** Stop what the chat of a bridged call works on; the call goes on. */
     val onVoiceWorkStop: () -> Unit = {},
     val onVoiceMuteToggle: () -> Unit = {},

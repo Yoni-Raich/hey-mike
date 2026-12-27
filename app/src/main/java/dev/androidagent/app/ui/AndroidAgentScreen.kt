@@ -178,6 +178,8 @@ import dev.androidagent.app.update.AppUpdateInfo
 import dev.androidagent.app.update.UpdateStatus
 import dev.androidagent.core.LiveCards
 import dev.androidagent.core.RunPhase
+import dev.androidagent.core.VoiceNote
+import dev.androidagent.core.VoiceNotes
 import dev.androidagent.core.SetupChecklist
 import dev.androidagent.core.UsageSummary
 import dev.androidagent.core.label
@@ -205,8 +207,10 @@ import dev.androidagent.uilogic.folderName
 import dev.androidagent.uilogic.offersWorkflowSuggestion
 import dev.androidagent.uilogic.outgoingKeys
 import dev.androidagent.uilogic.summary
+import dev.androidagent.uilogic.voiceNoteKeys
 import dev.androidagent.uilogic.withOutgoing
 import dev.androidagent.uilogic.withRtlLines
+import dev.androidagent.uilogic.withVoiceNotes
 import dev.androidagent.uilogic.parseContextUsage
 
 /** Longest approval payload shown before it is folded behind "Show all". */
@@ -688,8 +692,10 @@ internal fun AgentChatContent(
 ) {
     var followLatest by remember(state.activeSessionId) { mutableStateOf(true) }
     var automaticScroll by remember(state.activeSessionId) { mutableStateOf(false) }
-    val sendMotion = remember(state.activeSessionId) { SendMotion(state.outgoing.map { it.id }) }
-    val sentId by rememberUpdatedState(state.outgoing.lastOrNull { it.sessionId == state.activeSessionId }?.id)
+    val sendMotion = remember(state.activeSessionId) { SendMotion(state.outgoing.map { it.id } + state.voiceNotes.map { it.id }) }
+    val lastSent = state.outgoing.lastOrNull { it.sessionId == state.activeSessionId }
+    val lastNote = state.voiceNotes.lastOrNull { it.sessionId == state.activeSessionId }
+    val sentId by rememberUpdatedState(if ((lastNote?.createdAt ?: 0) > (lastSent?.sentAt ?: 0)) lastNote?.id else lastSent?.id)
     LaunchedEffect(listState, state.activeSessionId) {
         snapshotFlow { Triple(listState.isScrollInProgress, listState.canScrollForward, automaticScroll) }
             .collect { (scrolling, hasMore, automatic) ->
@@ -747,13 +753,18 @@ internal fun AgentChatContent(
 
     val view = chatRunView(state)
     val rowCache = remember(state.activeSessionId) { ChatRowCache() }
-    val messages = remember(state.messages, state.outgoing, state.activeSessionId) {
-        withOutgoing(state.messages, state.outgoing, state.activeSessionId)
+    val messages = remember(state.messages, state.outgoing, state.voiceNotes, state.activeSessionId) {
+        withVoiceNotes(withOutgoing(state.messages, state.outgoing, state.activeSessionId), state.voiceNotes, state.activeSessionId)
     }
     val rows = remember(rowCache, messages, view.ownRun) { rowCache.project(messages, view) }
     // A stored message keeps the row its bubble got at the tap.
-    val sentKeys = remember(state.outgoing) { outgoingKeys(state.outgoing) }
-    val sentIds = remember(state.outgoing) { state.outgoing.mapTo(HashSet()) { it.id } }
+    val sentKeys = remember(state.outgoing, state.messages) { outgoingKeys(state.outgoing) + voiceNoteKeys(state.messages) }
+    // Recordings leave the state once they are stored; their rows stay what they were.
+    val recorded = remember(state.activeSessionId) { HashSet<String>() }
+    val sentIds = remember(state.outgoing, state.voiceNotes, recorded) {
+        recorded += state.voiceNotes.map { it.id }
+        state.outgoing.mapTo(HashSet(recorded)) { it.id }
+    }
     val onlyEngine = remember(state.sessions, state.activeSessionId, state.activeEngine) {
         // A chat that has changed engine does not say which one ran an older turn.
         state.activeEngine.label.takeIf { state.sessions.none { it.id == state.activeSessionId && it.parked.isNotEmpty() } }
@@ -867,11 +878,13 @@ internal fun AgentChatContent(
                         else {
                             val message = row.message
                             // Not before the chat has stored it.
-                            val placed = state.outgoing.none { it.pending && it.id == message.id }
+                            val note = state.voiceNotes.firstOrNull { it.id == message.id }
+                            val placed = note == null && state.outgoing.none { it.pending && it.id == message.id }
                             val bubble = @Composable {
                                 MessageBubble(message, row.copyText, row.showCopyAction, onlyEngine,
                                     onEdit = { actions.onEditMessage(message.sessionId, message.id) }.takeIf { placed },
-                                    onContinue = { actions.onContinueFrom(message.sessionId, message.id) }.takeIf { placed })
+                                    onContinue = { actions.onContinueFrom(message.sessionId, message.id) }.takeIf { placed },
+                                    note = note, controls = actions.recording)
                             }
                             if (key in sentIds) SentEntrance(key, listState, sendMotion) { bubble() } else bubble()
                         }
@@ -1189,6 +1202,8 @@ private fun LoadingMessagesCard() {
 internal fun MessageBubble(
     message: ChatMessage, copyText: String? = null, showCopyAction: Boolean = false, engine: String? = null,
     onEdit: (() -> Unit)? = null, onContinue: (() -> Unit)? = null,
+    /** The recording this is, while it is not a stored message yet. */
+    note: VoiceNote? = null, controls: RecordingControls = RecordingControls.None,
 ) {
     val role = message.role.lowercase()
     val user = role == "user"
@@ -1259,7 +1274,23 @@ internal fun MessageBubble(
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
-                if (message.text.isNotBlank()) {
+                val recording = remember(message) { VoiceNotes.of(message) }
+                if (recording != null) {
+                    MessageActions(message.id, message.text, showCopyAction = false, onEdit, onContinue) { open ->
+                        val onLongPress = { if (message.text.isNotBlank() || onEdit != null || onContinue != null) open() }
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            VoiceMessagePlayer(recording, onLongPress)
+                            // The words are what the agent got, so they are shown as they were written down.
+                            if (message.text.isNotBlank()) Text(
+                                withRtlLines(message.text),
+                                modifier = Modifier.fillMaxWidth().combinedClickable(onClick = {}, onLongClickLabel = "Message actions", onLongClick = onLongPress),
+                                color = textColor,
+                                style = MikeType.body,
+                            )
+                        }
+                    }
+                    note?.let { VoiceNoteProgress(it, controls) }
+                } else if (message.text.isNotBlank()) {
                     // A live card copies as its lines, never as its JSON.
                     val blockText = if (user) message.text else copyText ?: message.text.let { if (LiveCards.mayHold(it)) LiveCards.plain(it) else it }
                     MessageActions(message.id, blockText, showCopyAction = !user && showCopyAction, onEdit.takeIf { user }, onContinue) { onLongPress ->
@@ -1294,16 +1325,17 @@ internal fun MessageBubble(
                 }
                 InlineMedia(message.attachmentPaths)
                 // Pictures open when pressed, so a message without words has a button for its menu.
-                if (message.text.isBlank() && message.attachmentPaths.isNotEmpty() && (onEdit ?: onContinue) != null) {
+                if (recording == null && message.text.isBlank() && message.attachmentPaths.isNotEmpty() && (onEdit ?: onContinue) != null) {
                     MessageActions(message.id, "", showCopyAction = false, onEdit.takeIf { user }, onContinue) { open ->
                         IconButton(onClick = open) {
                             Icon(Icons.Outlined.MoreHoriz, contentDescription = "Message actions", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
-                if (message.attachmentPaths.any { !isMediaPath(it) }) {
+                val files = message.attachmentPaths.filterNot { isMediaPath(it) || it == recording }
+                if (files.isNotEmpty()) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(message.attachmentPaths.filterNot(::isMediaPath), key = { it }) { path ->
+                        items(files, key = { it }) { path ->
                             AssistChip(
                                 onClick = {},
                                 label = { Text(path.substringAfterLast('/').substringAfterLast('\\'), maxLines = 1) },

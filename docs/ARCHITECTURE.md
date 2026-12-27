@@ -387,6 +387,16 @@ no peer call. The shared contracts are in `:core` (`ConnectedNodes`,
   Claude's voice calls and Antigravity's live voice are not used: neither has a documented
   way in for another app (Claude: its own apps; Antigravity: its app and interactive
   terminal, not print mode). Checked 2026-12-27.
+- **Voice messages.** A voice message is a user message with a recording, not a call. What is
+  held and what a finger's move means is in `:ui-logic` (`HoldGesture`, `VoiceRecorder`);
+  Android only records and plays. `VoiceMessages` in `:core` owns a note from the end of the
+  recording until its text is sent: it belongs to the chat it was recorded in, is kept on disk
+  so a restart does not lose it, and goes out once, or into the queue like typed text.
+  Every engine gets text only. The text comes from one Codex turn with a `localAudio` input
+  (`VoiceNoteTranscriber`): no tools, no saved thread, a Codex home of its own that holds a
+  sign-in only while the turn runs. It needs a model whose `inputModalities` list `audio`;
+  Mike asks for no other service and never sends the recording to Claude or Antigravity.
+  A recording that is still running is lost if Android ends the app.
 - **Gemini Live as the voice.** `GeminiLiveVoice` in `:voice` is a second
   `RealtimeVoiceEngine` over Google's documented WebSocket (`gemini-4-live`, v1beta: the
   model with a free tier and history at the opening). It only listens, speaks and passes work

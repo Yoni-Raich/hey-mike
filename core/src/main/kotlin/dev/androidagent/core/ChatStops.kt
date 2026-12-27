@@ -107,12 +107,12 @@ class ChatStops(
     /**
      * Run [turn] now when its chat is idle, beside the held ones as [send]
      * does, or else as a turn of its own behind that chat's run: it never
-     * steers. [seenStops] as in [enqueue].
+     * steers. A turn that waits for a usage limit always queues. [seenStops] as in [enqueue].
      */
     suspend fun sendAsTurn(turn: QueuedTurn, seenStops: Long = stopsOf(turn.sessionId)) {
         queue.awaitLoaded()
         val chat = turn.sessionId
-        if (seenStops == stopsOf(chat)) {
+        if (!turn.afterLimit && seenStops == stopsOf(chat)) {
             dropIfOver(chat)
             if (queue.holds.value[chat] != null && runs.phaseOf(chat) == null && runs.start(turn)) return
         }

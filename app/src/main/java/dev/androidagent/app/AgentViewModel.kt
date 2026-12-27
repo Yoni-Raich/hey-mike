@@ -119,6 +119,17 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         project = ::project,
     )
     private val pcImportLocks = mutableMapOf<String, Mutex>()
+    internal val voiceNotes = VoiceNoteController(
+        graph, mutable, viewModelScope,
+        turnOf = { id ->
+            if (mutable.value.editing[id] != null) { error("Send or cancel the message you are editing first."); null }
+            else draftTurn(id, "", emptyList())?.let {
+                QueuedTurn(sessionId = id, prompt = "", model = it.model, effort = it.effort, planMode = it.planMode, engine = it.engine)
+            }
+        },
+        checkFree = { note -> pcHeld(note.sessionId, note.turn.engine ?: ChatEngines.of(mutable.value.sessions, note.sessionId))?.let { kotlin.error(it) } },
+        applyNextPick = ::applyNextPick,
+    )
 
     init {
         viewModelScope.launch {
@@ -683,6 +694,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         if (!ChatEngines.isBlank(session) || id in mutable.value.pcChatLoading) return@runCatching
         if (graph.coordinator.phaseOf(id) != null) return@runCatching
         if (graph.voiceConversation.sessionId.value == id && graph.voice.state.value.active) return@runCatching
+        if (voiceNotes.uses(id)) return@runCatching
         graph.queue.cancelSession(id)
         withContext(Dispatchers.IO) { graph.computers.unbind(id) }
         graph.sessions.deleteSession(id)
@@ -849,7 +861,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         graph.nodeLink.unpairComputer(id)
         graph.desktopChatSync.forgetComputer(id)
         graph.remote.disconnect(id)
-        chats.forEach { chat -> graph.queue.cancelSession(chat); graph.limitRecovery.forget(chat); graph.sessions.deleteSession(chat) }
+        chats.forEach { chat -> voiceNotes.forget(chat); graph.queue.cancelSession(chat); graph.limitRecovery.forget(chat); graph.sessions.deleteSession(chat) }
         antigravityUsageJobs.remove(id)?.cancel()
         antigravityUsage.remove(id)
         antigravityUsageRefreshAt.remove(id)
@@ -1043,12 +1055,13 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         whyNoEdit(id)?.let { error(it); return }
         val message = mutable.value.messages.firstOrNull { it.id == messageId && it.sessionId == id } ?: return
         val prompt = PromptFiles.read(message.text)
+        // What was said is edited as text; the recording belongs to the message as it was.
         openEdit(id, messageId, prompt.words, sentPictures(message.attachmentPaths) + sentFiles(prompt.files))
         mutable.update { it.copy(errorMessage = null) }
     }
 
     /** Files of a message that was sent, as they stand in the composer again. One that is gone cannot go once more. */
-    private fun sentPictures(paths: List<String>) = paths.map(::File).filter { it.isFile }.map {
+    private fun sentPictures(paths: List<String>) = paths.filterNot(VoiceNotes::isRecording).map(::File).filter { it.isFile }.map {
         PendingAttachment(UUID.randomUUID().toString(), it.name.replace(STORED_NAME, ""), it.path,
             java.net.URLConnection.guessContentTypeFromName(it.name) ?: "image/*", it.length())
     }
@@ -1170,6 +1183,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (graph.coordinator.phaseOf(id) != null) { error("Stop this chat before deleting it."); return }
         if (graph.voiceConversation.sessionId.value == id && graph.voice.state.value.active) { error("End the voice conversation before deleting it."); return }
+        voiceNotes.forget(id)
         task { graph.queue.cancelSession(id); graph.limitRecovery.forget(id); graph.sessions.deleteSession(id) }
     }
     fun send(text: String, attachments: List<PendingAttachment>) {
@@ -1261,9 +1275,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     fun enqueue(text: String, attachments: List<PendingAttachment>) {
         val id = current.value ?: return
         val seenStops = graph.stops.stopsOf(id)
-        val afterLimit = graph.limitRecovery.stops.value[id]?.let {
-            it.phase != dev.androidagent.core.LimitPhase.STOPPED
-        } == true
+        val afterLimit = graph.waitsForLimit(id)
         val blocked = when {
             id in mutable.value.compacting -> "Wait for compaction to finish before queuing a message."
             (!afterLimit && id in mutable.value.pcSyncing) || id in mutable.value.pcDesktopOpening ->
@@ -1338,13 +1350,17 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
 
     /** False, with the words back in the composer, while the computer's Claude conversation is held elsewhere. */
     private suspend fun computerChatFree(draft: TurnDraft, putBack: Boolean = true): Boolean {
-        val id = draft.sessionId
-        if (draft.engine != EngineKind.CLAUDE || !computerHistory.isComputerClaude(id) || graph.coordinator.phaseOf(id) != null) return true
-        computerHistory.refreshClaudeHistory(id)
-        if (id !in mutable.value.pcBusyChats) return true
+        val held = pcHeld(draft.sessionId, draft.engine) ?: return true
         // Nothing was sent; the words go back where they were typed.
-        if (putBack) restoreDraft(id, draft.text)
-        kotlin.error(computerHistory.pcBlockedReason(id))
+        if (putBack) restoreDraft(draft.sessionId, draft.text)
+        kotlin.error(held)
+    }
+
+    /** Why [id] cannot take a turn on [engine] now: its conversation is open in Claude on the computer. */
+    private suspend fun pcHeld(id: String, engine: EngineKind): String? {
+        if (engine != EngineKind.CLAUDE || !computerHistory.isComputerClaude(id) || graph.coordinator.phaseOf(id) != null) return null
+        computerHistory.refreshClaudeHistory(id)
+        return if (id in mutable.value.pcBusyChats) computerHistory.pcBlockedReason(id) else null
     }
 
     /**
@@ -2325,6 +2341,8 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     fun installUpdate() = updates.installUpdate()
     fun openInstallPermission() = updates.openInstallPermission()
     fun dismissUpdateBanner() = updates.dismissUpdateBanner()
+
+    override fun onCleared() = voiceNotes.close()
 
     private fun parsePort(value: String): Int = value.trim().toIntOrNull()?.takeIf { it in 1..65535 } ?: kotlin.error("Enter a port from 1 to 65535.")
     private fun task(block: suspend () -> Unit): Job = viewModelScope.launch {

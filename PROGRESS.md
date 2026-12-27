@@ -1,5 +1,28 @@
 # Progress
 
+## 2026-12-27 - Voice messages in the phone's chats
+
+- Hold the voice button to record, release to send, slide up to lock, slide to the side to
+  cancel. A tap is still a call. The user asked for it "like WhatsApp" and sent a video.
+- The recording is written down by one Codex turn with a `localAudio` input, and the chat's
+  own agent gets text. The bundled Codex 0.177.3 lists one model that takes audio
+  (`gpt-6.3-astra`).
+- Checked on the user's phone with the app's own Codex 0.177.3 binary, in an empty home
+  without an account and against a local fake server: the same requests Mike sends are
+  accepted, and the request for the model holds the m4a as `input_audio` (`audio/mp4`).
+- Checked by tests: delivery, order, Stop, retry, restart and a chat at its usage limit
+  (`VoiceMessagesTest`, 15); the hold gesture and the recorder without Android; the whole chat
+  screen under simulated touch, left to right and right to left (`VoiceMessageScreenTest`).
+  Its pictures were looked at. That test found three faults, now fixed: a touch taken away by the
+  system sent the message, the button showed under the moving microphone, and a missing
+  recording said "0:00".
+- **Not checked: a real recording or playback on a phone, a transcript from a signed-in
+  account, how good Hebrew is, and `VoiceNoteController` has no unit test.** The speech
+  service of Android is not used: Hebrew there is unproven.
+- Known limits: "Send now" on a waiting voice message steers with its text only; no recording
+  while the chat works; a recording that is still running is lost if Android ends the app.
+- Build 1363 was installed on the user's phone on 2026-12-27.
+
 ## 2026-12-27 - Trial `exp/desktop-panel`: the phone's side panel on Windows
 
 - The user chose sketch B: a rail (All, Pinned, Projects, devices, Add, Settings) inside the

@@ -202,6 +202,8 @@ class ChatVoiceNotes(
     private val stops: ChatStops,
     /** Waits until the chat can take a turn, and throws why it cannot. */
     private val ready: suspend (VoiceNote) -> Unit = {},
+    /** The chat waits for a usage limit: what is sent now goes after the task that stopped. */
+    private val afterLimit: (sessionId: String) -> Boolean = { false },
 ) : VoiceNoteTarget {
     override suspend fun exists(note: VoiceNote) = sessions.getSession(note.sessionId) != null
 
@@ -213,7 +215,8 @@ class ChatVoiceNotes(
     override suspend fun deliver(note: VoiceNote, text: String) {
         check(exists(note)) { "Chat no longer exists." }
         ready(note)
-        stops.sendAsTurn(note.turn.copy(id = note.id, sessionId = note.sessionId, prompt = text, recording = note.path),
+        stops.sendAsTurn(note.turn.copy(id = note.id, sessionId = note.sessionId, prompt = text, recording = note.path,
+            afterLimit = afterLimit(note.sessionId)),
             note.seenStops ?: stops.stopsOf(note.sessionId))
         val there = withTimeoutOrNull(LANDING_MS) {
             combine(queue.turns, sessions.messages(note.sessionId)) { turns, messages -> inQueue(turns, note) || inChat(messages, note) }.first { it }

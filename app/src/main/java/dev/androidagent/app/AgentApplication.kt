@@ -721,12 +721,31 @@ class AgentGraph(private val app: Application) {
     val queue: SessionRunQueue
     /** Stop, send and resume by chat. Go through this, not [queue], for a message. */
     val stops: dev.androidagent.core.ChatStops
+    /** Voice messages on their way into their chats. They are written down and delivered also with no screen open. */
+    val voiceMessages: dev.androidagent.core.VoiceMessages
+    /** Waits until a chat can take a turn; the screen knows what it is busy with. */
+    @Volatile var voiceNoteReady: suspend (dev.androidagent.core.VoiceNote) -> Unit = {}
+    /** The voice message being recorded. Here and not on the page, so a paused one outlives it. */
+    val recorder: dev.androidagent.uilogic.VoiceRecorder by lazy {
+        dev.androidagent.uilogic.VoiceRecorder(
+            scope, Dispatchers.IO.limitedParallelism(1), File(app.cacheDir, "recordings"),
+            AndroidRecordingDevice(app) { scope.launch { recorder.interrupt() } },
+            now = android.os.SystemClock::elapsedRealtime,
+        )
+    }
+    val voicePlayerProblems = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 2)
+    val voicePlayer: dev.androidagent.app.ui.VoicePlayer by lazy {
+        AndroidVoicePlayer(app, scope) { voicePlayerProblems.tryEmit(it) }
+    }
     /** Where saved panels are drawn: the floating card, notifications and the widget. */
     lateinit var panelSurfaces: dev.androidagent.app.panels.SavedPanelSurfaces
         private set
     /** Chats that stopped at a usage limit, and what each does about it. */
     lateinit var limitRecovery: dev.androidagent.core.UsageLimitRecovery
         private set
+    /** [chat] stopped at a usage limit and goes on by itself: a new message waits behind that task. */
+    fun waitsForLimit(chat: String): Boolean =
+        limitRecovery.stops.value[chat]?.let { it.phase != dev.androidagent.core.LimitPhase.STOPPED } == true
     /** One Codex account switch at a time, from Settings or from a chat that ran out. */
     val accountChange = kotlinx.coroutines.sync.Mutex()
     /** A switch made outside Settings finished, with the new live account's id; the screen reads it again. */
@@ -846,6 +865,20 @@ class AgentGraph(private val app: Application) {
             },
         )
         stops = dev.androidagent.core.ChatStops(scope, queue, runCoordinator)
+        voiceMessages = dev.androidagent.core.VoiceMessages(
+            scope,
+            File(app.filesDir, "voice-notes/pending.json"),
+            VoiceNoteTranscriber(
+                app,
+                signedIn = { File(runtime.codexHomeDirectory, "auth.json").isFile },
+                liveTokens = { refresh, previous ->
+                    dev.androidagent.remote.PhoneAccountTokens(phoneEngine, File(runtime.codexHomeDirectory, "auth.json"))
+                        .current(refresh, previous)
+                },
+                accountFiles = accountFiles,
+            )::transcribe,
+            dev.androidagent.core.ChatVoiceNotes(sessions, queue, stops, ready = { voiceNoteReady(it) }, afterLimit = ::waitsForLimit),
+        )
         limitRecovery = dev.androidagent.core.UsageLimitRecovery(
             CoroutineScope(scope.coroutineContext + Dispatchers.Default),
             dev.androidagent.core.LimitBook(File(runtime.runtimeRoot, "limit-recovery.json")),

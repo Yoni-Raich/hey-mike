@@ -90,6 +90,25 @@ class MainActivity : ComponentActivity() {
         if (granted) { ensureService(); if (forAssistant) model.startAssistantVoice(automation) else model.toggleVoice() }
         else model.error("Microphone permission is required for voice.")
     }
+    // The hold that asked is over by the time the user answers: the next one records.
+    private val recordingPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        model.refreshPermissions()
+        if (!granted) model.error("Microphone permission is required for voice messages.")
+    }
+    private val recording by lazy {
+        object : dev.androidagent.app.ui.RecordingControls by model.voiceNotes {
+            override fun start(): Boolean {
+                if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                    recordingPermission.launch(Manifest.permission.RECORD_AUDIO)
+                    return false
+                }
+                return model.voiceNotes.start()
+            }
+            override fun release(): Boolean { ensureService(); return model.voiceNotes.release() }
+            override fun send() { ensureService(); model.voiceNotes.send() }
+            override fun retry(id: String) { ensureService(); model.voiceNotes.retry(id) }
+        }
+    }
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean(AssistLaunch.EXTRA_START_VOICE, voiceForAssistant)
         pendingAutomationVoice?.let { outState.putString(AssistLaunch.EXTRA_AUTOMATION_VOICE, it.toJson()) }
@@ -145,7 +164,7 @@ class MainActivity : ComponentActivity() {
             // The visible activity uses a window flag only. The background
             // foreground service owns the screen wake lock while active, so
             // the user's display timeout and system settings are never written.
-            val keepAwake = KeepAwakePolicy.shouldKeepAwake(state.runState, state.voiceState)
+            val keepAwake = KeepAwakePolicy.shouldKeepAwake(state.runState, state.voiceState) || state.recording?.running == true
             LaunchedEffect(keepAwake) {
                 if (keepAwake) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -157,7 +176,10 @@ class MainActivity : ComponentActivity() {
             // change without recomposing the screen.
             val voiceLevel = model.graph.voice.level.collectAsStateWithLifecycle()
             val readVoiceLevel = remember(voiceLevel) { { voiceLevel.value } }
-            androidx.compose.runtime.CompositionLocalProvider(dev.androidagent.app.ui.LocalRemoteMedia provides model.graph.remoteMedia) {
+            androidx.compose.runtime.CompositionLocalProvider(
+                dev.androidagent.app.ui.LocalRemoteMedia provides model.graph.remoteMedia,
+                dev.androidagent.app.ui.LocalVoicePlayer provides model.graph.voicePlayer,
+            ) {
                 AndroidAgentScreen(state, actions(), voiceLevel = readVoiceLevel)
             }
         }
@@ -265,6 +287,8 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
     private fun leftScreen() {
+        model.graph.recorder.interrupt()
+        model.graph.voicePlayer.pause()
         model.graph.overlay.setAppForeground(false)
         model.graph.appInFront.value = false
         model.graph.phoneAccess.stop()
@@ -297,6 +321,7 @@ class MainActivity : ComponentActivity() {
     }
     private fun ensureService() { runCatching { ContextCompat.startForegroundService(this, Intent(this, AgentService::class.java)) }.onFailure { model.error("Could not start the agent service: ${it.message}") } }
     private fun actions() = AgentUiActions(
+        recording = recording,
         onDrawerChanged = { open -> model.editUi { it.copy(isDrawerOpen = open) } },
         onOpenComputers = { ensureService(); model.openComputers() },
         onCloseComputers = { model.editUi { it.copy(isComputersOpen = false, folderBrowser = null) } },

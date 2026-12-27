@@ -54,6 +54,9 @@ class RunFailuresTest {
     @Test fun onlyAMessageThatCanBePutBackWholeIsOffered() {
         assertEquals("Book a table", failedPrompt(listOf(asked, row("a", "assistant"), broke), broke))
         assertNull(failedPrompt(listOf(row("u", "user", "See this", files = listOf("/a.png")), broke), broke))
+        // A voice message is its words; the recording was only how they were given.
+        val spoken = row("u", "user", "Book a table", files = listOf("/x/voice-0f8fad5b-d9cb-469f-a165-70867728950e.m4a"))
+        assertEquals("Book a table", failedPrompt(listOf(spoken, broke), broke))
         assertNull(failedPrompt(listOf(broke), broke))
     }
 

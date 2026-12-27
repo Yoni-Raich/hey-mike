@@ -36,7 +36,9 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -46,6 +48,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -92,6 +95,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -137,6 +141,7 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import dev.androidagent.uilogic.ChatEngines
 import dev.androidagent.core.AgentCommand
 import dev.androidagent.core.AgentSkill
@@ -147,6 +152,7 @@ import dev.androidagent.core.RunState
 import dev.androidagent.core.VoicePhase
 import dev.androidagent.core.capabilities
 import dev.androidagent.uilogic.RLM
+import dev.androidagent.uilogic.RecordingPhase
 import dev.androidagent.uilogic.RunMoment
 import dev.androidagent.uilogic.rtlLineStarts
 import dev.androidagent.uilogic.runClock
@@ -263,7 +269,10 @@ internal fun AgentComposer(
         state.activeSessionId !in state.pcChatLoading && state.activeSessionId !in state.pcDesktopOpening
     val canQueue = state.activeSessionId != null && hasDraft && (!loading || queueDuringSync) &&
         !voiceStopping && !compacting
-    val action = composerAction(
+    // A voice message of this chat, being recorded or waiting to be sent.
+    val recording = state.recording?.takeIf { it.sessionId == state.activeSessionId }
+    val hold = remember(state.activeSessionId) { HoldState() }
+    val action = if (recording != null) ComposerAction.VOICE else composerAction(
         active = active,
         hasDraft = hasDraft,
         runActive = state.runState.active,
@@ -383,6 +392,9 @@ internal fun AgentComposer(
         val interaction = remember { MutableInteractionSource() }
         val focused by interaction.collectIsFocusedAsState()
         val border by animateColorAsState(if (focused) FieldBorderFocused else FieldBorder, tween(200), label = "composer-border")
+        val held = recording?.phase == RecordingPhase.HOLDING
+        // The held button and its lock stand out of the field, over the chat.
+        Box(Modifier.zIndex(1f)) {
         Surface(shape = MikeShapes.sheet, color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, border)) {
             Column {
             // Per chat, so opening another one does not play the row in or out.
@@ -403,7 +415,11 @@ internal fun AgentComposer(
                     }
                 }
             }
-            Row(Modifier.padding(4.dp), verticalAlignment = Alignment.Bottom) {
+            if (recording != null && !held) RecordingPanel(recording, actions.recording)
+            else Row(Modifier.padding(4.dp), verticalAlignment = Alignment.Bottom) {
+                Box(Modifier.weight(1f)) {
+                // Kept while the button is held: without the field the keyboard would close and move the button.
+                Row(if (held) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier, verticalAlignment = Alignment.Bottom) {
                 // While the chat runs, files go with a queued message.
                 AttachMenu(
                     enabled = !voiceActive && state.activeSessionId != null,
@@ -458,6 +474,9 @@ internal fun AgentComposer(
                         )
                     }
                 }
+                }
+                if (held) RecordingStrip(actions.recording.meter, hold, Modifier.align(Alignment.BottomStart).fillMaxWidth().height(48.dp))
+                }
                 if (!waiting && (action == ComposerAction.STEER || action == ComposerAction.QUEUE || edited != null && active)) {
                     ComposerButton(ComposerAction.STOP, enabled = !stopping, onClick = actions.onStop, outlined = true)
                 }
@@ -477,10 +496,22 @@ internal fun AgentComposer(
                     busy = action == ComposerAction.VOICE && voiceBusy,
                     answering = answering,
                     voiceActive = voiceActive,
-                    modifier = Modifier.onGloballyPositioned { onVoiceButtonPlaced(it.boundsInRoot().center) },
+                    onHold = { beginHold(hold, actions.recording) }.takeIf { action == ComposerAction.VOICE && !voiceActive && !voiceBusy && recording == null },
+                    modifier = Modifier.onGloballyPositioned { onVoiceButtonPlaced(it.boundsInRoot().center) }.followHold(hold, actions.recording)
+                        // The grown button is drawn in its place.
+                        .alpha(if (held) 0f else 1f),
                 )
             }
             }
+        }
+        if (held) HeldMicrophone(actions.recording.meter, hold)
+        var hint by remember(hold) { mutableStateOf(false) }
+        LaunchedEffect(hold, hold.tooShort) {
+            hint = hold.tooShort > 0
+            delay(2_500)
+            hint = false
+        }
+        if (hint && recording == null) HoldHint()
         }
         if (!tight) FlowRow(
             Modifier.fillMaxWidth().padding(horizontal = 2.dp),
@@ -644,6 +675,7 @@ private object RtlLines : VisualTransformation {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ComposerButton(
     action: ComposerAction,
@@ -654,6 +686,8 @@ private fun ComposerButton(
     busy: Boolean = false,
     voiceActive: Boolean = false,
     answering: Boolean = false,
+    /** A long press, on the voice button only. */
+    onHold: (() -> Unit)? = null,
 ) {
     val voice = action == ComposerAction.VOICE
     val fill by animateColorAsState(
@@ -682,11 +716,19 @@ private fun ComposerButton(
         ComposerAction.QUEUE -> "Queue message"
         ComposerAction.STOP -> "Stop agent"
     }
-    IconButton(
-        onClick = onClick,
-        enabled = enabled,
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
             .size(48.dp)
+            .combinedClickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(bounded = false, radius = 24.dp),
+                enabled = enabled,
+                role = Role.Button,
+                onLongClickLabel = "Record a voice message".takeIf { onHold != null },
+                onLongClick = onHold,
+                onClick = onClick,
+            )
             .padding(4.dp)
             .then(if (outlined) Modifier.border(1.dp, if (enabled) FieldBorderFocused else MikeColors.lineRaised, CircleShape) else Modifier)
             .background(fill, CircleShape)
@@ -821,6 +863,7 @@ internal fun queuedTurnDetail(state: AgentUiState, turn: dev.androidagent.core.Q
     turn.model?.let { add(displayModelName(state, it) ?: shortModelName(it)) }
     turn.effort?.let { add(effortLabel(it)) }
     if (turn.planMode) add("Plan")
+    if (turn.recording != null) add("Voice message")
     val pictures = turn.imagePaths.size
     if (pictures > 0) add(if (pictures == 1) "1 picture" else "$pictures pictures")
 }.joinToString(" · ")

@@ -1179,7 +1179,11 @@ private fun ColumnScope.InstallUpdatesSettings(state: AgentUiState, actions: Age
 @Composable
 private fun ColumnScope.MicrophoneSettings(state: AgentUiState, actions: AgentUiActions) {
     ReadinessLine(state, SetupItem.MICROPHONE)
-    Explanation("Only used while a voice conversation is open. Text chat and device control never touch the microphone.")
+    Explanation("Used only while a voice conversation is open and while you record a voice message.")
+    Explanation(
+        "A voice message is written down by OpenAI through your ChatGPT sign-in, in every chat, also one on " +
+            "Claude or Antigravity. The recording itself stays in the chat's folder on this phone.",
+    )
     Button(onClick = actions.onOpenAppInfo, modifier = Modifier.fillMaxWidth()) {
         LoadingButtonContent(
             loading = false,

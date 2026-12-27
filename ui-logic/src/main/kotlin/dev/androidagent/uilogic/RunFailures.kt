@@ -23,6 +23,7 @@ package dev.androidagent.uilogic
 import dev.androidagent.core.ChatMessage
 import dev.androidagent.core.FAILED_RUN
 import dev.androidagent.core.FAILED_STEP
+import dev.androidagent.core.VoiceNotes
 import dev.androidagent.problems.ProblemKind
 import dev.androidagent.problems.Problems
 import java.time.ZoneId
@@ -46,7 +47,7 @@ fun currentFailure(messages: List<ChatMessage>, running: Boolean): ChatMessage? 
 /** The text of the message whose run failed, to edit and send again. Null when it had files, which cannot be put back. */
 fun failedPrompt(messages: List<ChatMessage>, failure: ChatMessage): String? =
     messages.takeWhile { it.id != failure.id }.lastOrNull { it.role.equals("user", true) }
-        ?.takeIf { it.attachmentPaths.isEmpty() }?.text?.takeIf { it.isNotBlank() }
+        ?.takeIf { it.attachmentPaths.all(VoiceNotes::isRecording) }?.text?.takeIf { it.isNotBlank() }
 
 /**
  * What the banner over a chat says: one readable headline, what to do when Mike knows it, and the raw text.

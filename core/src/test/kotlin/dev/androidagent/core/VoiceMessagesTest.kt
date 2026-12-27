@@ -108,6 +108,20 @@ class VoiceMessagesTest {
         rig.close()
     }
 
+    @Test fun aMessageForAChatAtItsUsageLimitWaitsInTheQueue() = runTest {
+        val rig = Rig(this)
+        rig.limited = true
+        val note = rig.note("A", 1)
+        rig.voice.send(note); advanceUntilIdle()
+        assertTrue(rig.runs.started.isEmpty())
+        val waiting = rig.queue.turns.value.single()
+        assertEquals("said 1", waiting.prompt)
+        assertEquals(note.path, waiting.recording)
+        assertTrue(waiting.afterLimit)
+        assertTrue(rig.voice.pending.value.isEmpty())
+        rig.close()
+    }
+
     @Test fun aFailedTranscriptKeepsTheRecordingForAnotherTry() = runTest {
         val rig = Rig(this)
         rig.fail = "No network"
@@ -242,6 +256,7 @@ class VoiceMessagesTest {
         var fail: String? = null
         var refuse: String? = null
         var silent = false
+        var limited = false
         var heard = 0
         private val said = mutableMapOf<String, String>()
         private val chats = mutableMapOf<String, String>()
@@ -251,7 +266,7 @@ class VoiceMessagesTest {
             kotlinx.coroutines.delay(slow[chats[recording.path]] ?: 0L)
             fail?.let { error(it) }
             if (silent) null else said[recording.path] ?: "again"
-        }, ChatVoiceNotes(store, queue, stops) { refuse?.let { why -> error(why) } })
+        }, ChatVoiceNotes(store, queue, stops, { refuse?.let { why -> error(why) } }, { limited }))
 
         fun note(chat: String, number: Int): VoiceNote {
             val id = java.util.UUID.randomUUID().toString()
