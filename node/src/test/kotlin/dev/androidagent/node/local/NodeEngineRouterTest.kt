@@ -21,10 +21,12 @@
 
 package dev.androidagent.node.local
 
+import dev.androidagent.core.AgentEngine
 import dev.androidagent.core.ChatContext
 import dev.androidagent.core.ChatSession
 import dev.androidagent.core.EngineEvent
 import dev.androidagent.core.EngineKind
+import dev.androidagent.core.ToolDefinition
 import dev.androidagent.node.conformance.FakeAgentEngine
 import dev.androidagent.node.conformance.workScope
 import dev.androidagent.node.testkit.ScriptedRun
@@ -61,6 +63,54 @@ class NodeEngineRouterTest {
     private fun folder(vararg names: String): File = names.fold(temp.root) { dir, name -> File(dir, name) }.apply { mkdirs() }
 
     private fun long() = ScriptedRun.build { thinking(60_000); reply("done") }
+
+    @Test
+    fun `a recording goes to the engine of the chat and only one that says it hears`() = runTest {
+        val work = workScope()
+        class Ears(kind: EngineKind, inner: FakeAgentEngine = FakeAgentEngine(kind, work)) : AgentEngine by inner {
+            val heard = mutableListOf<File?>()
+            override suspend fun hears(kind: EngineKind, workspace: File, threadId: String?, model: String?, recording: File?) = model == "ears"
+            override suspend fun startTurn(
+                threadId: String, prompt: String, images: List<File>, reasoningEffort: String?, skill: dev.androidagent.core.AgentSkill?,
+                capabilities: dev.androidagent.core.DeviceCapabilities, planModel: String?, recording: File?,
+            ): String { heard += recording; return "turn" }
+        }
+        val codex = Ears(EngineKind.CODEX)
+        val claude = FakeAgentEngine(EngineKind.CLAUDE, work)
+        val router = NodeEngineRouter(mapOf(EngineKind.CODEX to codex, EngineKind.CLAUDE to claude)) { emptyList() }
+        val note = File(folder("c1"), "note.m4a")
+        assertTrue(router.hears(EngineKind.CODEX, folder("c1"), null, "ears", note))
+        assertTrue(!router.hears(EngineKind.CODEX, folder("c1"), null, "plain", note))
+        assertTrue(!router.hears(EngineKind.CLAUDE, folder("c1"), null, "ears", note))
+        val thread = router.openSession(ChatContext("c1", EngineKind.CODEX, fullAccess = false), folder("c1"), null, "ears", emptyList())
+        router.startTurn(thread, "note", emptyList(), null, null, dev.androidagent.core.DeviceCapabilities(), null, note)
+        assertEquals(listOf<File?>(note), codex.heard)
+    }
+
+    @Test
+    fun `a fork, its points and its end go to the engine of the chat`() = runTest {
+        val work = workScope()
+        class Forks(val name: String, private val inner: FakeAgentEngine) : AgentEngine by inner {
+            val calls = mutableListOf<String>()
+            override suspend fun forkSession(chat: ChatContext, workspace: File, sourceThreadId: String, point: String, model: String?, tools: List<ToolDefinition>): String {
+                calls += "fork $sourceThreadId at $point"
+                return "$name-fork"
+            }
+            override suspend fun turnPoint(threadId: String, turnId: String) = "$name-point"
+            override suspend fun retireThread(threadId: String) { calls += "retire $threadId" }
+        }
+        val codex = Forks("codex", FakeAgentEngine(EngineKind.CODEX, work))
+        val claude = Forks("claude", FakeAgentEngine(EngineKind.CLAUDE, work))
+        val checked = mutableListOf<String>()
+        val router = NodeEngineRouter(mapOf(EngineKind.CODEX to codex, EngineKind.CLAUDE to claude), beforeOpen = { checked += it }) { emptyList() }
+        val fork = router.forkSession(ChatContext("c1", EngineKind.CLAUDE, fullAccess = false), folder("c1"), "old", "p", null, emptyList())!!
+        assertEquals("claude-fork", fork)
+        assertEquals("claude-point", router.turnPoint(fork, "turn"))
+        router.retireThread(fork)
+        assertEquals(listOf("fork old at p", "retire claude-fork"), claude.calls)
+        assertEquals(listOf("c1"), checked)
+        assertTrue(codex.calls.isEmpty())
+    }
 
     @Test
     fun `a thread opened for a Claude chat is started, steered, interrupted and ended on Claude only`() = runTest {
@@ -159,6 +209,18 @@ class NodeEngineRouterTest {
         codex.emit(EngineEvent.Activity("Codex works", "x", "1"))
         claude.emit(EngineEvent.Activity("Claude works", "y", "2"))
         assertEquals(setOf("Codex works", "Claude works"), seen.filterIsInstance<EngineEvent.Activity>().map { it.text }.toSet())
+    }
+
+    @Test
+    fun `every engine's steps are marked to be kept in the chat`() = runTest {
+        val router = router()
+        val seen = mutableListOf<EngineEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { router.events.collect { seen += it } }
+        codex.emit(EngineEvent.ItemActivity("i1", "Command execution", "npm test", "streaming", "x", "1"))
+        claude.emit(EngineEvent.ItemActivity("i2", "Read file", "a.txt", "complete", "y", "2"))
+        val steps = seen.filterIsInstance<EngineEvent.ItemActivity>()
+        assertEquals(setOf("i1", "i2"), steps.map { it.itemId }.toSet())
+        assertTrue(steps.all { it.remote })
     }
 
     @Test

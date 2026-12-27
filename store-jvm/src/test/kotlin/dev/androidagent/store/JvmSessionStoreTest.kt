@@ -418,6 +418,7 @@ class JvmSessionStoreTest {
             "setThread" to { store.setThread(chat.id, "thread") },
             "setEngine" to { store.setEngine(chat.id, EngineKind.CLAUDE) },
             "markCaughtUp" to { store.markCaughtUp(chat.id) },
+            "oweFrom" to { store.oweFrom(chat.id, 1) },
             "saveQueuedTurns" to { store.saveQueuedTurns(emptyList()) },
             "rename" to { store.rename(chat.id, "name") },
             "setAutomaticTitle" to { store.setAutomaticTitle(chat.id, "title", true) },

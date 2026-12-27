@@ -65,8 +65,17 @@ import dev.androidagent.desktop.components.QuietButton
 import dev.androidagent.desktop.components.StatusGlyph
 import dev.androidagent.desktop.components.focusRing
 import dev.androidagent.desktop.components.tooltip
+import dev.androidagent.desktop.env.AppEnvironment
+import dev.androidagent.desktop.side.SubagentTime
+import dev.androidagent.desktop.side.stoppable
+import dev.androidagent.desktop.side.subagentGlyph
+import dev.androidagent.desktop.side.subagentGroups
+import dev.androidagent.desktop.side.subagentState
+import dev.androidagent.desktop.side.subagentStep
+import dev.androidagent.desktop.side.subagentSummary
 import dev.androidagent.desktop.text.Bidi
-import dev.androidagent.desktop.text.CoreStrings
+import dev.androidagent.desktop.text.Formats
+import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeDimens
@@ -75,7 +84,6 @@ import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.node.ChatState
 import dev.androidagent.node.ChatStatus
 import dev.androidagent.node.ChatSummary
-import dev.androidagent.node.HelperStatus
 import dev.androidagent.node.HelperView
 import kotlinx.coroutines.launch
 
@@ -212,7 +220,7 @@ internal fun FolderGoneCard(summary: ChatSummary, chat: ChatState?, actions: Pan
 }
 
 /**
- * The parent banner of a helper chat (P29, DESIGN §11 `ParentBanner`): "Helper of ‹title›" and
+ * The parent banner of a helper chat (P29, DESIGN §11 `ParentBanner`): "Subagent of ‹title›" and
  * `Open`, which shows the parent in this pane. With the parent unknown to the list it says no
  * title and offers nothing.
  */
@@ -241,17 +249,23 @@ internal fun ParentBanner(summary: ChatSummary, parent: ChatSummary?, actions: P
     }
 }
 
+/** The rows a parent's pane shows before `Show all`. */
+private const val HELPERS_SHOWN = 3
+
 /**
- * The helper cards of a parent chat (P29, DESIGN §11 `HelperCard`): a heading with the count,
- * then one row per helper: its glyph, title, status and progress, and `Stop` while it is in
- * progress (queued, starting, running, waiting for the user), which stops the helper's own
- * chat. A click on a row with a chat opens it. An unknown status is drawn plain, with no Stop.
+ * The subagents of a parent chat (P29, DESIGN §11 `HelperCard`): a heading with the counts, then
+ * a row each: its glyph, title, state, last step and time, and `Stop` while it can be stopped.
+ * More than [HELPERS_SHOWN] leave the chat its room: the ones that matter most now are shown
+ * (who needs you, who works, who waits, who ended last) and `Show all` opens the Subagents tab. A
+ * click on a row with a chat opens it. An unknown status is drawn plain, with no Stop.
  */
 @Composable
-internal fun HelperCards(helpers: List<HelperView>, actions: PaneActions, modifier: Modifier = Modifier) {
+internal fun HelperCards(helpers: List<HelperView>, actions: PaneActions, env: AppEnvironment, modifier: Modifier = Modifier) {
     val colors = LocalMikeColors.current
     val strings = LocalStrings.current
     val s = strings.pane
+    val rows = remember(helpers) { subagentGroups(helpers).flatMap { it.second }.take(HELPERS_SHOWN) }
+    val formats = remember(env.zone) { Formats(env.zone) }
     PaneColumn(modifier.padding(top = MikeDimens.space12)) {
         Column(
             Modifier
@@ -261,25 +275,27 @@ internal fun HelperCards(helpers: List<HelperView>, actions: PaneActions, modifi
                 .border(MikeDimens.border, colors.line, RoundedCornerShape(MikeDimens.radius12))
                 .padding(vertical = MikeDimens.space4),
         ) {
-            Text(
-                MikeType.overlineText(s.helpers(helpers.size)),
-                style = MikeType.overline,
-                color = colors.text3,
-                modifier = Modifier
-                    .padding(horizontal = MikeDimens.space12, vertical = MikeDimens.space4)
-                    .semantics { heading() },
-            )
-            for (helper in helpers) HelperRow(helper, actions, strings.core, s)
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = MikeDimens.sectionHeader).padding(start = MikeDimens.space12, end = MikeDimens.space4),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8),
+            ) {
+                Label(MikeType.overlineText(s.helpers(helpers.size)), MikeType.overline, colors.text3, Modifier.semantics { heading() })
+                Label(subagentSummary(helpers, strings), MikeType.note, colors.text3, Modifier.weight(1f))
+                if (helpers.size > rows.size) {
+                    QuietButton(s.showAllHelpers(helpers.size), actions::showSubagents, Modifier.testTag(PaneTags.allHelpers), small = true)
+                }
+            }
+            for (helper in rows) HelperRow(helper, actions, env, formats, strings)
         }
     }
 }
 
 @Composable
-private fun HelperRow(helper: HelperView, actions: PaneActions, core: CoreStrings, s: PaneStrings) {
+private fun HelperRow(helper: HelperView, actions: PaneActions, env: AppEnvironment, formats: Formats, strings: MikeStrings) {
     val colors = LocalMikeColors.current
     val chatId = helper.chatId
-    val status = helperStatusText(helper.status, core, s)
-    val line = listOfNotNull(status, helper.progress?.takeIf { it.isNotBlank() }?.let { Bidi.auto(it) }).joinToString(" · ")
+    val line = listOfNotNull(subagentState(helper, strings), subagentStep(helper, env.clock(), formats, strings)?.let { Bidi.auto(it) }).joinToString(" · ")
     val shape = RoundedCornerShape(MikeDimens.radius8)
     Row(
         Modifier
@@ -301,47 +317,24 @@ private fun HelperRow(helper: HelperView, actions: PaneActions, core: CoreString
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8),
     ) {
-        StatusGlyph(helperGlyph(helper.status), size = MikeDimens.iconRow)
-        // The title and the status share the room; what they leave stays empty, so Stop keeps the end edge.
+        // Its state is in words beside it.
+        StatusGlyph(subagentGlyph(helper), Modifier.clearAndSetSemantics { }, size = MikeDimens.iconRow)
+        // The title and the state share the room; what they leave stays empty, so the time and Stop keep the end edge.
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8)) {
             Label(helper.title, MikeType.body, colors.text, Modifier.weight(1f, fill = false).tooltip(helper.task))
             Label(line, MikeType.note, colors.text3, Modifier.weight(1f, fill = false))
         }
-        if (PaneActions.helperStoppable(helper)) {
+        SubagentTime(helper, env, formats)
+        if (helper.stoppable) {
             QuietButton(
-                core.stop,
+                strings.core.stop,
                 { actions.stopHelper(helper) },
-                Modifier.testTag(PaneTags.helperStop(helper.id)).semantics { contentDescription = s.stopHelper(Bidi.auto(helper.title)) },
+                Modifier.testTag(PaneTags.helperStop(helper.id)).semantics { contentDescription = strings.pane.stopHelper(Bidi.auto(helper.title)) },
                 icon = MikeIcons.stop,
                 small = true,
             )
         }
     }
-}
-
-/** The words of a helper's status (facts: `HelperStatus`); a cancelled helper reads `Stopped` (never the forbidden word). */
-internal fun helperStatusText(status: String, core: CoreStrings, s: PaneStrings): String = when (status) {
-    HelperStatus.QUEUED -> s.helperQueued
-    HelperStatus.STARTING -> core.starting
-    HelperStatus.RUNNING -> s.helperRunning
-    HelperStatus.WAITING_FOR_USER -> s.helperWaiting
-    HelperStatus.STOPPING -> core.stopping
-    HelperStatus.COMPLETED -> core.done
-    HelperStatus.FAILED -> core.failed
-    HelperStatus.CANCELLED -> core.stopped
-    else -> s.helperUnknown
-}
-
-/** The list's glyph for a helper's status, so a helper looks like its own row in the list. */
-private fun helperGlyph(status: String): ChatStatus = when (status) {
-    HelperStatus.QUEUED, HelperStatus.STARTING -> ChatStatus.STARTING
-    HelperStatus.RUNNING -> ChatStatus.WORKING
-    HelperStatus.WAITING_FOR_USER -> ChatStatus.NEEDS_ANSWER
-    HelperStatus.STOPPING -> ChatStatus.STOPPING
-    HelperStatus.COMPLETED -> ChatStatus.DONE
-    HelperStatus.FAILED -> ChatStatus.FAILED
-    HelperStatus.CANCELLED -> ChatStatus.STOPPED
-    else -> ChatStatus.UNKNOWN
 }
 
 /** A card of the mockups (`.card`): `surface`, radius 16, padding 14/16, a `line` border. */

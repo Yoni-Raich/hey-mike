@@ -49,6 +49,13 @@ class AppEnvironment(
 ) {
     @Volatile var manageChatSync: (() -> Unit)? = null
     @Volatile var pairedPhone: kotlinx.coroutines.flow.StateFlow<Boolean>? = null
+    @Volatile var syncHealth: kotlinx.coroutines.flow.StateFlow<dev.androidagent.problems.SyncHealth>? = null
+    @Volatile var toggleLiveLink: ((peerId: String, enabled: Boolean) -> Unit)? = null
+    @Volatile var reconnectPeer: ((peerId: String) -> Unit)? = null
+    @Volatile var usePhoneCodex: (suspend (String) -> String)? = null
+    @Volatile var changeAccess: ((peerId: String) -> Unit)? = null
+    @Volatile var unpairPeer: ((peerId: String) -> Unit)? = null
+    @Volatile var stopRemoteWork: ((peerId: String) -> Unit)? = null
 }
 
 /** The colours to draw: the theme chosen in [prefs], else the system's light or dark, read now. */

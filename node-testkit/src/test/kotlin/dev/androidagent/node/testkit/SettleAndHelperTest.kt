@@ -25,10 +25,12 @@ import dev.androidagent.node.ChatStatus
 import dev.androidagent.node.Compact
 import dev.androidagent.node.ComposerBlock
 import dev.androidagent.node.DismissLimit
+import dev.androidagent.node.HelperStatus
 import dev.androidagent.node.IntentResult
 import dev.androidagent.node.QueueHoldReason
 import dev.androidagent.node.QueuedItem
 import dev.androidagent.node.RefusalCode
+import dev.androidagent.node.RepeatHelper
 import dev.androidagent.node.ResumeQueue
 import dev.androidagent.node.RunResult
 import dev.androidagent.node.RunStage
@@ -89,6 +91,21 @@ class SettleAndHelperTest {
         advanceUntilIdle()
         assertHelperNeed(RunStage.IDLE)
         assertEquals(RunResult.COMPLETED, node.chatValue(parent).run.result)
+    }
+
+    @Test
+    fun anEndedHelperIsAskedForAgainAsANewOne() = runTest {
+        val node = SampleNodes.live(this).watched()
+        val parent = "chat-helpers"
+        assertEquals(RefusalCode.CONFLICT, (node.perform(RepeatHelper("r1", parent, "helper-a")) as IntentResult.Refused).code)
+        assertEquals(RefusalCode.NOT_FOUND, (node.perform(RepeatHelper("r2", parent, "helper-x")) as IntentResult.Refused).code)
+        node.setChat(parent) { chat ->
+            chat.copy(helpers = chat.helpers.map { if (it.id == "helper-a") it.copy(status = HelperStatus.FAILED, active = false, repeatable = true) else it })
+        }
+        assertTrue(node.perform(RepeatHelper("r3", parent, "helper-a")) is IntentResult.Accepted)
+        val helpers = node.state.value.helpers
+        assertEquals(listOf(HelperStatus.FAILED, HelperStatus.WAITING_FOR_USER, HelperStatus.STARTING), helpers.map { it.status })
+        assertEquals(helpers.first().task, helpers.last().task)
     }
 
     /** The reviewer's scenario: a compact's settle, done by hand, must not end a later stop early. */

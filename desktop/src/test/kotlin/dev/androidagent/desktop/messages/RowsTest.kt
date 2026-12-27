@@ -32,6 +32,9 @@ import dev.androidagent.node.RunStage
 import dev.androidagent.node.RunView
 import dev.androidagent.node.testkit.SampleIds
 import dev.androidagent.node.testkit.SampleNodes
+import dev.androidagent.uilogic.ActivityKind
+import dev.androidagent.uilogic.StepState
+import dev.androidagent.uilogic.plainText
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -57,12 +60,22 @@ class RowsTest {
     }
 
     @Test
+    fun `while a message is edited, only the rows after it are leaving`() {
+        val reversed = messageRows(chat(user(1), reply(2), user(3), tool(4), reply(5))).asReversed()
+        fun leaving(id: String?) = reversed.take(editedRow(reversed, id).coerceAtLeast(0)).map { it.key }
+        assertEquals(listOf("m5", "group:m4"), leaving("m3"))
+        assertEquals(listOf("m5", "group:m4", "m3", "m2"), leaving("m1"))
+        assertEquals(emptyList<String>(), leaving(null))
+        assertEquals("a message that went away leaves nothing dimmed", emptyList<String>(), leaving("gone"))
+    }
+
+    @Test
     fun `a group at the end of a live run is live`() {
         val live = RunView(stage = RunStage.TOOL, runId = "r", status = "Running tests", tool = "npm test", startedAt = 1)
         val rows = messageRows(chat(user(1), tool(2), tool(3), run = live))
-        val group = rows.last() as Row.Activity
-        assertTrue(group.live)
-        assertEquals("npm test", group.running)
+        assertEquals(listOf("m1", "group:m2", "running"), rows.map { it.key })
+        assertTrue((rows[1] as Row.Activity).live)
+        assertEquals(Row.Running(RunStage.TOOL, "Running tests", "npm test", startedAt = 1, streaming = false), rows.last())
 
         // Not at the end: not live.
         val earlier = messageRows(chat(user(1), tool(2), reply(3), run = live)).first { it is Row.Activity } as Row.Activity
@@ -70,9 +83,56 @@ class RowsTest {
         // The run ended: not live.
         val ended = messageRows(chat(user(1), tool(2), run = RunView(result = RunResult.COMPLETED))).last() as Row.Activity
         assertFalse(ended.live)
-        // The sample that works on a tool ends with a live group.
-        val working = messageRows(sample(SampleIds.WORKING)).last() as Row.Activity
-        assertTrue(working.live)
+        // The sample that works on a tool ends with a live group and the run line.
+        val working = messageRows(sample(SampleIds.WORKING)).takeLast(2)
+        assertTrue((working.first() as Row.Activity).live)
+        assertTrue(working.last() is Row.Running)
+    }
+
+    @Test
+    fun `an engine's steps form their own group, worded as on the phone`() {
+        val chat = chat(user(1), engineStep(2, "Command execution\n\nnpm test\nExit code: 0"), engineStep(3, "Command execution\n\nnpm run lint", MessageState.FAILED), tool(4), reply(5))
+        val rows = messageRows(chat)
+        assertEquals(listOf("m1", "group:m2", "group:m4", "m5"), rows.map { it.key })
+        val group = rows[1] as Row.Activity
+        val header = headerOf(group)!!
+        assertTrue(header.text, header.text.startsWith("Worked") && "2 commands" in header.text)
+        assertEquals("1 failed", header.failed)
+        assertEquals(listOf(ActivityKind.COMMAND, ActivityKind.COMMAND), group.steps.map { stepOf(it, live = false).kind })
+        assertTrue("npm test" in stepOf(group.steps[0], live = false).label)
+        assertEquals(StepState.FAILED, stepOf(group.steps[1], live = false).state)
+        // Mike's own tools are only counted, and their words are kept.
+        assertNull(headerOf(rows[2] as Row.Activity))
+        assertEquals("Step 4", stepOf((rows[2] as Row.Activity).steps[0], live = false).label)
+    }
+
+    @Test
+    fun `a step cut by Stop is not counted as failed`() {
+        val chat = chat(user(1), engineStep(2, "Command execution\n\nnpm test"), engineStep(3, "Command execution\n\nnpm run lint", MessageState.INTERRUPTED), reply(4))
+        val group = messageRows(chat)[1] as Row.Activity
+        assertNull(headerOf(group)!!.failed)
+        assertEquals(StepState.STOPPED, stepOf(group.steps[1], live = false).state)
+        assertEquals(StepState.STOPPED, stepOf(tool(5).copy(state = MessageState.INTERRUPTED), live = false).state)
+    }
+
+    @Test
+    fun `a step still open in the store is only running while its run goes`() {
+        val open = engineStep(2, "Command execution\n\nnpm test", MessageState.STREAMING)
+        assertEquals(StepState.RUNNING, stepOf(open, live = true).state)
+        assertEquals(StepState.STOPPED, stepOf(open, live = false).state)
+        assertEquals(StepState.STOPPED, stepOf(tool(3).copy(state = MessageState.STREAMING), live = false).state)
+    }
+
+    @Test
+    fun `a stopped run says so once`() {
+        val stored = reply(2).copy(text = "Stopped.", state = MessageState.INTERRUPTED)
+        assertEquals(listOf("m1", Row.Stopped.key), messageRows(chat(user(1), stored, run = RunView(result = RunResult.STOPPED))).map { it.key })
+        // A stop the engine did not confirm, and a run whose end is not known, never read as stopped.
+        val waiting = messageRows(chat(user(1), stored, run = RunView(stage = RunStage.STOPPING, stopConfirmed = false)))
+        val unknown = messageRows(chat(user(1), stored, run = RunView(result = RunResult.UNCERTAIN)))
+        for (rows in listOf(waiting, unknown)) assertTrue(rows.toString(), rows.none { it is Row.Stopped || (it as? Row.Message)?.message?.text == "Stopped." })
+        // Opened again later, with no result to go by, the stored word stays.
+        assertEquals(listOf("m1", "m2"), messageRows(chat(user(1), stored)).map { it.key })
     }
 
     @Test
@@ -82,7 +142,6 @@ class RowsTest {
             listOf(
                 MessageRole.USER to MessageKind.USER,
                 MessageRole.SYSTEM to MessageKind.NOTE,
-                MessageRole.REMOTE_ACTIVITY to MessageKind.ROLE_LINE,
                 MessageRole.SUBAGENT to MessageKind.ROLE_LINE,
                 "timeline_marker" to MessageKind.PLAIN,
                 MessageRole.ASSISTANT to MessageKind.REPLY,
@@ -94,7 +153,6 @@ class RowsTest {
             listOf(
                 MessageState.COMPLETE to MessageKind.USER,
                 MessageState.ERROR to MessageKind.FAILED,
-                MessageState.FAILED to MessageKind.FAILED,
                 MessageState.EXPIRED_AFTER_TAPS to MessageKind.EXPIRED,
                 "archived_by_newer_node" to MessageKind.PLAIN,
             ),
@@ -116,10 +174,9 @@ class RowsTest {
 
     @Test
     fun `every enum's UNKNOWN and an unknown string draws the neutral branch`() {
-        // An unknown stage counts as live (the contract's rule) but adds no thinking or running line.
+        // An unknown stage counts as live (the contract's rule) but adds no run line.
         val unknownStage = messageRows(chat(user(1), tool(2), run = RunView(stage = RunStage.UNKNOWN, status = "Doing something new", tool = "x")))
         assertEquals(listOf("m1", "group:m2"), unknownStage.map { it.key })
-        assertNull((unknownStage.last() as Row.Activity).running)
         // An unknown result adds no block.
         val unknownResult = messageRows(chat(user(1), reply(2), run = RunView(result = RunResult.UNKNOWN, failure = "x")))
         assertEquals(listOf("m1", "m2"), unknownResult.map { it.key })
@@ -134,11 +191,17 @@ class RowsTest {
         val failed = messageRows(sample(SampleIds.FAILED))
         assertEquals(1, failed.count { it is Row.TurnFailed })
         val block = failed.last() as Row.TurnFailed
-        assertEquals("The engine stopped answering. Try again.", block.failure)
+        assertEquals("The engine stopped answering. Try again.", block.problem.said)
+        assertEquals("The engine stopped answering. Try again.", block.problem.detail)
+        // The run's own failure row is the block, not a second telling of it.
+        val run = RunView(stage = RunStage.ERROR, result = RunResult.FAILED, failure = "Broke")
+        val told = messageRows(chat(user(1), message(2, MessageRole.SYSTEM, "Broke at C:/raw", MessageState.ERROR), run = run))
+        assertEquals(listOf("m1", "failed"), told.map { it.key })
+        assertEquals("Broke at C:/raw", (told.last() as Row.TurnFailed).problem.detail)
 
         val uncertain = messageRows(sample(SampleIds.EDGE_UNCERTAIN))
         assertEquals(1, uncertain.count { it is Row.Uncertain })
-        assertTrue(uncertain.last() is Row.Uncertain)
+        assertTrue((uncertain.last() as Row.Uncertain).problem.done.contains("may have happened"))
 
         val stopped = messageRows(sample(SampleIds.STOPPED))
         assertEquals(Row.Stopped, stopped.last())
@@ -151,23 +214,47 @@ class RowsTest {
     }
 
     @Test
-    fun `Retry is present when the last user message has no attachment and absent when it has`() {
+    fun `Edit and send again is there when the last user message has no attachment and absent when it has`() {
         val failedRun = RunView(stage = RunStage.ERROR, result = RunResult.FAILED, failure = "Broke")
         val plain = messageRows(chat(user(1), reply(2), user(3), run = failedRun)).last() as Row.TurnFailed
-        assertEquals("Message 3", plain.retryText)
+        assertEquals("Message 3", plain.useAgain)
         val file = FileRef("c", FileRoot.CHAT, "a.txt", "a.txt", 3)
         val attached = messageRows(chat(user(1), user(3).copy(attachments = listOf(file)), run = failedRun)).last() as Row.TurnFailed
-        assertNull(attached.retryText)
-        assertEquals("Message 1", (messageRows(chat(user(1), run = failedRun)).last() as Row.TurnFailed).retryText)
+        assertNull(attached.useAgain)
+        assertEquals("Message 1", (messageRows(chat(user(1), run = failedRun)).last() as Row.TurnFailed).useAgain)
     }
 
     @Test
-    fun `thinking shows while the stage is thinking and nothing streams or waits`() {
+    fun `the run line stays from start to stop, and gives way to a card that waits for the user`() {
+        fun line(run: RunView, vararg messages: ChatMessageView) = messageRows(chat(user(1), *messages, run = run)).filterIsInstance<Row.Running>().singleOrNull()
+        fun text(run: RunView, vararg messages: ChatMessageView) = line(run, *messages)?.let { runLineText(it) }
         val thinking = RunView(stage = RunStage.THINKING, status = "Thinking", startedAt = 1)
-        assertEquals(Row.Thinking, messageRows(chat(user(1), run = thinking)).last())
-        assertTrue(messageRows(chat(user(1), message(2, MessageRole.ASSISTANT, "Hal", MessageState.STREAMING), run = thinking)).none { it == Row.Thinking })
-        assertTrue(messageRows(sample(SampleIds.QUESTION)).none { it == Row.Thinking })
-        assertTrue(messageRows(chat(user(1), reply(2))).none { it == Row.Thinking })
+        assertEquals("Starting…", text(RunView(stage = RunStage.STARTING, status = "Starting")))
+        assertEquals("Thinking…", text(thinking))
+        assertEquals("Thinking…", text(thinking.copy(status = "")))
+        // The node keeps THINKING while an engine's own command runs, and says what it does in the status.
+        assertEquals("Running a command", text(thinking.copy(status = "Running a command")))
+        assertEquals("Writing…", text(thinking, message(2, MessageRole.ASSISTANT, "Hal", MessageState.STREAMING)))
+        // One of Mike's own tools: the node's status is its name.
+        assertEquals("Checking the phone", text(RunView(stage = RunStage.TOOL, status = "device status", tool = "device_status")))
+        assertEquals("Checking the phone", text(RunView(stage = RunStage.TOOL, tool = "device_status")))
+        // An engine's step, by its title.
+        assertEquals("Running a command", text(thinking.copy(status = "Command execution")))
+        assertEquals("Stopping…", text(RunView(stage = RunStage.STOPPING, status = "Stopping", tool = "npm test")))
+        assertNull(line(thinking.copy(stopConfirmed = false)))
+        assertNull(line(RunView(result = RunResult.COMPLETED), reply(2)))
+        for (waiting in listOf(SampleIds.QUESTION, SampleIds.PANEL, SampleIds.APPROVAL)) {
+            assertTrue(waiting, messageRows(sample(waiting)).none { it is Row.Running })
+        }
+    }
+
+    @Test
+    fun `a step of Mike's own tools reads as on the phone, its result one click away`() {
+        val step = stepOf(message(1, MessageRole.TOOL, "device_status: {\"battery\":80}"), live = false)
+        assertEquals("Checked the phone", step.label)
+        assertEquals("{\"battery\":80}", step.detail)
+        // A step that is a sentence stays as it is.
+        assertEquals("Opened plan-a.pdf", stepOf(message(2, MessageRole.TOOL, "Opened plan-a.pdf"), live = false).label)
     }
 
     @Test
@@ -200,5 +287,6 @@ class RowsTest {
 
     private fun user(n: Int) = message(n, MessageRole.USER, "Message $n")
     private fun reply(n: Int) = message(n, MessageRole.ASSISTANT, "Reply $n")
+    private fun engineStep(n: Int, text: String, state: String = "completed") = message(n, MessageRole.REMOTE_ACTIVITY, text, state)
     private fun tool(n: Int) = message(n, MessageRole.TOOL, "Step $n")
 }

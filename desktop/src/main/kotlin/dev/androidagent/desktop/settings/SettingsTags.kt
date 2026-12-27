@@ -111,6 +111,16 @@ object SettingsTags {
     const val copyNodeId = "settings:copyNodeId"
     const val noDevices = "settings:noDevices"
     fun pairedNode(id: String): String = "settings:pairedNode:$id"
+    fun pairedLiveSwitch(id: String): String = "settings:pairedLive:$id"
+    fun pairedShares(id: String): String = "settings:pairedShares:$id"
+    fun pairedUsable(id: String): String = "settings:pairedUsable:$id"
+    fun pairedReconnect(id: String): String = "settings:pairedReconnect:$id"
+
+    fun pairedChangeAccess(id: String): String = "settings:pairedChangeAccess:$id"
+    fun pairedUnpair(id: String): String = "settings:pairedUnpair:$id"
+    fun pairedStopWork(id: String): String = "settings:pairedStopWork:$id"
+    fun pairedRoute(id: String): String = "settings:pairedRoute:$id"
+    fun pairedStatusNote(id: String): String = "settings:pairedStatusNote:$id"
 
     // Privacy.
     const val consent = "settings:consent"
@@ -131,6 +141,9 @@ object SettingsTags {
     // Advanced (plan 2E).
     const val logsPath = "settings:logsPath"
     const val openLogs = "settings:openLogs"
+    const val problems = "settings:problems"
+    const val copyReport = "settings:copyReport"
+    const val clearProblems = "settings:clearProblems"
     const val makeDiagnostics = "settings:makeDiagnostics"
     const val diagnosticsFailed = "settings:diagnosticsFailed"
     const val showFirstRun = "settings:showFirstRun"

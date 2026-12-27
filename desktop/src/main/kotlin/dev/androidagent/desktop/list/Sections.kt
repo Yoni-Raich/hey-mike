@@ -26,6 +26,15 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
+/** Stable filter key only. Local folders always take priority over phone labels. */
+internal val ChatSummary.listProjectKey: String?
+    get() = folder?.path ?: phoneProjectId?.let { "phone:$it/$phoneProjectName" }
+internal val ChatSummary.listProjectName: String? get() = folder?.name ?: phoneProjectName
+internal val ChatSummary.listPinned: Boolean get() = pinned || phonePinned
+
+internal fun dev.androidagent.desktop.env.UiPrefs.groupProjects(chats: List<ChatSummary>) =
+    groupByProject || (!preferDates && chats.any { it.phoneProjectId != null && it.folder == null })
+
 /** Which chats the list shows: the filter chips (DESIGN §4.1). */
 sealed interface ListFilter {
     /** Every chat. */
@@ -40,8 +49,8 @@ sealed interface ListFilter {
     /** Whether [chat] passes this filter. Helpers pass with their parent: call it on top-level chats. */
     fun accepts(chat: ChatSummary): Boolean = when (this) {
         All -> true
-        Pinned -> chat.pinned
-        is Project -> chat.folder?.path == path
+        Pinned -> chat.listPinned
+        is Project -> chat.listProjectKey == path
     }
 }
 
@@ -113,8 +122,9 @@ fun sections(
     val needs = top.filter { it.needsYou }.sortedWith(compareBy<ChatSummary>({ it.statusSince ?: it.lastActivityAt }, { it.id }))
     val working = top.filter { !it.needsYou && it.inProgress }
         .sortedWith(compareByDescending<ChatSummary> { it.statusSince ?: it.lastActivityAt }.thenBy { it.id })
-    val pinned = top.filter { !it.needsYou && !it.inProgress && it.pinned }.sortedWith(compareBy<ChatSummary>({ it.pinOrder }, { it.id }))
-    val rest = top.filter { !it.needsYou && !it.inProgress && !it.pinned }
+    val pinned = top.filter { !it.needsYou && !it.inProgress && it.listPinned }
+        .sortedWith(compareBy<ChatSummary>({ !it.pinned }, { it.pinOrder }, { if (it.pinned) 0L else -it.lastActivityAt }, { it.id }))
+    val rest = top.filter { !it.needsYou && !it.inProgress && !it.listPinned }
         .sortedWith(compareByDescending<ChatSummary> { it.lastActivityAt }.thenBy { it.id })
 
     fun rows(list: List<ChatSummary>): List<ListRow> = list.flatMap { chat ->
@@ -131,9 +141,9 @@ fun sections(
     add(SectionKey.Pinned, pinned)
     if (byProject) {
         // `rest` is newest first, so a folder's first chat is its latest: folders in that order.
-        val byFolder = rest.filter { it.folder != null }.groupBy { it.folder!!.path }
-        for ((path, list) in byFolder) add(SectionKey.Folder(path, list.first().folder!!.name), list)
-        add(SectionKey.General, rest.filter { it.folder == null })
+        val byFolder = rest.filter { it.listProjectKey != null }.groupBy { it.listProjectKey!! }
+        for ((path, list) in byFolder) add(SectionKey.Folder(path, list.first().listProjectName!!), list)
+        add(SectionKey.General, rest.filter { it.listProjectKey == null })
     } else {
         val today = day(now, zone)
         val byDay = rest.groupBy { timeSection(day(it.lastActivityAt, zone), today) }

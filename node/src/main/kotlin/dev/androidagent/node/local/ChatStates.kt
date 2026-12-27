@@ -46,12 +46,14 @@ import dev.androidagent.node.Consent
 import dev.androidagent.node.Draft
 import dev.androidagent.node.EngineState
 import dev.androidagent.node.FileRef
+import dev.androidagent.node.HelperView
 import dev.androidagent.node.LimitView
 import dev.androidagent.node.MemorySummary
 import dev.androidagent.node.ModelSelection
 import dev.androidagent.node.NodePhase
 import dev.androidagent.node.NodeSettings
 import dev.androidagent.node.NodeState
+import dev.androidagent.node.PairedNode
 import dev.androidagent.node.QueuedItem
 import dev.androidagent.node.SkillView
 import dev.androidagent.node.TokenUsageView
@@ -132,9 +134,11 @@ internal class ChatStates(private val core: NodeCore) {
     /** `NodeState.chats`. */
     val projector = ChatListProjector(core.scope, built.map { it.facts }.onEach { projectorSaw = it })
 
+    val phoneLibrary = MutableStateFlow(dev.androidagent.core.PhoneLibrary())
+
     private val nodeSources: List<StateFlow<*>> = listOf(
         projector.chats, built, core.engineIntents.engines, core.engineIntents.accounts, core.settings.state, core.otherIntents.memory,
-        platform.updater.state,
+        platform.updater.state, platform.pairedNodes, phoneLibrary, core.helperTasks, core.pickLimitIntents.stops,
     )
 
     private val nodeState = MutableStateFlow(NodeState(phase = NodePhase.STARTING))
@@ -366,10 +370,15 @@ internal class ChatStates(private val core: NodeCore) {
         val saved = values[4] as SavedSettings
         val memory = values[5] as MemorySummary
         val update = values[6] as AppUpdate
+        @Suppress("UNCHECKED_CAST") val tasks = values[9] as Map<String, List<SessionAgentTask>>
+        @Suppress("UNCHECKED_CAST") val stops = values[10] as Map<String, LimitStop>
+        @Suppress("UNCHECKED_CAST") val pairedNodes = values[7] as List<PairedNode>
         return NodeState(
             phase = NodePhase.READY,
-            chats = chats,
+            chats = withLibrary(chats, values[8] as dev.androidagent.core.PhoneLibrary),
             queue = b.turns.mapNotNull { turn -> b.facts[turn.sessionId]?.let { item(turn, it) } },
+            helpers = tasks.filter { it.key in b.facts }.values.flatten().sortedBy { it.createdAt }
+                .map { helperView(it, b.facts[it.sessionId]?.session, stops) },
             engines = engines,
             codexAccounts = accounts,
             settings = NodeSettings(
@@ -382,9 +391,14 @@ internal class ChatStates(private val core: NodeCore) {
             memory = memory,
             consent = Consent(accepted = saved.consentVersion != null, acceptedAt = saved.consentAt, textVersion = saved.consentVersion ?: 0),
             recentFolders = saved.recentFolders.map { it.toView() },
+            nodes = pairedNodes,
             update = update,
         )
     }
+
+    /** A helper whose chat is gone (a check removed it, or it was deleted) links to no chat. */
+    private fun helperView(task: SessionAgentTask, chat: ChatSession?, stops: Map<String, LimitStop>): HelperView =
+        task.toView(chat, stops[task.sessionId]).let { if (chat == null) it.copy(chatId = null) else it }
 
     private fun loading(chatId: String) =
         ChatState(chatId = chatId, loading = true, composer = ComposerState(canSubmit = false, blocked = ComposerBlock.LOADING))
@@ -438,10 +452,7 @@ internal class ChatStates(private val core: NodeCore) {
             queueHoldReason = hold,
             draft = drafts[chatId] ?: Draft(),
             compactingSince = facts.compactingSince,
-            // A helper whose chat is gone (a check removed it, or it was deleted) links to no chat.
-            helpers = facts.helpers.map { it.toView() }.map { view ->
-                if (view.chatId?.let(core::chatExists) == false) view.copy(chatId = null) else view
-            },
+            helpers = facts.helpers.map { helperView(it, b.facts[it.sessionId]?.session, stops) },
             skills = skills[chatId].orEmpty(),
             commands = BUILT_IN_COMMANDS + commands[chatId].orEmpty(),
             engineThreadId = session.engineThreadId,
@@ -451,5 +462,17 @@ internal class ChatStates(private val core: NodeCore) {
     internal companion object {
         /** Turns [shown] lets the projections take before an answer is given anyway. */
         const val MAX_SHOW_TURNS = 10_000
+    }
+}
+
+internal fun withLibrary(chats: List<ChatSummary>, library: dev.androidagent.core.PhoneLibrary): List<ChatSummary> {
+    if (library.chats.isEmpty()) return chats
+    return chats.map { chat ->
+        val hint = library.chats[chat.id] ?: return@map chat
+        chat.copy(
+            phonePinned = hint.pinned,
+            phoneProjectId = hint.group.ifEmpty { null },
+            phoneProjectName = hint.name.ifEmpty { null },
+        )
     }
 }

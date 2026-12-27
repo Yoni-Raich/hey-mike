@@ -38,6 +38,7 @@ import dev.androidagent.desktopapp.LaunchArgs
 import dev.androidagent.desktopapp.ProductStrings
 import dev.androidagent.desktopapp.node.DesktopHosts
 import dev.androidagent.desktopapp.node.DesktopNode
+import dev.androidagent.desktopapp.node.NodeIdentity
 import dev.androidagent.desktopapp.tray.AwtTray
 import dev.androidagent.desktopapp.tray.TrayEntry
 import dev.androidagent.desktopapp.tray.TrayNotifier
@@ -61,6 +62,7 @@ import dev.androidagent.node.NodePhase
 import dev.androidagent.node.NodeState
 import dev.androidagent.node.RuntimeStage
 import dev.androidagent.node.local.NodeUpdater
+import dev.androidagent.problems.ProblemKind
 import dev.androidagent.remote.SecretBox
 import dev.androidagent.runtime.desktop.ClaudeLocator
 import dev.androidagent.runtime.desktop.SecretBoxes
@@ -132,6 +134,10 @@ object ProductApp {
         val lifecycle = deps.lifecycle { _ ->
             CrashDialog.show(ProductStrings.En, folders.paths.logs) { folder -> AwtPlatform().showInFolder(folder.path) }
         }
+        val problems = folders.problems(deps.version)
+        lifecycle.onUncaught = { error, fatal ->
+            problems.recordError(if (fatal) ProblemKind.CRASH else ProblemKind.BACKGROUND, if (fatal) "main thread" else "background thread", error)
+        }
         lifecycle.install()
         lifecycle.onStop("log") { MikeLog.flush() }
         // 5. One Mike per root.
@@ -164,7 +170,10 @@ object ProductApp {
                         folders.paths.logs, folders.diagnostics, System.getProperty("user.home").orEmpty(),
                         { aboutLines(deps.version, folders, holder.current.value.state.value) },
                         System::currentTimeMillis, ZoneId.systemDefault(),
+                        problems = { problems.report(emptyList()) },
                     ),
+                    problemLog = problems,
+                    about = { aboutLines(deps.version, folders, holder.current.value.state.value) },
                     terminal = deps.terminal,
                     claudeFound = { claudeFound(holder.current.value.state.value) },
                     platform = platform,
@@ -213,6 +222,9 @@ interface RunningNode {
     val node: MikeNode
     val manageChatSync: (() -> Unit)? get() = null
     val pairedPhone: kotlinx.coroutines.flow.StateFlow<Boolean>? get() = null
+    val syncHealth: kotlinx.coroutines.flow.StateFlow<dev.androidagent.problems.SyncHealth>? get() = null
+    /** The live link to the paired phone, or null where the node has none (tests, the fake engines). */
+    val deviceLink: DesktopDeviceLink? get() = null
     fun close()
 }
 
@@ -222,6 +234,8 @@ class ShellParts(
     val tray: TrayPort,
     val notifier: TrayNotifier?,
     val lightTaskbar: StateFlow<Boolean>,
+    /** Asks the computer to stay awake, or lets go ([KeepAwake]); called on the UI thread. */
+    val keepAwake: (Boolean) -> Boolean = { true },
 )
 
 /** What step 6 is made from. [control] makes the product's [AppControl] on the platform of the environment. */
@@ -293,25 +307,72 @@ internal class ProductDeps(
         ): (AppFolders, NodeUpdater) -> RunningNode = { folders, updater ->
             val hosts = overrides.hosts?.invoke(folders.paths) ?: DesktopHosts.forWindows(folders.paths)
             val factory = overrides.factory
-            val desktop = if (factory != null) {
-                DesktopNode.start(hosts, version, secrets(), updater, computerName(), factory)
-            } else {
-                DesktopNode.start(hosts, version, secrets(), updater, computerName())
+            // Made before the node so the node can show paired devices; the node's own name is read when asked.
+            val started = java.util.concurrent.atomic.AtomicReference<DesktopNode?>(null)
+            val devices = DesktopDeviceLink(
+                folder = folders.desktop,
+                box = secrets(),
+                nodeId = NodeIdentity.of(hosts.paths.node),
+                version = version.name,
+                nodeName = {
+                    started.get()?.node?.state?.value?.settings?.nodeName.orEmpty().ifBlank { computerName() }
+                },
+                ask = DeviceAccessDialogs::ask,
+                changeAccessDialog = DeviceAccessDialogs::changeAccess,
+                confirmUnpair = DeviceAccessDialogs::confirmUnpair,
+            )
+            val desktop = try {
+                if (factory != null) {
+                    DesktopNode.start(hosts, version, secrets(), updater, computerName(), factory, pairedNodes = devices.pairedNodes, problems = folders.problems(version))
+                } else {
+                    DesktopNode.start(hosts, version, secrets(), updater, computerName(), pairedNodes = devices.pairedNodes, problems = folders.problems(version))
+                }
+            } catch (failure: Throwable) {
+                devices.close()
+                throw failure
             }
-            val link = ChatSyncServer(folders.desktop, secrets(), desktop.desktop.store)
+            started.set(desktop)
+            devices.codex = desktop.desktop.platform.engines[dev.androidagent.core.EngineKind.CODEX]?.engine as? dev.androidagent.node.local.CodexPair
+            val link = try {
+                ChatSyncServer(
+                    folders.desktop,
+                    secrets(),
+                    desktop.desktop.store,
+                    liveNodeServer = devices.attach(desktop.node),
+                    onDisconnectPhone = devices::dropAllPeers,
+                    enrollment = devices::enrollment,
+                    showLibrary = desktop.node::showPhoneLibrary,
+                    onProblem = { folders.problems(version).recordError(dev.androidagent.problems.ProblemKind.SYNC, "chat sync", it) },
+                )
+            } catch (failure: Throwable) {
+                runCatching { devices.close() }
+                runCatching { desktop.close() }
+                throw failure
+            }
+            devices.forgetSyncPairing = link::forgetPhone
+            overrides.onLink(link)
             object : RunningNode {
                 override val node: MikeNode = desktop.node
                 override val manageChatSync = link::manage
                 override val pairedPhone = link.paired
-                override fun close() { try { link.close() } finally { desktop.close() } }
+                override val syncHealth = link.health
+                override val deviceLink = devices
+                override fun close() { try { link.close(); devices.close() } finally { desktop.close() } }
             }
         }
+
+        internal fun sqliteResource(arch: String) = "/org/sqlite/native/Windows/$arch/sqlitejdbc.dll"
+        internal fun jnaResource(arch: String) = "/com/sun/jna/win32-${arch.replace('_', '-')}/jnidispatch.dll"
 
         /** Every native library (JNA, sqlite-jdbc, Skiko) unpacks under `<root>\runtime`, never the shared temp folder. */
         private fun prepareProcess(folders: AppFolders) {
             for ((property, folder) in listOf("jna.tmpdir" to folders.jna, "org.sqlite.tmpdir" to folders.sqlite, "skiko.data.path" to folders.skiko)) {
                 folder.mkdirs()
                 System.setProperty(property, folder.path)
+            }
+            KeptLibrary.windowsArch?.let { arch ->
+                KeptLibrary.of(sqliteResource(arch), folders.sqlite, "sqlitejdbc.dll")?.let { System.setProperty("org.sqlite.lib.path", it.parent) }
+                KeptLibrary.of(jnaResource(arch), folders.jna, "jnidispatch.dll")?.let { System.setProperty("jna.boot.library.path", it.parent) }
             }
             try {
                 UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName())
@@ -339,7 +400,7 @@ internal class ProductDeps(
                 tempDir = inputs.folders.pastes,
                 control = inputs.control(platform),
             )
-            return ShellParts(env, tray, notifier, look.lightTaskbar)
+            return ShellParts(env, tray, notifier, look.lightTaskbar, WinApi::keepSystemAwake)
         }
 
         private val log = MikeLog.logger("mike.start")
@@ -379,6 +440,7 @@ class ProductSession internal constructor(
     private var tasks: StartupTasks? = null
     private var failureShown = false
     private var readyLogged = false
+    private val awake = KeepAwake(parts.keepAwake)
 
     /**
      * Starts the real node: the updater, `DesktopNode.start`, then the node is shown; a failure shows the failed
@@ -407,6 +469,15 @@ class ProductSession internal constructor(
             }
             env.manageChatSync = running.manageChatSync
             env.pairedPhone = running.pairedPhone
+            env.syncHealth = running.syncHealth
+            running.deviceLink?.let { devices ->
+                env.usePhoneCodex = devices::usePhone
+                env.toggleLiveLink = devices::setLive
+                env.unpairPeer = devices::unpair
+                env.stopRemoteWork = devices::stopRemoteWork
+                env.changeAccess = devices::changeAccess
+                // The phone always dials in, so this computer offers no Reconnect.
+            }
             holder.ready(running.node)
         } catch (e: CancellationException) {
             throw e
@@ -457,6 +528,7 @@ class ProductSession internal constructor(
             shell.bringToFront()
         }
         if (state.phase != NodePhase.READY) return
+        awake.onState(state)
         if (!readyLogged) {
             readyLogged = true
             log.info("The node is ready: phase ${state.phase}, ${state.chats.size} chats, consent ${state.consent.accepted}")

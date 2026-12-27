@@ -21,11 +21,15 @@
 package dev.androidagent.store.testkit
 
 import dev.androidagent.core.ChatMessage
+import dev.androidagent.core.ChatSyncStore
 import dev.androidagent.core.ChatTitles
 import dev.androidagent.core.EngineKind
+import dev.androidagent.core.ForkPoint
 import dev.androidagent.core.QueuedTurn
 import dev.androidagent.core.SessionAgentTask
 import dev.androidagent.core.SessionStore
+import dev.androidagent.core.SyncPage
+import dev.androidagent.core.TurnPoint
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonPrimitive
@@ -225,6 +229,19 @@ abstract class SessionStoreContract {
         assertNull(reopen(store).getSession(chat.id)!!.catchUpFrom)
     }
 
+    @Test fun whatAnEngineIsOwedReachesBackToTheOldestUntoldMessage() = runBlocking {
+        val store = store()
+        val chat = store.createSession(EngineKind.CLAUDE)
+        store.oweFrom(chat.id, 50)
+        store.oweFrom(chat.id, 90)
+        assertEquals(50L, store.getSession(chat.id)!!.catchUpFrom)
+        store.oweFrom(chat.id, 20)
+        val again = reopen(store)
+        assertEquals(20L, again.getSession(chat.id)!!.catchUpFrom)
+        again.markCaughtUp(chat.id)
+        assertNull(again.getSession(chat.id)!!.catchUpFrom)
+    }
+
     @Test fun provisionalAndChosenTitlesSurviveAReopenAndManualNamesAreProtected() = runBlocking {
         var store = store()
         val chat = store.createSession()
@@ -417,6 +434,214 @@ abstract class SessionStoreContract {
         val store = store()
         store.createSession()
         assertNull(store.getSession(UUID.randomUUID().toString()))
+    }
+
+    /** Two turns on Claude, "one"/"uno" and "two"/"dos", each with its point, then a run's own closing row. */
+    private suspend fun twoTurns(store: SessionStore): String {
+        val chat = store.createSession(EngineKind.CLAUDE).id
+        store.setThread(chat, "thread-1")
+        store.append(ChatMessage("u1", chat, "user", "one", 10))
+        store.append(ChatMessage("a1", chat, "assistant", "uno", 20))
+        store.saveTurnPoint(TurnPoint("a1", EngineKind.CLAUDE, "thread-1", "p1"))
+        store.append(ChatMessage("s1", chat, "system", "Run summary", 21))
+        assertEquals("the app's own rows do not end a turn", "a1", store.lastSaid(chat))
+        store.append(ChatMessage("u2", chat, "user", "two", 30))
+        store.append(ChatMessage("a2", chat, "assistant", "dos", 40))
+        store.saveTurnPoint(TurnPoint("a2", EngineKind.CLAUDE, "thread-1", "p2"))
+        return chat
+    }
+
+    @Test fun changingASentMessageDeletesWhatCameAfterAndGoesOnFromBeforeIt() = runBlocking {
+        var store = store()
+        val chat = twoTurns(store)
+        val held = store.messages(chat)
+        store.replaceFrom("u2", ChatMessage("u2b", chat, "user", "two again", 50))
+        assertEquals(listOf("u1", "a1", "s1", "u2b"), held.first().map { it.id })
+        assertEquals(ForkPoint("p1", listOf("thread-1")), store.getSession(chat)!!.fork)
+        store = reopen(store)
+        val session = store.getSession(chat)!!
+        assertEquals(ForkPoint("p1", listOf("thread-1")), session.fork)
+        assertNull(session.engineThreadId)
+        assertEquals("only what is said after the point is owed", 20L, session.catchUpFrom)
+        assertEquals("u2b", store.lastSaid(chat))
+        assertEquals(listOf("a1"), store.turnPoints(chat).map { it.messageId })
+        assertEquals(listOf("one", "uno", "Run summary", "two again"), store.messages(chat).first().map { it.text })
+        // The new thread was given its first turn.
+        store.setThread(chat, "thread-2")
+        assertEquals("a thread alone does not end the fork", "p1", store.getSession(chat)!!.fork?.point)
+        store.markCaughtUp(chat)
+        assertNull(reopen(store).getSession(chat)!!.fork)
+    }
+
+    @Test fun changingTheFirstMessageStartsWithNothing() = runBlocking {
+        val store = store()
+        val chat = twoTurns(store)
+        store.replaceFrom("u1", ChatMessage("u1b", chat, "user", "one again", 50))
+        val session = store.getSession(chat)!!
+        assertNull(session.fork)
+        assertNull(session.engineThreadId)
+        assertNull(session.catchUpFrom)
+        assertEquals(listOf("u1b"), store.messages(chat).first().map { it.id })
+    }
+
+    @Test fun anImpossibleChangeLeavesTheChatAsItWas() = runBlocking {
+        val store = store()
+        val chat = twoTurns(store)
+        val before = store.getSession(chat)
+        for (id in listOf("a1", "s1", "gone")) {
+            assertThrows(IllegalArgumentException::class.java) { runBlocking { store.replaceFrom(id, ChatMessage("new", chat, "user", "x", 50)) } }
+        }
+        // The new row cannot be written: its id is taken by a message that stays.
+        assertThrows(Exception::class.java) { runBlocking { store.replaceFrom("u2", ChatMessage("u1", chat, "user", "x", 50)) } }
+        assertEquals(before, store.getSession(chat))
+        assertEquals(listOf("u1", "a1", "s1", "u2", "a2"), store.messages(chat).first().map { it.id })
+        assertEquals(listOf("p1", "p2"), store.turnPoints(chat).map { it.point })
+    }
+
+    @Test fun aRemovedMessageDoesNotComeBackFromAnotherDevice() = runBlocking {
+        val store = store()
+        val chat = store.createSession().id
+        val ids = List(3) { UUID.randomUUID().toString() }
+        store.append(ChatMessage(ids[0], chat, "user", "one", 10))
+        store.append(ChatMessage(ids[1], chat, "assistant", "uno", 20))
+        val page = (store as ChatSyncStore).page(0)
+        store.replaceFrom(ids[0], ChatMessage(ids[2], chat, "user", "one again", 30))
+        store.merge(page)
+        assertEquals(listOf(ids[2]), store.messages(chat).first().map { it.id })
+    }
+
+    /** Two finished turns with real ids and a point after each; the ids, oldest first. */
+    private suspend fun sharedTurns(store: SessionStore, chat: String): List<String> {
+        val ids = List(4) { UUID.randomUUID().toString() }
+        store.setThread(chat, "thread-1")
+        ids.forEachIndexed { i, id -> store.append(ChatMessage(id, chat, if (i % 2 == 0) "user" else "assistant", "text $i", 10L * i)) }
+        store.saveTurnPoint(TurnPoint(ids[1], EngineKind.CLAUDE, "thread-1", "p1"))
+        store.saveTurnPoint(TurnPoint(ids[3], EngineKind.CLAUDE, "thread-1", "p2"))
+        return ids
+    }
+
+    @Test fun whatAnotherDeviceRemovedGoesAndTheEngineForgetsIt() = runBlocking {
+        var store = store()
+        val sync = { store as ChatSyncStore }
+        val chat = store.createSession(EngineKind.CLAUDE).id
+        val ids = sharedTurns(store, chat)
+        store.append(ChatMessage(UUID.randomUUID().toString(), chat, "system", "Run summary", 31))
+        val later = ChatMessage(UUID.randomUUID().toString(), chat, "user", "said here since", 40)
+        store.append(later)
+        val other = store.createSession(EngineKind.CLAUDE).id
+        store.setThread(other, "thread-2")
+        val seen = sync().page(0).cursor
+        val unknown = UUID.randomUUID().toString()
+
+        val removal = SyncPage(1, emptyList(), removed = ids.drop(2) + unknown)
+        sync().merge(removal)
+        store = reopen(store)
+        assertEquals("the run's own row goes with its turn", ids.take(2) + later.id, store.messages(chat).first().map { it.id })
+        val session = store.getSession(chat)!!
+        assertNull(session.engineThreadId)
+        assertEquals(ForkPoint("p1", listOf("thread-1")), session.fork)
+        assertEquals("the later words are owed as text", 10L, session.catchUpFrom)
+        assertEquals("another chat is not touched", "thread-2", store.getSession(other)!!.engineThreadId)
+
+        // This device passes it on once, and hearing it again changes nothing.
+        val passed = sync().page(seen)
+        assertEquals(ids.drop(2), passed.removed)
+        assertEquals(2, sync().waiting(seen))
+        store.setThread(chat, "thread-3")
+        sync().merge(removal)
+        assertEquals("thread-3", store.getSession(chat)!!.engineThreadId)
+        assertEquals(SyncPage(passed.cursor, emptyList()), sync().page(passed.cursor))
+
+        // A message that was removed before it ever got here stays away.
+        val row = sync().page(0).messages.first { it.id == ids[0] }
+        sync().merge(SyncPage(2, listOf(row.copy(id = unknown, text = "late", time = 50))))
+        assertEquals(3, store.messages(chat).first().size)
+    }
+
+    @Test fun aCutIsSharedAndADeletedChatIsNot() = runBlocking {
+        val store = store()
+        val sync = store as ChatSyncStore
+        val chat = store.createSession(EngineKind.CLAUDE).id
+        val ids = sharedTurns(store, chat)
+        val gone = store.createSession(EngineKind.CLAUDE).id
+        store.append(ChatMessage(UUID.randomUUID().toString(), gone, "user", "private", 5))
+        val seen = sync.page(0).cursor
+        store.deleteSession(gone)
+        val next = ChatMessage(UUID.randomUUID().toString(), chat, "user", "again", 60)
+        store.replaceFrom(ids[2], next)
+        val page = sync.page(seen)
+        assertEquals("what is gone is told before what took its place", ids.drop(2), page.removed)
+        assertEquals(listOf(next.id), page.messages.map { it.id })
+        // From the start: a device that learns of removals only now is told of them too.
+        val all = sync.page(0)
+        assertEquals(ids.drop(2), all.removed)
+        assertEquals(ids.take(2) + next.id, all.messages.map { it.id })
+    }
+
+    @Test fun manyRemovalsComeInFullPages() = runBlocking {
+        val store = store()
+        val sync = store as ChatSyncStore
+        val chat = store.createSession(EngineKind.CLAUDE).id
+        val ids = List(ChatSyncStore.PAGE_SIZE + 3) { UUID.randomUUID().toString() }
+        ids.forEachIndexed { i, id -> store.append(ChatMessage(id, chat, "user", "text $i", 10L + i)) }
+        store.replaceFrom(ids[0], ChatMessage(UUID.randomUUID().toString(), chat, "user", "again", 60))
+        val first = sync.page(0)
+        first.validate()
+        assertTrue(first.full)
+        val second = sync.page(first.cursor)
+        assertFalse(second.full)
+        assertEquals(ids, first.removed + second.removed)
+        assertEquals("again", second.messages.single().text)
+    }
+
+    @Test fun aChatContinuedFromAReplyHoldsWhatWasSaidUpToIt() = runBlocking {
+        val store = store()
+        val chat = twoTurns(store)
+        store.setModelChoice(chat, "opus", "high")
+        val before = store.getSession(chat)
+        val made = store.copySession(chat, "a1", inclusive = true, title = "Numbers (2)").session
+        assertEquals("Numbers (2)", made.title)
+        assertFalse(made.titlePending)
+        assertEquals(EngineKind.CLAUDE, made.engine)
+        assertEquals("opus" to "high", made.model to made.reasoningEffort)
+        assertNull(made.parentSessionId)
+        assertNull(made.engineThreadId)
+        assertEquals(ForkPoint("p1", listOf("thread-1")), made.fork)
+        val copied = store.messages(made.id).first()
+        assertEquals(listOf("one", "uno"), copied.map { it.text })
+        assertTrue(copied.none { it.id in setOf("u1", "a1") })
+        assertEquals("the copy can be cut again", listOf(copied[1].id), store.turnPoints(made.id).map { it.messageId })
+        assertEquals(before, store.getSession(chat))
+        assertEquals(5, store.messages(chat).first().size)
+        assertEquals(made, reopen(store).getSession(made.id))
+    }
+
+    @Test fun aChatContinuedFromBeforeTheFirstMessageIsBlank() = runBlocking {
+        val store = store()
+        val made = store.copySession(twoTurns(store), "u1", inclusive = false, title = "t").session
+        assertFalse(made.hasMessages)
+        assertNull(made.fork)
+        assertNull(made.catchUpFrom)
+    }
+
+    @Test fun aChatContinuedFromAnotherHasItsOwnFiles() = runBlocking {
+        val store = store()
+        val chat = store.createSession().id
+        val folder = store.privateFolder(chat)
+        File(folder, "notes").mkdirs()
+        File(folder, "notes/a.txt").writeText("first")
+        val shown = File(folder, "photo.jpg").apply { writeText("picture") }
+        store.appendTrace(chat, buildJsonObject { put("kind", JsonPrimitive("x")) })
+        store.append(ChatMessage("u1", chat, "user", "look", 10, attachmentPaths = listOf(shown.absolutePath, "remote://elsewhere")))
+        val made = store.copySession(chat, "u1", inclusive = true, title = "t")
+        assertEquals(emptyList<String>(), made.leftOut)
+        val own = store.privateFolder(made.session.id)
+        assertEquals("first", File(own, "notes/a.txt").readText())
+        assertFalse(File(own, "session-trace.jsonl").exists())
+        val paths = store.messages(made.session.id).first().single().attachmentPaths
+        assertEquals(listOf(File(own, "photo.jpg").absolutePath, "remote://elsewhere"), paths)
+        store.deleteSession(chat)
+        assertEquals("picture", File(paths[0]).readText())
     }
 
     @Test fun aHeldMessagesFlowSeesLaterWrites() = runBlocking {

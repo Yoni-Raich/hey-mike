@@ -78,4 +78,9 @@ class AdbReconnectPolicyTest {
         assertFalse(AdbReconnectPolicy.isPairingRejected(ConnectException("failed to connect to /127.0.0.1 (port 33453)")))
         assertFalse(AdbReconnectPolicy.isPairingRejected(IOException("TLS handshake timeout", SocketTimeoutException())))
     }
+
+    @Test fun rejectedPairingMessageNamesTheSwitchThatKeepsIt() {
+        assertTrue(AdbReconnectPolicy.PAIRING_REJECTED_MESSAGE.contains("Pair again"))
+        assertTrue(AdbReconnectPolicy.PAIRING_REJECTED_MESSAGE.contains("Disable adb authorization timeout"))
+    }
 }

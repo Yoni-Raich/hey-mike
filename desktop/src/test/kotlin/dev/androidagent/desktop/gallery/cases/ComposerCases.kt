@@ -29,6 +29,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import dev.androidagent.desktop.app.EditedMessage
 import dev.androidagent.desktop.app.RefusalNote
 import dev.androidagent.desktop.chips.ComposerChips
 import dev.androidagent.desktop.composer.Composer
@@ -122,6 +123,17 @@ object ComposerCases : CaseList {
             listOf("Ten lines typed: the field shows eight (8 x 24) and scrolls; the caret is at the end, so the last lines show.", "The bar stays under the field, never pushed out."),
             SampleIds.IDLE, height = 340.dp,
         ) { text(EIGHT) },
+        part(
+            "editing", listOf("C01"),
+            listOf(
+                "An earlier message is edited: over its text `Editing an earlier message`, under that in text-2 what sending deletes, and a close button at the end.",
+                "The file the message was sent with is a chip under the line. Send is on; no switch and no note.",
+            ),
+            SampleIds.IDLE, height = 300.dp,
+        ) {
+            text(ENGLISH)
+            ui.panes[0].editing = EditedMessage("${SampleIds.IDLE}-m1", listOf(file(SampleIds.IDLE, "test-run-20x.log", 48 * 1024)))
+        },
         part(
             "running-steer", listOf("C02"),
             listOf(

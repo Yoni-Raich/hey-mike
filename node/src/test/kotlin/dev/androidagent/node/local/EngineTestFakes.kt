@@ -79,6 +79,16 @@ internal class TestEngine(
     @Volatile var interruptHangs: Boolean = false
     /** What [refreshUsage] reports, seconds as `:core` keeps them. */
     @Volatile var limits: List<UsageLimit> = emptyList()
+    val recordings: MutableList<java.io.File> = Collections.synchronizedList(mutableListOf())
+    override suspend fun hears(kind: EngineKind, workspace: java.io.File, threadId: String?, model: String?, recording: java.io.File?) = name == "chat"
+    override suspend fun startTurn(
+        threadId: String, prompt: String, images: List<java.io.File>, reasoningEffort: String?, skill: dev.androidagent.core.AgentSkill?,
+        capabilities: dev.androidagent.core.DeviceCapabilities, planModel: String?, recording: java.io.File?,
+    ): String {
+        if (recording == null) return fake.startTurn(threadId, prompt, images, reasoningEffort, skill, capabilities, planModel)
+        recordings += recording
+        return "heard"
+    }
 
     val connects get() = count("connect")
     val closes get() = count("close")

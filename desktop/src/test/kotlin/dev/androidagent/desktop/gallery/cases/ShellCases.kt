@@ -42,7 +42,7 @@ object ShellCases : CaseList {
         appCase(
             "shell/wide", listOf("W03"),
             listOf(
-                "Wide: the list 288 at the start edge, one pane, the side area 360 at the end edge; hairline splitters between.",
+                "Wide: the list 320 at the start edge, one pane, the side area 360 at the end edge; hairline splitters between.",
                 "The list is ChatList above ListFooter; the pane is PaneHeader, PaneState, EngineNotice, MessageList, Dock, Composer with its chips.",
                 "MessageList's column is at most 760 and centred in the pane.",
                 "Narrow (640): the list is a drawer, closed; the header shows the list button with the needs-you count; the side area lies over the pane.",

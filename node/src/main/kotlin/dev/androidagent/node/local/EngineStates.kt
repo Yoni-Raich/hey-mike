@@ -69,6 +69,7 @@ internal class EngineStates(
     private val platform = core.platform
     val codexBook = AccountUsageBook(File(platform.dataRoot, "codex-usage.json"), platform.clock)
     val claudeBook = LastUsageStore(File(platform.dataRoot, "claude-usage.json"), platform.clock)
+    val antigravityBook = LastUsageStore(File(platform.dataRoot, "antigravity-usage.json"), platform.clock)
 
     private val lock = Any()
     /** Engines whose sign-in waits for the browser or a pasted code. */
@@ -150,7 +151,16 @@ internal class EngineStates(
         if (busy(kind) || isWaiting(kind)) return stateOf(kind)?.signIn is SignIn.SignedIn
         val status = reading { engine.account(kind) } ?: return false
         if (busy(kind) || isWaiting(kind)) return stateOf(kind)?.signIn is SignIn.SignedIn
-        update(kind) { it.copy(signIn = status.toSignIn(kind)) }
+        val nextSignIn = status.toSignIn(kind)
+        update(kind) { current ->
+            val prev = current.signIn
+            val accountChanged = prev is SignIn.SignedIn &&
+                (nextSignIn !is SignIn.SignedIn || nextSignIn.label != prev.label)
+            current.copy(
+                signIn = nextSignIn,
+                models = if (accountChanged) emptyList() else current.models,
+            )
+        }
         return status.signedIn
     }
 
@@ -171,7 +181,7 @@ internal class EngineStates(
             when (kind) {
                 EngineKind.CODEX -> codexBook.all()[codexKey()]?.let { it.limits to it.readAtMillis }
                 EngineKind.CLAUDE -> claudeBook.read()?.let { it.limits to it.readAtMillis }
-                else -> null
+                EngineKind.ANTIGRAVITY -> antigravityBook.read()?.let { it.limits to it.readAtMillis }
             }
         }.getOrNull() ?: return
         update(kind) { it.copy(usage = reading.first.map { limit -> limit.toView() }, usageReadAt = reading.second) }
@@ -183,7 +193,7 @@ internal class EngineStates(
             when (kind) {
                 EngineKind.CODEX -> codexBook.remove(codexKey())
                 EngineKind.CLAUDE -> claudeBook.clear()
-                else -> Unit
+                EngineKind.ANTIGRAVITY -> antigravityBook.clear()
             }
         }
         update(kind) { it.copy(usage = emptyList(), usageReadAt = null) }
@@ -196,8 +206,11 @@ internal class EngineStates(
         }
         if (busy(kind)) return
         val before = stateOf(kind)?.signIn
-        update(kind) { it.copy(signIn = status.toSignIn(kind)) }
-        if (status.signedIn && before !is SignIn.SignedIn) readModels(kind)
+        val nextSignIn = status.toSignIn(kind)
+        val accountChanged = before is SignIn.SignedIn &&
+            (nextSignIn !is SignIn.SignedIn || nextSignIn.label != before.label)
+        update(kind) { it.copy(signIn = nextSignIn, models = if (accountChanged) emptyList() else it.models) }
+        if (status.signedIn && (before !is SignIn.SignedIn || accountChanged)) readModels(kind)
     }
 
     private fun onUsage(kind: EngineKind, event: EngineEvent.UsageChanged) {
@@ -221,7 +234,7 @@ internal class EngineStates(
                     onCodexRecorded()
                 }
                 EngineKind.CLAUDE -> claudeBook.save(limits)
-                else -> Unit
+                EngineKind.ANTIGRAVITY -> antigravityBook.save(limits)
             }
         }
         if (limits.isNotEmpty()) update(kind) { it.copy(usage = limits.map { limit -> limit.toView() }, usageReadAt = core.clock()) }

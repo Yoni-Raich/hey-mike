@@ -34,6 +34,7 @@ import dev.androidagent.core.DeviceCapabilities
 import dev.androidagent.core.EngineEvent
 import dev.androidagent.core.EngineKind
 import dev.androidagent.core.EngineSwitch
+import dev.androidagent.core.EngineTurn
 import dev.androidagent.core.HandoffTurn
 import dev.androidagent.core.ToolDefinition
 import dev.androidagent.core.ToolResult
@@ -60,8 +61,8 @@ import java.util.concurrent.ConcurrentHashMap
  * - `connect(kind, …)` and `account(kind, …)` go to that engine. A kind with no engine fails with
  *   "<Engine> is not available on this computer."
  * - A turn's `images` may hold every file the user attached (task 10): an engine is given only
- *   the images ([onlyImages]), and the other files are named by path at the end of the prompt
- *   ([withFiles]), so a queued turn keeps only the user's own words and an edit keeps the files.
+ *   the images ([forTurn]), and the other files are named by path at the end of the prompt
+ *   ([forTurn]), so a queued turn keeps only the user's own words and an edit keeps the files.
  * - [inject] sends an event as if the engine of its thread had: the node ends the runs of the
  *   other Codex chats this way when a force stop closes Codex's one app-server.
  * - [modelOf] is the model a thread was last opened with: the model of its running turn.
@@ -141,6 +142,17 @@ internal class NodeEngineRouter(
         return engine(chat.kind).openSession(chat, workspace, threadId, model, tools).also { opened(it, chat.kind, model) }
     }
 
+    override suspend fun forkSession(
+        chat: ChatContext, workspace: File, sourceThreadId: String, point: String, model: String?, tools: List<ToolDefinition>,
+    ): String? {
+        beforeOpen(chat.sessionId)
+        return engine(chat.kind).forkSession(chat, workspace, sourceThreadId, point, model, tools)?.also { opened(it, chat.kind, model) }
+    }
+
+    override suspend fun earlierTurns(workspace: File, threadId: String): List<EngineTurn> = forThread(threadId).earlierTurns(workspace, threadId)
+    override suspend fun turnPoint(threadId: String, turnId: String): String? = forThread(threadId).turnPoint(threadId, turnId)
+    override suspend fun retireThread(threadId: String) = forThread(threadId).retireThread(threadId)
+
     private class OpenedWith(val model: String?)
 
     private fun opened(thread: String, kind: EngineKind, model: String?) {
@@ -152,26 +164,55 @@ internal class NodeEngineRouter(
     override suspend fun threadName(threadId: String): String? = forThread(threadId).threadName(threadId)
 
     override suspend fun startTurn(threadId: String, prompt: String, images: List<File>): String =
-        forThread(threadId).startTurn(threadId, prompt.withFiles(images), images.onlyImages())
+        forThread(threadId).let { target ->
+            val (words, pictures) = images.forTurn(requireNotNull(kindOrNull(threadId)), prompt)
+            target.startTurn(threadId, words, pictures)
+        }
 
     override suspend fun startTurn(threadId: String, prompt: String, images: List<File>, reasoningEffort: String?): String =
-        forThread(threadId).startTurn(threadId, prompt.withFiles(images), images.onlyImages(), reasoningEffort)
+        forThread(threadId).let { target ->
+            val (words, pictures) = images.forTurn(requireNotNull(kindOrNull(threadId)), prompt)
+            target.startTurn(threadId, words, pictures, reasoningEffort)
+        }
 
     override suspend fun startTurn(threadId: String, prompt: String, images: List<File>, reasoningEffort: String?, skill: AgentSkill?): String =
-        forThread(threadId).startTurn(threadId, prompt.withFiles(images), images.onlyImages(), reasoningEffort, skill)
+        forThread(threadId).let { target ->
+            val (words, pictures) = images.forTurn(requireNotNull(kindOrNull(threadId)), prompt)
+            target.startTurn(threadId, words, pictures, reasoningEffort, skill)
+        }
 
     override suspend fun startTurn(
         threadId: String, prompt: String, images: List<File>, reasoningEffort: String?, skill: AgentSkill?, adbStatus: AdbStatus,
-    ): String = forThread(threadId).startTurn(threadId, prompt.withFiles(images), images.onlyImages(), reasoningEffort, skill, adbStatus)
+    ): String = forThread(threadId).let { target ->
+            val (words, pictures) = images.forTurn(requireNotNull(kindOrNull(threadId)), prompt)
+            target.startTurn(threadId, words, pictures, reasoningEffort, skill, adbStatus)
+        }
 
     override suspend fun startTurn(
         threadId: String, prompt: String, images: List<File>, reasoningEffort: String?, skill: AgentSkill?, capabilities: DeviceCapabilities,
-    ): String = forThread(threadId).startTurn(threadId, prompt.withFiles(images), images.onlyImages(), reasoningEffort, skill, capabilities)
+    ): String = forThread(threadId).let { target ->
+            val (words, pictures) = images.forTurn(requireNotNull(kindOrNull(threadId)), prompt)
+            target.startTurn(threadId, words, pictures, reasoningEffort, skill, capabilities)
+        }
 
     override suspend fun startTurn(
         threadId: String, prompt: String, images: List<File>, reasoningEffort: String?, skill: AgentSkill?,
         capabilities: DeviceCapabilities, planModel: String?,
-    ): String = forThread(threadId).startTurn(threadId, prompt.withFiles(images), images.onlyImages(), reasoningEffort, skill, capabilities, planModel)
+    ): String = forThread(threadId).let { target ->
+            val (words, pictures) = images.forTurn(requireNotNull(kindOrNull(threadId)), prompt)
+            target.startTurn(threadId, words, pictures, reasoningEffort, skill, capabilities, planModel)
+        }
+
+    override suspend fun startTurn(
+        threadId: String, prompt: String, images: List<File>, reasoningEffort: String?, skill: AgentSkill?,
+        capabilities: DeviceCapabilities, planModel: String?, recording: File?,
+    ): String = forThread(threadId).let { target ->
+            val (words, pictures) = images.forTurn(requireNotNull(kindOrNull(threadId)), prompt)
+            target.startTurn(threadId, words, pictures, reasoningEffort, skill, capabilities, planModel, recording)
+        }
+
+    override suspend fun hears(kind: EngineKind, workspace: File, threadId: String?, model: String?, recording: File?): Boolean =
+        engine(kind).hears(kind, workspace, threadId, model, recording)
 
     override suspend fun compact(threadId: String): CompactResult? = forThread(threadId).compact(threadId)
     override suspend fun seedHistory(threadId: String, turns: List<HandoffTurn>): Boolean = forThread(threadId).seedHistory(threadId, turns)
@@ -223,6 +264,8 @@ internal class NodeEngineRouter(
         } else {
             listOf(event)
         }
+        // The coordinator keeps only the steps marked remote. On this computer every engine step belongs in the chat.
+        is EngineEvent.ItemActivity -> listOf(event.copy(remote = true))
         else -> listOf(event)
     }
 

@@ -11,6 +11,7 @@ dependencies {
     implementation(project(":text-rules"))
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
+    implementation("com.google.zxing:core:3.5.3")
     implementation("org.jetbrains.compose.material:material-icons-extended:1.7.3")
     implementation("org.jetbrains:markdown-jvm:0.7.18")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.9.0")
@@ -27,8 +28,12 @@ dependencies {
 // The Compose test API is marked experimental at 1.8.2; every UI test uses it.
 tasks.compileTestKotlin { compilerOptions { optIn.add("androidx.compose.ui.test.ExperimentalTestApi") } }
 tasks.test {
+    // ThemeTokensTest reads the design document as text.
+    inputs.file(rootProject.file("docs/release-1.0/DESIGN.md")).withPathSensitivity(PathSensitivity.RELATIVE)
     systemProperty("java.awt.headless", "true")
     maxHeapSize = "2g"
+    // One process took over eight minutes. Each takes up to 2 GB, so a small machine keeps one.
+    maxParallelForks = (Runtime.getRuntime().availableProcessors() / 4).coerceIn(1, 4)
 }
 // Draws every screen case of the gallery (test source set, ruling 2) to build/screens, with an
 // index.html and manifest.json per group, a top index.html and manifest.json. Fails, naming the

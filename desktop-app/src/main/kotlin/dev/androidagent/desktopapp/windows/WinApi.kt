@@ -56,6 +56,15 @@ object WinApi {
     }
 
     /**
+     * Asks Windows not to sleep by itself ([on]), or lets go: `SetThreadExecutionState`. It holds for the calling
+     * thread until that thread lets go or ends; the screen may still turn off. False when refused, and off Windows.
+     */
+    fun keepSystemAwake(on: Boolean): Boolean {
+        if (!windows) return false
+        return guard { kernel32.SetThreadExecutionState(if (on) ES_CONTINUOUS or ES_SYSTEM_REQUIRED else ES_CONTINUOUS) != 0 }
+    }
+
+    /**
      * The system folder Windows reports (`GetSystemDirectoryW`), never one read from the environment. Throws when
      * Windows does not answer. Off Windows the usual `C:\Windows\System32`, which nothing there starts.
      */
@@ -89,6 +98,8 @@ object WinApi {
 
     private const val SPI_GETCLIENTAREAANIMATION = 0x1042
     private const val MAX_PATH = 260
+    private const val ES_CONTINUOUS = 0x80000000.toInt()
+    private const val ES_SYSTEM_REQUIRED = 0x00000001
 }
 
 private interface User32Api : StdCallLibrary {
@@ -98,6 +109,9 @@ private interface User32Api : StdCallLibrary {
 
 private interface Kernel32Api : StdCallLibrary {
     fun GetSystemDirectoryW(buffer: CharArray, size: Int): Int
+
+    /** The state before, or 0 when it failed. */
+    fun SetThreadExecutionState(flags: Int): Int
 }
 
 private interface DwmApi : StdCallLibrary {

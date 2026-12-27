@@ -45,9 +45,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import dev.androidagent.desktop.app.AppState
-import dev.androidagent.desktop.app.Command
 import dev.androidagent.desktop.app.NodeClient
-import dev.androidagent.desktop.app.Screen
 import dev.androidagent.desktop.app.Surface
 import dev.androidagent.desktop.components.Divider
 import dev.androidagent.desktop.components.IconButton
@@ -96,7 +94,7 @@ internal fun footerAccount(node: NodeState, s: StatusStrings, rtl: Boolean = fal
 /**
  * The foot of the list (DESIGN §4.1, mockup 04): the update pill when the node has one, a line,
  * then the account button (ring, `Codex · personal`, `5 h · 62% left · week 81%`; it opens the
- * usage popover), a refresh button while no usage is read, and the Settings gear (Ctrl+,).
+ * usage popover) and a refresh button while no usage is read. Settings is in the list's rail.
  * [anchor] false leaves out the popover's anchor, for pictures that stack several footers.
  */
 @Composable
@@ -126,13 +124,6 @@ internal fun Footer(node: NodeState, client: NodeClient, ui: AppState, env: AppE
                     size = MikeDimens.buttonSmall,
                 )
             }
-            IconButton(
-                MikeIcons.settings,
-                label = strings.core.settings,
-                onClick = { ui.screen = Screen.Settings() },
-                modifier = Modifier.testTag(StatusTags.footerSettings),
-                key = ui.keyMap.chord(Command.SETTINGS).label,
-            )
         }
     }
 }

@@ -622,21 +622,21 @@ class AndroidAdbTransport(context: Context) : AdbTransport, AdbFileTransport {
     }
 
     override suspend fun pullFile(localFile: File, remotePath: String, timeoutMs: Long): CommandResult =
-        runWithClient(timeoutMs) { adb ->
+        runWithClient(timeoutMs, MAX_TRANSFER_TIMEOUT_MS) { adb ->
             localFile.parentFile?.mkdirs()
             adb.pull(localFile, remotePath)
             CommandResult("Pulled ${localFile.length()} bytes", 0)
         }
 
     override suspend fun pushFile(localFile: File, remotePath: String, timeoutMs: Long): CommandResult =
-        runWithClient(timeoutMs) { adb ->
+        runWithClient(timeoutMs, MAX_TRANSFER_TIMEOUT_MS) { adb ->
             check(localFile.isFile) { "Local file does not exist: ${localFile.name}" }
             adb.push(localFile, remotePath)
             CommandResult("Pushed ${localFile.length()} bytes", 0)
         }
 
     override suspend fun installApk(localFile: File, replace: Boolean, timeoutMs: Long): CommandResult =
-        runWithClient(timeoutMs) { adb ->
+        runWithClient(timeoutMs, MAX_TRANSFER_TIMEOUT_MS) { adb ->
             check(localFile.isFile) { "APK file does not exist: ${localFile.name}" }
             val options = if (replace) arrayOf("-r", "-t") else arrayOf("-t")
             adb.install(localFile, *options)
@@ -645,6 +645,7 @@ class AndroidAdbTransport(context: Context) : AdbTransport, AdbFileTransport {
 
     private suspend fun <T> runWithClient(
         timeoutMs: Long,
+        maxTimeoutMs: Long = MAX_TIMEOUT_MS,
         block: (Kadb) -> T
     ): T = operationMutex.withLock {
         val adb: Kadb
@@ -657,13 +658,15 @@ class AndroidAdbTransport(context: Context) : AdbTransport, AdbFileTransport {
         setActive(job, adb)
         try {
             currentCoroutineContext().ensureActive()
-            return@withLock withTimeout(timeoutMs.coerceIn(1L, MAX_TIMEOUT_MS)) {
+            return@withLock withTimeout(timeoutMs.coerceIn(1L, maxTimeoutMs)) {
                 runInterruptible(Dispatchers.IO) { block(adb) }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             setErrorIfCurrent(token, safeMessage(e, "ADB command failed"))
+            // A dropped socket has no message of its own, and the caller shows only the message.
+            if (e.message.isNullOrBlank()) throw IOException(AdbReconnectPolicy.DROPPED_MESSAGE, e)
             throw e
         } finally {
             clearActive(job, adb)
@@ -779,6 +782,8 @@ class AndroidAdbTransport(context: Context) : AdbTransport, AdbFileTransport {
         private const val WIRELESS_DEBUGGING_SETTING = "adb_wifi_enabled"
         private const val RECONNECT_CONNECTED_DELAY_MS = 5_000L
         private const val MAX_TIMEOUT_MS = 120_000L
+        /** Files and installs: the caller asks for time by size, so a large APK needs more than a command. */
+        private const val MAX_TRANSFER_TIMEOUT_MS = 30 * 60_000L
         private const val MAX_TEXT_CHARS = 1_000_000
         private const val MAX_BINARY_BYTES = 32 * 1024 * 1024
         private const val CONNECT_TIMEOUT_MS = 10_000L

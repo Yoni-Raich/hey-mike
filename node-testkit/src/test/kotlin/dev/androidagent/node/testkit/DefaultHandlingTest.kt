@@ -43,9 +43,11 @@ import dev.androidagent.node.CompleteSignIn
 import dev.androidagent.node.Consent
 import dev.androidagent.node.ContinueAfterLimit
 import dev.androidagent.node.ContinueAtReset
+import dev.androidagent.node.ContinueInNewChat
 import dev.androidagent.node.CreateChat
 import dev.androidagent.node.DismissLimit
 import dev.androidagent.node.DownloadUpdate
+import dev.androidagent.node.EditAndRun
 import dev.androidagent.node.EngineDefault
 import dev.androidagent.node.FileRoot
 import dev.androidagent.node.InstallUpdate
@@ -143,6 +145,33 @@ class DefaultHandlingTest {
         assertTrue(node.c(blank).gone)
         assertFalse(node.c(used).gone)
         assertEquals(listOf(used), node.state.value.chats.map { it.id })
+    }
+
+    @Test
+    fun anEditCutsTheChatAndANewChatLeavesItWhole() = runTest {
+        val node = ScriptedNode()
+        val chatId = (node.perform(CreateChat("i1")) as IntentResult.Accepted).value!!
+        node.perform(Submit("i2", chatId, "one"))
+        node.perform(Submit("i3", chatId, "two"))
+        val whole = node.c(chatId)
+        val second = whole.messages.last { it.role == MessageRole.USER }
+        assertEquals("two", second.text)
+
+        val newId = (node.perform(ContinueInNewChat("i4", chatId, second.id)) as IntentResult.Accepted).value!!
+        assertEquals("two", node.c(newId).draft.text)
+        assertEquals(listOf("one"), node.c(newId).messages.filter { it.role == MessageRole.USER }.map { it.text })
+        assertEquals(whole, node.c(chatId))
+        assertTrue(node.perform(CloseBlankChat("i5", newId)) is IntentResult.Accepted)
+        assertFalse(node.c(newId).gone)
+
+        assertTrue(node.perform(EditAndRun("i6", chatId, whole.messages.first { it.role == MessageRole.USER }.id, "three")) is IntentResult.Accepted)
+        assertEquals(listOf("three"), node.c(chatId).messages.filter { it.role == MessageRole.USER }.map { it.text })
+        assertEquals(RefusalCode.NOT_FOUND, node.perform(EditAndRun("i7", chatId, second.id, "four")).code())
+        assertEquals(RefusalCode.NOT_FOUND, node.perform(ContinueInNewChat("i8", chatId, second.id)).code())
+        val busy = SampleNodes.busy()
+        val live = busy.state.value.chats.first { busy.c(it.id).run.live && busy.c(it.id).messages.any { m -> m.role == MessageRole.USER } }.id
+        val message = busy.c(live).messages.first { it.role == MessageRole.USER }
+        assertEquals(RefusalCode.BUSY, busy.perform(EditAndRun("i9", live, message.id, "x")).code())
     }
 
     @Test

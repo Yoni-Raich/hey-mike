@@ -22,6 +22,7 @@ package dev.androidagent.desktopapp.node
 
 import dev.androidagent.core.AgentEngine
 import dev.androidagent.core.ClaudeProcessHost
+import dev.androidagent.core.EngineRouteKind
 import dev.androidagent.core.RuntimeHost
 import dev.androidagent.core.UserMemoryStore
 import dev.androidagent.engineclaude.ClaudeCodeEngine
@@ -29,6 +30,8 @@ import dev.androidagent.engineclaude.ClaudeComputer
 import dev.androidagent.enginecodex.CodexEngine
 import dev.androidagent.enginecodex.EngineProfile
 import dev.androidagent.enginecodex.ExternalChatgptTokens
+import dev.androidagent.node.local.NodeInstructions
+import dev.androidagent.remote.AntigravityEngine
 import dev.androidagent.remote.PhoneAccountTokens
 import java.io.File
 
@@ -103,6 +106,31 @@ object DesktopEngines {
             start = ClaudeAskSettings.wrap(hosts.claudeStartChat),
         )
         return newEngine(hosts.claude, computer, memory::promptBlock)
+    }
+
+    /** Local Antigravity ACP engine on this computer, reusing [AntigravityEngine] over [DesktopHosts.antigravity]. */
+    fun antigravity(
+        hosts: DesktopHosts,
+        memory: UserMemoryStore,
+        nodeName: () -> String,
+    ): AgentEngine {
+        val host = checkNotNull(hosts.antigravity) { "Antigravity host is not configured on this computer." }
+        return AntigravityEngine(
+            instructions = {
+                listOfNotNull(
+                    NodeInstructions.antigravity(nodeName()),
+                    memory.promptBlock()?.trim()?.takeIf { it.isNotEmpty() },
+                ).joinToString("\n\n")
+            },
+            routeKind = { EngineRouteKind.LOCAL },
+            hostId = "local",
+            hostLabel = nodeName().ifBlank { "this computer" },
+            probeInstall = { host.prepare(); host.status.value },
+            probeAccount = { host.probeAccount() },
+            listModels = { host.listModels() },
+            readUsage = { host.readUsage() },
+            launchWithSandbox = { cwd, sandbox -> host.startAcp(cwd, sandbox) },
+        )
     }
 
     private const val AUTH_FILE = "auth.json"

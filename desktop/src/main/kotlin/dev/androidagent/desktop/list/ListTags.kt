@@ -51,9 +51,6 @@ object ListTags {
     /** The folder chip, or the `Folder missing` mark, of the row of [chatId]. */
     fun folder(chatId: String): String = "list:folder:$chatId"
 
-    /** The line that stands for a title still being made. */
-    fun titlePending(chatId: String): String = "list:titlePending:$chatId"
-
     /** The rename field of the row being renamed. */
     const val renameField = "list:rename"
 
@@ -66,7 +63,18 @@ object ListTags {
     const val listMenuButton = "list:menuButton"
     const val search = "list:search"
 
-    /** The filter chips; the projects chip anchors the projects menu. */
+    /** The heading over the list, and the line under it. */
+    const val heading = "list:heading"
+    const val summary = "list:summary"
+
+    /** The rail: its root, this computer, a paired device, add, Settings. */
+    const val rail = "list:rail"
+    const val railThisPc = "list:rail:thisPc"
+    fun railDevice(id: String): String = "list:rail:device:$id"
+    const val railAdd = "list:rail:add"
+    const val railSettings = "list:rail:settings"
+
+    /** The rail's filters; the projects button anchors the projects menu. */
     const val filterAll = "list:filter:all"
     const val filterProjects = "list:filter:projects"
     const val filterPinned = "list:filter:pinned"

@@ -100,6 +100,18 @@ object MikeType {
     /** 11/16, 600, +0.04 em: section headers. Pass the text through [overlineText]. */
     val overline = style(11.sp, 16.sp, FontWeight.W600, letterSpacing = 0.04.em)
 
+    /** 22/28, 500 serif: the chat list's heading, as on the phone. An addition, not a row of DESIGN §10.2. */
+    val listHeading = style(22.sp, 28.sp, FontWeight.W500, MikeFonts.serif, letterSpacing = (-0.01).em)
+
+    /** 12/16, 500 serif: the letter of a project in a row's badge. An addition, not a row of DESIGN §10.2. */
+    val monogram = style(12.sp, 16.sp, FontWeight.W500, MikeFonts.serif)
+
+    /** 10.5/14, 500: the name under a rail button. An addition, not a row of DESIGN §10.2. */
+    val railLabel = style(10.5.sp, 14.sp, FontWeight.W500)
+
+    /** 11/16 mono, 500: the list's section headings, as on the phone. Pass the text through [overlineText]. */
+    val listSection = style(11.sp, 16.sp, FontWeight.W500, MikeFonts.mono, letterSpacing = 0.08.em)
+
     /** 13/20 mono: code blocks, inline code. */
     val code = style(13.sp, 20.sp, FontWeight.W400, MikeFonts.mono)
 

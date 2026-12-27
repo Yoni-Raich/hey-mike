@@ -62,6 +62,25 @@ class MarkdownDirectionTest {
                 assertEquals(layout.width, layout.getLineRight(0), 1f)
             }
         }
+        // One Hebrew item does not move an English list, and it still reads right to left.
+        uiTest {
+            showReply { MarkdownText("- first item\n- חפש שלום.\n- third item") }
+            for (item in 0..2) {
+                val marker = compose.boundsOf(MarkdownTags.marker("0.$item"))
+                assertTrue("item $item: bullet left", marker.right <= compose.boundsOf(MarkdownTags.block("0.$item.0")).left + 0.5f)
+                assertEquals(0f, compose.layoutOf(MarkdownTags.block("0.$item.0")).getLineLeft(0), 1f)
+            }
+            val hebrew = compose.layoutOf(MarkdownTags.block("0.1.0"))
+            val dot = hebrew.layoutInput.text.text.indexOf('.')
+            assertTrue("the full stop ends the sentence on its left", hebrew.getBoundingBox(dot).left < hebrew.getBoundingBox(0).left)
+        }
+        // An English item in a Hebrew list keeps its full stop on its right.
+        uiTest {
+            showReply { MarkdownText("- פריט ראשון\n- Team Standup.\n- פריט שלישי") }
+            val english = compose.layoutOf(MarkdownTags.block("0.1.0"))
+            assertEquals(english.width, english.getLineRight(0), 1f)
+            assertTrue(english.getBoundingBox(english.layoutInput.text.text.indexOf('.')).left > english.getBoundingBox(0).left)
+        }
         // An English list keeps its bullets on the left.
         uiTest {
             showReply { MarkdownText("- first item\n- second item") }

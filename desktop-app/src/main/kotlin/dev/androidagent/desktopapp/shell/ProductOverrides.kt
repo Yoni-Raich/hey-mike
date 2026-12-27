@@ -31,7 +31,8 @@ import kotlinx.coroutines.CoroutineScope
 
 /**
  * What QA and tests swap in a real start (`ProductApp.run`): the hosts, the engines, the updater, the install step,
- * the terminal sign-in, extra tray entries. Every null keeps the product's own.
+ * the terminal sign-in, extra tray entries. Every null keeps the product's own. [onLink] is handed the phone link once
+ * it exists, so a QA run can pair without a camera.
  *
  * [install] gets the installer and the SHA-256 the release's `.sha256` named (the one it was checked against).
  */
@@ -42,6 +43,7 @@ class ProductOverrides(
     val install: ((msi: File, sha256: String) -> Unit)? = null,
     val terminalSignIn: ((Engine) -> Boolean)? = null,
     val extraTrayEntries: List<TrayEntry> = emptyList(),
+    val onLink: (ChatSyncServer) -> Unit = {},
 ) {
     companion object {
         val None: ProductOverrides = ProductOverrides()

@@ -80,6 +80,7 @@ object PaneTags {
     /** A helper card in the parent's pane, by `HelperView.id`, and its Stop. */
     fun helper(helperId: String): String = "pane:helper:$helperId"
     fun helperStop(helperId: String): String = "pane:helperStop:$helperId"
+    const val allHelpers = "pane:allHelpers"
 
     // The find bar of the pane at [paneIndex].
     fun findBar(paneIndex: Int): String = "pane:findBar:$paneIndex"

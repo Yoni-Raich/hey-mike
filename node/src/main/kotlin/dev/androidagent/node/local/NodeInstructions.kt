@@ -34,6 +34,9 @@ object NodeInstructions {
     fun claude(nodeName: String): String = common(nodeName) +
         " Use the tools you are given; ask with ask_user when you need the user to choose."
 
+    fun antigravity(nodeName: String): String = common(nodeName) +
+        " Work inside the selected project folder and ask before destructive actions."
+
     private fun common(nodeName: String): String {
         val where = nodeName.trim().takeIf { it.isNotEmpty() }?.let { "the computer \"$it\"" } ?: "this computer"
         return "You are Mike, an assistant that works on $where for its user. " +

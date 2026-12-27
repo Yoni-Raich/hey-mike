@@ -25,6 +25,7 @@ import dev.androidagent.core.AgentSkill
 import dev.androidagent.core.AdbStatus
 import dev.androidagent.core.ConnectionPhase
 import dev.androidagent.core.DeviceCapabilities
+import dev.androidagent.core.EngineTurn
 import dev.androidagent.core.HandoffTurn
 import dev.androidagent.core.RealtimeAudioChunk
 import dev.androidagent.core.ReasoningEffortOption
@@ -314,6 +315,30 @@ class CodexEngineTest {
         assertEquals("webrtc", params["transport"]?.jsonObject?.get("type")?.jsonPrimitive?.content)
         assertEquals("v=0\\r\\n...offer", params["transport"]?.jsonObject?.get("sdp")?.jsonPrimitive?.content)
         assertFalse(params.containsKey("model"))
+    }
+
+    @Test fun realtimeStartCarriesWhatTheVoiceIsTold() {
+        val start = dev.androidagent.core.VoiceStart("You are Mike", listOf(dev.androidagent.core.VoiceLine("developer", "guidance"), dev.androidagent.core.VoiceLine("user", "hi")),
+            threadContext = false, delegate = true, workerInstructions = "Reply OK")
+        val params = CodexEngine.realtimeStartParams("thread-1", null, dev.androidagent.core.RealtimeTransport.WEBRTC, "v=0", start)
+        assertEquals("You are Mike", params["prompt"]?.jsonPrimitive?.content)
+        assertEquals("false", params["includeStartupContext"]?.jsonPrimitive?.content)
+        assertEquals("true", params["clientManagedHandoffs"]?.jsonPrimitive?.content)
+        assertEquals("Reply OK", params["realtimeStartInstructions"]?.jsonPrimitive?.content)
+        assertEquals(listOf("developer" to "guidance", "user" to "hi"), params["initialItems"]!!.jsonArray.map {
+            it.jsonObject["role"]!!.jsonPrimitive.content to it.jsonObject["text"]!!.jsonPrimitive.content
+        })
+        // The WebSocket session is an older one that refuses earlier lines.
+        assertFalse(CodexEngine.realtimeStartParams("thread-1", null, start = start, transport = dev.androidagent.core.RealtimeTransport.WEBSOCKET, offerSdp = null).containsKey("initialItems"))
+        val plain = CodexEngine.realtimeStartParams("thread-1", null, dev.androidagent.core.RealtimeTransport.WEBRTC, "v=0")
+        assertTrue(listOf("prompt", "includeStartupContext", "initialItems", "clientManagedHandoffs").none(plain::containsKey))
+    }
+
+    @Test fun voiceHistoryNeedsAServerThatTakesIt() {
+        assertTrue(CodexEngine.takesVoiceHistory("codex_cli_rs/0.177.3 (Linux)"))
+        assertTrue(CodexEngine.takesVoiceHistory("codex_cli_rs/0.150.0 (Linux)"))
+        assertFalse(CodexEngine.takesVoiceHistory("codex_cli_rs/0.149.9 (Linux)"))
+        assertFalse(CodexEngine.takesVoiceHistory("something else"))
     }
 
     @Test fun realtimeStartRejectsMissingWebRtcOffer() {
@@ -863,6 +888,19 @@ class CodexEngineTest {
     }
 
     @Test
+    fun finishedTurnsAreReadWithTheirIds() {
+        fun items(vararg said: Pair<String, String>) = said.joinToString(",", "[", "]") { (type, text) ->
+            if (type == "user") """{"type":"userMessage","content":[{"type":"text","text":"$text"}]}""" else """{"type":"agentMessage","text":"$text"}"""
+        }
+        val result = Json.parseToJsonElement("""{"thread":{"turns":[
+            {"id":"t1","status":"completed","items":${items("user" to "Hi", "agent" to "Looking", "user" to "Quick", "agent" to "Done")}},
+            {"id":"t2","status":"interrupted","items":${items("user" to "Stop")}},
+            {"id":"t3","status":"inProgress","items":${items("user" to "Go", "agent" to "Going")}}
+        ]}}""").jsonObject
+        assertEquals(listOf(EngineTurn("t1", "Quick", "Done")), CodexEngine.parseTurns(result))
+    }
+
+    @Test
     fun threadReadGivesUserAndAgentTextInOrder() {
         val result = Json.parseToJsonElement(
             """{"thread":{"id":"t1","turns":[
@@ -888,5 +926,27 @@ class CodexEngineTest {
         assertEquals("""{"type":"message","role":"user","content":[{"type":"input_text","text":"My dog is Pilpel"}]}""", user.toString())
         val mike = CodexEngine.historyItem(HandoffTurn(HandoffTurn.ASSISTANT, "Got it"))
         assertEquals("""{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Got it"}]}""", mike.toString())
+    }
+
+    @Test
+    fun aThreadThatOnlyCarriesACallCanDoNothingAndItsHandoffsReachTheApp() {
+        val params = CodexEngine.voiceFrontParams("/work", "Say OK")
+        assertEquals("read-only", params["sandbox"]!!.jsonPrimitive.content)
+        assertEquals("never", params["approvalPolicy"]!!.jsonPrimitive.content)
+        assertTrue(params["dynamicTools"]!!.jsonArray.isEmpty())
+        // The one turn that writes down a voice message, or tidies the memory, may do as little.
+        listOf(params, CodexOneShotRunner.threadParams("/work", null, "Say OK")).map { it["config"]!!.jsonObject }.forEach { config ->
+            listOf("shell_tool", "unified_exec", "apps").forEach { assertEquals("false", config["features.$it"]!!.jsonPrimitive.content) }
+            assertEquals("true", config["features.multi_agent_v2.disable_native_tools"]!!.jsonPrimitive.content)
+            assertEquals("disabled", config["web_search"]!!.jsonPrimitive.content)
+        }
+
+        fun item(json: String) = CodexEngine.parseHandoff(kotlinx.serialization.json.Json.parseToJsonElement(json).jsonObject)
+        assertEquals(
+            dev.androidagent.core.VoiceEvent.Delegated("t", "h1", "Open the door"),
+            item("""{"threadId":"t","item":{"type":"handoff_request","handoff_id":"h1","item_id":"i","input_transcript":" Open the door ","active_transcript":[]}}"""),
+        )
+        assertEquals(null, item("""{"threadId":"t","item":{"type":"response.cancelled"}}"""))
+        assertEquals(null, item("""{"threadId":"t","item":{"type":"handoff_request"}}"""))
     }
 }

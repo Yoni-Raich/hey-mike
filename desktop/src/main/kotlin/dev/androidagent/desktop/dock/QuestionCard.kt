@@ -43,9 +43,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -84,7 +87,8 @@ internal fun QuestionCardView(card: QuestionCard, dock: DockScope) {
     fun answer(text: String?) {
         dock.answer(card.id, sender, AnswerQuestion(dock.client.newId(), chat.chatId, card.id, text))
     }
-    val keys = rememberCardKeys(card.id, dock.ui, dock.focus, dock.focusManager) { command ->
+    lateinit var keys: CardKeys
+    keys = rememberCardKeys(card.id, dock.ui, dock.focus, dock.focusManager) { command ->
         val digit = Command.options.indexOf(command)
         when {
             digit >= 0 -> {
@@ -92,7 +96,7 @@ internal fun QuestionCardView(card: QuestionCard, dock: DockScope) {
                 true
             }
             command == Command.OTHER_ANSWER -> {
-                if (typed) dock.focus.toComposer(dock.focusManager)
+                if (typed) keys.toComposerAfter(Key.O)
                 true
             }
             command == Command.SKIP -> {
@@ -105,6 +109,7 @@ internal fun QuestionCardView(card: QuestionCard, dock: DockScope) {
     val question = DockText.plain(card.question)
     val chatTitle = DockText.plain(chat.summary?.title.orEmpty(), multiline = false, max = 200)
     DockCard(DockTags.questionCard, CardTone.PLAIN, keys = keys, focus = dock.focus, announce = words.questionAsked(chatTitle, question)) {
+        Text(words.question, style = MikeType.caption, color = colors.text2, modifier = Modifier.testTag(DockTags.questionHeading))
         SelectableArea {
             SideOf(question) {
                 Text(question, style = MikeType.title.merge(paragraphOf(question)), color = colors.text, modifier = Modifier.testTag(DockTags.questionText))
@@ -164,6 +169,8 @@ private fun OptionRow(
                 .alpha(if (enabled) 1f else MikeColors.disabledAlpha)
                 .focusRing(shape)
                 .clickable(source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+                // Else a screen reader hears only the number.
+                .semantics { contentDescription = "$mark. $text" }
                 .testTag(tag)
                 .background(if (hovered && enabled) colors.tint else Color.Transparent, shape)
                 .border(MikeDimens.border, colors.line, shape)

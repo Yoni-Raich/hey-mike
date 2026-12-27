@@ -85,6 +85,7 @@ import androidx.compose.ui.unit.dp
 import dev.androidagent.desktop.app.AppState
 import dev.androidagent.desktop.app.Command
 import dev.androidagent.desktop.app.NodeClient
+import dev.androidagent.desktop.app.Screen
 import dev.androidagent.desktop.app.Surface
 import dev.androidagent.desktop.components.Anchored
 import dev.androidagent.desktop.components.Chip
@@ -219,6 +220,8 @@ internal fun AwaitNewChat(node: NodeState, ui: AppState) {
         if (!here || id != waiting) return@LaunchedEffect
         screen.awaiting = null
         if (ui.surface == Surface.NewChat) ui.closeSurface()
+        // Ctrl+N works in Settings too, and the chat must not open behind it.
+        ui.screen = Screen.Main
         ui.openChat(id)
     }
 }

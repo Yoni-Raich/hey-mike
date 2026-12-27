@@ -311,7 +311,7 @@ private fun CaseScope.Buttons() = Sheet {
     }
     Line("small, with icon, with key") {
         PrimaryButton(core.send, {}, small = true)
-        SecondaryButton(core.retry, {}, small = true, icon = MikeIcons.refresh)
+        SecondaryButton(core.copyDetails, {}, small = true, icon = MikeIcons.refresh)
         QuietButton(core.open, {}, small = true, icon = MikeIcons.forward)
         PrimaryButton(core.allow, {}, key = "Ctrl Enter")
     }
@@ -444,7 +444,7 @@ private fun CaseScope.Switches() = Sheet {
         Toggle(false, {}, notify, enabled = false)
     }
     Line("checkbox: on, off, disabled") {
-        Checkbox(true, {}, "Show helpers")
+        Checkbox(true, {}, "Show subagents")
         Checkbox(false, {}, "Group by project")
         Checkbox(true, {}, "Start with Windows", enabled = false)
     }
@@ -509,7 +509,7 @@ private fun CaseScope.MenuSheet() = OverlayHost {
             Menu(
                 listOf(
                     MenuItem("Group by project", {}, checked = true),
-                    MenuItem("Show helpers", {}, checked = false),
+                    MenuItem("Show subagents", {}, checked = false),
                     MenuItem(core.openInNewPane, {}, checked = false, enabled = false),
                     MenuDivider,
                     MenuItem(core.rename, {}, key = "F2"),

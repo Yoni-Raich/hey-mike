@@ -182,18 +182,17 @@ internal fun pickSlash(item: SlashItem, chat: ChatState, pane: PaneModel, client
     if (ui.surface is Surface.SlashMenu) ui.closeSurface()
 }
 
-/** Puts [text] in the field as typing would: the caret at its end, `typedSince` raised, and the draft saved. */
+/** Puts [text] in the field as typing would: the caret at its end, `typedSince` raised, and the draft saved. The text of an edit is no draft. */
 private fun writeField(pane: PaneModel, text: String, client: NodeClient, env: AppEnvironment) {
     if (text == pane.composer.text) return
     setField(pane, text, env)
-    client.perform(SaveDraft(env.newId(), pane.chatId, text))
+    if (pane.editing == null) client.perform(SaveDraft(env.newId(), pane.chatId, text))
 }
 
 private fun setField(pane: PaneModel, text: String, env: AppEnvironment) {
     chipsModel(pane).seenText = text
     pane.composer = TextFieldValue(text, TextRange(text.length))
-    // Never the same mark twice, even when the clock stands still (as the composer does).
-    pane.typedSince = maxOf(env.clock(), pane.typedSince + 1)
+    pane.typed(env.clock())
 }
 
 /**
@@ -209,7 +208,8 @@ internal fun SlashMenu(chat: ChatState, pane: PaneModel, client: NodeClient, ui:
     val colors = LocalMikeColors.current
     val model = remember(pane) { chipsModel(pane) }
     val focus = remember { FocusRequester() }
-    val items = slashMatches(chat.skills, chat.commands, model.slashQuery.text)
+    // A command is not a message: it cannot take the place of one.
+    val items = slashMatches(chat.skills, if (pane.editing == null) chat.commands else emptyList(), model.slashQuery.text)
     val reachable = items.indices.filter { slashBlock(items[it], chat, strings) == null }
     val selected = model.slashSelected.takeIf { it in reachable } ?: reachable.firstOrNull() ?: -1
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }

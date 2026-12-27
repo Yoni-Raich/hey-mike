@@ -122,9 +122,11 @@ class LifecycleTest {
     fun `fatal logs, runs the steps, shows the notice and exits 1`() {
         val l = lifecycle()
         l.onStop("a") { events += "a" }
+        // Slow on purpose: the steps must still wait until the error is kept.
+        l.onUncaught = { t, stops -> Thread.sleep(100); events += "kept ${t.javaClass.simpleName} $stops"; error("a broken problem log") }
         val error = IllegalStateException("the UI broke with Bearer SECRET-1")
         l.fatal(error)
-        assertEquals(listOf("a", "notice", "exit 1"), events.toList())
+        assertEquals(listOf("kept IllegalStateException true", "a", "notice", "exit 1"), events.toList())
         assertEquals(listOf<Throwable>(error), notices.toList())
         val log = logText()
         assertTrue(log.contains("java.lang.IllegalStateException: the UI broke with Bearer <redacted>"))
@@ -154,12 +156,15 @@ class LifecycleTest {
     fun `an exception on a non-UI thread is logged and nothing stops`() {
         val l = lifecycle()
         l.onStop("a") { events += "a" }
+        val kept = mutableListOf<Boolean>()
+        l.onUncaught = { _, stops -> kept += stops }
         val before = Thread.getDefaultUncaughtExceptionHandler()
         l.install()
         try {
             val handler = Thread.getDefaultUncaughtExceptionHandler()!!
             handler.uncaughtException(Thread("worker ?token=SECRET-2"), IllegalStateException("background accessToken=SECRET-3"))
             assertFalse(l.stopping)
+            assertEquals(listOf(false), kept)
             assertEquals(emptyList<String>(), events.toList())
             val log = logText()
             assertTrue(log.contains(" SEVERE "))

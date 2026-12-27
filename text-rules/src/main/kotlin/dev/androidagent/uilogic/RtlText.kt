@@ -54,35 +54,15 @@ fun rtlLineStarts(text: String): List<Int> {
     return starts
 }
 
-private val LIST_ITEM = Regex("^(\\s*(?:[-*+]|\\d+[.)])\\s+)(.*)$")
-
 /**
- * A Markdown list with any right-to-left item reads right to left as one
- * block: its all-Latin items ("Team Standup") get a right-to-left mark so they
- * stay on the same side as their neighbours. Code blocks are left alone.
+ * The side a list of [items] stands on: the one most of its items read from. A list that is half
+ * and half reads right to left. Each item still reads in its own direction ([containsRtl]); an
+ * item with no letter ("1234") has no say.
  */
-fun keepListsTogether(markdown: String): String {
-    val lines = markdown.lines().toMutableList()
-    var inFence = false
-    var index = 0
-    while (index < lines.size) {
-        if (lines[index].trimStart().startsWith("```")) inFence = !inFence
-        if (inFence || !LIST_ITEM.matches(lines[index])) {
-            index++
-            continue
-        }
-        var end = index
-        while (end + 1 < lines.size && LIST_ITEM.matches(lines[end + 1])) end++
-        if ((index..end).any { containsRtl(lines[it]) }) {
-            for (line in index..end) {
-                val match = LIST_ITEM.find(lines[line]) ?: continue
-                val body = match.groupValues[2]
-                if (!containsRtl(body) && !body.startsWith(RLM)) lines[line] = match.groupValues[1] + RLM + body
-            }
-        }
-        index = end + 1
-    }
-    return lines.joinToString("\n")
+fun listReadsRtl(items: List<String>): Boolean {
+    val rtl = items.count { containsRtl(it) }
+    val ltr = items.count { item -> !containsRtl(item) && item.any(Char::isLetter) }
+    return rtl > 0 && rtl >= ltr
 }
 
 private val RTL_WORD_THEN_NUMBER = Regex("(?<=[\u0590-\u05FF\u0600-\u06FF]) (?=\\d)")

@@ -39,11 +39,13 @@ import dev.androidagent.node.Compact
 import dev.androidagent.node.CompleteSignIn
 import dev.androidagent.node.ContinueAfterLimit
 import dev.androidagent.node.ContinueAtReset
+import dev.androidagent.node.ContinueInNewChat
 import dev.androidagent.node.CreateChat
 import dev.androidagent.node.DeleteChat
 import dev.androidagent.node.Delivery
 import dev.androidagent.node.DismissLimit
 import dev.androidagent.node.DownloadUpdate
+import dev.androidagent.node.EditAndRun
 import dev.androidagent.node.EditQueued
 import dev.androidagent.node.Engine
 import dev.androidagent.node.FileRef
@@ -69,6 +71,7 @@ import dev.androidagent.node.RefusalCode
 import dev.androidagent.node.RemoveCodexAccount
 import dev.androidagent.node.RenameChat
 import dev.androidagent.node.RenameNode
+import dev.androidagent.node.RepeatHelper
 import dev.androidagent.node.RestoreMemoryBackup
 import dev.androidagent.node.ResumeQueue
 import dev.androidagent.node.RunMemoryReviewNow
@@ -354,6 +357,7 @@ internal class IntentGate(
             return when (intent) {
                 is CreateChat -> intent.engine.bad()
                 is Submit -> intent.delivery == Delivery.UNKNOWN
+                is EditAndRun -> intent.files.any { it.bad() }
                 is AnswerApproval -> intent.choice == ApprovalChoice.UNKNOWN
                 is PickModel -> intent.engine.bad()
                 is SetPermission -> intent.level.bad()
@@ -373,8 +377,8 @@ internal class IntentGate(
                 is RefreshUsage -> intent.engine.bad()
                 // No contract enum in these.
                 is CloseBlankChat, is DeleteChat, is SetChatFolder, is RenameChat, is PinChat, is MovePin, is MarkSeen, is MarkUnread,
-                is SaveDraft, is StageFiles, is SetPlanMode, is Compact, is PostStatusNote, is StopChat, is CheckStop, is ForceStop,
-                is StopAll, is CancelQueued, is EditQueued, is SendQueuedNow, is ResumeQueue, is AnswerQuestion, is AnswerPanel,
+                is ContinueInNewChat, is SaveDraft, is StageFiles, is SetPlanMode, is Compact, is PostStatusNote, is StopChat, is CheckStop, is ForceStop,
+                is StopAll, is RepeatHelper, is CancelQueued, is EditQueued, is SendQueuedNow, is ResumeQueue, is AnswerQuestion, is AnswerPanel,
                 is PickEffort, is ContinueAtReset, is CancelLimitWait, is ContinueAfterLimit, is DismissLimit, is SetLongContext,
                 is RenameNode, is AddCodexAccount, is SwitchCodexAccount, is RemoveCodexAccount, is RefreshModels,
                 is SetMemoryEnabled, is SetMemoryAutoLearn, is SetMemoryNightlyHour, is WriteMemoryProfile, is ClearMemory,

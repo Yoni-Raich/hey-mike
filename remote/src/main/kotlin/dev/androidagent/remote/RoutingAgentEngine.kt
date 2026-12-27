@@ -4,12 +4,14 @@ import dev.androidagent.core.AccountStatus
 import dev.androidagent.core.AdbStatus
 import dev.androidagent.core.AgentCommand
 import dev.androidagent.core.AgentEngine
+import dev.androidagent.core.ChatContext
 import dev.androidagent.core.AgentModel
 import dev.androidagent.core.AgentSkill
 import dev.androidagent.core.DeviceCapabilities
 import dev.androidagent.core.EngineEvent
 import dev.androidagent.core.EngineKind
 import dev.androidagent.core.EngineSwitch
+import dev.androidagent.core.EngineTurn
 import dev.androidagent.core.HandoffTurn
 import dev.androidagent.core.RealtimeAudioChunk
 import dev.androidagent.core.RealtimeTransport
@@ -18,7 +20,11 @@ import dev.androidagent.core.SessionStore
 import dev.androidagent.core.ToolDefinition
 import dev.androidagent.core.ToolResult
 import dev.androidagent.core.VoiceEvent
+import dev.androidagent.core.VoiceLine
+import dev.androidagent.core.VoiceProvider
+import dev.androidagent.core.VoiceStart
 import dev.androidagent.core.VoiceState
+import dev.androidagent.core.threadIdOrNull
 import dev.androidagent.engineclaude.ClaudeCodeEngine
 import dev.androidagent.enginecodex.CodexEngine
 import kotlinx.coroutines.CoroutineScope
@@ -65,37 +71,70 @@ import java.util.concurrent.ConcurrentHashMap
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class RoutingAgentEngine(
-    private val local: CodexEngine,
+    /** The phone's Codex, or an engine that stands in for it. */
+    private val local: AgentEngine,
+    private val localVoice: RealtimeVoiceEngine,
     private val hub: RemoteHub,
     /** The phone's Claude, or null in a build without it. */
     private val claude: AgentEngine? = null,
     /** Where a chat's engine is read. Without it every phone chat is Codex. */
     private val sessions: SessionStore? = null,
+    /** Gemini's own voice, or null in a build without it. It carries calls only: the work is the chat's engine's. */
+    private val gemini: RealtimeVoiceEngine? = null,
 ) : AgentEngine, RealtimeVoiceEngine {
+
+    constructor(local: CodexEngine, hub: RemoteHub, claude: AgentEngine? = null, sessions: SessionStore? = null, gemini: RealtimeVoiceEngine? = null) :
+        this(local, local, hub, claude, sessions, gemini)
 
     private val voiceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     /** The engine running voice now, or the one that ran it last. */
-    private val voiceEngine = MutableStateFlow<RealtimeVoiceEngine>(local)
+    private val voiceEngine = MutableStateFlow(localVoice)
+    /** Whether [gemini] carries the call. */
+    @Volatile private var onGemini = false
+    private val carrier: RealtimeVoiceEngine get() = gemini?.takeIf { onGemini } ?: voiceEngine.value
     override val voiceEvents: Flow<VoiceEvent> = voiceEngine.flatMapLatest { it.voiceEvents }
+        // Always heard: it speaks from the moment it opens, before a switch to it could take hold.
+        .let { codex -> if (gemini == null) codex else merge(codex, gemini.voiceEvents) }
     override val voiceState: StateFlow<VoiceState> = voiceEngine
         .flatMapLatest { it.voiceState }
-        .stateIn(voiceScope, SharingStarted.Eagerly, local.voiceState.value)
+        .stateIn(voiceScope, SharingStarted.Eagerly, localVoice.voiceState.value)
 
-    override suspend fun startVoice(threadId: String, model: String?, transport: RealtimeTransport, offerSdp: String?) {
+    override suspend fun startVoice(threadId: String, model: String?, transport: RealtimeTransport, offerSdp: String?, start: VoiceStart) {
         check(!isClaude(threadId) && !threadId.startsWith(AntigravityEngine.PREFIX)) { "Voice works only in Codex chats." }
-        val owner: RealtimeVoiceEngine = computerOf(threadId)?.let { hub.engine(it) } ?: local
-        voiceEngine.value = owner
-        owner.startVoice(threadId, model, transport, offerSdp)
+        val owner = voiceOwner(threadId)
+        onGemini = owner === gemini
+        if (!onGemini) voiceEngine.value = owner
+        owner.startVoice(threadId, model, transport, offerSdp, start)
     }
 
-    override suspend fun appendAudio(audio: RealtimeAudioChunk) = voiceEngine.value.appendAudio(audio)
-    override suspend fun appendText(text: String, role: String) = voiceEngine.value.appendText(text, role)
-    override suspend fun appendSpeech(text: String) = voiceEngine.value.appendSpeech(text)
-    override suspend fun stopVoice() = voiceEngine.value.stopVoice()
+    private suspend fun voiceOwner(threadId: String): RealtimeVoiceEngine =
+        gemini?.takeIf { threadId in geminiFronts } ?: computerOf(threadId)?.let { hub.engine(it) } ?: localVoice
+
+    override suspend fun takesVoiceHistory(threadId: String, transport: RealtimeTransport): Boolean =
+        voiceOwner(threadId).takesVoiceHistory(threadId, transport)
+
+    /** Always the phone's own Codex: a call for a chat of another engine or computer needs only its voice. */
+    override suspend fun openVoiceFront(cwd: String, instructions: String): String =
+        localVoice.openVoiceFront(cwd, instructions).also { voiceFronts += it }
+
+    /** The same on [provider]'s voice. Gemini's needs no Codex at all. */
+    suspend fun openVoiceFront(provider: VoiceProvider, cwd: String, instructions: String): String =
+        if (provider == VoiceProvider.CODEX) openVoiceFront(cwd, instructions)
+        else checkNotNull(gemini) { "This build has no Gemini voice." }.openVoiceFront(cwd, instructions).also { geminiFronts += it }
+
+    override suspend fun appendAudio(audio: RealtimeAudioChunk) = carrier.appendAudio(audio)
+    override suspend fun appendText(text: String, role: String) =
+        // Codex knows quoted text only as conversation text.
+        carrier.let { it.appendText(text, if (role == VoiceLine.QUOTED && it !== gemini) VoiceLine.USER else role) }
+    override suspend fun appendSpeech(text: String) = carrier.appendSpeech(text)
+    override suspend fun stopVoice() = carrier.stopVoice()
 
     private val store get() = hub.store
     /** Remote thread -> computer. Rebuilt from the store after a restart. */
     private val threads = ConcurrentHashMap<String, String>()
+    /** Threads that only carried a call. What Codex writes there is no chat's. */
+    private val voiceFronts = ConcurrentHashMap.newKeySet<String>()
+    private val geminiFronts = ConcurrentHashMap.newKeySet<String>()
     private val localCodexThreads = ConcurrentHashMap.newKeySet<String>()
     /** Threads Claude owns. Rebuilt from the chats after a restart. */
     private val claudeThreads = ConcurrentHashMap.newKeySet<String>()
@@ -114,6 +153,8 @@ class RoutingAgentEngine(
     }
 
     private fun phoneEvents(source: Flow<EngineEvent>, kind: EngineKind): Flow<EngineEvent> = source.transform { event ->
+        // A request still goes on: no run owns it, so it is refused rather than left open.
+        if (event.threadIdOrNull()?.let(voiceFronts::contains) == true && event !is EngineEvent.ToolCall && event !is EngineEvent.Approval) return@transform
         val events = if (event is EngineEvent.Failure && event.threadId.isNullOrBlank()) {
             phoneThreadIds(kind).map { event.copy(threadId = it, turnId = null, uncertain = true) }
         } else listOf(event)
@@ -257,6 +298,63 @@ class RoutingAgentEngine(
         return opened
     }
 
+    /** On the computer the chat is bound to now, or on the phone. A thread that lived elsewhere is not found there. */
+    override suspend fun forkSession(
+        chat: ChatContext, workspace: File, sourceThreadId: String, point: String, model: String?, tools: List<ToolDefinition>,
+    ): String? {
+        val kind = engineOf(workspace)
+        val sessionId = sessionIdOf(workspace)
+        val binding = sessionId?.let(store::binding)
+        val fork = when {
+            kind == EngineKind.ANTIGRAVITY -> null
+            kind == EngineKind.CLAUDE && binding == null -> claude().forkSession(chat, workspace, sourceThreadId, point, model, tools)
+            kind == EngineKind.CLAUDE -> hub.claude(binding!!.computerId).forkSessionAt(binding.cwd, sourceThreadId, point, model, tools)
+            binding == null -> local.forkSession(chat, workspace, sourceThreadId, point, model, tools)
+            else -> hub.engine(binding.computerId).forkSessionAt(binding.cwd, sourceThreadId, point, model, tools)
+        } ?: return null
+        if (kind == EngineKind.CLAUDE) claudeThreads += fork else if (binding == null) localCodexThreads += fork
+        if (binding != null) {
+            (if (kind == EngineKind.CLAUDE) claudeComputers else threads)[fork] = binding.computerId
+            store.bind(sessionId, binding.opened(kind, fork))
+        }
+        return fork
+    }
+
+    override suspend fun earlierTurns(workspace: File, threadId: String): List<EngineTurn> {
+        val kind = engineOf(workspace)
+        val computer = sessionIdOf(workspace)?.let(store::binding)?.computerId
+        return when {
+            kind == EngineKind.ANTIGRAVITY -> emptyList()
+            kind == EngineKind.CLAUDE && computer == null -> claude().earlierTurns(workspace, threadId)
+            kind == EngineKind.CLAUDE -> try {
+                EngineTurn.of(hub.readClaudeSnapshot(computer!!, threadId).messages.map { EngineTurn.Said(it.id, it.role, it.text) })
+            } catch (unread: ClaudeReaderException) {
+                // Not there, or not readable: asking again changes nothing.
+                if (unread.missing || unread.history) emptyList() else throw unread
+            }
+            computer == null -> local.earlierTurns(workspace, threadId)
+            else -> hub.engine(computer).earlierTurns(workspace, threadId)
+        }
+    }
+
+    override suspend fun turnPoint(threadId: String, turnId: String): String? = when {
+        threadId.startsWith(AntigravityEngine.PREFIX) -> null
+        isClaude(threadId) -> openClaude(threadId)?.turnPoint(threadId, turnId)
+        else -> local.turnPoint(threadId, turnId)
+    }
+
+    override suspend fun retireThread(threadId: String) {
+        if (threadId.startsWith(AntigravityEngine.PREFIX)) return
+        if (isClaude(threadId)) openClaude(threadId)?.retireThread(threadId) else if (computerOf(threadId) == null) local.retireThread(threadId)
+    }
+
+    /**
+     * The Claude that has [threadId] open, or null. Asked after a turn, which
+     * may have ended because its computer was disconnected: nothing is
+     * connected again for it.
+     */
+    private fun openClaude(threadId: String): AgentEngine? = claudeComputerOf(threadId).let { if (it == null) claude else hub.openClaude(it) }
+
     override suspend fun startTurn(threadId: String, prompt: String, images: List<File>): String =
         route(threadId).startTurn(threadId, prompt, images)
 
@@ -280,6 +378,18 @@ class RoutingAgentEngine(
         threadId: String, prompt: String, images: List<File>, reasoningEffort: String?, skill: AgentSkill?,
         capabilities: DeviceCapabilities, planModel: String?,
     ): String = route(threadId).startTurn(threadId, prompt, images, reasoningEffort, skill, capabilities, planModel)
+
+    override suspend fun startTurn(
+        threadId: String, prompt: String, images: List<File>, reasoningEffort: String?, skill: AgentSkill?,
+        capabilities: DeviceCapabilities, planModel: String?, recording: File?,
+    ): String = route(threadId).startTurn(threadId, prompt, images, reasoningEffort, skill, capabilities, planModel, recording)
+
+    /** Only Codex has a model that listens; which one is asked of the Codex the chat runs on. */
+    override suspend fun hears(kind: EngineKind, workspace: File, threadId: String?, model: String?, recording: File?): Boolean {
+        if (kind != EngineKind.CODEX) return false
+        val engine = bindingOf(workspace)?.let { hub.engine(it.computerId) } ?: local
+        return engine.hears(kind, workspace, threadId, model, recording)
+    }
 
     override suspend fun compact(threadId: String) = engineFor(threadId).compact(threadId)
     override suspend fun renameThread(threadId: String, title: String) {

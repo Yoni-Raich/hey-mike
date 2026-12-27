@@ -46,6 +46,7 @@ import dev.androidagent.desktop.testing.appTest
 import dev.androidagent.desktop.testing.lastSent
 import dev.androidagent.node.ChatMessageView
 import dev.androidagent.node.MessageRole
+import dev.androidagent.node.MessageState
 import dev.androidagent.node.RunResult
 import dev.androidagent.node.RunStage
 import dev.androidagent.node.Submit
@@ -113,6 +114,31 @@ class MessageListTest {
     }
 
     @Test
+    fun `Page Up, Page Down and the arrows scroll the messages, and a new message does not pull them back`() = appTest(edge) {
+        open(sixty)
+        val last = MessagesTags.row("$sixty-m60")
+        compose.onNodeWithTag(MessagesTags.list(0)).performSemanticsAction(SemanticsActions.RequestFocus)
+        advance(0)
+        fun press(key: Key) {
+            compose.onRoot().performKeyInput { pressKey(key) }
+            advance(1_000)
+        }
+        val bottom = compose.onNodeWithTag(last).fetchSemanticsNode().boundsInRoot.top
+        press(Key.DirectionUp)
+        assertTrue("Up moves the text down", compose.onNodeWithTag(last).fetchSemanticsNode().boundsInRoot.top > bottom)
+        press(Key.DirectionDown)
+        assertEquals(bottom, compose.onNodeWithTag(last).fetchSemanticsNode().boundsInRoot.top, 1f)
+        repeat(2) { press(Key.PageUp) }
+        assertFalse(shown(last))
+        arrive(sixty, "A new message below")
+        assertFalse(shown(MessagesTags.row("new-1")))
+        assertEquals("Jump to latest (1)", description(MessagesTags.jump(0)))
+        repeat(4) { press(Key.PageDown) }
+        compose.onNodeWithTag(MessagesTags.row("new-1")).assertIsDisplayed()
+        assertFalse(exists(MessagesTags.jump(0)))
+    }
+
+    @Test
     fun `the current find match is brought into view`() = appTest(edge) {
         open(sixty)
         assertFalse(shown(MessagesTags.row("$sixty-m4")))
@@ -122,15 +148,21 @@ class MessageListTest {
     }
 
     @Test
-    fun `Retry sends Submit with the text of the last user message and a fresh id`() = appTest(busy) {
+    fun `Edit and send again puts the last user message into the composer, after a draft, and sends nothing`() = appTest(busy) {
+        val request = "Update the project's dependencies to their latest versions."
         open(SampleIds.FAILED)
-        val before = sent().map { it.id }.toSet()
-        compose.onNodeWithTag(MessagesTags.retry).performClick()
+        compose.onNodeWithTag(MessagesTags.useAgain).performClick()
         advance(0)
-        val submit = lastSent<Submit>()
-        assertEquals("Update the project's dependencies to their latest versions.", submit.text)
-        assertEquals(SampleIds.FAILED, submit.chatId)
-        assertTrue("the id is fresh", submit.id !in before)
+        assertEquals(request, ui.panes[0].composer.text)
+        assertEquals(request.length, ui.panes[0].composer.selection.start)
+        ui.panes[0].composer = TextFieldValue("Only the tests.")
+        advance(0)
+        repeat(2) {
+            compose.onNodeWithTag(MessagesTags.useAgain).performClick()
+            advance(0)
+        }
+        assertEquals("Only the tests.\n\n$request", ui.panes[0].composer.text)
+        assertTrue("a step of the failed run may have happened: only the user sends", sent().none { it is Submit })
     }
 
     @Test
@@ -169,6 +201,21 @@ class MessageListTest {
     }
 
     @Test
+    fun `the hover bar of a short message of the user lies beside it, level with its top`() = appTest(busy) {
+        node.setChat(SampleIds.IDLE) { chat -> chat.copy(messages = listOf(chat.messages.first().copy(id = "short", text = "Fix this\nplease"))) }
+        open(SampleIds.IDLE)
+        compose.onNodeWithTag(MessagesTags.bubble("short")).performMouseInput { moveTo(center) }
+        advance(0)
+        val bar = compose.onNodeWithTag(MessagesTags.actions("short")).fetchSemanticsNode().boundsInRoot
+        val bubble = compose.onNodeWithTag(MessagesTags.bubble("short")).fetchSemanticsNode().boundsInRoot
+        assertTrue("the bar ($bar) covers the bubble ($bubble)", bar.right <= bubble.left)
+        assertEquals(bubble.top, bar.top, 1f)
+        // The way to the bar stays inside the row, so the bar does not go away under the pointer.
+        compose.onNodeWithTag(MessagesTags.copy("short")).performClick()
+        assertTrue(ui.toasts.any { it.text == "Copied" })
+    }
+
+    @Test
     fun `Copy puts the plain text on the clipboard and shows Copied`() = appTest(busy) {
         open(SampleIds.WORKING)
         val id = "${SampleIds.WORKING}-m2"
@@ -196,15 +243,29 @@ class MessageListTest {
     }
 
     @Test
+    fun `the failure of an earlier run says first what it was, in the phone's words`() = appTest(busy) {
+        node.setChat(SampleIds.IDLE) { chat ->
+            chat.copy(messages = chat.messages + ChatMessageView("limit", MessageRole.SYSTEM, "You've hit your usage limit.", SampleNodes.NOW, state = MessageState.FAILED))
+        }
+        open(SampleIds.IDLE)
+        val row = compose.onNodeWithTag(MessagesTags.row("limit")).fetchSemanticsNode().let { node ->
+            fun all(n: androidx.compose.ui.semantics.SemanticsNode): String =
+                n.config.getOrElse(SemanticsProperties.Text) { emptyList() }.joinToString(" ") + " " + n.children.joinToString(" ") { all(it) }
+            all(node)
+        }
+        assertTrue(row, "reached its usage limit" in row && "You've hit your usage limit." in row && "Failed" !in row)
+    }
+
+    @Test
     fun `an unknown role, state, stage and result draw plainly and offer nothing`() = appTest(edge) {
         node.setChat(SampleIds.EDGE_ROLES) {
             it.copy(run = it.run.copy(stage = RunStage.UNKNOWN, result = RunResult.UNKNOWN))
         }
         open(SampleIds.EDGE_ROLES)
         compose.onNodeWithTag(MessagesTags.row("${SampleIds.EDGE_ROLES}-m5")).assertIsDisplayed()
-        assertFalse(exists(MessagesTags.retry))
+        assertFalse(exists(MessagesTags.useAgain))
         assertFalse(exists(MessagesTags.turnFailed))
-        assertFalse(exists(MessagesTags.thinking))
+        assertFalse(exists(MessagesTags.running))
     }
 
     private fun AppTest.open(chatId: String) {

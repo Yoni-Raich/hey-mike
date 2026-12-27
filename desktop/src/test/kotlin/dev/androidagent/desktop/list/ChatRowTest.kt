@@ -50,6 +50,26 @@ class ChatRowTest {
     private val formats = Formats(zone)
     private val chats = SampleNodes.edgeCases().state.value.chats.associateBy { it.id }
 
+    @Test fun phoneLabelAndPinAppearOnTheDesktopRow() = appTest({ _ ->
+        SampleNodes.busy().apply {
+            setChat(SampleIds.IDLE) { it.copy(summary = it.summary!!.copy(
+                folder = null, phonePinned = true, phoneProjectId = "one", phoneProjectName = "Work",
+            )) }
+        }
+    }) {
+        compose.onNodeWithTag(ListTags.folder(SampleIds.IDLE), useUnmergedTree = true).assertExists()
+        val row = compose.onNodeWithTag(ListTags.chatRow(SampleIds.IDLE)).fetchSemanticsNode()
+        assertTrue("Pinned on phone" in row.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty())
+    }
+
+    @Test fun phonePinIsSeparateFromTheLocalPinButton() {
+        val chat = chat(SampleIds.IDLE).copy(folder = null, pinned = false, phonePinned = true, phoneProjectName = "Work")
+        val model = row(chat)
+        assertTrue(model.phonePinned)
+        assertFalse(model.pinned)
+        assertEquals("Work", model.folder)
+    }
+
     private fun chat(id: String): ChatSummary = chats.getValue(id)
     private fun row(chat: ChatSummary): RowModel = rowModel(chat, now, strings, formats)
     private fun row(id: String): RowModel = row(chat(id))
@@ -88,6 +108,14 @@ class ChatRowTest {
     }
 
     @Test
+    fun `a usage limit whose reset has passed says so`() {
+        val limit = chat(SampleIds.LIMIT)
+        fun later(chat: ChatSummary) = rowModel(chat, limit.resumesAt!! + 60_000, strings, formats)
+        assertLine("Codex limit reset at 15:35", later(limit), isolated = "15:35", tone = LineTone.NEEDS)
+        assertLine("Usage limit reset at 15:35", later(limit.copy(engine = Engine.UNKNOWN)), tone = LineTone.NEEDS)
+    }
+
+    @Test
     fun `L10 stop not confirmed`() {
         assertLine("Stop not confirmed", row(SampleIds.STOP_UNCONFIRMED), tone = LineTone.NEEDS)
     }
@@ -114,11 +142,10 @@ class ChatRowTest {
     }
 
     @Test
-    fun `L14 running names the step, a command isolated`() {
-        val design = chat(SampleIds.WORKING).copy(statusDetail = "./gradlew :core:test")
-        assertLine("Running ./gradlew :core:test", row(design), isolated = "./gradlew :core:test", tone = LineTone.WORKING)
+    fun `L14 working names the step in the words of the run line`() {
+        assertLine("Reading the screen", row(chat(SampleIds.WORKING).copy(statusDetail = "read_ui")), tone = LineTone.WORKING)
         // A step the node words in Hebrew keeps its own direction.
-        assertLine("Running מריץ את הבדיקות של הטופס", row(SampleIds.WORKING))
+        assertLine("מריץ את הבדיקות של הטופס", row(SampleIds.WORKING))
     }
 
     @Test
@@ -167,9 +194,9 @@ class ChatRowTest {
 
     @Test
     fun `L22 a parent row counts its helpers, and a helper's question rolls up`() {
-        assertLine("A helper asks: Do you make calls abroad? · 2 helpers", row(SampleIds.HELPERS), tone = LineTone.NEEDS)
-        val running = chat(SampleIds.WORKING).copy(statusDetail = "LiveCardView.kt", helperCount = 2)
-        assertLine("Running LiveCardView.kt · 2 helpers", row(running), isolated = "LiveCardView.kt")
+        assertLine("A subagent asks: Do you make calls abroad? · 2 subagents", row(SampleIds.HELPERS), tone = LineTone.NEEDS)
+        val running = chat(SampleIds.WORKING).copy(statusDetail = "copy_file", helperCount = 2)
+        assertLine("Copying a file · 2 subagents", row(running))
     }
 
     @Test
@@ -194,9 +221,8 @@ class ChatRowTest {
     }
 
     @Test
-    fun `L25 a pending title is drawn as a quiet line`() {
-        val model = row(SampleIds.EDGE_TITLE_PENDING)
-        assertTrue(model.titlePending)
+    fun `L25 a chat the agent has not named shows the start of its request`() {
+        assertEquals("What is a good name for a cat that likes boxes?", row(SampleIds.EDGE_TITLE_PENDING).title)
         assertEquals("New chat · not started", row(SampleIds.EDGE_BLANK).line.plain)
     }
 
@@ -260,6 +286,11 @@ class ChatRowTest {
     fun `C4 a long question in a line is cut at its own end before layout, and the helper count stays`() = appTest(
         { SampleNodes.busy() },
     ) {
+        // At the least width the question may keep only a word; the count after it is whole all the same.
+        val least = lineShown(SampleIds.HELPERS)
+        assertTrue("the helper count stays: $least", least.endsWith(MikeStrings.English.list.helpers(2)))
+        ui.list.width = 360
+        advance(0)
         val shown = lineShown(SampleIds.HELPERS)
         assertTrue("the question keeps its head: $shown", "Do you" in shown)
         assertTrue("the question is cut inside itself: $shown", "…" in shown && !shown.contains("abroad?"))

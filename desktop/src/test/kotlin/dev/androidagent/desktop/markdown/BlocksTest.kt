@@ -197,11 +197,10 @@ class BlocksTest {
     }
 
     @Test
-    fun `the phone's text rules run before parsing, and find offsets follow them`() {
+    fun `the phone's text rule runs before parsing, and find offsets follow it`() {
         val text = "פתחתי:\n\n1. דנה כהן\n2. Team Standup\n\nעונה 1 נגמרה"
         val prepared = Prepared.of(text)
-        // The Latin item got the phone's mark; the label and its number a no-break space.
-        assertTrue(prepared.text.contains("2. \u200FTeam Standup"))
+        // The label and its number got a no-break space.
         assertTrue(prepared.text.contains("עונה\u00A01"))
         val at = text.indexOf("Team")
         assertEquals("Team", prepared.text.substring(prepared.at(at), prepared.at(at + 4)))

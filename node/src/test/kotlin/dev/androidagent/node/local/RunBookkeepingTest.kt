@@ -21,11 +21,13 @@
 
 package dev.androidagent.node.local
 
+import dev.androidagent.core.ChatMessage
 import dev.androidagent.core.EngineKind
 import dev.androidagent.core.RunOutcome
 import dev.androidagent.node.AnswerApproval
 import dev.androidagent.node.ApprovalChoice
 import dev.androidagent.node.ChatStatus
+import dev.androidagent.node.MessageRole
 import dev.androidagent.node.RunResult
 import dev.androidagent.node.testkit.ScriptedRun
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -68,6 +70,18 @@ class RunBookkeepingTest : RunNodeTest() {
         assertEquals(before.summary!!.unread, after.summary!!.unread)
         assertEquals("The preview is read again at start-up", "All done here.", after.summary!!.preview)
         assertNull(h.store.meta.value.getValue(chatId).liveRun)
+    }
+
+    @Test
+    fun `a reply that arrives with no run here becomes the preview`() = runTest {
+        val h = harness()
+        val chatId = h.running(EngineKind.CODEX, "synced", ScriptedRun.build { reply("From this computer") })
+        h.quiet()
+        assertEquals("From this computer", h.chat(chatId).summary!!.preview)
+        // As chat sync writes it: straight to the store. The run's own messages carry the real clock's time.
+        h.store.append(ChatMessage("synced-1", chatId, MessageRole.ASSISTANT, "\nFrom **the** `phone`\nMore", System.currentTimeMillis() + 1_000))
+        h.quiet()
+        assertEquals("From the phone", h.chat(chatId).summary!!.preview)
     }
 
     @Test

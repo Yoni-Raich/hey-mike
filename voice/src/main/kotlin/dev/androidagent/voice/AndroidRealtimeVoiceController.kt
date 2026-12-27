@@ -34,12 +34,14 @@ import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AutomaticGainControl
 import android.media.audiofx.NoiseSuppressor
+import android.util.Log
 import androidx.core.content.ContextCompat
 import dev.androidagent.core.RealtimeAudioChunk
 import dev.androidagent.core.RealtimeTransport
 import dev.androidagent.core.RealtimeVoiceEngine
 import dev.androidagent.core.VoiceEvent
 import dev.androidagent.core.VoicePhase
+import dev.androidagent.core.VoiceStart
 import dev.androidagent.core.VoiceState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -48,12 +50,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -68,7 +72,9 @@ class AndroidRealtimeVoiceController(
     context: Context,
     private val engine: RealtimeVoiceEngine,
     private val scope: CoroutineScope,
-    private val webRtcSessionFactory: (Context) -> RealtimeMediaSession = { WebRtcRealtimeAudioSession(it) },
+    private val webRtcSessionFactory: (Context, Boolean) -> RealtimeMediaSession = { context, camera ->
+        WebRtcRealtimeAudioSession(context, camera)
+    },
     private val automationSnapshot: () -> dev.androidagent.core.AutomationDeviceSnapshot = { dev.androidagent.core.AutomationDeviceSnapshot() },
 ) {
     private val app = context.applicationContext
@@ -105,7 +111,10 @@ class AndroidRealtimeVoiceController(
     private val outputGate = dev.androidagent.core.AutomationOutputGate()
     private var speakingResetJob: Job? = null
     private var inputFrames: Channel<RealtimeAudioChunk>? = null
-    private var outputFrames: Channel<RealtimeAudioChunk>? = null
+    private var outputFrames: Channel<OutputFrame>? = null
+    /** Goes up when the user interrupts: sound that arrived before it is not played any more. */
+    @Volatile private var playbackEpoch = 0L
+    private var inputRate = SAMPLE_RATE
     private var focusRequest: AudioFocusRequest? = null
     private var startedSignal: CompletableDeferred<Unit>? = null
     private var sdpSignal: CompletableDeferred<String>? = null
@@ -113,6 +122,14 @@ class AndroidRealtimeVoiceController(
     @Volatile private var webRtcSession: RealtimeMediaSession? = null
     @Volatile private var lastCodexAudioAt = 0L
     private var playbackSuppressed = false
+    /** Another app has the sound for a moment, such as a phone call: nothing is heard or sent until it is back. */
+    @Volatile private var held = false
+    @Volatile private var cut = false
+    private var holdJob: Job? = null
+    private var connectionWatch: VoiceConnectionWatch? = null
+    @Volatile private var timings: VoiceTimings? = null
+    /** Why the start under way was refused. Closing the media ends its wait first, with nothing to say. */
+    @Volatile private var refusal: Exception? = null
     private var activeTransport: RealtimeTransport = RealtimeTransport.WEBRTC
     private var previousAudioMode: Int? = null
     private var previousSpeakerphoneState: Boolean? = null
@@ -130,7 +147,14 @@ class AndroidRealtimeVoiceController(
         bluetoothHeadphonesOnly: Boolean = false,
         outputConditions: List<dev.androidagent.core.AutomationCondition> = emptyList(),
         beforeAudio: suspend () -> Unit = {},
+        /** Experiment (exp/gpt-live-1-2): offer the back camera with the WebRTC call. */
+        camera: Boolean = false,
+        /** What the voice is told when the session opens. */
+        start: VoiceStart = VoiceStart(),
+        /** What the service wants to hear, over a WebSocket. */
+        microphoneRate: Int = SAMPLE_RATE,
     ) {
+        val clock = VoiceTimings().also { timings = it }
         val started = CompletableDeferred<Unit>()
         val answer = if (transport == RealtimeTransport.WEBRTC) CompletableDeferred<String>() else null
         var mediaSession: RealtimeMediaSession? = null
@@ -145,6 +169,7 @@ class AndroidRealtimeVoiceController(
                 ) { "Microphone permission is required for voice." }
 
                 mutableState.value = VoiceState(VoicePhase.STARTING, "Connecting voice", threadId)
+                refusal = null
                 mutableMuted.value = false
                 activeThreadId = threadId
                 activeTransport = transport
@@ -159,6 +184,7 @@ class AndroidRealtimeVoiceController(
                 sdpSignal = answer
 
                 if (transport == RealtimeTransport.WEBSOCKET) {
+                    inputRate = microphoneRate
                     val audioRecord = createRecorder()
                     recorder = audioRecord
                     enableInputEffects(audioRecord.audioSessionId)
@@ -167,15 +193,18 @@ class AndroidRealtimeVoiceController(
                         capacity = FRAME_QUEUE_CAPACITY,
                         onBufferOverflow = BufferOverflow.DROP_OLDEST,
                     )
-                    outputFrames = Channel(
-                        capacity = FRAME_QUEUE_CAPACITY * 2,
-                        onBufferOverflow = BufferOverflow.DROP_OLDEST,
-                    )
+                    // A service may send a whole answer at once: all of it waits here for its turn to be heard.
+                    outputFrames = Channel(Channel.UNLIMITED)
                 } else {
-                    mediaSession = webRtcSessionFactory(app).also { session ->
+                    mediaSession = webRtcSessionFactory(app, camera).also { session ->
                         session.setLevelListener(::onAudioLevel)
                         session.setMicrophoneMuted(mutableMuted.value)
                         session.setPlaybackSuppressed(childUpdates.playbackSuppressed())
+                        val watch = VoiceConnectionWatch(scope,
+                            interrupted = { broken -> connection(threadId, !broken) },
+                            lost = { fail(threadId, "The voice connection was lost.") })
+                        connectionWatch = watch
+                        session.setConnectionListener(watch::changed)
                     }
                     webRtcSession = mediaSession
                 }
@@ -186,8 +215,10 @@ class AndroidRealtimeVoiceController(
             } else {
                 null
             }
-            engine.startVoice(threadId, model, transport, offerSdp)
+            clock.mark("offer")
+            engine.startVoice(threadId, model, transport, offerSdp, start)
             remoteStarted = true
+            clock.mark("accepted")
 
             // The start RPC only means "accepted". Audio waits for the
             // separate started notification and, for WebRTC, the SDP answer.
@@ -195,10 +226,13 @@ class AndroidRealtimeVoiceController(
             // The assistant's screen must arrive before the first microphone frame.
             // Both transports keep capture/playback closed until this succeeds.
             prepareVoiceInput(beforeAudio)
+            clock.mark("context")
             if (transport == RealtimeTransport.WEBRTC) {
                 val remoteSdp = withTimeout(VOICE_START_TIMEOUT_MS) { checkNotNull(answer).await() }
+                clock.mark("answer")
                 checkNotNull(mediaSession).setRemoteAnswer(remoteSdp)
                 checkNotNull(mediaSession).awaitConnected()
+                clock.mark("connected")
                 lifecycle.withLock {
                     check(activeThreadId == threadId && state.value.phase != VoicePhase.STOPPING) {
                         "Voice start was cancelled."
@@ -235,7 +269,7 @@ class AndroidRealtimeVoiceController(
                     captureJob = scope.launch(Dispatchers.IO) { capture(audioRecord, outgoing) }
                     playbackJob = scope.launch(Dispatchers.IO) {
                         try {
-                            for (chunk in incoming) play(chunk)
+                            for (frame in incoming) for (piece in frame.pieces()) if (frame.epoch == playbackEpoch) play(piece, frame.epoch)
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (error: Exception) {
@@ -247,7 +281,11 @@ class AndroidRealtimeVoiceController(
                     sdpSignal = null
                 }
             }
-        } catch (error: Exception) {
+            clock.mark("live")
+            Log.i(TAG, "voice start: $clock")
+        } catch (stopped: Exception) {
+            val error = refusal?.takeIf { stopped is CancellationException && currentCoroutineContext().isActive } ?: stopped
+            Log.w(TAG, "voice did not start after: $clock; ${error.javaClass.simpleName}")
             if (remoteStarted) runCatching { engine.stopVoice() }
             lifecycle.withLock {
                 if (activeThreadId == threadId) {
@@ -264,6 +302,9 @@ class AndroidRealtimeVoiceController(
             throw error
         }
     }
+
+    /** Experiment: what the service reported and what happened to the camera, or null. */
+    fun experimentStatus(): String? = webRtcSession?.experimentStatus()
 
     suspend fun stop() {
         val threadId = lifecycle.withLock {
@@ -361,7 +402,7 @@ class AndroidRealtimeVoiceController(
     fun setMuted(muted: Boolean) {
         if (!state.value.active) return
         mutableMuted.value = muted
-        webRtcSession?.setMicrophoneMuted(muted)
+        webRtcSession?.setMicrophoneMuted(muted || held)
         if (muted) childUpdates.microphoneMuted()
         if (muted && state.value.phase != VoicePhase.SPEAKING) mutableLevel.value = 0f
     }
@@ -374,7 +415,7 @@ class AndroidRealtimeVoiceController(
 
     fun applyChildPlaybackPolicy() {
         synchronized(playbackLock) {
-            val suppressed = childUpdates.playbackSuppressed()
+            val suppressed = playbackHeld()
             if (playbackSuppressed == suppressed) return
             playbackSuppressed = suppressed
             webRtcSession?.setPlaybackSuppressed(suppressed)
@@ -384,10 +425,43 @@ class AndroidRealtimeVoiceController(
         }
     }
 
+    private fun playbackHeld() = held || childUpdates.playbackSuppressed()
+
+    /** What a live call says while Mike is quiet. */
+    private fun quietMessage() = when {
+        held -> "On hold: another app is using the sound"
+        cut -> "Reconnecting"
+        else -> "Listening"
+    }
+
+    /** Shows [quietMessage] now, or when Mike finishes speaking. */
+    private fun note(threadId: String) = mutableState.update { current ->
+        if (current.threadId == threadId && current.phase == VoicePhase.LISTENING) current.copy(message = quietMessage()) else current
+    }
+
+    private fun connection(threadId: String, up: Boolean) {
+        if (threadId != activeThreadId) return
+        cut = !up
+        note(threadId)
+    }
+
+    /** Another app took the sound for a moment, or gave it back. A break that lasts ends the call. */
+    private fun hold(on: Boolean) {
+        val threadId = activeThreadId ?: return
+        if (held == on) return
+        held = on
+        holdJob?.cancel()
+        holdJob = if (on) scope.launch { delay(MAX_HOLD_MS); stop() } else null
+        webRtcSession?.setMicrophoneMuted(on || mutableMuted.value)
+        applyChildPlaybackPolicy()
+        note(threadId)
+        if (on) mutableLevel.value = 0f
+    }
+
     // Audio-thread callback from capture and playback.
     private fun onAudioLevel(source: VoiceLevelSource, value: Float) {
         val current = state.value
-        if (!current.active || current.phase == VoicePhase.STOPPING) return
+        if (!current.active || current.phase == VoicePhase.STOPPING || held) return
         when (source) {
             VoiceLevelSource.INPUT -> {
                 if (!mutableMuted.value) childUpdates.input(value)
@@ -408,6 +482,7 @@ class AndroidRealtimeVoiceController(
     private fun heardCodex(threadId: String) {
         childUpdates.output()
         lastCodexAudioAt = System.nanoTime()
+        timings?.let { timings = null; it.mark("first words"); Log.i(TAG, "voice first words: $it") }
         mutableState.update { current ->
             if (current.threadId == threadId && current.active && current.phase != VoicePhase.STOPPING) {
                 VoiceState(VoicePhase.SPEAKING, "Mike is speaking", threadId)
@@ -424,7 +499,7 @@ class AndroidRealtimeVoiceController(
             }
             mutableState.update { current ->
                 if (current.threadId == threadId && current.phase == VoicePhase.SPEAKING) {
-                    VoiceState(VoicePhase.LISTENING, "Listening", threadId)
+                    VoiceState(VoicePhase.LISTENING, quietMessage(), threadId)
                 } else {
                     current
                 }
@@ -449,16 +524,26 @@ class AndroidRealtimeVoiceController(
             }
             is VoiceEvent.OutputAudio -> if (event.threadId == activeThreadId) {
                 heardCodex(event.threadId)
-                if (activeTransport == RealtimeTransport.WEBSOCKET) outputFrames?.trySend(event.audio)
+                if (activeTransport == RealtimeTransport.WEBSOCKET) outputFrames?.trySend(OutputFrame(playbackEpoch, event.audio))
             }
+            is VoiceEvent.Interrupted -> if (event.threadId == activeThreadId) synchronized(playbackLock) {
+                playbackEpoch++
+                player?.runCatching { pause(); flush() }
+            }
+            is VoiceEvent.Connection -> connection(event.threadId, event.up)
             is VoiceEvent.Failure -> activeThreadId?.takeIf { event.threadId == null || it == event.threadId }?.let { threadId ->
-                startedSignal?.completeExceptionally(IllegalStateException(event.message))
+                // Whatever the start waits for now, it hears the reason instead of its own time limit.
+                val refused = IllegalStateException(event.message)
+                refusal = refused
+                startedSignal?.completeExceptionally(refused)
+                sdpSignal?.completeExceptionally(refused)
                 fail(threadId, event.message)
             }
             is VoiceEvent.Closed -> if (event.threadId == activeThreadId) {
-                startedSignal?.completeExceptionally(
-                    IllegalStateException(event.reason?.takeIf { it.isNotBlank() } ?: "Voice closed before it started.")
-                )
+                val ended = IllegalStateException(event.reason?.takeIf { it.isNotBlank() } ?: "Voice closed before it started.")
+                refusal = ended
+                startedSignal?.completeExceptionally(ended)
+                sdpSignal?.completeExceptionally(ended)
                 lifecycle.withLock {
                     if (activeThreadId == event.threadId) {
                         activeThreadId = null
@@ -470,7 +555,7 @@ class AndroidRealtimeVoiceController(
                     }
                 }
             }
-            is VoiceEvent.TranscriptDelta, is VoiceEvent.TranscriptDone -> Unit
+            is VoiceEvent.TranscriptDelta, is VoiceEvent.TranscriptDone, is VoiceEvent.Delegated -> Unit
         }
     }
 
@@ -486,18 +571,18 @@ class AndroidRealtimeVoiceController(
     }
 
     private suspend fun capture(record: AudioRecord, outgoing: Channel<RealtimeAudioChunk>) {
-        val buffer = ByteArray(FRAME_BYTES)
+        val buffer = ByteArray(frameBytes())
         try {
             while (record.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
                 val count = record.read(buffer, 0, buffer.size, AudioRecord.READ_BLOCKING)
                 if (count > 0) {
                     // Muted: send silence rather than nothing, so the stream keeps its timing.
-                    if (mutableMuted.value) buffer.fill(0, 0, count)
+                    if (mutableMuted.value || held) buffer.fill(0, 0, count)
                     onAudioLevel(VoiceLevelSource.INPUT, VoiceLevelMeter.level(buffer, count))
                     outgoing.trySend(
                         RealtimeAudioChunk(
                             data = buffer.copyOf(count),
-                            sampleRate = SAMPLE_RATE,
+                            sampleRate = inputRate,
                             numChannels = CHANNELS,
                             samplesPerChannel = samplesPerChannel(count, CHANNELS),
                         )
@@ -511,15 +596,19 @@ class AndroidRealtimeVoiceController(
         }
     }
 
-    private suspend fun play(chunk: RealtimeAudioChunk) {
+    private fun frameBytes() = inputRate / FRAMES_PER_SECOND * CHANNELS * BYTES_PER_SAMPLE
+
+    private suspend fun play(chunk: RealtimeAudioChunk, epoch: Long) {
         checkAutomationOutput()
-        if (childUpdates.playbackSuppressed()) return
+        if (playbackHeld()) return
         if (chunk.data.isEmpty()) return
+        // Sound is received much faster than it plays, so Mike speaks until the last of it, quiet parts too.
+        state.value.threadId?.let(::heardCodex)
         onAudioLevel(VoiceLevelSource.OUTPUT, VoiceLevelMeter.level(chunk.data))
         val channels = chunk.numChannels.coerceIn(1, 2)
         val format = chunk.sampleRate to channels
         val track = synchronized(playbackLock) {
-            if (childUpdates.playbackSuppressed() || !state.value.active || state.value.phase == VoicePhase.STOPPING) return
+            if (epoch != playbackEpoch || playbackHeld() || !state.value.active || state.value.phase == VoicePhase.STOPPING) return
             if (player == null || playerFormat != format) {
                 player?.runCatching { stop() }
                 player?.release()
@@ -559,7 +648,7 @@ class AndroidRealtimeVoiceController(
         while (offset < chunk.data.size) {
             checkAutomationOutput()
             val written = synchronized(playbackLock) {
-                if (childUpdates.playbackSuppressed() || player !== track || !state.value.active || state.value.phase == VoicePhase.STOPPING) return
+                if (epoch != playbackEpoch || playbackHeld() || player !== track || !state.value.active || state.value.phase == VoicePhase.STOPPING) return
                 track.write(chunk.data, offset, chunk.data.size - offset, AudioTrack.WRITE_NON_BLOCKING)
             }
             check(written >= 0) { "Voice playback failed ($written)." }
@@ -573,21 +662,21 @@ class AndroidRealtimeVoiceController(
     @SuppressLint("MissingPermission")
     private fun createRecorder(): AudioRecord {
         val minBuffer = AudioRecord.getMinBufferSize(
-            SAMPLE_RATE,
+            inputRate,
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT,
         )
-        check(minBuffer > 0) { "24 kHz microphone input is not supported on this device." }
+        check(minBuffer > 0) { "This device cannot record at $inputRate Hz." }
         return AudioRecord.Builder()
             .setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
             .setAudioFormat(
                 AudioFormat.Builder()
                     .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(SAMPLE_RATE)
+                    .setSampleRate(inputRate)
                     .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
                     .build()
             )
-            .setBufferSizeInBytes(max(minBuffer, FRAME_BYTES * 8))
+            .setBufferSizeInBytes(max(minBuffer, frameBytes() * 8))
             .build()
             .also { check(it.state == AudioRecord.STATE_INITIALIZED) { "Android could not open the microphone." } }
     }
@@ -610,8 +699,10 @@ class AndroidRealtimeVoiceController(
         run { previousSpeakerphoneState = audioManager.isSpeakerphoneOn }
         val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
             .setOnAudioFocusChangeListener { focus ->
-                if (focus == AudioManager.AUDIOFOCUS_LOSS || focus == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
-                    scope.launch { stop() }
+                when (focus) {
+                    AudioManager.AUDIOFOCUS_LOSS -> scope.launch { stop() }
+                    AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> hold(true)
+                    AudioManager.AUDIOFOCUS_GAIN, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT -> hold(false)
                 }
             }
             .setAudioAttributes(
@@ -640,6 +731,12 @@ class AndroidRealtimeVoiceController(
     }
 
     private fun releaseLocalAudio() {
+        held = false
+        cut = false
+        holdJob?.cancel()
+        holdJob = null
+        connectionWatch?.close()
+        connectionWatch = null
         childUpdates.reset()
         outputGate.reset()
         routeWatchJob?.cancel()
@@ -693,14 +790,30 @@ class AndroidRealtimeVoiceController(
         const val SAMPLES_PER_FRAME = 480
         const val BYTES_PER_SAMPLE = 2
         const val FRAME_BYTES = SAMPLES_PER_FRAME * CHANNELS * BYTES_PER_SAMPLE
+        private const val FRAMES_PER_SECOND = SAMPLE_RATE / SAMPLES_PER_FRAME
         private const val FRAME_QUEUE_CAPACITY = 12
         private const val SPEAKING_IDLE_MS = 280L
 
         // Playback louder than this is Codex talking rather than line noise.
         private const val OUTPUT_SPEECH_LEVEL = 0.12f
         private const val VOICE_START_TIMEOUT_MS = 30_000L
+        private const val MAX_HOLD_MS = 120_000L
+        private const val TAG = "MikeVoice"
 
         internal fun samplesPerChannel(byteCount: Int, channels: Int): Int =
             byteCount / (BYTES_PER_SAMPLE * channels.coerceAtLeast(1))
+    }
+}
+
+/** Sound to play, and the [epoch] it belongs to. */
+internal class OutputFrame(val epoch: Long, val audio: RealtimeAudioChunk) {
+    /** Short pieces, so that the level on screen and an interruption follow what is heard, not what has arrived. */
+    fun pieces(ms: Int = 40): List<RealtimeAudioChunk> {
+        val frame = 2 * audio.numChannels
+        val size = maxOf(1, audio.sampleRate * ms / 1000) * frame
+        if (audio.data.size <= size) return listOf(audio)
+        return (0 until audio.data.size step size).map { from ->
+            RealtimeAudioChunk(audio.data.copyOfRange(from, minOf(from + size, audio.data.size)), audio.sampleRate, audio.numChannels)
+        }
     }
 }

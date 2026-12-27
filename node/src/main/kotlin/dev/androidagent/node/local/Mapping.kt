@@ -29,6 +29,7 @@ import dev.androidagent.core.AgentSkill
 import dev.androidagent.core.AgentTaskStatus
 import dev.androidagent.core.ButtonStyle
 import dev.androidagent.core.ChatMessage
+import dev.androidagent.core.ChatSession
 import dev.androidagent.core.EngineEvent
 import dev.androidagent.core.EngineKind
 import dev.androidagent.core.LimitPhase
@@ -276,20 +277,39 @@ internal fun AgentCommand.toView(builtIn: Boolean): CommandView = CommandView(na
 /**
  * A helper agent. A status the contract does not list is [HelperStatus.UNKNOWN] (`cancelling`
  * is the old name of `stopping`); such a helper stays [HelperView.active], as `:core` reads an
- * unknown status as work in progress.
+ * unknown status as work in progress. [chat] is its own chat and [stop] the usage limit it stopped at.
  */
-internal fun SessionAgentTask.toView(): HelperView = HelperView(
-    id = id,
-    chatId = sessionId,
-    title = title,
-    task = task,
-    status = helperStatus(status),
-    progress = progress.takeIf { it.isNotBlank() },
-    result = result,
-    model = model,
-    effort = reasoningEffort,
-    active = !state.terminal,
-)
+internal fun SessionAgentTask.toView(chat: ChatSession? = null, stop: LimitStop? = null): HelperView {
+    // Its own chat may have been given another engine or model since.
+    val same = chat == null || chat.engine == engine
+    return HelperView(
+        id = id,
+        chatId = sessionId,
+        title = chat?.title ?: title,
+        task = task,
+        status = helperStatus(status),
+        progress = lastStep().takeIf { it.isNotBlank() },
+        result = result,
+        model = chat?.model ?: model.takeIf { same },
+        effort = if (chat?.model != null) chat.reasoningEffort else reasoningEffort.takeIf { same },
+        active = !state.terminal,
+        parentChatId = parentSessionId,
+        engine = (chat?.engine ?: engine).toEngine(),
+        createdAt = createdAt,
+        startedAt = startedAt,
+        endedAt = endedAt,
+        checking = checking,
+        continuesAt = stop?.takeIf { it.phase == LimitPhase.WAITING && terminal }?.continueAt,
+        repeatable = terminal && !checking,
+    )
+}
+
+/** What it asks, else what it last wrote while it works, else its state in words: at its end the reason counts. */
+private fun SessionAgentTask.lastStep(): String = when (state) {
+    AgentTaskStatus.WAITING_FOR_USER -> question?.takeIf { it.isNotBlank() }
+    AgentTaskStatus.RUNNING, AgentTaskStatus.STOPPING -> activity?.takeIf { it.isNotBlank() }
+    else -> null
+} ?: progress
 
 private val HELPER_STATUSES = setOf(
     HelperStatus.QUEUED, HelperStatus.STARTING, HelperStatus.RUNNING, HelperStatus.WAITING_FOR_USER, HelperStatus.STOPPING,

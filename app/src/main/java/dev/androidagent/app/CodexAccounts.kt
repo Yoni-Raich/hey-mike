@@ -26,6 +26,7 @@ import dev.androidagent.core.AccountStatus
 import dev.androidagent.core.RuntimePhase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.withLock
@@ -65,17 +66,20 @@ internal class CodexAccounts(
     }
 
     private suspend fun activate(id: String) {
-        val target = withContext(Dispatchers.IO) { graph.accounts.activate(id) }
-        val account = graph.engine.account()
-        mutable.update { it.copy(accountStatus = account, infoMessage = "Switched to ${target.label}. Your chats are unchanged.") }
+        val account = switchAndVerify(graph.accounts, id, { graph.engine.account() }, graph.engine::close)
+        mutable.update { it.copy(accountStatus = account, infoMessage = "Switched to ${account.label}. Your chats are unchanged.") }
         runCatching { graph.engine.refreshUsage() }
         runCatching { loadModels() }
     }
 
     fun removeAccount(id: String) = task {
-        check(mutable.value.savedAccounts.activeId != id) { "Switch to another account first, or log out of this one." }
-        withContext(Dispatchers.IO) { graph.accounts.remove(id) }
-        refreshSavedAccounts()
+        graph.accountFiles.withLock {
+            withContext(Dispatchers.IO) {
+                check(graph.accounts.state().activeId != id) { "Switch to another account first, or log out of this one." }
+                graph.accounts.remove(id)
+            }
+            refreshSavedAccounts()
+        }
     }
 
     /**
@@ -83,34 +87,55 @@ internal class CodexAccounts(
      * app-server stopped and nothing queued able to start it again.
      */
     private fun changeAccount(what: String, block: suspend () -> Unit) = task {
-        check(!graph.coordinator.state.value.active && !graph.voice.state.value.active) { "Stop the current run or voice conversation before $what." }
-        if (!accountChange.tryLock()) return@task
+        fun requireIdle() = check(!graph.coordinator.anyActive && !graph.voice.state.value.active) {
+            "Wait for all chats and voice calls to finish before $what."
+        }
+        requireIdle()
+        check(accountChange.tryLock()) { "An account change is in progress. Try again when it finishes." }
         val wasPaused = graph.queue.paused.value
         try {
             graph.queue.pause()
-            clearLimits()
-            mutable.update { it.copy(isSwitchingAccount = true, errorMessage = null) }
-            project()
+            mutable.update { it.copy(isSwitchingAccount = true, errorMessage = null, infoMessage = null) }
             // A usage-window start may have a sign-in lent; wait for it to come back.
             graph.accountFiles.withLock {
+                requireIdle()
+                clearLimits()
+                project()
                 graph.engine.close()
                 block()
             }
         } finally {
-            try {
-                refreshSavedAccounts()
-            } finally {
-                mutable.update { it.copy(isSwitchingAccount = false) }
-                accountChange.unlock()
-                if (!wasPaused) graph.queue.resume()
+            withContext(NonCancellable) {
+                try {
+                    refreshSavedAccounts()
+                } finally {
+                    mutable.update { it.copy(isSwitchingAccount = false) }
+                    accountChange.unlock()
+                    if (!wasPaused) graph.queue.resume()
+                }
             }
         }
     }
 
-    /** Keep the live sign-in in the saved list, under the email Codex reports. */
-    suspend fun rememberAccount(status: AccountStatus) {
+    // A queued account event may describe the previous process. Read the current
+    // identity and save its file under the same lock as the switch.
+    suspend fun readAndRemember(announce: Boolean = false): AccountStatus = graph.accountFiles.withLock {
+        val status = graph.engine.account()
+        mutable.update {
+            val signedIn = announce && status.signedIn && it.accountStatus?.signedIn != true
+            it.copy(accountStatus = status, infoMessage = if (signedIn) "Signed in. You can start chatting." else it.infoMessage)
+        }
+        rememberAccount(status)
+        status
+    }
+
+    private suspend fun rememberAccount(status: AccountStatus) {
         if (!status.signedIn) return
-        runCatching { withContext(Dispatchers.IO) { graph.accounts.captureActive(status.label) } }
+        runCatching { withContext(Dispatchers.IO) { graph.accounts.captureActive(status.label) } }.onFailure { error ->
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            app.recordBackgroundError("saved accounts", error)
+            mutable.update { it.copy(errorMessage = "You are signed in, but this account was not added to your saved accounts: ${error.message ?: "it could not be saved"}") }
+        }
         refreshSavedAccounts()
     }
 
@@ -138,9 +163,7 @@ internal class CodexAccounts(
         if (accountChange.isLocked) return@task
         mutable.update { it.copy(isRefreshingAccount = true) }
         try {
-            val account = graph.engine.account()
-            mutable.update { it.copy(accountStatus = account) }
-            rememberAccount(account)
+            readAndRemember()
             runCatching { graph.engine.refreshUsage() }
         } finally {
             mutable.update { it.copy(isRefreshingAccount = false) }

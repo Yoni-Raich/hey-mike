@@ -1,5 +1,8 @@
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.MikeColors
+import dev.androidagent.app.ui.theme.MikeShapes
+import dev.androidagent.app.ui.theme.MikeType
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,22 +31,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.ArrowUpward
-import androidx.compose.material.icons.outlined.Computer
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.Star
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -86,14 +75,14 @@ import dev.androidagent.remote.RemoteComputer
 import dev.androidagent.remote.RemoteSetup
 import dev.androidagent.uilogic.folderName
 
-private val SheetFill = Color(0xFF1B1B1B)
-private val Ink = Color(0xFFEDEDED)
-private val Muted = Color(0xFF9A9A9A)
-private val CardFill = Color(0xFF242424)
-private val CodeFill = Color(0xFF151515)
-private val Hairline = Color(0xFF343434)
-private val ReadyInk = Color(0xFF83D9CA)
-private val WaitInk = Color(0xFFF6B86A)
+private val SheetFill = MikeColors.surface
+private val Ink = MikeColors.text
+private val Muted = MikeColors.text3
+private val CardFill = MikeColors.raised
+private val CodeFill = MikeColors.sunken
+private val Hairline = MikeColors.lineRaised
+private val ReadyInk = MikeColors.done
+private val WaitInk = MikeColors.needs
 
 /** Turns on OpenSSH Server; the capability also opens port 22 in the firewall. */
 private const val INSTALL_SSH_COMMAND =
@@ -230,11 +219,11 @@ internal fun ComputersSheet(state: AgentUiState, actions: AgentUiActions) {
 private fun SheetHeader(title: String, subtitle: String, onBack: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(start = if (onBack == null) 20.dp else 4.dp, end = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back") }
+            IconButton(onClick = onBack) { Icon(PulseIcons.ArrowBack, contentDescription = "Back") }
         }
         Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 20.sp, lineHeight = 28.sp, fontWeight = FontWeight.Medium, color = Ink)
-            Text(subtitle, fontSize = 13.sp, lineHeight = 18.sp, color = Muted)
+            Text(title, style = MikeType.titleLg, fontWeight = FontWeight.Medium, color = Ink)
+            Text(subtitle, style = MikeType.body, color = Muted)
         }
     }
 }
@@ -252,7 +241,7 @@ private fun ColumnScope.ComputerList(
         if (state.computersUnreadable) {
             Text(
                 "Saved computers could not be opened on this phone, so none of them is trusted. Add them again.",
-                fontSize = 14.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.error,
+                style = MikeType.body, color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.padding(vertical = 8.dp),
             )
         }
@@ -276,7 +265,7 @@ private fun ColumnScope.ComputerList(
                 Spacer(Modifier.height(10.dp))
             }
             OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Icon(Icons.Outlined.Add, contentDescription = null)
+                Icon(PulseIcons.Add, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
                 Text("Add SSH computer")
             }
@@ -287,19 +276,19 @@ private fun ColumnScope.ComputerList(
 @Composable
 private fun EmptyComputers(onAdd: () -> Unit) {
     Column(
-        Modifier.fillMaxWidth().background(CardFill, RoundedCornerShape(16.dp)).padding(18.dp),
+        Modifier.fillMaxWidth().background(CardFill, MikeShapes.large).padding(18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(Icons.Outlined.Computer, contentDescription = null, tint = ReadyInk, modifier = Modifier.size(36.dp))
-        Text("No computers yet", fontSize = 17.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 10.dp))
+        Icon(PulseIcons.Laptop, contentDescription = null, tint = ReadyInk, modifier = Modifier.size(36.dp))
+        Text("No computers yet", style = MikeType.bodyLg, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 10.dp))
         Text(
             "Add your Windows or Ubuntu computer and Mike can read, edit and run code there, in chats organized by project. " +
                 "You need a few minutes at the computer once, to turn on SSH. The next screen shows how.",
-            fontSize = 14.sp, lineHeight = 20.sp, color = Muted,
+            style = MikeType.body, color = Muted,
             modifier = Modifier.padding(top = 6.dp, bottom = 14.dp),
         )
         Button(onClick = onAdd, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            Icon(Icons.Outlined.Add, contentDescription = null)
+            Icon(PulseIcons.Add, contentDescription = null)
             Spacer(Modifier.width(8.dp))
             Text("Add a computer")
         }
@@ -323,25 +312,25 @@ private fun ComputerCard(
     val outline = if (isDefault) ReadyInk.copy(alpha = 0.45f) else Hairline
     Column(
         Modifier.fillMaxWidth()
-            .background(CardFill, RoundedCornerShape(16.dp))
-            .border(1.dp, outline, RoundedCornerShape(16.dp))
+            .background(CardFill, MikeShapes.large)
+            .border(1.dp, outline, MikeShapes.large)
             .padding(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.Computer, contentDescription = null, tint = ReadyInk, modifier = Modifier.size(22.dp))
+            Icon(PulseIcons.Laptop, contentDescription = null, tint = ReadyInk, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(10.dp))
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    computer.label, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Ink,
+                    computer.label, style = MikeType.bodyLg, fontWeight = FontWeight.Medium, color = Ink,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                 )
                 if (isDefault) DefaultPill(Modifier.padding(start = 8.dp))
             }
             IconButton(onClick = { onEdit(computer) }, enabled = !busy) {
-                Icon(Icons.Outlined.Edit, contentDescription = "Edit ${computer.label}", tint = Muted)
+                Icon(PulseIcons.Edit, contentDescription = "Edit ${computer.label}", tint = Muted)
             }
             IconButton(onClick = { confirmRemove = true }, enabled = !busy) {
-                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove ${computer.label}", tint = Muted)
+                Icon(PulseIcons.Delete, contentDescription = "Remove ${computer.label}", tint = Muted)
             }
         }
         Column(Modifier.padding(start = 32.dp)) {
@@ -358,7 +347,7 @@ private fun ComputerCard(
                 },
             )
             computer.fingerprint?.let {
-                Text("Host key $it", fontSize = 11.sp, color = Muted, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                Text("Host key $it", style = MikeType.caption, color = Muted, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
             }
         }
         SetupLine(computer, setup, actions)
@@ -367,11 +356,11 @@ private fun ComputerCard(
             Column(Modifier.padding(start = 32.dp, top = 8.dp)) {
                 DetailLine("Codex", codex?.running ?: codex?.selected ?: setup.probe.codexVersion)
                 if (codex?.running != null && codex.selected != codex.running) {
-                    Text("${codex.selected} ready for the next start", fontSize = 12.sp, color = ReadyInk)
+                    Text("${codex.selected} ready for the next start", style = MikeType.caption, color = ReadyInk)
                 }
                 claude?.takeIf { it.installed }?.let { DetailLine("Claude", it.version.removeSuffix(" (Claude Code)")) }
-                if (codex?.automatic == true) Text("Codex updates automatically", fontSize = 12.sp, color = Muted)
-                codex?.updateMessage?.let { Text(it, fontSize = 12.sp, color = Muted) }
+                if (codex?.automatic == true) Text("Codex updates automatically", style = MikeType.caption, color = Muted)
+                codex?.updateMessage?.let { Text(it, style = MikeType.body, color = Muted) }
             }
         }
         ComputerClaudeSetup(computer, claude, claudeSignIn, actions, enabled = !busy)
@@ -380,13 +369,13 @@ private fun ComputerCard(
             enabled = !busy,
             modifier = Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 48.dp),
         ) {
-            Icon(Icons.Outlined.Folder, contentDescription = null)
+            Icon(PulseIcons.Files, contentDescription = null)
             Spacer(Modifier.width(8.dp))
             Text("New project")
         }
         if (!isDefault) {
             TextButton(onClick = { actions.onSetDefaultComputer(computer.id) }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                Icon(Icons.Outlined.Star, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(PulseIcons.Star, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("Make this the default")
             }
@@ -407,16 +396,16 @@ private fun ComputerCard(
 private fun DefaultPill(modifier: Modifier = Modifier) {
     Text(
         "Default",
-        fontSize = 11.sp, fontWeight = FontWeight.Medium, color = ReadyInk,
-        modifier = modifier.background(ReadyInk.copy(alpha = 0.14f), RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp),
+        style = MikeType.caption, fontWeight = FontWeight.Medium, color = ReadyInk,
+        modifier = modifier.background(ReadyInk.copy(alpha = 0.14f), MikeShapes.full).padding(horizontal = 8.dp, vertical = 2.dp),
     )
 }
 
 @Composable
 private fun DetailLine(name: String, value: String) {
     Row(Modifier.padding(top = 2.dp)) {
-        Text(name, fontSize = 12.5.sp, color = Muted, modifier = Modifier.width(52.dp))
-        Text(value, fontSize = 12.5.sp, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(name, style = MikeType.caption, color = Muted, modifier = Modifier.width(52.dp))
+        Text(value, style = MikeType.caption, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -427,7 +416,7 @@ private fun SetupLine(computer: RemoteComputer, setup: RemoteSetup?, actions: Ag
         is RemoteSetup.Working -> Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
             Spacer(Modifier.width(10.dp))
-            Text(setup.step, fontSize = 14.sp, color = Ink)
+            Text(setup.step, style = MikeType.body, color = Ink)
         }
         is RemoteSetup.Ready -> Text(
             buildString {
@@ -435,10 +424,10 @@ private fun SetupLine(computer: RemoteComputer, setup: RemoteSetup?, actions: Ag
                 setup.route?.let { append(if (it.viaVpn) " over the VPN" else " on the home network") }
                 append(" · Using Mike's account: ${setup.account}")
             },
-            fontSize = 13.sp, lineHeight = 18.sp, color = ReadyInk, modifier = Modifier.padding(top = 12.dp),
+            style = MikeType.body, color = ReadyInk, modifier = Modifier.padding(top = 12.dp),
         )
         is RemoteSetup.Failed -> Column(Modifier.padding(top = 12.dp)) {
-            Text(setup.message, fontSize = 14.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.error)
+            Text(setup.message, style = MikeType.body, color = MaterialTheme.colorScheme.error)
             var help by rememberSaveable(computer.id) { mutableStateOf(false) }
             TextButton(onClick = { help = !help }) { Text(if (help) "Hide the checklist" else "What to check on the computer") }
             val os = computer.os ?: dev.androidagent.remote.HostOs.WINDOWS
@@ -502,7 +491,7 @@ private fun UbuntuChecklist(onShare: () -> Unit) {
         "Mike installs Codex on the computer the first time it connects. Remote chats use the ChatGPT account selected in Mike.",
     )
     OutlinedButton(onClick = onShare, modifier = Modifier.fillMaxWidth().padding(top = 6.dp).heightIn(min = 44.dp)) {
-        Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+        Icon(PulseIcons.Share, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
         Text("Send these steps to the computer")
     }
@@ -529,7 +518,7 @@ private fun WindowsChecklist(onShare: () -> Unit) {
         "Mike installs Codex on the PC the first time it connects (about 120 MB). Remote chats use the ChatGPT account selected in Mike.",
     )
     OutlinedButton(onClick = onShare, modifier = Modifier.fillMaxWidth().padding(top = 6.dp).heightIn(min = 44.dp)) {
-        Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+        Icon(PulseIcons.Share, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
         Text("Send these steps to the PC")
     }
@@ -539,13 +528,13 @@ private fun WindowsChecklist(onShare: () -> Unit) {
 private fun SetupStep(number: Int, title: String, detail: String, code: (@Composable () -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
         Box(Modifier.size(22.dp).background(ReadyInk.copy(alpha = 0.16f), CircleShape), contentAlignment = Alignment.Center) {
-            Text("$number", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = ReadyInk)
+            Text("$number", style = MikeType.caption, fontWeight = FontWeight.Medium, color = ReadyInk)
         }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Ink)
+            Text(title, style = MikeType.body, fontWeight = FontWeight.Medium, color = Ink)
             code?.let { Box(Modifier.padding(vertical = 4.dp)) { it() } }
-            Text(detail, fontSize = 12.5.sp, lineHeight = 17.sp, color = Muted)
+            Text(detail, style = MikeType.body, color = Muted)
         }
     }
 }
@@ -555,12 +544,12 @@ private fun SetupStep(number: Int, title: String, detail: String, code: (@Compos
 private fun CodeLine(command: String) {
     val clipboard = LocalClipboardManager.current
     Row(
-        Modifier.fillMaxWidth().background(CodeFill, RoundedCornerShape(10.dp)).padding(start = 10.dp),
+        Modifier.fillMaxWidth().background(CodeFill, MikeShapes.medium).padding(start = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(command, fontSize = 12.sp, lineHeight = 16.sp, fontFamily = FontFamily.Monospace, color = Ink, modifier = Modifier.weight(1f).padding(vertical = 8.dp))
+        Text(command, style = MikeType.caption, fontFamily = FontFamily.Monospace, color = Ink, modifier = Modifier.weight(1f).padding(vertical = 8.dp))
         IconButton(onClick = { clipboard.setText(AnnotatedString(command)) }) {
-            Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy command", tint = Muted, modifier = Modifier.size(18.dp))
+            Icon(PulseIcons.Copy, contentDescription = "Copy command", tint = Muted, modifier = Modifier.size(18.dp))
         }
     }
 }
@@ -585,14 +574,14 @@ private fun ColumnScope.ComputerForm(
             Text(
                 "Mike filled this in. Check that ${initial.host.ifBlank { initial.vpnHost }} is your computer before you type " +
                     "your password: a password typed here goes to that address.",
-                fontSize = 13.sp, lineHeight = 18.sp, color = WaitInk,
-                modifier = Modifier.fillMaxWidth().background(WaitInk.copy(alpha = 0.12f), RoundedCornerShape(12.dp)).padding(12.dp),
+                style = MikeType.body, color = WaitInk,
+                modifier = Modifier.fillMaxWidth().background(WaitInk.copy(alpha = 0.12f), MikeShapes.medium).padding(12.dp),
             )
         }
         TextButton(onClick = onSetupSteps, modifier = Modifier.padding(start = 0.dp)) { Text("How to set up the computer") }
 
         FormSection("Where to reach it")
-        Text("Fill in one address or both.", fontSize = 12.5.sp, color = Muted, modifier = Modifier.padding(bottom = 4.dp))
+        Text("Fill in one address or both.", style = MikeType.body, color = Muted, modifier = Modifier.padding(bottom = 4.dp))
         OutlinedTextField(
             value = draft.host, onValueChange = { draft = draft.copy(host = it.trim()) },
             label = { Text("Home network address") }, placeholder = { Text("192.168.1.20") }, singleLine = true,
@@ -623,7 +612,7 @@ private fun ColumnScope.ComputerForm(
             trailingIcon = {
                 IconButton(onClick = { showPassword = !showPassword }) {
                     Icon(
-                        if (showPassword) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                        if (showPassword) PulseIcons.VisibilityOff else PulseIcons.Visibility,
                         contentDescription = if (showPassword) "Hide password" else "Show password",
                     )
                 }
@@ -650,14 +639,14 @@ private fun ColumnScope.ComputerForm(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                Text("Default computer", fontSize = 15.sp, color = Ink)
+                Text("Default computer", style = MikeType.bodyLg, color = Ink)
                 Text(
                     when {
                         initial.isDefault && !editing -> "Your first computer is the default."
                         initial.isDefault -> "This is the default. Make another computer the default to change it."
                         else -> "Used when you ask Mike for a computer without naming one."
                     },
-                    fontSize = 12.5.sp, lineHeight = 17.sp, color = Muted,
+                    style = MikeType.body, color = Muted,
                 )
             }
             Switch(checked = draft.isDefault, onCheckedChange = null, enabled = !initial.isDefault)
@@ -683,7 +672,7 @@ private fun ColumnScope.ComputerForm(
         if (missing.isNotEmpty()) {
             Text(
                 "Still needed: ${missing.joinToString(", ")}.",
-                fontSize = 12.5.sp, color = Muted, modifier = Modifier.padding(top = 12.dp),
+                style = MikeType.body, color = Muted, modifier = Modifier.padding(top = 12.dp),
             )
         }
         Button(onClick = { onSave(draft) }, enabled = missing.isEmpty(), modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp)) {
@@ -694,7 +683,7 @@ private fun ColumnScope.ComputerForm(
 
 @Composable
 private fun FormSection(title: String) {
-    Text(title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Ink, modifier = Modifier.padding(top = 18.dp, bottom = 6.dp))
+    Text(title, style = MikeType.body, fontWeight = FontWeight.Medium, color = Ink, modifier = Modifier.padding(top = 18.dp, bottom = 6.dp))
 }
 
 @Composable
@@ -705,8 +694,8 @@ private fun AccessOption(selected: Boolean, title: String, detail: String, onSel
     ) {
         RadioButton(selected = selected, onClick = null, modifier = Modifier.padding(top = 2.dp, end = 10.dp))
         Column {
-            Text(title, fontSize = 15.sp, color = Ink)
-            Text(detail, fontSize = 12.5.sp, lineHeight = 17.sp, color = Muted)
+            Text(title, style = MikeType.bodyLg, color = Ink)
+            Text(detail, style = MikeType.body, color = Muted)
         }
     }
 }
@@ -720,13 +709,13 @@ private fun ColumnScope.FolderPicker(state: AgentUiState, browser: FolderBrowser
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 listing?.path ?: "Loading…",
-                fontSize = 13.sp, fontFamily = FontFamily.Monospace, color = Ink,
+                style = MikeType.body, fontFamily = FontFamily.Monospace, color = Ink,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
             )
             if (browser.loading) CircularProgressIndicator(Modifier.padding(start = 8.dp).size(18.dp), strokeWidth = 2.dp)
         }
-        if (listing?.isGitRepo == true) Text("Git repository", fontSize = 12.sp, color = ReadyInk)
-        browser.error?.let { Text(it, fontSize = 14.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 6.dp)) }
+        if (listing?.isGitRepo == true) Text("Git repository", style = MikeType.caption, color = ReadyInk)
+        browser.error?.let { Text(it, style = MikeType.body, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 6.dp)) }
         if (listing != null && listing.drives.size > 1) {
             LazyRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(listing.drives) { drive ->
@@ -737,13 +726,13 @@ private fun ColumnScope.FolderPicker(state: AgentUiState, browser: FolderBrowser
     }
     LazyColumn(Modifier.fillMaxWidth().weight(1f).padding(top = 6.dp)) {
         listing?.parent?.let { parent ->
-            item(key = "..") { FolderRow("Up one folder", Icons.Outlined.ArrowUpward, enabled = !browser.loading) { actions.onBrowseFolder(browser.computerId, parent) } }
+            item(key = "..") { FolderRow("Up one folder", PulseIcons.ArrowUp, enabled = !browser.loading) { actions.onBrowseFolder(browser.computerId, parent) } }
         }
         if (listing != null && listing.folders.isEmpty() && !browser.loading) {
-            item(key = "empty") { Text("No folders here.", fontSize = 14.sp, color = Muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) }
+            item(key = "empty") { Text("No folders here.", style = MikeType.body, color = Muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) }
         }
         items(listing?.folders.orEmpty(), key = { it }) { name ->
-            FolderRow(name, Icons.Outlined.Folder, enabled = !browser.loading) {
+            FolderRow(name, PulseIcons.Files, enabled = !browser.loading) {
                 actions.onBrowseFolder(browser.computerId, childPath(listing!!.path, name))
             }
         }
@@ -763,11 +752,11 @@ private fun FolderRow(name: String, icon: ImageVector, enabled: Boolean, onClick
         Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(32.dp).background(CardFill, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(32.dp).background(CardFill, MikeShapes.medium), contentAlignment = Alignment.Center) {
             Icon(icon, contentDescription = null, tint = Muted, modifier = Modifier.size(18.dp))
         }
         Spacer(Modifier.width(12.dp))
-        Text(name, fontSize = 15.sp, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(name, style = MikeType.bodyLg, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

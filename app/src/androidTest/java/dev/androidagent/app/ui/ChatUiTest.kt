@@ -194,13 +194,13 @@ class ChatUiTest {
         val elsewhere = dev.androidagent.core.QueuedTurn(id = "other", sessionId = "other", prompt = "Other chat's work")
         compose.setContent { AndroidAgentScreen(fixture.copy(messages = listOf(ChatMessage("rich", "ui-fixture", "assistant",
             "# שלום World\n\n*Italic* and **bold** and [link](https://example.com)\n\n> Quoted text\n\n1. First\n   - Nested\n2. Second\n\n| Name | Value |\n| --- | --- |\n| בדיקה | 42 |\n\n```kotlin\nval answer = 42\n```", 1)),
-            queuedTurns = listOf(task, elsewhere), queuePaused = true), AgentUiActions(onCancelQueued = { cancelled = it })) }
+            queuedTurns = listOf(task, elsewhere), queueHolds = mapOf("ui-fixture" to dev.androidagent.core.QueueHold.STOPPED)), AgentUiActions(onCancelQueued = { cancelled = it })) }
         compose.onNodeWithText("Resume queue").assertIsDisplayed()
         // Only this chat's queue is listed, with the model each item runs with.
         compose.onNodeWithText("Queued work").assertIsDisplayed()
         compose.onNodeWithText("5.6 Luna · High").assertIsDisplayed()
         compose.onNodeWithText("Other chat's work").assertDoesNotExist()
-        compose.onNodeWithText("+ 1 in other chats").assertIsDisplayed()
+        compose.onNodeWithText("queued in other chats", substring = true).assertDoesNotExist()
         compose.onNodeWithContentDescription("Cancel task").performClick()
         compose.runOnIdle { assertEquals("queued", cancelled) }
         screenshot("rich-markdown-queue")
@@ -324,18 +324,19 @@ class ChatUiTest {
         val details = "[HTTP] Connection failed. Check the saved computer and try again.\n" +
             "The connection timed out while loading this chat.\nDiagnostic trace: fixture only.\nMore detail for support."
         compose.setContent { AndroidAgentScreen(fixture.copy(errorMessage = details), AgentUiActions()) }
+        compose.onNodeWithContentDescription("Dismiss error").assertIsDisplayed()
+        compose.onNodeWithText(details).assertDoesNotExist()
+        compose.onNodeWithText("Details").performClick()
         compose.onNodeWithText(details).assertIsDisplayed()
-        fun lineCount(): Int {
-            val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
-            compose.onNodeWithText(details).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layouts) }
-            return layouts.single().lineCount
-        }
-        assertEquals(2, lineCount())
-        compose.onNodeWithText("More").performClick()
-        org.junit.Assert.assertTrue(lineCount() > 2)
-        compose.onNodeWithText("Less").performClick()
-        assertEquals(2, lineCount())
+        compose.onNodeWithText("Hide details").performClick()
+        compose.onNodeWithText(details).assertDoesNotExist()
         screenshot("chat-error-collapsed")
+    }
+    @Test fun anErrorShowsInALongChat() {
+        val long = (1..40).map { ChatMessage("m$it", "ui-fixture", "assistant", "Answer $it\n\nwith a second paragraph", it.toLong()) }
+        compose.setContent { AndroidAgentScreen(fixture.copy(messages = long, errorMessage = "The queue is full. Cancel a queued task first."), AgentUiActions()) }
+        compose.onNodeWithText("Answer 40", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("The queue is full", substring = true).assertIsDisplayed()
     }
     @Test fun voiceButtonStartsAndShowsActiveState() {
         var toggles = 0

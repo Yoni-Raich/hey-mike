@@ -50,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -58,6 +59,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -77,6 +79,7 @@ import dev.androidagent.desktop.dock.Dock
 import dev.androidagent.desktop.env.AppEnvironment
 import dev.androidagent.desktop.env.UiPrefs
 import dev.androidagent.desktop.list.ChatList
+import dev.androidagent.desktop.list.Rail
 import dev.androidagent.desktop.list.ListSurfaces
 import dev.androidagent.desktop.messages.MessageList
 import dev.androidagent.desktop.overlays.Dialogs
@@ -158,6 +161,13 @@ internal fun Shell(
             ui.focusedPane = index
             regions.pending = Region.Pane(index)
         }
+        val windowFocused = LocalWindowInfo.current.isWindowFocused
+        LaunchedEffect(regions.lost, windowFocused) {
+            if (!regions.lost || !windowFocused || regions.tabbed != null) return@LaunchedEffect
+            // A move from one control to another passes through no focus at all; wait until it has settled.
+            repeat(FIELD_FRAMES) { withFrameNanos { } }
+            if (regions.pending == null) regions.pending = if (ui.panes.isEmpty()) Region.List else Region.Pane(ui.focusedPane)
+        }
         LaunchedEffect(regions.pending, layout) {
             val wanted = regions.pending ?: return@LaunchedEffect
             if (regions.focus(wanted)) regions.pending = null
@@ -225,22 +235,26 @@ internal fun Shell(
     }
 }
 
-/** The list region: [ChatList] above [ListFooter], on the sidebar colour. */
+/** The list region: the [Rail], then [ChatList] above [ListFooter] on the sidebar colour. */
 @Composable
 private fun ListRegion(node: NodeState, client: NodeClient, ui: AppState, env: AppEnvironment, regions: RegionFocus, modifier: Modifier) {
     val colors = LocalMikeColors.current
     val label = LocalStrings.current.shell.chatList
-    Column(
+    Row(
         modifier
             .overlayAnchor(ShellTags.list)
             .semantics { contentDescription = label }
             .focusRequester(regions.list)
             .onFocusChanged { if (it.hasFocus) regions.current = Region.List else if (regions.current == Region.List) regions.current = null }
+            .focusProperties { canFocus = regions.tabbed == null }
             .focusable()
             .background(colors.sidebar),
     ) {
-        ChatList(node, client, ui, env, Modifier.weight(1f))
-        ListFooter(node, client, ui, env)
+        Rail(node, ui, env)
+        Column(Modifier.weight(1f).fillMaxHeight()) {
+            ChatList(node, client, ui, env, Modifier.weight(1f))
+            ListFooter(node, client, ui, env)
+        }
     }
 }
 
@@ -348,6 +362,7 @@ private fun PaneRegion(
                     regions.current = null
                 }
             }
+            .focusProperties { canFocus = regions.tabbed == null }
             .focusable()
             .background(colors.canvas)
             .drawWithContent {
@@ -421,6 +436,7 @@ private fun SideRegion(node: NodeState, client: NodeClient, ui: AppState, env: A
             .semantics { contentDescription = label }
             .focusRequester(regions.side)
             .onFocusChanged { if (it.hasFocus) regions.current = Region.Side else if (regions.current == Region.Side) regions.current = null }
+            .focusProperties { canFocus = regions.tabbed == null }
             .focusable()
             .background(colors.sidebar),
     ) {

@@ -122,9 +122,6 @@ private fun DialogSurface(
     content: @Composable () -> Unit,
 ) {
     val colors = LocalMikeColors.current
-    val focusManager = LocalFocusManager.current
-    val state = LocalOverlay.current
-    val entry = LocalOverlayEntry.current
     val primaryFocus = remember { FocusRequester() }
     val secondaryFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
@@ -141,28 +138,7 @@ private fun DialogSurface(
                 paneTitle = title
             }
             .raisedSurface(RoundedCornerShape(MikeDimens.radius16))
-            .onPreviewKeyEvent {
-                if (it.type != KeyEventType.KeyDown || it.key != Key.Tab) return@onPreviewKeyEvent false
-                tabInside(focusManager, if (it.isShiftPressed) FocusDirection.Previous else FocusDirection.Next)
-                true
-            }
-            .onKeyEvent {
-                if (it.type != KeyEventType.KeyDown) return@onKeyEvent false
-                when (it.key) {
-                    Key.Escape -> { onDismiss(); true }
-                    Key.Enter, Key.NumPadEnter -> { if (primary.enabled) primary.onClick(); true }
-                    else -> false
-                }
-            }
-            // The trap: focus never leaves the dialog, by Tab or by any other way; only into a
-            // surface opened from inside it, and out when it is leaving.
-            .focusProperties {
-                onExit = {
-                    val open = entry != null && state != null && (entry.leaving || state.hasOpenChild(entry))
-                    if (!open) cancelFocusChange()
-                }
-            }
-            .focusGroup()
+            .dialogKeys(onDismiss) { if (primary.enabled) primary.onClick() }
             .padding(
                 start = MikeDimens.dialogPaddingInline,
                 end = MikeDimens.dialogPaddingInline,
@@ -196,6 +172,39 @@ private fun DialogSurface(
             }
         }
     }
+}
+
+/**
+ * The keys and the trap of a dialog: Tab goes round inside it, Esc is [onDismiss], Enter that no
+ * control took is [onEnter], and the focus never leaves it, by Tab or by any other way; only into
+ * a surface opened from inside it, and out when it is leaving.
+ */
+@Composable
+internal fun Modifier.dialogKeys(onDismiss: () -> Unit, onEnter: () -> Unit): Modifier {
+    val focusManager = LocalFocusManager.current
+    val state = LocalOverlay.current
+    val entry = LocalOverlayEntry.current
+    return this
+        .onPreviewKeyEvent {
+            if (it.type != KeyEventType.KeyDown || it.key != Key.Tab) return@onPreviewKeyEvent false
+            tabInside(focusManager, if (it.isShiftPressed) FocusDirection.Previous else FocusDirection.Next)
+            true
+        }
+        .onKeyEvent {
+            if (it.type != KeyEventType.KeyDown) return@onKeyEvent false
+            when (it.key) {
+                Key.Escape -> { onDismiss(); true }
+                Key.Enter, Key.NumPadEnter -> { onEnter(); true }
+                else -> false
+            }
+        }
+        .focusProperties {
+            onExit = {
+                val open = entry != null && state != null && (entry.leaving || state.hasOpenChild(entry))
+                if (!open) cancelFocusChange()
+            }
+        }
+        .focusGroup()
 }
 
 /**

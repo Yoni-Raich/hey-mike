@@ -28,9 +28,13 @@ import dev.androidagent.node.ChatStatus
 import dev.androidagent.node.Delivery
 import dev.androidagent.node.HelperStatus
 import dev.androidagent.node.PermissionLevel
+import dev.androidagent.node.RefusalCode
+import dev.androidagent.node.RepeatHelper
 import dev.androidagent.node.SetPermission
 import dev.androidagent.node.StopChat
 import dev.androidagent.node.Submit
+import dev.androidagent.node.conformance.ToolCallingEngine
+import dev.androidagent.node.conformance.tool
 import dev.androidagent.node.testkit.ScriptedRun
 import dev.androidagent.node.testkit.nodeViolations
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -300,6 +304,55 @@ class HelpersTest : SubmitNodeTest() {
         val chats = h.node.state.value.chats.map { h.chat(it.id) }
         assertEquals(4, chats.size)
         assertEquals(emptyList<String>(), nodeViolations(h.node.state.value, chats))
+    }
+
+    @Test
+    fun `the node lists the helpers of every chat, and an ended one can be started again`() = runTest {
+        val h = helpers()
+        val first = h.chatOn(EngineKind.CODEX, "first")
+        h.script(first, ScriptedRun.build { tool("session_agents", startHelper("r1")); reply("Started") })
+        h.codex.script(null, ScriptedRun.build { reply("Found it") })
+        h.send(first)
+        h.quiet()
+        val second = h.chatOn(EngineKind.CODEX, "second")
+        h.script(second, ScriptedRun.build { tool("session_agents", startHelper("s1")); reply("Started") })
+        h.codex.script(null, ScriptedRun.build { thinking(600_000); reply("Later") })
+        h.send(second)
+        pass(h)
+
+        val (done, works) = h.node.state.value.helpers
+        assertEquals(listOf(first, second), listOf(done.parentChatId, works.parentChatId))
+        assertEquals(h.chat(first).helpers + h.chat(second).helpers, h.node.state.value.helpers)
+        assertEquals(listOf(true, false), listOf(done.repeatable, works.repeatable))
+        assertNotNull(done.endedAt)
+
+        assertEquals(RefusalCode.CONFLICT, h.refusal(RepeatHelper(id(), second, works.id)))
+        assertEquals(RefusalCode.NOT_FOUND, h.refusal(RepeatHelper(id(), second, done.id)))
+        h.codex.script(null, ScriptedRun.build { reply("Found it again") })
+        h.accepted(RepeatHelper(id(), first, done.id))
+        h.quiet()
+        val again = h.chat(first).helpers
+        assertEquals(listOf("Found it", "Found it again"), again.map { it.result })
+        assertEquals(1, again.map { it.task }.toSet().size)
+        assertEquals(2, again.map { it.chatId }.toSet().size)
+    }
+
+    @Test
+    fun `a helper that waits for a place is stopped as one that runs`() = runTest {
+        val h = helpers()
+        val parent = h.chatOn(EngineKind.CODEX, "parent")
+        h.script(parent, ScriptedRun.build { for (n in 1..7) tool("session_agents", startHelper("r$n")); reply("Seven") })
+        repeat(6) { h.codex.script(null, ScriptedRun.build { thinking(600_000); reply("Done") }) }
+        h.send(parent)
+        pass(h)
+        val waiting = h.chat(parent).helpers.single { it.status == HelperStatus.QUEUED }
+
+        h.accepted(StopChat(id(), waiting.chatId!!))
+        pass(h, 2_000)
+
+        val helpers = h.chat(parent).helpers
+        assertEquals(HelperStatus.CANCELLED, helpers.single { it.id == waiting.id }.status)
+        assertEquals(6, helpers.count { it.status == HelperStatus.RUNNING })
     }
 
     private fun LocalNodeHarness.listed(chatId: String) = node.state.value.chats.single { it.id == chatId }

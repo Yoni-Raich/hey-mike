@@ -15,7 +15,25 @@ a desktop permission to control the phone.
 See [the record](../PROGRESS.md) for checks and remaining gaps. Verify live
 pairing and a signed phone upgrade on the exact release candidate.
 
-## Order of work
+## Current priority · 17 December 2026
+
+Use the [source map](design/FULL_SYNC_MAP.md) for current behavior and the
+[full sync proposal](design/FULL_SYNC.md) for ownership, shared records,
+conflicts and the proposed wire protocol. [Part 4](design/FULL_SYNC.md#part-4-state-machines)
+defines the state machines. Both stores now check signed proposals and
+fresh peer proofs in the atomic join journal. Next, protect device keys
+on each platform and check the signed roster history. Bind local consent
+and the QR to a pinned TLS exchange before enabling the new link.
+Keep the two-way library experiment paused and the current link unchanged.
+
+## Connected devices · 15 December 2026
+
+Follow the [connected devices and engines plan](design/CONNECTED_NODES.md).
+Start with the standalone checks and Antigravity diagnosis. Then prove one
+phone and one PC can work in both directions. Keep the coordinator cleanup
+paused. Android frame performance is a separate task.
+
+## Earlier order of work
 
 | Order | Work | Ready for review when |
 | --- | --- | --- |
@@ -25,12 +43,22 @@ pairing and a signed phone upgrade on the exact release candidate.
 | 4 | Reduce the size of the Android run and screen code in small changes. | Each extraction has a test for the old behavior and a clear caller. No engine JSON reaches the UI. |
 | 5 | Prepare a release only after the owner chooses the channel. | The [release checks](RELEASES.md) pass on the exact packages. Record gaps before tagging. |
 
+## Android chat performance
+
+Measure this work separately from sync. Use the [same two chat cases](TESTING.md#android-chat-frame-checks)
+before and after changes. Check scrolling on a 120 Hz screen and aim for
+60 FPS during active reply animation on a 60 Hz screen. Record missed
+deadlines separately. Test switching chats and live streaming on the
+actual app before reporting user-visible improvements.
+
 ## Run and screen refactors
 
 - PR #187 split Android chat settings, saved accounts, updates and computer
   workflows out of `AgentViewModel`. Keep permission prompts in Android.
 - `TurnEvents` matches engine events to a thread and turn. Keep lifecycle
   locking, steering, Stop and the screen lease in their current owners.
+- When this work resumes, review startup buffering. Cover events before the start reply,
+  a lost reply and Stop during startup before changing the buffer.
 - `TurnStartBuffer` holds early events until the engine confirms the turn.
   Keep tests for a lost reply, Stop during startup and reuse of the same
   coordinator when changing how runs start.

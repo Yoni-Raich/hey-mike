@@ -29,6 +29,7 @@ import dev.androidagent.core.AgentSkill
 import dev.androidagent.core.AgentTaskStatus
 import dev.androidagent.core.ButtonStyle
 import dev.androidagent.core.ChatMessage
+import dev.androidagent.core.ChatSession
 import dev.androidagent.core.EngineEvent
 import dev.androidagent.core.EngineKind
 import dev.androidagent.core.LimitPhase
@@ -242,9 +243,25 @@ class MappingTest {
     @Test
     fun `SessionAgentTask to HelperView`() {
         val running = task(status = "running").copy(sessionId = "child", progress = "Reading", result = null, model = "codex-small", reasoningEffort = "low")
-        assertEquals(HelperView("t1", "child", "Read plan", "Read plan A", "running", "Reading", null, "codex-small", "low", active = true), running.toView())
+        fun view(chatId: String?, status: String) = HelperView("t1", chatId, "Read plan", "Read plan A", status, parentChatId = running.parentSessionId,
+            engine = Engine.CODEX, createdAt = running.createdAt)
+        assertEquals(view("child", "running").copy(progress = "Reading", model = "codex-small", effort = "low", active = true), running.toView())
         val done = task(status = "completed").copy(result = "Done: 3 issues", progress = "")
-        assertEquals(HelperView("t1", null, "Read plan", "Read plan A", "completed", null, "Done: 3 issues", null, null, active = false), done.toView())
+        assertEquals(view(null, "completed").copy(result = "Done: 3 issues", repeatable = true), done.toView())
+        // The last step while it works, the question while it asks, the reason at its end.
+        assertEquals("Opened a.txt", running.copy(activity = "Opened a.txt").toView().progress)
+        assertEquals("Which one?", running.copy(status = "waiting_for_user", question = "Which one?", activity = "Opened a.txt").toView().progress)
+        assertEquals("No access", done.copy(status = "failed", progress = "No access", activity = "Opened a.txt").toView().progress)
+        // Not to be repeated while its end is being looked for.
+        assertEquals(false, done.copy(status = "unknown", checking = true).toView().repeatable)
+        // A limit it waits for; one it only stopped at gives no time.
+        val stop = LimitStop("child", LimitTarget(EngineKind.CODEX), stoppedAt = 1, phase = LimitPhase.WAITING, continueAt = 9)
+        assertEquals(9L, done.toView(stop = stop).continuesAt)
+        assertNull(done.toView(stop = stop.copy(phase = LimitPhase.STOPPED)).continuesAt)
+        // The engine and model its own chat has now.
+        val chat = ChatSession("child", "Plan A, prices", 0, 0, engine = EngineKind.CLAUDE, model = "claude-opus")
+        val moved = running.toView(chat)
+        assertEquals(listOf("Plan A, prices", Engine.CLAUDE, "claude-opus", null), listOf(moved.title, moved.engine, moved.model, moved.effort))
     }
 
     @Test

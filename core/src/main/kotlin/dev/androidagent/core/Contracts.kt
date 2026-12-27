@@ -22,6 +22,7 @@ package dev.androidagent.core
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import java.io.File
@@ -91,12 +92,21 @@ data class ChatSession(
     /** Explicit choices belong to this session, including delegated sessions. */
     val model: String? = null,
     val reasoningEffort: String? = null,
+    /** The next turn starts from here instead of from [engineThreadId]; see [ChatBranch]. */
+    val fork: ForkPoint? = null,
 )
 
 /** An engine's thread for a chat that now runs on another engine, and the time up to which it saw the chat. */
 @Serializable
 data class ParkedThread(val threadId: String, val seenUntil: Long)
 @Serializable
+/** [ChatMessage.state] of the `system` row that says why a run failed; its text is the raw reason. */
+const val FAILED_RUN = "error"
+/** The reply of a run that was stopped before it wrote anything, with the state `interrupted`. */
+const val STOPPED_REPLY = "Stopped."
+/** [ChatMessage.state] of a `system` row on a step that failed while the run went on: a plain first line, then the raw reason. */
+const val FAILED_STEP = "failed"
+
 data class ChatMessage(val id: String, val sessionId: String, val role: String, val text: String, val createdAt: Long, val state: String = "complete", val attachmentPaths: List<String> = emptyList())
 interface SessionStore {
     val sessions: StateFlow<List<ChatSession>>
@@ -120,8 +130,27 @@ interface SessionStore {
      * [EngineSwitch]. Nothing changes when the chat already runs on [engine].
      */
     suspend fun setEngine(sessionId: String, engine: EngineKind) {}
-    /** The chat's engine has now been given everything said so far. */
+    /** The chat's engine has now been given everything said so far, on a thread of its own. */
     suspend fun markCaughtUp(sessionId: String) {}
+    /** The chat's engine has not been given what was said after [since]; its next turn tells it. */
+    suspend fun oweFrom(sessionId: String, since: Long) {}
+    /** Keep where the engine's thread stood after the turn that ended with this message. */
+    suspend fun saveTurnPoint(point: TurnPoint) {}
+    suspend fun turnPoints(sessionId: String): List<TurnPoint> = emptyList()
+    /** The last message an engine is told about ([ChatBranch.said]): where a turn that ends now is kept. */
+    suspend fun lastSaid(sessionId: String): String? = messages(sessionId).first().lastOrNull(ChatBranch::said)?.id
+    /**
+     * Put [replacement] in the place of the user's message [messageId] and
+     * delete everything after it. The chat's next turn goes on from before it;
+     * see [ChatBranch]. Nothing changes when this fails.
+     */
+    suspend fun replaceFrom(messageId: String, replacement: ChatMessage) { error("This store cannot change a sent message.") }
+    /**
+     * A new chat that goes on from [messageId] of [sessionId], with that
+     * message when [inclusive]. The first chat stays as it is.
+     */
+    suspend fun copySession(sessionId: String, messageId: String, inclusive: Boolean, title: String): ChatCopy =
+        error("This store cannot continue a chat from an earlier message.")
     suspend fun rename(sessionId: String, title: String)
     /** Update a provisional name only; manual and finished names are protected. */
     suspend fun setAutomaticTitle(sessionId: String, title: String, complete: Boolean): Boolean = false
@@ -250,6 +279,8 @@ interface ClaudeProcessHost {
      * cannot, and the chat gets its earlier turns as text instead.
      */
     suspend fun extendTranscript(workingDirectory: String, sessionId: String, records: List<String>): Boolean = false
+    /** Claude Code's transcript of [sessionId] on this device, for [ClaudeTranscript.turns]; null when there is none here. */
+    suspend fun transcript(sessionId: String): File? = null
 }
 
 data class ToolDefinition(val name: String, val description: String, val inputSchema: JsonObject)
@@ -275,6 +306,8 @@ data class AgentModel(
     val description: String = "",
     /** The engine that runs this model. Picking the model picks the engine. */
     val engine: EngineKind = EngineKind.CODEX,
+    /** The engine's own list says this model takes sound, so a voice message can go to it as it was spoken. */
+    val hears: Boolean = false,
 )
 
 /** Skill metadata returned by Codex's native skills/list catalog. */
@@ -387,7 +420,7 @@ sealed interface EngineEvent {
     data class Activity(val text: String, val threadId: String? = null, val turnId: String? = null,
         /** Transport progress may span turns, but must be scoped to its own threads. */
         val connectionStatus: Boolean = false) : EngineEvent
-    /** One Codex item. The router marks it remote before it reaches chat history. */
+    /** One step of an engine. A router marks it [remote] when the chat is to keep it: steps on a computer are kept, the phone's own are not. */
     data class ItemActivity(
         val itemId: String, val title: String, val detail: String, val state: String,
         val threadId: String, val turnId: String, val remote: Boolean = false,
@@ -463,6 +496,31 @@ interface AgentEngine {
      */
     suspend fun openSession(chat: ChatContext, workspace: File, threadId: String?, model: String?, tools: List<ToolDefinition>): String =
         openSession(workspace, threadId, model, tools)
+    /**
+     * Start a new thread for [chat] that holds what [sourceThreadId] held up
+     * to [point], one of its [turnPoint]s, and return its id. The source stays
+     * as it is, also while it runs. Null only when it is certain that this
+     * engine cannot: it has no such call, or the thread or the point is gone.
+     * Anything that may pass, such as a lost connection, throws, so the caller
+     * can try again instead of going on without what the thread knew.
+     */
+    suspend fun forkSession(chat: ChatContext, workspace: File, sourceThreadId: String, point: String, model: String?,
+                            tools: List<ToolDefinition>): String? = null
+    /**
+     * The finished turns of [threadId], the thread of the chat whose folder is
+     * [workspace], oldest first, read from the engine's own history. Empty when
+     * this engine cannot tell or has no such thread; throws when it cannot be
+     * reached now.
+     */
+    suspend fun earlierTurns(workspace: File, threadId: String): List<EngineTurn> = emptyList()
+    /** Where [threadId] stands now that [turnId] has ended, as [forkSession] takes it; null when not known. */
+    suspend fun turnPoint(threadId: String, turnId: String): String? = null
+    /**
+     * The chat went back to before this thread's end and will not use it
+     * again: end what still runs for it. The thread itself is kept, because it
+     * is what the chat goes on from.
+     */
+    suspend fun retireThread(threadId: String) {}
     /** Persist a name where the engine keeps the thread, when supported. */
     suspend fun renameThread(threadId: String, title: String) {}
     /** An explicitly saved name, excluding the engine's first-message preview. */
@@ -517,6 +575,27 @@ interface AgentEngine {
         planModel: String?,
     ): String = startTurn(threadId, prompt, images, reasoningEffort, skill, capabilities)
     /**
+     * Whether the model that would answer in this chat can listen: [model], or
+     * without one what the thread runs on, or without a thread the engine's
+     * default. With a [recording] also whether that one can be sent. Asked again
+     * once the thread is open, which is when its model is known for certain.
+     */
+    suspend fun hears(kind: EngineKind, workspace: File, threadId: String?, model: String?, recording: File? = null): Boolean = false
+    /** Start a turn with a [recording] the model hears itself. Only after [hears]; an engine that cannot refuses it before anything is sent. */
+    suspend fun startTurn(
+        threadId: String,
+        prompt: String,
+        images: List<File> = emptyList(),
+        reasoningEffort: String?,
+        skill: AgentSkill?,
+        capabilities: DeviceCapabilities,
+        planModel: String?,
+        recording: File?,
+    ): String {
+        check(recording == null) { "This model cannot listen to a recording." }
+        return startTurn(threadId, prompt, images, reasoningEffort, skill, capabilities, planModel)
+    }
+    /**
      * Summarize the thread's history to free up context. Returns when the
      * summary is in place, with the sizes the engine reported, if it did.
      */
@@ -548,6 +627,9 @@ data class VoiceState(
 ) {
     val active: Boolean get() = phase !in setOf(VoicePhase.IDLE, VoicePhase.ERROR)
 }
+
+/** Whose voice carries a call. Who does the work is the chat's engine, never this. */
+enum class VoiceProvider { CODEX, GEMINI }
 
 /** Transport used by a realtime voice session. WebRTC is the account-auth path. */
 enum class RealtimeTransport { WEBRTC, WEBSOCKET }
@@ -585,6 +667,15 @@ sealed interface VoiceEvent {
     data class TranscriptDelta(val threadId: String, val role: String, val delta: String) : VoiceEvent
     data class TranscriptDone(val threadId: String, val role: String, val text: String) : VoiceEvent
     data class OutputAudio(val threadId: String, val audio: RealtimeAudioChunk) : VoiceEvent
+
+    /** The user spoke over the voice: what was sent but not yet heard is dropped. */
+    data class Interrupted(val threadId: String) : VoiceEvent
+
+    /** The service was lost for a moment and is being reached again, or is back. */
+    data class Connection(val threadId: String, val up: Boolean) : VoiceEvent
+
+    /** The voice passed a request on to the agent behind it. [request] is the voice's own wording of it. */
+    data class Delegated(val threadId: String, val id: String, val request: String) : VoiceEvent
     data class Failure(val message: String, val threadId: String? = null) : VoiceEvent
     data class Closed(val threadId: String, val reason: String? = null) : VoiceEvent
 }
@@ -599,7 +690,21 @@ interface RealtimeVoiceEngine {
         model: String? = null,
         transport: RealtimeTransport = RealtimeTransport.WEBSOCKET,
         offerSdp: String? = null,
+        start: VoiceStart = VoiceStart(),
     )
+
+    /**
+     * Whether a session on [threadId] takes [VoiceStart.history]. Known once the thread is open. A session
+     * that does not is told the same things with [appendText] instead.
+     */
+    suspend fun takesVoiceHistory(threadId: String, transport: RealtimeTransport): Boolean = false
+
+    /**
+     * Open a thread that only carries a call whose work another agent does ([VoiceStart.delegate]): no tools, no
+     * writes, nothing of the chat in it. The caller retires it by not using it again.
+     */
+    suspend fun openVoiceFront(cwd: String, instructions: String): String =
+        error("This engine cannot carry a call for another agent")
     suspend fun appendAudio(audio: RealtimeAudioChunk)
     suspend fun appendText(text: String, role: String = "user")
     suspend fun appendSpeech(text: String)
@@ -637,6 +742,8 @@ data class RunState(
     val stopped: Boolean = false,
     /** Epoch millis, set when the run starts and kept until it ends; null on a state that is not a live run. */
     val startedAt: Long? = null,
+    /** The child chat whose approval, question or panel this state shows; null when it is the chat's own. */
+    val gateFrom: String? = null,
 ) {
     val active: Boolean get() = phase !in setOf(RunPhase.IDLE, RunPhase.ERROR)
 
@@ -798,6 +905,10 @@ interface ControlOverlay {
     suspend fun show(status: String)
     fun update(status: String)
     fun hide()
+    /** One action ended. The host may keep its controls briefly for the next action. */
+    fun screenIdle() { hide() }
+    /** The run moved to other work. End any grace period without interrupting an active action. */
+    fun endScreenSequence() {}
     /** Show one explicit lifecycle state. Implementations may reuse an existing card. */
     suspend fun showState(state: OverlayState) { show(state.label) }
     /** Update the lifecycle state without changing which window owns the card. */

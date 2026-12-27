@@ -103,9 +103,9 @@ class ShellLayoutTest {
         val pane = bounds(ShellTags.pane(0))
         val side = bounds(ShellTags.side)
         assertEquals(0f, list.left.value)
-        assertEquals(288f, list.w())
-        assertEquals(288f, pane.left.value)
-        assertEquals(1440f - 288f - 360f, pane.w())
+        assertEquals(320f, list.w())
+        assertEquals(320f, pane.left.value)
+        assertEquals(1440f - 320f - 360f, pane.w())
         assertEquals(1440f - 360f, side.left.value)
         assertEquals(360f, side.w())
         assertTrue(exists(ListTags.chatList))
@@ -114,11 +114,25 @@ class ShellLayoutTest {
     }
 
     @Test
+    fun `at 1280 the list with its rail leaves room for two panes`() = appTest(busy, widthPx = 1280, heightPx = 800) {
+        ui.openChat(SampleIds.WORKING)
+        ui.openChat(SampleIds.QUESTION, newPane = true)
+        advance(0)
+        assertEquals(320f, bounds(ShellTags.list).w())
+        assertTrue(bounds(ShellTags.pane(0)).w() >= 479f)
+        assertTrue(bounds(ShellTags.pane(1)).w() >= 479f)
+        assertEquals(1280f, bounds(ShellTags.pane(1)).right.value)
+        // The rail stands in the list's start edge.
+        assertEquals(0f, bounds(ListTags.rail).left.value)
+        assertEquals(56f, bounds(ListTags.rail).w())
+    }
+
+    @Test
     fun `at 1100 the side area is an overlay above the pane`() = appTest(busy, widthPx = 1100, heightPx = 800) {
         ui.openChat(SampleIds.WORKING)
         advance(0)
         val before = bounds(ShellTags.pane(0))
-        assertEquals(1100f - 288f, before.w())
+        assertEquals(1100f - 320f, before.w())
         ui.side.open = true
         advance(0)
         assertTrue(exists(ShellTags.sideOverlay))
@@ -151,7 +165,7 @@ class ShellLayoutTest {
         assertEquals(0, ui.focusedPane)
         assertTrue(exists(ShellTags.pane(0)))
         assertFalse(exists(ShellTags.pane(2)))
-        assertEquals(1100f - 288f, bounds(ShellTags.pane(0)).w())
+        assertEquals(1100f - 320f, bounds(ShellTags.pane(0)).w())
         compose.onAllNodesWithTag(PaneTags.chip(2)).assertCountEquals(1)
         assertEquals("nothing was closed", 3, ui.panes.size)
     }
@@ -219,10 +233,10 @@ class ShellLayoutTest {
         onePaneAndSide()
         drag(ShellTags.listSplitter, 50f)
         advance(0)
-        assertEquals(338f, bounds(ShellTags.list).w())
+        assertEquals(370f, bounds(ShellTags.list).w())
         drag(ShellTags.listSplitter, 400f)
         advance(0)
-        assertEquals(400f, bounds(ShellTags.list).w())
+        assertEquals(456f, bounds(ShellTags.list).w())
 
         drag(ShellTags.sideSplitter, -40f)
         advance(0)
@@ -231,10 +245,10 @@ class ShellLayoutTest {
         compose.onNodeWithTag(ShellTags.listSplitter).performSemanticsAction(SemanticsActions.RequestFocus)
         advance(0)
         key(Key.DirectionLeft)
-        assertEquals(392f, bounds(ShellTags.list).w())
+        assertEquals(448f, bounds(ShellTags.list).w())
         repeat(30) { key(Key.DirectionLeft) }
-        assertEquals(240f, bounds(ShellTags.list).w())
-        assertEquals(240, ui.list.width)
+        assertEquals(320f, bounds(ShellTags.list).w())
+        assertEquals(320, ui.list.width)
     }
 
     @Test
@@ -247,7 +261,7 @@ class ShellLayoutTest {
         assertTrue(exists(ShellTags.list))
         key(Key.J, ctrl = true)
         assertFalse(exists(ShellTags.side))
-        assertEquals(1440f - 288f, bounds(ShellTags.pane(0)).w())
+        assertEquals(1440f - 320f, bounds(ShellTags.pane(0)).w())
         key(Key.J, ctrl = true)
         assertTrue(exists(ShellTags.side))
     }
@@ -334,7 +348,7 @@ class ShellLayoutTest {
             saved = (env.prefs as MemoryPrefsStore).prefs
             assertEquals(listOf(SampleIds.WORKING, SampleIds.DONE), saved.openPanes)
             assertEquals(1, saved.focusedPane)
-            assertEquals(320, saved.listWidth)
+            assertEquals(352, saved.listWidth)
             assertTrue(saved.sideOpen)
         }
         // Start again on those preferences, with a chat that no longer exists among the panes.
@@ -342,7 +356,7 @@ class ShellLayoutTest {
             advance(0)
             assertEquals(listOf(SampleIds.WORKING, SampleIds.DONE), ui.panes.map { it.chatId })
             assertEquals(SampleIds.DONE, ui.focused?.chatId)
-            assertEquals(320f, bounds(ShellTags.list).w())
+            assertEquals(352f, bounds(ShellTags.list).w())
             assertTrue(exists(ShellTags.side))
         }
     }

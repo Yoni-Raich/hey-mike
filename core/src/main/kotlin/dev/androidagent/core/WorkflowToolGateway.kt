@@ -66,6 +66,15 @@ internal val PLAN_EXAMPLE_STEPS: JsonArray = buildJsonArray {
     )
 }
 
+internal const val WORKFLOW_PARAMS = "params"
+
+/** The call that runs a saved workflow, for a caller that is not the model. */
+fun workflowRunArguments(workflow: String, params: JsonObject): JsonObject = buildJsonObject {
+    put("mode", "run")
+    put("workflow", workflow)
+    if (params.isNotEmpty()) put(WORKFLOW_PARAMS, params)
+}
+
 /**
  * Exposes the workflow engine as tools.
  *
@@ -240,7 +249,7 @@ class WorkflowToolGateway(
             )
         }
 
-        val params = when (val raw = arguments["params"]) {
+        val params = when (val raw = arguments[WORKFLOW_PARAMS]) {
             null, is JsonNull -> JsonObject(emptyMap())
             is JsonObject -> raw
             else -> return refusal("workflow_params_invalid", "params must be an object of parameter name to value.")
@@ -305,6 +314,14 @@ class WorkflowToolGateway(
         }
         if (library.all().any { it.id == definition.id && it.packageName != definition.packageName }) {
             return refusal("workflow_id_taken", "That workflow id belongs to another package. Choose a new id.")
+        }
+        // A run would stop at such a step, maybe at night in a rule. Say it now.
+        definition.steps.firstOrNull { it.callTool != null && callRegistry.resolve(it.callTool) == null }?.let {
+            return refusal(
+                "unknown_tool",
+                "Step \"${it.id}\": a workflow cannot call \"${it.callTool}\". It can call: " +
+                    callRegistry.names.sorted().joinToString(", ") + ". To look at the screen use action \"observe\". Nothing was saved.",
+            )
         }
         return try {
             library.save(definition)
@@ -754,7 +771,7 @@ class WorkflowToolGateway(
                 put("optional", field("boolean", "A step that may have nothing to do, like a dialog that does not always appear."))
                 put("skipIfVerified", field("boolean", "Check verify first and skip the step when it already holds."))
                 put("requiresConfirmation", field("boolean", "Ask the user before this step runs."))
-                put("timeoutMs", field("integer", "This step's own wait, 500-30000."))
+                put("timeoutMs", field("integer", "This step's own wait, for its target to appear and then for the screen to settle, 500-30000."))
                 put("waitForChange", field("boolean", "Wait for the screen to settle afterwards. Default true for an action."))
                 put("tool", field("string", "For action \"call\": the registered device tool to invoke."))
                 put("output", field("string", "For action \"call\": capture the result under this name."))

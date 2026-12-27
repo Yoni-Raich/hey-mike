@@ -25,8 +25,6 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.os.Build
-import android.util.Log
 import dev.androidagent.core.AutomationEvent
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -49,30 +47,10 @@ internal class AutomationAlarms(private val context: Context) {
 
     private val manager: AlarmManager? = context.getSystemService(AlarmManager::class.java)
 
-    fun canScheduleExact(): Boolean = runCatching {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) true else manager?.canScheduleExactAlarms() == true
-    }.getOrDefault(false)
+    fun canScheduleExact(): Boolean = WakeAlarm.canScheduleExact(context)
 
-    fun armFor(next: ZonedDateTime) {
-        val manager = manager ?: return
-        val at = next.toInstant().toEpochMilli()
-        val pending = pendingIntent() ?: return
-        runCatching {
-            if (canScheduleExact()) {
-                // allowWhileIdle so Doze does not swallow the one wake-up the
-                // whole feature depends on.
-                manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
-            } else {
-                manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
-            }
-        }.onFailure { failure ->
-            // A SecurityException here means the exact-alarm permission was
-            // revoked between the check and the call. Falling back is better
-            // than losing the alarm entirely.
-            Log.w(AutomationHost.TAG, "Exact alarm refused, falling back to inexact", failure)
-            runCatching { manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending) }
-        }
-    }
+    /** Returns why no alarm is set, or null. */
+    fun armFor(next: ZonedDateTime): Throwable? = WakeAlarm.arm(context, next.toInstant().toEpochMilli(), pendingIntent())
 
     fun cancel() {
         val pending = pendingIntent(create = false) ?: return

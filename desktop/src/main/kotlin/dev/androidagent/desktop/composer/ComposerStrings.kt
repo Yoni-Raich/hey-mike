@@ -74,6 +74,10 @@ interface ComposerStrings {
 
     /** The accessible name of the Steer / Queue switch. */
     val deliveryChoice: String
+
+    /** Host indicator near the composer in paired chats. */
+    fun hostLabel(name: String): String
+    val thisComputer: String
 }
 
 object ComposerStringsEn : ComposerStrings {
@@ -100,4 +104,6 @@ object ComposerStringsEn : ComposerStrings {
     override val cannotSendNow = "Cannot send right now"
     override val dropToAttach = "Drop to attach to this chat"
     override val deliveryChoice = "Steer or queue"
+    override fun hostLabel(name: String) = "Host: $name"
+    override val thisComputer = "This computer"
 }

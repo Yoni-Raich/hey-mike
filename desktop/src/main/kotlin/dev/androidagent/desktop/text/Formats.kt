@@ -20,6 +20,7 @@
 
 package dev.androidagent.desktop.text
 
+import dev.androidagent.uilogic.runClock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -66,13 +67,7 @@ class Formats(val zone: ZoneId) {
     }
 
     /** A running time: `3:12`, `1:03:12`. */
-    fun elapsed(millis: Long): String {
-        val seconds = millis.coerceAtLeast(0) / 1000
-        val h = seconds / 3600
-        val m = seconds / 60 % 60
-        val s = seconds % 60
-        return if (h > 0) "$h:${two(m.toInt())}:${two(s.toInt())}" else "$m:${two(s.toInt())}"
-    }
+    fun elapsed(millis: Long): String = runClock(millis)
 
     /** `62%`, rounded to a whole percent. */
     fun percent(fraction: Double): String = "${(fraction * 100).roundToLong()}%"

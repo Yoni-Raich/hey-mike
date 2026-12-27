@@ -66,21 +66,34 @@ data class AutomationPlace(val name: String, val latitude: Double, val longitude
 /** The saved places, one small JSON file. Names match without case. */
 class AutomationPlaces(private val file: File) {
     @Synchronized
-    fun all(): List<AutomationPlace> = runCatching {
-        if (!file.isFile) return emptyList()
-        Json.parseToJsonElement(file.readText()).jsonArray.mapNotNull { runCatching { AutomationPlace.fromJson(it.jsonObject) }.getOrNull() }
-    }.getOrDefault(emptyList())
+    fun all(): List<AutomationPlace> = runCatching { read().first }.getOrDefault(emptyList())
+
+    /** The places and whether that is all the file holds. Throws when it cannot be read now. */
+    private fun read(): Pair<List<AutomationPlace>, Boolean> {
+        if (!file.isFile) return emptyList<AutomationPlace>() to true
+        val text = file.readText()
+        val entries = runCatching { Json.parseToJsonElement(text).jsonArray }.getOrNull() ?: return emptyList<AutomationPlace>() to false
+        val places = entries.mapNotNull { runCatching { AutomationPlace.fromJson(it.jsonObject) }.getOrNull() }
+        return places to (places.size == entries.size)
+    }
+
+    /** What a change starts from. What cannot be read is kept in a copy, not overwritten. */
+    private fun readForChange(): List<AutomationPlace> {
+        val (places, whole) = read()
+        if (!whole) DamagedFiles.keep(file)
+        return places
+    }
 
     @Synchronized
     fun save(place: AutomationPlace) {
-        val rest = all().filterNot { it.name.equals(place.name, ignoreCase = true) }
+        val rest = readForChange().filterNot { it.name.equals(place.name, ignoreCase = true) }
         check(rest.size < MAX_PLACES) { "There are already $MAX_PLACES places. Delete one first." }
         write(rest + place)
     }
 
     @Synchronized
     fun delete(name: String): Boolean {
-        val all = all()
+        val all = readForChange()
         val rest = all.filterNot { it.name.equals(name, ignoreCase = true) }
         if (rest.size == all.size) return false
         write(rest)

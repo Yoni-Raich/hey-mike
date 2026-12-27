@@ -33,7 +33,7 @@ class ScriptedRun private constructor(
     /** One step of a run; [Builder] says what each one means. Times are milliseconds. */
     sealed interface Step {
         data class Thinking(val millis: Long) : Step
-        data class Activity(val text: String, val millis: Long) : Step
+        data class Activity(val text: String, val millis: Long, val detail: String = "", val failed: Boolean = false) : Step
         data class Approval(val title: String, val command: String?, val choices: Set<ApprovalChoice>) : Step
         data class Question(val question: String, val options: List<String>) : Step
         data class Reply(val text: String, val chunks: Int) : Step
@@ -61,10 +61,10 @@ class ScriptedRun private constructor(
             add(Step.Thinking(millis))
         }
 
-        /** One activity message, then [millis] of work. */
-        fun step(text: String, millis: Long = 0) {
+        /** One activity message, then [millis] of work. [detail] is what the step worked on; a [failed] step does not end the run. */
+        fun step(text: String, millis: Long = 0, detail: String = "", failed: Boolean = false) {
             require(millis >= 0) { "millis must not be negative" }
-            add(Step.Activity(text, millis))
+            add(Step.Activity(text, millis, detail, failed))
         }
 
         /** Wait for the user to answer an approval. A DENY ends the run. */

@@ -143,6 +143,15 @@ class WorkflowToolGatewayTest {
         )
     }
 
+    /** A rule's values were sent under a name the runner does not read, so its workflow never started. */
+    @Test fun theCallARuleMakesCarriesItsValues() {
+        val result = runBlocking {
+            gateway(timerLibrary()).invoke("workflow_runner", workflowRunArguments("timer", buildJsonObject { put("seconds", 60) }))
+        }
+        assertTrue(result.text, result.success)
+        assertTrue(arguments.single { it.first == "open_intent" }.second.toString().contains("60"))
+    }
+
     @Test fun oneWorkflowRunsWithWhateverValueTheCallerGivesIt() {
         // A 10-minute timer and a 5-minute timer are one definition, not two.
         val result = runTimer("""{"seconds":600}""")

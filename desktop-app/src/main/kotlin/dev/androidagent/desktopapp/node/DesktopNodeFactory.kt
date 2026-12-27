@@ -30,19 +30,27 @@ import dev.androidagent.node.NodeCapability
 import dev.androidagent.node.NodeInfo
 import dev.androidagent.node.NodeKind
 import dev.androidagent.node.NodeSettings
+import dev.androidagent.node.PairedNode
 import dev.androidagent.node.local.NodeEngine
 import dev.androidagent.node.local.NodePlatform
 import dev.androidagent.node.local.NodeUpdater
+import dev.androidagent.core.RunProblems
+import dev.androidagent.problems.ProblemKind
+import dev.androidagent.problems.ProblemLog
 import dev.androidagent.remote.SecretBox
 import dev.androidagent.store.JvmSessionStore
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 
 /** Builds the node's platform on this computer from its hosts. Starts no engine and no process. */
 class DesktopNodeFactory(
     private val codex: (DesktopHosts, UserMemoryStore, nodeName: String) -> AgentEngine,
     private val claude: (DesktopHosts, UserMemoryStore, nodeName: () -> String) -> AgentEngine,
+    private val antigravity: ((DesktopHosts, UserMemoryStore, nodeName: () -> String) -> AgentEngine)? = null,
     /** The environment the engines inherit, for [DesktopEngineSettings]; only its paths are used. */
     private val environment: () -> Map<String, String> = System::getenv,
     /** Java's `user.home`, for [DesktopEngineSettings]. */
@@ -62,6 +70,8 @@ class DesktopNodeFactory(
         computerName: String,
         nodeName: () -> String,
         clock: () -> Long = System::currentTimeMillis,
+        pairedNodes: StateFlow<List<PairedNode>> = MutableStateFlow<List<PairedNode>>(emptyList()).asStateFlow(),
+        problems: ProblemLog? = null,
     ): DesktopPlatform {
         val paths = hosts.paths
         val store = JvmSessionStore(paths.node)
@@ -70,6 +80,30 @@ class DesktopNodeFactory(
             val memory = UserMemoryStore(File(paths.node, MEMORY_FOLDER))
             val codexEngine = codex(hosts, memory, nodeName().trim().ifBlank { defaultName })
             val claudeEngine = claude(hosts, memory, nodeName)
+            val antigravityHost = hosts.antigravity
+            val antigravityEngine = if (antigravity != null && antigravityHost != null) antigravity.invoke(hosts, memory, nodeName) else null
+            val platformEngines = buildMap {
+                put(EngineKind.CODEX, NodeEngine(codexEngine, hosts.codexChat.status, prepare = { hosts.codexChat.prepare() }))
+                put(
+                    EngineKind.CLAUDE,
+                    NodeEngine(
+                        claudeEngine,
+                        hosts.claude.status,
+                        prepare = { hosts.claude.prepare() },
+                        forgetChat = { chatId -> withContext(Dispatchers.IO) { hosts.claudeForget(chatId) } },
+                    ),
+                )
+                if (antigravityEngine != null && antigravityHost != null) {
+                    put(
+                        EngineKind.ANTIGRAVITY,
+                        NodeEngine(
+                            antigravityEngine,
+                            antigravityHost.status,
+                            prepare = { antigravityHost.prepare() },
+                        ),
+                    )
+                }
+            }
             val platform = NodePlatform(
                 info = NodeInfo(
                     NodeIdentity.of(paths.node),
@@ -81,15 +115,7 @@ class DesktopNodeFactory(
                 dataRoot = paths.node,
                 sessions = store,
                 meta = store,
-                engines = mapOf(
-                    EngineKind.CODEX to NodeEngine(codexEngine, hosts.codexChat.status, prepare = { hosts.codexChat.prepare() }),
-                    EngineKind.CLAUDE to NodeEngine(
-                        claudeEngine,
-                        hosts.claude.status,
-                        prepare = { hosts.claude.prepare() },
-                        forgetChat = { chatId -> withContext(Dispatchers.IO) { hosts.claudeForget(chatId) } },
-                    ),
-                ),
+                engines = platformEngines,
                 secrets = secrets,
                 memory = memory,
                 codexAccounts = CodexAccountVault(paths.codexHome, paths.codexAccounts),
@@ -102,6 +128,9 @@ class DesktopNodeFactory(
                 // The node's context stays `Dispatchers.Default` (many threads): `DesktopNode.close` runs on the stop's
                 // own thread, never on it. See DesktopNode.CLOSE_WAIT_MILLIS for the arithmetic.
                 closeWaitMillis = DesktopNode.CLOSE_WAIT_MILLIS,
+                pairedNodes = pairedNodes,
+                onRunFailed = problems?.let { log -> RunProblems(log)::ended } ?: { _, _ -> },
+                onBackgroundError = { part, error -> problems?.recordError(ProblemKind.BACKGROUND, part, error) },
             )
             return DesktopPlatform(platform, store, hosts)
         } catch (failure: Throwable) {

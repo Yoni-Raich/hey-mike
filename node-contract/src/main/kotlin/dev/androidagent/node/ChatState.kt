@@ -202,6 +202,8 @@ data class ApprovalCard(
     val choices: Set<ApprovalChoice> = setOf(ApprovalChoice.ALLOW, ApprovalChoice.DENY),
     /** Epoch milliseconds. */
     val waitingSince: Long? = null,
+    /** Target device display name for cross-device tool approvals (e.g. "Mobile" or "Pc"). */
+    val targetDeviceName: String? = null,
 )
 
 /** A question the agent asks the user. With [options] the user may still type something else. */
@@ -456,6 +458,20 @@ data class HelperView(
     val model: String? = null,
     val effort: String? = null,
     val active: Boolean = false,
+    /** The chat that started it. */
+    val parentChatId: String? = null,
+    val engine: Engine? = null,
+    /** Epoch milliseconds: when it was asked for, when its latest turn began, and when that turn ended. */
+    val createdAt: Long = 0,
+    val startedAt: Long? = null,
+    /** Null also when the node did not see it end. */
+    val endedAt: Long? = null,
+    /** The node lost sight of it and is finding out how it ended. */
+    val checking: Boolean = false,
+    /** It stopped at a usage limit and goes on by itself then, epoch milliseconds. */
+    val continuesAt: Long? = null,
+    /** [RepeatHelper] is taken for it. */
+    val repeatable: Boolean = false,
 )
 
 /** The values of [HelperView.status] the app writes today. A newer node may send another value. */

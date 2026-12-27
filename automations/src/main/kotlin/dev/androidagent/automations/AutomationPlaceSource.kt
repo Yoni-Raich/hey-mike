@@ -49,17 +49,23 @@ internal class AutomationPlaceSource(private val context: Context) {
         return foreground && granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION) && manager != null
     }
 
+    /** Returns why no update can come, or null. A refused start leaves nothing set, so the next call tries again. */
     @SuppressLint("MissingPermission")
-    fun start(onFix: (Location) -> Unit) {
-        if (listener != null || manager == null || !permitted()) return
+    fun start(onFix: (Location) -> Unit): Throwable? {
+        if (listener != null || manager == null || !permitted()) return null
         val callback = LocationListener { onFix(it) }
-        listener = callback
-        for (provider in listOf(LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)) {
-            if (runCatching { manager.allProviders.contains(provider) }.getOrDefault(false)) {
-                runCatching { manager.requestLocationUpdates(provider, INTERVAL_MS, MIN_DISTANCE_M, callback, Looper.getMainLooper()) }
-            }
+        var refused: Throwable? = null
+        val accepted = listOf(LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER).count { provider ->
+            runCatching {
+                manager.allProviders.contains(provider).also { exists ->
+                    if (exists) manager.requestLocationUpdates(provider, INTERVAL_MS, MIN_DISTANCE_M, callback, Looper.getMainLooper())
+                }
+            }.onFailure { refused = it }.getOrDefault(false)
         }
+        if (accepted == 0) return refused ?: IllegalStateException("This phone has no location provider.")
+        listener = callback
         lastKnown()?.let(onFix)
+        return null
     }
 
     fun stop() {

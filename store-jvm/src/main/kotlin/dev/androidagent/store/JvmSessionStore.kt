@@ -20,7 +20,12 @@
 
 package dev.androidagent.store
 
+import dev.androidagent.core.ChatBranchStore
+import dev.androidagent.core.ChatCopy
+import dev.androidagent.core.ChatFolderCopy
 import dev.androidagent.core.ChatSyncStore
+import dev.androidagent.core.SyncDatabase
+import dev.androidagent.core.SyncJoinStore
 import dev.androidagent.core.SyncPage
 import dev.androidagent.core.SharedMessage
 import dev.androidagent.core.ChatMessage
@@ -34,6 +39,7 @@ import dev.androidagent.core.ParkedThread
 import dev.androidagent.core.QueuedTurn
 import dev.androidagent.core.SessionAgentTask
 import dev.androidagent.core.SessionStore
+import dev.androidagent.core.TurnPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
@@ -108,6 +114,8 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable, 
             transaction {
                 val first = query("SELECT 1 FROM sqlite_master WHERE name='sync_messages'") { !it.next() }
                 ChatSyncStore.schema.forEach { exec(it) }
+                SyncJoinStore.schema.forEach { exec(it) }
+                ChatBranchStore.schema.forEach { exec(it) }
                 if (first) exec(ChatSyncStore.backfill)
             }
             rootPaths = listOf(root.canonicalFile.toPath(), root.toPath().toRealPath()).distinct()
@@ -120,6 +128,60 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable, 
             runCatching { fileLock.release() }
             runCatching { lockChannel.close() }
             throw t
+        }
+    }
+
+    /** The tables of full sync, for the shared rules in `:core`. */
+    val sync: SyncDatabase = object : SyncDatabase {
+        private val sql = object : SyncDatabase.Sql {
+            override fun rows(sql: String, vararg args: String) = query(sql, *args) { rows ->
+                val width = rows.metaData.columnCount
+                buildList {
+                    while (rows.next()) add(List(width) { i ->
+                        rows.getObject(i + 1).let { if (it is Number) it.toLong() else it }
+                    })
+                }
+            }
+
+            override fun change(sql: String, vararg args: Any?) = exec(sql, *args)
+        }
+
+        override suspend fun <T> atomic(block: SyncDatabase.Sql.() -> T): T = mutate {
+            transaction { block(sql) }
+        }
+    }
+
+    val joins = SyncJoinStore(sync)
+    private val branches = ChatBranchStore(sync)
+
+    override suspend fun saveTurnPoint(point: TurnPoint) = branches.save(point)
+    override suspend fun lastSaid(sessionId: String) = branches.lastSaid(sessionId)
+    override suspend fun turnPoints(sessionId: String): List<TurnPoint> = branches.points(sessionId)
+    override suspend fun replaceFrom(messageId: String, replacement: ChatMessage) {
+        branches.replaceFrom(messageId, replacement)
+        mutate { refresh(replacement.sessionId) }
+    }
+    /** The new chat works in the same project folder; only the private folder is copied. */
+    override suspend fun copySession(sessionId: String, messageId: String, inclusive: Boolean, title: String): ChatCopy {
+        checkOpen()
+        val from = chatDirectory(sessionId)
+        val id = UUID.randomUUID().toString()
+        val to = privateDirectory(id)
+        val source = meta.value[sessionId] ?: ChatMeta()
+        // Its permission level is signed for the first chat, so the new one starts at the default.
+        val own = ChatMeta(folder = source.folder, planMode = source.planMode)
+        var made = false
+        try {
+            val shown = mutate { loadMessages(sessionId) }.flatMapTo(mutableSetOf()) { it.attachmentPaths }
+            val leftOut = withContext(Dispatchers.IO) { ChatFolderCopy().copy(from, to, shown).also { to.mkdirs() } }
+            branches.copy(sessionId, messageId, inclusive, id, title, System.currentTimeMillis(), {
+                change("INSERT INTO chat_meta(session,payload) VALUES(?,?)", id, mergeChatMeta(null, ChatMeta(), own))
+                made = true
+            }) { ChatFolderCopy.moved(it, from, to) }
+            return ChatCopy(mutate { refresh(); metaStream.value = loadMeta(); sessionStream.value.first { it.id == id } }, leftOut)
+        } catch (failed: Throwable) {
+            if (!made) withContext(NonCancellable + Dispatchers.IO) { runCatching { removeTree(to.parentFile!!.toPath(), base.toPath().toRealPath()) } }
+            throw failed
         }
     }
 
@@ -165,22 +227,33 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable, 
 
     override suspend fun page(after: Long): SyncPage = mutate {
         var cursor = after
+        val removed = mutableListOf<String>()
         val rows = query(ChatSyncStore.read, after) { r -> buildList {
             while (r.next()) {
                 cursor = r.getLong(1)
+                if (r.getString(2) == null) { removed += r.getString(6); continue }
                 add(SharedMessage(r.getString(2), r.getString(3), r.getString(4), r.getLong(5),
                     r.getString(6), r.getString(7), r.getString(8), r.getLong(9), r.getLong(10), r.getLong(11)))
             }
         } }
-        SyncPage(cursor, rows)
+        SyncPage(cursor, rows, removed = removed)
     }
 
-    override suspend fun merge(page: SyncPage) = mutate {
+    override suspend fun waiting(after: Long): Int = mutate {
+        query(ChatSyncStore.waiting, after) { r -> if (r.next()) r.getInt(1) else 0 }
+    }
+
+    override suspend fun merge(page: SyncPage) {
         page.validate()
-        val changed = mutableSetOf<String>()
+        val cut = branches.removeShared(page.removed)
+        mutate { add(page, cut) }
+    }
+
+    private fun add(page: SyncPage, cut: Set<String>) {
+        val changed = cut.toMutableSet()
         transaction {
             for (m in page.messages) {
-                if (query("SELECT 1 FROM sync_hidden WHERE id=?", m.chat) { it.next() }) continue
+                if (query("SELECT 1 FROM sync_hidden WHERE id IN (?,?)", m.chat, m.id) { it.next() }) continue
                 exec(ChatSyncStore.newChat, m.chat, m.title, m.engine, m.opened, m.time)
                 if (exec(ChatSyncStore.rename, m.title, m.chat, m.titleRevision, m.titleRevision, m.title) > 0) {
                     exec(ChatSyncStore.rememberRevision, m.chat, m.titleRevision)
@@ -263,7 +336,7 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable, 
     }
     override suspend fun loadAgentTasks(): List<SessionAgentTask> = mutate {
         query("SELECT payload FROM agent_tasks ORDER BY rowid") { rows ->
-            buildList { while (rows.next()) add(Json.decodeFromString<SessionAgentTask>(rows.getString(1))) }
+            buildList { while (rows.next()) add(receipts.decodeFromString<SessionAgentTask>(rows.getString(1))) }
         }
     }
     override suspend fun setModelChoice(sessionId: String, model: String?, reasoningEffort: String?) = mutate {
@@ -300,12 +373,18 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable, 
         val session = loadSessions().firstOrNull { it.id == sessionId } ?: return@mutate
         val next = EngineSwitch.switch(session, engine, System.currentTimeMillis())
         if (next == session) return@mutate
+        exec(ChatBranchStore.dropFork, sessionId)
         exec("UPDATE sessions SET engine=?,model=NULL,reasoning_effort=NULL,thread=?,parked=?,catch_up=? WHERE id=?",
             next.engine.name, next.engineThreadId, Json.encodeToString(next.parked), next.catchUpFrom, sessionId)
         refresh()
     }
     override suspend fun markCaughtUp(sessionId: String) = mutate {
+        exec(ChatBranchStore.dropFork, sessionId)
         exec("UPDATE sessions SET catch_up=NULL WHERE id=?", sessionId)
+        refresh()
+    }
+    override suspend fun oweFrom(sessionId: String, since: Long) = mutate {
+        exec("UPDATE sessions SET catch_up=? WHERE id=? AND (catch_up IS NULL OR catch_up>?)", since, sessionId, since)
         refresh()
     }
     override suspend fun loadQueuedTurns(): List<QueuedTurn> = mutate {
@@ -528,8 +607,8 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable, 
     }
 
     private fun refresh(sessionId: String? = null) { sessionStream.value = loadSessions(); sessionId?.let { streams[it]?.value = loadMessages(it) } }
-    private fun loadSessions(): List<ChatSession> = query("SELECT id,title,created,updated,thread,EXISTS(SELECT 1 FROM messages WHERE session=sessions.id),engine,parked,catch_up,title_pending,parent_session,model,reasoning_effort FROM sessions ORDER BY updated DESC") { c ->
-        buildList { while (c.next()) add(ChatSession(c.getString(1), c.getString(2), c.getLong(3), c.getLong(4), c.getString(5), c.getInt(6) == 1, engineOf(c.getString(7)), parkedOf(c.getString(8)), c.getLong(9).takeUnless { c.wasNull() }, c.getInt(10) == 1, c.getString(11), c.getString(12), c.getString(13))) }
+    private fun loadSessions(): List<ChatSession> = query("SELECT id,title,created,updated,thread,EXISTS(SELECT 1 FROM messages WHERE session=sessions.id),engine,parked,catch_up,title_pending,parent_session,model,reasoning_effort,${ChatBranchStore.forkColumn} FROM sessions ORDER BY updated DESC") { c ->
+        buildList { while (c.next()) add(ChatSession(c.getString(1), c.getString(2), c.getLong(3), c.getLong(4), c.getString(5), c.getInt(6) == 1, engineOf(c.getString(7)), parkedOf(c.getString(8)), c.getLong(9).takeUnless { c.wasNull() }, c.getInt(10) == 1, c.getString(11), c.getString(12), c.getString(13), ChatBranchStore.readFork(c.getString(14)))) }
     }
     // An unreadable value only loses the thread waiting on the other engine;
     // the chat still opens and that engine is given its text again.
@@ -557,3 +636,6 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable, 
         fun isPlainId(id: String): Boolean = PLAIN_ID.matches(id) && !DEVICE_NAME.matches(id)
     }
 }
+
+/** A field a later version wrote must not hide every child chat from this one. */
+private val receipts = Json { ignoreUnknownKeys = true }

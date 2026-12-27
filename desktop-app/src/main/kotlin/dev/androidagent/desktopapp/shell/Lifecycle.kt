@@ -58,6 +58,13 @@ class Lifecycle(
 
     val stopping: Boolean get() = stoppingFlag
 
+    /** Told of every uncaught error before anything else is done about it; `true` when Mike stops because of it. */
+    @Volatile var onUncaught: (Throwable, Boolean) -> Unit = { _, _ -> }
+
+    private fun report(error: Throwable, fatal: Boolean) {
+        try { onUncaught(error, fatal) } catch (_: Throwable) { /* The log below still has it. */ }
+    }
+
     /** Steps run in the reverse order they were added. */
     fun onStop(name: String, step: () -> Unit) {
         synchronized(lock) {
@@ -80,11 +87,15 @@ class Lifecycle(
 
     /** Log the error with its stack, run the steps, crashNotice(error), exit(1). A second fatal while one runs is only logged. */
     fun fatal(error: Throwable) {
-        if (onRunner() || !startOnce()) {
+        // The run records the error itself, before its first step: a step may close what keeps the record.
+        val first = !onRunner() && startOnce {
+            report(error, fatal = true)
+            log.log(Level.SEVERE, "Fatal error; Mike stops", error)
+        }
+        if (!first) {
             log.log(Level.SEVERE, "Fatal error while Mike stops", error)
             return
         }
-        log.log(Level.SEVERE, "Fatal error; Mike stops", error)
         val inTime = awaitSteps()
         try {
             crashNotice(error)
@@ -133,6 +144,7 @@ class Lifecycle(
             if (isUiThread(thread)) {
                 fatal(error)
             } else {
+                report(error, fatal = false)
                 log.log(Level.SEVERE, "Uncaught error on thread ${thread.name}; Mike goes on", error)
             }
         } catch (_: Throwable) {
@@ -147,13 +159,13 @@ class Lifecycle(
         MikeLog.flush()
     }
 
-    /** Starts the run if none has; true when this call started it. */
-    private fun startOnce(): Boolean {
+    /** Starts the run if none has, with [before] ahead of the steps; true when this call started it. */
+    private fun startOnce(before: () -> Unit = {}): Boolean {
         synchronized(lock) {
             if (runner != null) return false
             stoppingFlag = true
             val toRun = steps.asReversed().toList()
-            val t = Thread({ runSteps(toRun) }, "mike-shutdown")
+            val t = Thread({ runSteps(before, toRun) }, "mike-shutdown")
             t.isDaemon = true
             runner = t
             t.start()
@@ -163,8 +175,13 @@ class Lifecycle(
 
     private fun onRunner(): Boolean = synchronized(lock) { runner } === Thread.currentThread()
 
-    private fun runSteps(toRun: List<Pair<String, () -> Unit>>) {
+    private fun runSteps(before: () -> Unit, toRun: List<Pair<String, () -> Unit>>) {
         try {
+            try {
+                before()
+            } catch (t: Throwable) {
+                log.log(Level.WARNING, "Recording the fatal error failed", t)
+            }
             for ((name, step) in toRun) {
                 try {
                     step()

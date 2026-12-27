@@ -132,11 +132,15 @@ class AndroidRuntimeHost(
     val proxyEventState: StateFlow<List<String>> = mutableProxyEvents
     private var prepared = false
 
+    /** Done before Codex is started: files it reads at once, such as the skills, are put in place meanwhile. */
+    @Volatile var beforeStart: suspend () -> Unit = {}
+
     override suspend fun prepare() {
         lock.withLock { prepareLocked() }
     }
 
     override suspend fun startAppServer(): Process {
+        beforeStart()
         lock.withLock {
             if (!prepared) prepareLocked()
             val binary = withContext(Dispatchers.IO) { resolveServerBinary() }

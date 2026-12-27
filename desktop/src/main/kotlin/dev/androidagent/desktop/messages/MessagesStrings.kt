@@ -20,7 +20,6 @@
 
 package dev.androidagent.desktop.messages
 
-import dev.androidagent.desktop.text.Bidi
 
 /**
  * The texts of the messages of a chat (task B5), read through `LocalStrings.current.messages`. A member is
@@ -32,6 +31,9 @@ import dev.androidagent.desktop.text.Bidi
 interface MessagesStrings {
     /** The name of the message list, for a screen reader. */
     val messages: String
+
+    /** The name of one message for a screen reader: who wrote it, then its [words]. */
+    fun messageName(mine: Boolean, words: String): String
 
     /** The tag under a user message that joined a running turn (DESIGN §5.2). */
     val steered: String
@@ -45,19 +47,15 @@ interface MessagesStrings {
     /** After the title of a panel that closed after the user used it (`EXPIRED_AFTER_TAPS`). */
     val expiredAfterTaps: String
 
-    /** The role names on the quiet lines of remote activity and helper messages. */
-    val roleComputer: String
+    /** The role name on the quiet lines of helper messages. */
     val roleHelper: String
-
-    /** The thinking line while the run's stage is THINKING. */
-    val thinking: String
-
-    /** The line of the step that runs now; [what] is the node's text, shown left to right. */
-    fun running(what: String): String
 
     /** The header of an activity group says whether its steps show, for a screen reader. */
     val stepsShown: String
     val stepsHidden: String
+
+    /** Over the newest steps of a live group: how many came before them. */
+    fun earlierSteps(n: Int): String
 
     /** The error block of a failed turn (DESIGN §4.2). */
     val turnFailed: String
@@ -74,24 +72,31 @@ interface MessagesStrings {
 
     /** The tooltip of an attachment chip on a local node. */
     val showInFolder: String
+
+    /** On the chip of a picture, and in its large view. */
+    val showPicture: String
+    val closePicture: String
+    val pictureFailed: String
 }
 
 object MessagesStringsEn : MessagesStrings {
     override val messages = "Messages"
+    override fun messageName(mine: Boolean, words: String) = if (mine) "You: $words" else "Mike: $words"
     override val steered = "Steered"
     override val interrupted = "Interrupted"
     override val expired = "Expired, not sent."
     override val expiredAfterTaps = "Expired, not sent. Choices already made stay done."
-    override val roleComputer = "Computer"
-    override val roleHelper = "Helper"
-    override val thinking = "Thinking…"
-    override fun running(what: String) = "Running ${Bidi.ltr(what, false)}"
+    override val roleHelper = "Subagent"
     override val stepsShown = "Steps shown"
     override val stepsHidden = "Steps hidden"
+    override fun earlierSteps(n: Int) = if (n == 1) "1 earlier step" else "$n earlier steps"
     override val turnFailed = "This turn failed"
     override val outcomeUnknown = "Ended. The outcome of the last step is unknown."
     override val copyAsMarkdown = "Copy as Markdown"
     override val quoteInReply = "Quote in reply"
     override fun jumpToLatest(count: Int) = if (count <= 0) "Jump to latest" else "Jump to latest ($count)"
     override val showInFolder = "Show in folder"
+    override val showPicture = "Show picture"
+    override val closePicture = "Close"
+    override val pictureFailed = "Mike could not show this picture."
 }

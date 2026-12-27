@@ -74,6 +74,7 @@ class PanelAppsHostTest {
         val vault: InMemorySavedPanelVault = InMemorySavedPanelVault(),
         val stateVault: InMemorySavedPanelVault = InMemorySavedPanelVault(),
         val store: Store = Store(),
+        val listVault: SavedPanelVault = vault,
     ) {
         val calls = mutableListOf<String>()
         /** Each device call's operation, in order. */
@@ -85,7 +86,7 @@ class PanelAppsHostTest {
         var runActive = false
         private val dispatcher = StandardTestDispatcher(test.testScheduler)
         fun host() = PanelHost(
-            test.backgroundScope, vault, store,
+            test.backgroundScope, listVault, store,
             invoke = { tool, arguments ->
                 calls += tool; operations += arguments["operation"]?.jsonPrimitive?.content.orEmpty(); answer(arguments)
             },
@@ -354,6 +355,19 @@ class PanelAppsHostTest {
         assertTrue(reloaded.notice.value!!.contains("started over"))
         assertTrue("the panel itself is kept", reloaded.active(id) != null)
         assertTrue(items(reloaded, id).none { it.checked })
+    }
+
+    @Test fun aListThatCannotBeReadNowIsNotErased() = runTest {
+        val rig = Rig(this)
+        val id = approved(rig.host(), shopping())
+        val before = rig.vault.stored
+        val failing = object : SavedPanelVault by rig.vault {
+            override fun read(): SavedPanelVault.Read = error("Keystore is not ready")
+        }
+        val now = Rig(this, rig.vault, rig.stateVault, listVault = failing).host()
+        assertTrue(now.notice.value!!.contains("Restart Mike"))
+        assertTrue(before === rig.vault.stored)
+        assertTrue(Rig(this, rig.vault, rig.stateVault).host().active(id) != null)
     }
 
     @Test fun aReplayedStateStoreIsRefused() = runTest {

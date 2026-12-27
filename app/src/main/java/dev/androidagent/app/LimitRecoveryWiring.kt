@@ -25,8 +25,8 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import androidx.core.content.ContextCompat
+import dev.androidagent.automations.WakeAlarm
 import dev.androidagent.core.ChatMessage
 import dev.androidagent.core.EngineKind
 import dev.androidagent.core.LimitRecoveryHost
@@ -91,8 +91,9 @@ internal class AppLimitRecoveryHost(private val app: Context, private val graph:
         val same = session.engine == engine
         // The app may have been woken by the alarm alone: the run needs the service to stay alive.
         runCatching { ContextCompat.startForegroundService(app, Intent(app, AgentService::class.java)) }
+            .onFailure { app.recordBackgroundError("limit wait service", it) }
         if (!allowed()) return
-        graph.queue.submit(QueuedTurn(
+        graph.stops.send(QueuedTurn(
             sessionId = sessionId,
             prompt = UsageLimitRecovery.CONTINUE_PROMPT,
             model = session.model?.takeIf { same },
@@ -110,7 +111,12 @@ internal class AppLimitRecoveryHost(private val app: Context, private val graph:
         graph.sessions.append(ChatMessage(UUID.randomUUID().toString(), sessionId, "note", text, System.currentTimeMillis()))
     }
 
-    override fun wakeAt(atMillis: Long?) = if (atMillis == null) alarms.cancel() else alarms.arm(atMillis)
+    override fun wakeAt(atMillis: Long?) {
+        if (atMillis == null) alarms.cancel()
+        else alarms.arm(atMillis)?.let { app.recordBackgroundError("limit reset alarm", it) }
+    }
+
+    override fun notSaved(error: Throwable) = app.recordBackgroundError("limit wait", error)
 
     override fun label(target: LimitTarget): String = when (target.engine) {
         EngineKind.ANTIGRAVITY -> "Antigravity"
@@ -131,15 +137,8 @@ internal class AppLimitRecoveryHost(private val app: Context, private val graph:
 private class LimitAlarm(private val context: Context) {
     private val manager: AlarmManager? = context.getSystemService(AlarmManager::class.java)
 
-    fun arm(atMillis: Long) {
-        val manager = manager ?: return
-        val pending = pending(create = true) ?: return
-        val exact = runCatching { Build.VERSION.SDK_INT < Build.VERSION_CODES.S || manager.canScheduleExactAlarms() }.getOrDefault(false)
-        runCatching {
-            if (exact) manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending)
-            else manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending)
-        }.onFailure { runCatching { manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending) } }
-    }
+    /** Returns why no alarm is set, or null. */
+    fun arm(atMillis: Long): Throwable? = WakeAlarm.arm(context, atMillis, pending(create = true))
 
     fun cancel() {
         val pending = pending(create = false) ?: return
@@ -164,6 +163,7 @@ class LimitWakeReceiver : BroadcastReceiver() {
         val graph = (context.applicationContext as? AgentApplication)?.graph ?: return
         // The service keeps the process alive for the turn; an exact alarm may start it from the background.
         runCatching { ContextCompat.startForegroundService(context, Intent(context, AgentService::class.java)) }
+            .onFailure { context.recordBackgroundError("limit wake service", it) }
         val done = goAsync()
         val work = graph.scope.launch { graph.limitRecovery.dispatchDue() }
         // A broadcast has seconds, a switch of account may take longer: the work goes on in the app's scope.

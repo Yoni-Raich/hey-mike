@@ -74,6 +74,17 @@ class HostKeyChanged(val seen: HostKeySeen) : Exception(
 /** Nothing answered on the address: another address of the same computer may. */
 class SshUnreachable(message: String, cause: Throwable) : Exception(message, cause)
 
+/** The computer answered and its own command failed, so the connection is fine. */
+class HostScriptException(message: String) : IllegalStateException(message)
+
+/** Active loopback SSH port forward that tears itself down on [close]. */
+class PortForwardHandle(val localPort: Int, private val onClose: () -> Unit) : Closeable {
+    private val closed = java.util.concurrent.atomic.AtomicBoolean(false)
+    override fun close() {
+        if (closed.compareAndSet(false, true)) onClose()
+    }
+}
+
 /** Serializes authentication, not SSH channels or the lifetime of a connected session. */
 internal class SshConnectGate(
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
@@ -209,16 +220,21 @@ class SshLink(private val target: SshTarget) : Closeable {
 
     /** Only the short-lived forward belongs to sync. Other channels may be running chats. */
     internal fun <T> withChatForward(host: String, expectedKey: String, usePort: (Int) -> T): T {
+        val handle = openForward(host, ChatLink.port, expectedKey)
+        return handle.use { usePort(it.localPort) }
+    }
+
+    /** Opens a pinned local loopback forward to [host]:[remotePort] until closed. */
+    fun openForward(host: String, remotePort: Int, expectedKey: String): PortForwardHandle {
+        require(remotePort in 1..65535) { "Invalid remote port: $remotePort" }
         val live = synchronized(this) {
             check(trustedHostKey == expectedKey && connect().key == expectedKey)
             checkNotNull(session)
         }
         val local = "127.0.0.1"
-        val port = live.setPortForwardingL(local, 0, host, ChatLink.port, null, CONNECT_TIMEOUT_MS)
-        return try {
-            usePort(port)
-        } finally {
-            if (live.isConnected) live.delPortForwardingL(local, port)
+        val port = live.setPortForwardingL(local, 0, host, remotePort, null, CONNECT_TIMEOUT_MS)
+        return PortForwardHandle(localPort = port) {
+            if (live.isConnected) runCatching { live.delPortForwardingL(local, port) }
         }
     }
 

@@ -27,6 +27,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,9 +38,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -50,7 +55,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import dev.androidagent.desktop.app.Surface
 import dev.androidagent.desktop.components.IconButton
+import dev.androidagent.desktop.components.QuietButton
 import dev.androidagent.desktop.components.SecondaryButton
 import dev.androidagent.desktop.components.StatusGlyph
 import dev.androidagent.desktop.components.focusRing
@@ -64,6 +71,7 @@ import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.node.CancelLimitWait
 import dev.androidagent.node.ChatStatus
+import dev.androidagent.node.ContinueAfterLimit
 import dev.androidagent.node.ContinueAtReset
 import dev.androidagent.node.DismissLimit
 import dev.androidagent.node.Engine
@@ -73,7 +81,10 @@ import dev.androidagent.node.LimitStage
 import dev.androidagent.node.LimitStopView
 import dev.androidagent.node.NodeState
 import dev.androidagent.node.SwitchAfterLimit
+import dev.androidagent.uilogic.LimitWords
+import kotlinx.coroutines.delay
 
+private const val RESET_CHECK_MILLIS = 60_000L
 private const val MINUTES_PER_HOUR = 60L
 private const val MINUTES_PER_DAY = 24 * MINUTES_PER_HOUR
 private const val MINUTES_PER_WEEK = 7 * MINUTES_PER_DAY
@@ -83,8 +94,10 @@ private const val MINUTES_PER_WEEK = 7 * MINUTES_PER_DAY
  * a close (`DismissLimit`), and one row per way on the node offers: the chat's own account waits
  * for the reset (`ContinueAtReset`), another Codex account or Claude continues now
  * (`SwitchAfterLimit`). An option on an engine this build does not offer (ruling 12) is left out.
- * Waiting: `Continues at 14:20` with `Don't wait` (`CancelLimitWait`). Switching and continuing:
+ * Both stages that can wait also go on at once (`ContinueAfterLimit`) and open the plan for the next
+ * limit ([LimitPlanDialog]). Waiting: `Continues at 14:20` with `Don't wait` (`CancelLimitWait`). Switching and continuing:
  * one line with a spinner and no button. A stage this build does not know: one neutral line.
+ * Once the reset has passed the card says so, and offers to go on instead of to wait.
  * Every time is the node's, drawn on `AppEnvironment.clock` and `zone`.
  */
 @Composable
@@ -96,7 +109,7 @@ internal fun LimitCardView(stop: LimitStopView, dock: DockScope) {
     val limit = chat.limit ?: return
     val node by dock.client.state.collectAsState()
     val formats = remember(dock.env.zone) { Formats(dock.env.zone) }
-    val now = dock.env.clock()
+    val now = rememberNow(stop.resetsAt, dock.env.clock)
     val sender = rememberSender(dock.client, limit)
     fun send(intent: Intent) = sender.send(intent)
     DockCard(DockTags.limitCard, CardTone.PLAIN) {
@@ -116,14 +129,19 @@ internal fun LimitCardView(stop: LimitStopView, dock: DockScope) {
                         }
                     }
                 }
+                WaysOn(if (stop.resetPassed(now)) LimitWords.CONTINUE_NOW else LimitWords.TRY_NOW, limit.plan.active(), !sender.busy, { send(ContinueAfterLimit(dock.client.newId(), chat.chatId)) }) {
+                    dock.ui.open(Surface.Dialog(LimitPlanDialog(chat.chatId)))
+                }
             }
             LimitStage.WAITING -> {
                 val title = stop.continueAt?.let { words.continuesAt(formats.resetTime(it, now)) } ?: words.waitsForReset
                 Heading(MikeIcons.clock, title) {
                     IconButton(MikeIcons.close, words.closeLimit, { send(DismissLimit(dock.client.newId(), chat.chatId)) }, Modifier.testTag(DockTags.limitClose), enabled = !sender.busy, size = MikeDimens.buttonSmall)
                 }
-                Row {
+                WaysOn(LimitWords.CONTINUE_NOW, limit.plan.active(), !sender.busy, { send(ContinueAfterLimit(dock.client.newId(), chat.chatId)) }, first = {
                     SecondaryButton(words.dontWait, { send(CancelLimitWait(dock.client.newId(), chat.chatId)) }, Modifier.testTag(DockTags.dontWait), enabled = !sender.busy)
+                }) {
+                    dock.ui.open(Surface.Dialog(LimitPlanDialog(chat.chatId)))
                 }
             }
             LimitStage.SWITCHING, LimitStage.CONTINUING -> {
@@ -139,6 +157,32 @@ internal fun LimitCardView(stop: LimitStopView, dock: DockScope) {
                 Heading(MikeIcons.info, words.limitUnknown, ink = colors.text2) {}
             }
         }
+    }
+}
+
+/** The time now, read again at [resetsAt], so a card left open does not promise a reset that has passed. */
+@Composable
+private fun rememberNow(resetsAt: Long?, clock: () -> Long): Long {
+    var now by remember(resetsAt) { mutableLongStateOf(clock()) }
+    LaunchedEffect(resetsAt) {
+        while (resetsAt != null && now < resetsAt) {
+            delay((resetsAt - now).coerceAtMost(RESET_CHECK_MILLIS))
+            now = clock()
+        }
+    }
+    return now
+}
+
+private fun LimitStopView.resetPassed(now: Long): Boolean = resetsAt?.let { it <= now } == true
+
+/** The last line of the card: go on at once ([now], `ContinueAfterLimit`), and the plan for the next limit. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WaysOn(now: String, planned: Boolean, enabled: Boolean, onNow: () -> Unit, first: @Composable () -> Unit = {}, onPlan: () -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8), verticalArrangement = Arrangement.spacedBy(MikeDimens.space4)) {
+        first()
+        SecondaryButton(now, onNow, Modifier.testTag(DockTags.limitNow), enabled = enabled)
+        QuietButton(LimitWords.openPlan(planned), onPlan, Modifier.testTag(DockTags.limitOpenPlan))
     }
 }
 
@@ -166,7 +210,8 @@ private fun stoppedTitle(stop: LimitStopView, node: NodeState, formats: Formats,
         window != null && window % MINUTES_PER_HOUR == 0L && window < MINUTES_PER_DAY -> words.limitReached(engine, (window / MINUTES_PER_HOUR).toInt())
         else -> words.limitReached(engine, 0)
     }
-    return stop.resetsAt?.let { "$reached ${words.resetsAt(formats.resetTime(it, now))}" } ?: reached
+    val at = stop.resetsAt?.let { formats.resetTime(it, now) } ?: return reached
+    return "$reached ${if (stop.resetPassed(now)) words.wasResetAt(at) else words.resetsAt(at)}"
 }
 
 /** The name of [engine] as the design writes it; another engine's name from the contract (ruling 12): Latin letters only, so it needs no direction mark. */
@@ -183,6 +228,8 @@ private fun optionLook(option: LimitOptionView, stop: LimitStopView, formats: Fo
     val freeAt = option.freeAt?.takeIf { it > now }
     val waits = option.current || option.target == stop.target
     return when {
+        // Nothing left to wait for: "Continue now" below is the way on.
+        waits && stop.resetPassed(now) -> null
         waits -> OptionLook(
             MikeIcons.clock,
             (stop.resetsAt ?: option.freeAt)?.let { words.continueAt(formats.resetTime(it, now)) } ?: words.continueWhenItResets,

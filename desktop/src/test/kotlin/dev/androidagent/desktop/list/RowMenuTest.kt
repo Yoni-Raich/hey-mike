@@ -31,9 +31,14 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import dev.androidagent.desktop.app.DeleteChatDialog
+import dev.androidagent.desktop.dock.LimitPlanDialog
 import dev.androidagent.desktop.app.Surface
+import dev.androidagent.desktop.overlays.OverlaysTags
+import dev.androidagent.desktop.pane.PaneTags
 import dev.androidagent.desktop.testing.AppTest
 import dev.androidagent.desktop.testing.appTest
+import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.desktop.theme.MikeMotion
 import dev.androidagent.node.DeleteChat
 import dev.androidagent.node.MarkSeen
@@ -75,6 +80,31 @@ class RowMenuTest {
     }
 
     @Test
+    fun `Delete in a menu asks, and the question stays when the menu goes`() = appTest(busy) {
+        ui.open(Surface.RowMenu(SampleIds.STOPPED))
+        advance(0)
+        item(ListTags.rowMenu, "Delete").performClick()
+        advance(MikeMotion.menuOut.toLong())
+        assertEquals(Surface.Dialog(DeleteChatDialog(SampleIds.STOPPED)), ui.surface)
+        compose.onNodeWithTag(OverlaysTags.deleteDialog).fetchSemanticsNode()
+        assertTrue(sent().none { it is DeleteChat })
+    }
+
+    @Test
+    fun `the pane menu opens the questions of Delete and of the limit plan`() = appTest(busy) {
+        ui.openChat(SampleIds.STOPPED)
+        for ((label, dialog) in listOf("Delete" to DeleteChatDialog(SampleIds.STOPPED), MikeStrings.English.pane.limitPlan to LimitPlanDialog(SampleIds.STOPPED))) {
+            advance(MikeMotion.menuOut.toLong())
+            ui.open(Surface.PaneMenu(0))
+            advance(0)
+            item(PaneTags.menu, label).performClick()
+            advance(MikeMotion.menuOut.toLong())
+            assertEquals(label, Surface.Dialog(dialog), ui.surface)
+            ui.closeSurface()
+        }
+    }
+
+    @Test
     fun `Mark all read sends one MarkSeen per unread chat and none for read ones`() = appTest(busy) {
         val unread = node.state.value.chats.filter { it.unread }.map { it.id }
         assertEquals(listOf(SampleIds.FAILED, SampleIds.DONE).sorted(), unread.sorted())
@@ -113,7 +143,7 @@ class RowMenuTest {
         advance(MikeMotion.menuOut.toLong())
         ui.open(Surface.ListMenu)
         advance(0)
-        item(ListTags.listMenu, "Show helpers").performClick()
+        item(ListTags.listMenu, "Show subagents").performClick()
         advance(0)
         assertTrue(ui.prefs.showHelpers)
         compose.onNodeWithTag(ListTags.chatRow(SampleIds.HELPER_B)).fetchSemanticsNode()

@@ -34,4 +34,11 @@ class ComposerDeliveryTest {
         assertEquals(Delivery.QUEUE, deliveryOf(Delivery.STEER, hasAttachments = true, starting = false))
         assertEquals(Delivery.QUEUE, deliveryOf(Delivery.STEER, hasAttachments = false, starting = true))
     }
+
+    @Test fun textAnswersAWaitingQuestionOnEveryEngine() {
+        assertEquals(Delivery.STEER, deliveryOf(Delivery.STEER, hasAttachments = false, starting = false, supportsSteer = false, answering = true))
+        assertEquals(Delivery.STEER, deliveryOf(Delivery.QUEUE, hasAttachments = false, starting = false, answering = true))
+        // An answer is text only: a message with files still goes in a turn of its own.
+        assertEquals(Delivery.QUEUE, deliveryOf(Delivery.STEER, hasAttachments = true, starting = false, answering = true))
+    }
 }

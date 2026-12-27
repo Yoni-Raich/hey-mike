@@ -21,6 +21,7 @@
 package dev.androidagent.desktop.env
 
 import dev.androidagent.node.Engine
+import dev.androidagent.problems.ProblemEntry
 
 /** What the product does for the UI that no node and no plain OS call does. */
 interface AppControl {
@@ -34,6 +35,14 @@ interface AppControl {
 
     /** Writes a diagnostics bundle; its path, or null when it failed. */
     suspend fun writeDiagnostics(): String?
+
+    /** The problems this computer keeps, newest first. Reads files: never on the UI thread. */
+    fun problems(): List<ProblemEntry> = emptyList()
+
+    /** The report on them that the user can copy: no chat text, message or file name is in it. */
+    fun problemReport(): String = ""
+
+    fun clearProblems() = Unit
 
     /** Mike can open a terminal where the user signs in to [engine] inside the engine's own program. */
     fun canSignInInTerminal(engine: Engine): Boolean

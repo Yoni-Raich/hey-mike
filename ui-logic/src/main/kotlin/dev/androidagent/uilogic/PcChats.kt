@@ -52,12 +52,14 @@ object PcChats {
     /**
      * The computer conversations a chat bound there already follows, by
      * [threadKey]: the binding's thread, the one parked for the other engine,
-     * and the chat's own threads. A Claude chat Mike started before bindings
-     * named their engine is found through the chat alone.
+     * the ones it left when a message was changed, and the chat's own threads.
+     * A Claude chat Mike started before bindings named their engine is found
+     * through the chat alone.
      */
     fun followed(binding: RemoteBinding, session: ChatSession?): Set<String> = buildSet {
         binding.threadId?.let { add(threadKey(binding.engine, it)) }
         binding.parked?.let { add(threadKey(it.engine, it.threadId)) }
+        binding.left.forEach { add(threadKey(it.engine, it.id)) }
         session?.engineThreadId?.let { add(threadKey(session.engine, it)) }
         session?.parked?.forEach { (engine, parked) -> add(threadKey(engine, parked.threadId)) }
     }

@@ -20,6 +20,9 @@
 
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.MikeColors
+import dev.androidagent.app.ui.theme.MikeShapes
+import dev.androidagent.app.ui.theme.MikeType
 import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
@@ -45,11 +48,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.MicOff
-import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -77,6 +75,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -102,9 +101,9 @@ import dev.androidagent.core.VoiceState
 
 /** The app's own easing: leaves fast, lands slowly, never overshoots. */
 internal val Emphasized = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
-private val ControlOutline = Color(0xFF383838)
-private val MutedFill = Color(0xFFF2F2F2)
-private val MutedInk = Color(0xFF111111)
+private val ControlOutline = MikeColors.lineRaised
+private val MutedFill = MikeColors.text
+private val MutedInk = MikeColors.onPrimary
 
 /**
  * How far each moving part is into view: 1 is fully shown. Chat parts are
@@ -268,7 +267,6 @@ internal fun VoiceModeLayer(
                 QuestionCard(
                     question = question,
                     onAnswer = actions.onAnswerQuestion,
-                    typeHint = false,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                 )
             }
@@ -281,6 +279,10 @@ internal fun VoiceModeLayer(
                 )
             }
             VoiceStatus(voice, state.voiceMuted, Modifier.voiceStage(motion.status, lift = 10.dp))
+            // The chat's own agent works while the voice goes on listening.
+            if (motion.shown && state.voiceBridged && chatRunView(state).ownRun) Box(Modifier.padding(horizontal = 20.dp)) {
+                RunStatusRow(state.runState, showStop = true, onStop = actions.onVoiceWorkStop)
+            }
             if (motion.shown) {
                 VoiceChildAgents(state, actions)
                 VoiceChildUpdateControl(state.voiceChildUpdates, live && state.voiceState.active, actions.onVoiceChildUpdatesToggle)
@@ -310,7 +312,8 @@ internal fun VoiceModeLayer(
                 )
                 EndVoiceButton(
                     enabled = live,
-                    onClick = actions.onStop,
+                    // Hanging up on a bridged call leaves the work going; it has its own Stop above.
+                    onClick = if (state.voiceBridged) actions.onVoiceToggle else actions.onStop,
                     modifier = Modifier.voiceStage(motion.end, lift = 28.dp, scaleFrom = 0.9f),
                 )
             }
@@ -322,12 +325,12 @@ internal fun VoiceModeLayer(
 internal fun VoiceChildUpdateControl(updates: dev.androidagent.core.VoiceChildUpdateState, enabled: Boolean, toggle: () -> Unit) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         if (updates.pendingChildren > 0) Text("${updates.pendingChildren} child updates waiting",
-            style = MaterialTheme.typography.labelSmall, color = Color(0xFFB0B0B0))
+            style = MaterialTheme.typography.labelSmall, color = MikeColors.text2)
         TextButton(onClick = toggle, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp)) {
             Text(if (updates.paused) "Resume child updates" else "Pause child updates")
         }
         if (updates.paused) Text("Updates paused · Call and child work stay active",
-            style = MaterialTheme.typography.labelSmall, color = Color(0xFFB0B0B0), textAlign = TextAlign.Center)
+            style = MaterialTheme.typography.labelSmall, color = MikeColors.text2, textAlign = TextAlign.Center)
     }
 }
 
@@ -377,7 +380,7 @@ private fun VoiceStatus(voice: VoiceState, muted: Boolean, modifier: Modifier) {
     Row(
         modifier
             .fillMaxWidth()
-            .height(20.dp)
+            .heightIn(min = 20.dp)
             .semantics { liveRegion = LiveRegionMode.Polite },
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
@@ -385,8 +388,7 @@ private fun VoiceStatus(voice: VoiceState, muted: Boolean, modifier: Modifier) {
         Box(Modifier.size(6.dp).background(dot, CircleShape))
         Text(
             text = if (silenced) "Microphone off" else voice.message,
-            fontSize = 13.sp,
-            lineHeight = 20.sp,
+            style = MikeType.body,
             letterSpacing = 0.26.sp,
             color = scheme.onSurfaceVariant,
         )
@@ -400,7 +402,8 @@ private fun VoiceCaption(transcript: String, role: String?, modifier: Modifier) 
     Column(
         modifier
             .fillMaxWidth()
-            .height(150.dp)
+            // Room for three lines at the text size in use, so the sphere above never moves.
+            .height(150.dp * LocalDensity.current.fontScale.coerceAtLeast(1f))
             .padding(start = 32.dp, end = 32.dp, top = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -408,15 +411,14 @@ private fun VoiceCaption(transcript: String, role: String?, modifier: Modifier) 
         if (text.isNotEmpty()) {
             Text(
                 text = if (codex) "MIKE" else "YOU",
-                fontSize = 11.sp,
-                lineHeight = 16.sp,
+                style = MikeType.caption,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 1.1.sp,
                 color = if (codex) VoiceBlue else VoiceTeal,
             )
             Text(
                 text = text,
-                style = TextStyle(fontSize = 22.sp, lineHeight = 31.sp, textDirection = TextDirection.Content),
+                style = MikeType.titleLg.copy(fontWeight = FontWeight.Normal),
                 textAlign = TextAlign.Center,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 3,
@@ -452,7 +454,7 @@ private fun VoiceMuteButton(muted: Boolean, enabled: Boolean, onClick: () -> Uni
         border = BorderStroke(1.dp, if (muted) MutedFill else ControlOutline),
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Icon(if (muted) Icons.Outlined.MicOff else Icons.Outlined.Mic, contentDescription = null)
+            Icon(if (muted) PulseIcons.MicOff else PulseIcons.Mic, contentDescription = null)
         }
     }
 }
@@ -465,7 +467,7 @@ private fun EndVoiceButton(enabled: Boolean, onClick: () -> Unit, modifier: Modi
         modifier = modifier
             .height(56.dp)
             .semantics { contentDescription = "End voice conversation" },
-        shape = RoundedCornerShape(28.dp),
+        shape = MikeShapes.sheet,
         color = MaterialTheme.colorScheme.errorContainer,
         contentColor = MaterialTheme.colorScheme.onErrorContainer,
     ) {
@@ -474,8 +476,8 @@ private fun EndVoiceButton(enabled: Boolean, onClick: () -> Unit, modifier: Modi
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Outlined.Stop, contentDescription = null, modifier = Modifier.size(20.dp))
-            Text("End voice", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Icon(PulseIcons.Stop, contentDescription = null, modifier = Modifier.size(20.dp))
+            Text("End voice", style = MikeType.bodyLg, fontWeight = FontWeight.SemiBold)
         }
     }
 }

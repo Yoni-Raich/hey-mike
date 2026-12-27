@@ -78,6 +78,8 @@ data class UiPrefs(
     val trayNoticeShown: Boolean = false,
     /** The chat list groups chats by project folder. */
     val groupByProject: Boolean = false,
+    /** Remember a manual choice to use dates even when phone projects are shared. */
+    val preferDates: Boolean = false,
     /** The chat list shows helper chats under their parents. */
     val showHelpers: Boolean = false,
     /** Width of the chat list in dp (DESIGN §3.2). */
@@ -108,9 +110,10 @@ data class UiPrefs(
 
     companion object {
         const val MAX_PANES = 3
-        const val DEFAULT_LIST_WIDTH = 288
+        const val DEFAULT_LIST_WIDTH = 320
         const val DEFAULT_SIDE_WIDTH = 360
-        val LIST_WIDTHS = 240..400
+        /** The rail (56) is part of it; at 320 two panes still fit a window of 1280. */
+        val LIST_WIDTHS = 320..456
         val SIDE_WIDTHS = 300..560
     }
 }

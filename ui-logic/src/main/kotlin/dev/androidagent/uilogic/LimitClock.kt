@@ -21,6 +21,8 @@
 package dev.androidagent.uilogic
 
 import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -31,11 +33,24 @@ fun resetClock(atMillis: Long, nowMillis: Long, zone: ZoneId = ZoneId.systemDefa
     val now = Instant.ofEpochMilli(nowMillis).atZone(zone)
     val pattern = when {
         at.toLocalDate() == now.toLocalDate() -> "HH:mm"
-        atMillis - nowMillis < 6 * 24 * 3_600_000L -> "EEE HH:mm"
+        kotlin.math.abs(atMillis - nowMillis) < 6 * 24 * 3_600_000L -> "EEE HH:mm"
         else -> "d MMM, HH:mm"
     }
     return at.format(DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH))
 }
+
+/** The time in Codex's "try again at 1:58 AM" or "try again at Dec 27th, 2026 1:58 AM", in epoch millis. */
+fun limitResetIn(text: String, nowMillis: Long, zone: ZoneId = ZoneId.systemDefault()): Long? {
+    val (month, day, year, clock) = TRY_AGAIN.find(text)?.destructured ?: return null
+    return runCatching {
+        val date = if (month.isEmpty()) Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+            else LocalDate.parse("$month $day $year", DateTimeFormatter.ofPattern("MMM d yyyy", Locale.ENGLISH))
+        val time = LocalTime.parse(clock.uppercase(), DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH))
+        date.atTime(time).atZone(zone).toInstant().toEpochMilli()
+    }.getOrNull()
+}
+
+private val TRY_AGAIN = Regex("try again at (?:([A-Z][a-z]{2}) (\\d{1,2})(?:st|nd|rd|th), (\\d{4}) )?(\\d{1,2}:\\d{2} [AaPp][Mm])")
 
 /** `2h 14m`, `12m`, `under a minute`. */
 fun limitTimeLeft(millis: Long): String {
@@ -46,4 +61,11 @@ fun limitTimeLeft(millis: Long): String {
         minutes < 48 * 60 -> "${minutes / 60}h ${(minutes % 60).toString().padStart(2, '0')}m"
         else -> "${minutes / (24 * 60)}d ${(minutes % (24 * 60)) / 60}h"
     }
+}
+
+/** When the usage of a stopped chat comes back: `resets at 14:30, in 2h 05m`, or `reset at 14:30` once it has. */
+fun limitResetNote(resetsAt: Long?, nowMillis: Long, zone: ZoneId = ZoneId.systemDefault()): String = when {
+    resetsAt == null -> "reset time not reported"
+    resetsAt <= nowMillis -> "reset at ${resetClock(resetsAt, nowMillis, zone)}"
+    else -> "resets at ${resetClock(resetsAt, nowMillis, zone)}, in ${limitTimeLeft(resetsAt - nowMillis)}"
 }

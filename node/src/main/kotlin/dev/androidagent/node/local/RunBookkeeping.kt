@@ -24,11 +24,13 @@ package dev.androidagent.node.local
 import dev.androidagent.core.ChatMeta
 import dev.androidagent.core.LiveRun
 import dev.androidagent.core.RunOutcome
+import dev.androidagent.core.RunPhase
 import dev.androidagent.core.RunState
 import dev.androidagent.core.SavedResult
 import dev.androidagent.node.MessageRole
 import dev.androidagent.node.NodePhase
 import dev.androidagent.node.NodeState
+import dev.androidagent.uilogic.plainText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -42,7 +44,8 @@ import kotlinx.coroutines.launch
  * - **A run starts:** `ChatMeta.liveRun` = its id and start.
  * - **A run ends:** `ChatMeta.lastResult` = its outcome, the time, its id and, for a failed or
  *   uncertain one, its failure sentence; `liveRun` is cleared; the chat's preview is the first
- *   line of its last reply. `statusSince` is kept by `ChatStates`. A run whose start was not seen
+ *   line of its last reply. A chat that changes with no run here (it synced from the phone) gets its
+ *   preview from [followPreviews]. `statusSince` is kept by `ChatStates`. A run whose start was not seen
  *   (it started and ended between two looks) still has its result written, from `AgentRuns.outcomes`.
  * - **A stop's hold** ([releaseWhenEnded]) is dropped once the chat's run (and its helpers') has
  *   ended, if no turn waits behind it: a chat with nothing waiting is not left held.
@@ -77,7 +80,7 @@ internal class RunBookkeeping(private val core: NodeCore, private val previews: 
                 .collect { (states, outcomes) -> onRuns(states, outcomes) }
         }
         core.scope.launch { core.states.state.collect(::onState) }
-        core.scope.launch { previewsAtStart() }
+        core.scope.launch { followPreviews() }
     }
 
     // ---- Runs ----
@@ -114,6 +117,9 @@ internal class RunBookkeeping(private val core: NodeCore, private val previews: 
         val runId = end.runId ?: return
         val outcome = end.outcome ?: return
         recorded[chatId] = runId
+        if (end.phase == RunPhase.ERROR) {
+            core.platform.onRunFailed(end, core.platform.sessions.sessions.value.firstOrNull { it.id == chatId }?.engine)
+        }
         val failure = if (outcome == RunOutcome.FAILED || outcome == RunOutcome.UNKNOWN) sentence(end.status) else null
         edit(chatId) { meta ->
             // The result comes after every time the chat was marked seen so far, so it reads unread (ruling 22).
@@ -136,10 +142,22 @@ internal class RunBookkeeping(private val core: NodeCore, private val previews: 
 
     // ---- Previews ----
 
-    /** The first line of the last reply of each of the most recent chats, as the list shows them after a restart. */
-    private suspend fun previewsAtStart() {
-        val recent = core.platform.sessions.sessions.value.sortedByDescending { it.updatedAt }.take(PREVIEWS_AT_START)
-        for (session in recent) takePreview(session.id)
+    /**
+     * The previews of the most recent chats at start-up, then of each chat that changes without a run here:
+     * messages that sync from the phone reach the store with no run, and [record] never sees them.
+     */
+    private suspend fun followPreviews() {
+        val seen = HashMap<String, Long>()
+        for (session in core.platform.sessions.sessions.value) seen[session.id] = session.updatedAt
+        for (id in seen.entries.sortedByDescending { it.value }.take(PREVIEWS_AT_START).map { it.key }) takePreview(id)
+        core.platform.sessions.sessions.collect { sessions ->
+            for (session in sessions) {
+                if (seen.put(session.id, session.updatedAt) == session.updatedAt) continue
+                // A chat that runs here gets its preview when the run ends.
+                if (core.runs.stateOf(session.id) == null) takePreview(session.id)
+            }
+            if (seen.size > sessions.size) seen.keys.retainAll(sessions.mapTo(HashSet()) { it.id })
+        }
     }
 
     private suspend fun takePreview(chatId: String) {
@@ -151,7 +169,7 @@ internal class RunBookkeeping(private val core: NodeCore, private val previews: 
             return
         }
         val line = messages.lastOrNull { it.role == MessageRole.ASSISTANT }?.text
-            ?.lineSequence()?.map { it.trim() }?.firstOrNull { it.isNotEmpty() }
+            ?.let(::plainText)?.lineSequence()?.map { it.trim() }?.firstOrNull { it.isNotEmpty() }
             ?.let { if (it.length <= MAX_PREVIEW) it else it.take(MAX_PREVIEW - 1).trimEnd() + "…" }
             ?: return
         if (core.chatExists(chatId)) previews.update { it + (chatId to line) }

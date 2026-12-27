@@ -74,6 +74,10 @@ class LocalMikeNode(platform: NodePlatform) : LocalNode, AutoCloseable {
         scope.launch { core.start() }
     }
 
+    fun showPhoneLibrary(library: dev.androidagent.core.PhoneLibrary) {
+        core.states.phoneLibrary.value = library
+    }
+
     override val info: NodeInfo = platform.info
     override val state: StateFlow<NodeState> = core.states.state
     override val requests: Flow<UiRequest> = core.requests.flow

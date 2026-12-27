@@ -19,6 +19,7 @@
  */
 package dev.androidagent.runtime.desktop
 
+import dev.androidagent.core.snapshot
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
@@ -160,7 +161,7 @@ internal class SnapshotTree(
     }
 
     private fun endKnown(force: Boolean) {
-        for (handle in known.toList()) {
+        for (handle in known.snapshot()) {
             runCatching { if (force) handle.destroyForcibly() else handle.destroy() }
         }
     }

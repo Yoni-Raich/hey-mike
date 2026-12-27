@@ -193,7 +193,7 @@ object WindowsHost : HostScripts {
         val line = result.stdout.lineSequence().map { it.trim() }.lastOrNull { it.startsWith(MARKER) }
         if (line == null) {
             val reason = powershellError(result.stderr).ifBlank { result.stdout.trim().take(300) }
-            error(reason.ifBlank { "The computer ran the command but gave no answer (exit ${result.exitCode})." })
+            throw HostScriptException(reason.ifBlank { "The computer ran the command but gave no answer (exit ${result.exitCode})." })
         }
         return Json.parseToJsonElement(line.removePrefix(MARKER)).jsonObject
     }

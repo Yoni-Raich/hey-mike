@@ -22,10 +22,12 @@ package dev.androidagent.workspace
 
 import android.content.ContentValues
 import android.content.Context
+import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import dev.androidagent.core.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -37,44 +39,121 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
-class LocalSessionStore(context: Context) : SessionStore, ChatSyncStore {
+class LocalSessionStore(context: Context) : SessionStore, ChatSyncStore, AutoCloseable {
     private val appContext = context.applicationContext
     private val base = File(context.filesDir, "sessions").apply { mkdirs() }
-    private val db = Database(context).writableDatabase
+    private val database = Database(context)
+    private val db = database.writableDatabase
     private val lock = Mutex()
     private val streams = ConcurrentHashMap<String, MutableStateFlow<List<ChatMessage>>>()
-    private val sessionStream = MutableStateFlow(loadSessions())
-    override val sessions: StateFlow<List<ChatSession>> = sessionStream.asStateFlow()
     init {
         db.beginTransaction()
         try {
             val first = db.rawQuery("SELECT 1 FROM sqlite_master WHERE name='sync_messages'", null).use { !it.moveToFirst() }
             ChatSyncStore.schema.forEach { db.execSQL(it) }
+            SyncJoinStore.schema.forEach { db.execSQL(it) }
+            ChatBranchStore.schema.forEach { db.execSQL(it) }
             if (first) db.execSQL(ChatSyncStore.backfill)
             db.execSQL("UPDATE messages SET state='interrupted' WHERE state='streaming'")
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }
+    private val sessionStream = MutableStateFlow(loadSessions())
+    override val sessions: StateFlow<List<ChatSession>> = sessionStream.asStateFlow()
+
+    override fun close() = database.close()
+
+    /** The tables of full sync, for the shared rules in `:core`. */
+    val sync: SyncDatabase = object : SyncDatabase {
+        private val sql = object : SyncDatabase.Sql {
+            override fun rows(sql: String, vararg args: String) =
+                db.rawQuery(sql, args).use { rows -> buildList {
+                    while (rows.moveToNext()) add(List(rows.columnCount) { i ->
+                        when (rows.getType(i)) {
+                            Cursor.FIELD_TYPE_NULL -> null
+                            Cursor.FIELD_TYPE_INTEGER -> rows.getLong(i)
+                            Cursor.FIELD_TYPE_BLOB -> rows.getBlob(i)
+                            else -> rows.getString(i)
+                        }
+                    })
+                } }
+
+            override fun change(sql: String, vararg args: Any?): Int {
+                db.execSQL(sql, args)
+                return db.rawQuery("SELECT changes()", null).use { it.moveToFirst(); it.getInt(0) }
+            }
+        }
+
+        override suspend fun <T> atomic(block: SyncDatabase.Sql.() -> T): T = mutate {
+            db.beginTransaction()
+            try {
+                block(sql).also { db.setTransactionSuccessful() }
+            } finally {
+                db.endTransaction()
+            }
+        }
+    }
+
+    val joins = SyncJoinStore(sync)
+    private val branches = ChatBranchStore(sync)
+
+    override suspend fun saveTurnPoint(point: TurnPoint) = branches.save(point)
+    override suspend fun lastSaid(sessionId: String) = branches.lastSaid(sessionId)
+    override suspend fun turnPoints(sessionId: String): List<TurnPoint> = branches.points(sessionId)
+    override suspend fun replaceFrom(messageId: String, replacement: ChatMessage) {
+        branches.replaceFrom(messageId, replacement)
+        mutate { refresh(replacement.sessionId) }
+    }
+    override suspend fun copySession(sessionId: String, messageId: String, inclusive: Boolean, title: String): ChatCopy {
+        val id = UUID.randomUUID().toString()
+        val from = workspaceDirectory(sessionId)
+        val to = workspaceDirectory(id)
+        try {
+            val leftOut = withContext(Dispatchers.IO) {
+                ChatFolderCopy().copy(from, to, loadMessages(sessionId).flatMapTo(mutableSetOf()) { it.attachmentPaths })
+            }
+            branches.copy(sessionId, messageId, inclusive, id, title, System.currentTimeMillis()) { ChatFolderCopy.moved(it, from, to) }
+            workspace(id)
+            return ChatCopy(mutate { refresh(); sessionStream.value.first { it.id == id } }, leftOut)
+        } catch (failed: Throwable) {
+            // Not the chat's folder once its rows are there.
+            withContext(NonCancellable + Dispatchers.IO) {
+                if (loadSessions().none { it.id == id }) runCatching { LinkSafeFiles.removeTree(to.parentFile!!.toPath(), base.toPath().toRealPath()) }
+            }
+            throw failed
+        }
+    }
 
     override suspend fun page(after: Long): SyncPage = mutate {
         var cursor = after
+        val removed = mutableListOf<String>()
         val rows = db.rawQuery(ChatSyncStore.read, arrayOf(after.toString())).use { r -> buildList {
             while (r.moveToNext()) {
                 cursor = r.getLong(0)
+                if (r.isNull(1)) { removed += r.getString(5); continue }
                 add(SharedMessage(r.getString(1), r.getString(2), r.getString(3), r.getLong(4),
                     r.getString(5), r.getString(6), r.getString(7), r.getLong(8), r.getLong(9), r.getLong(10)))
             }
         } }
-        SyncPage(cursor, rows)
+        SyncPage(cursor, rows, removed = removed)
     }
 
-    override suspend fun merge(page: SyncPage) = mutate {
+    override suspend fun waiting(after: Long): Int = mutate {
+        db.rawQuery(ChatSyncStore.waiting, arrayOf(after.toString())).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+    }
+
+    override suspend fun merge(page: SyncPage) {
         page.validate()
-        val changed = mutableSetOf<String>()
+        val cut = branches.removeShared(page.removed)
+        mutate { add(page, cut) }
+    }
+
+    private fun add(page: SyncPage, cut: Set<String>) {
+        val changed = cut.toMutableSet()
         db.beginTransaction()
         try {
             for (m in page.messages) {
-                if (db.rawQuery("SELECT 1 FROM sync_hidden WHERE id=?", arrayOf(m.chat)).use { it.moveToFirst() }) continue
+                if (db.rawQuery("SELECT 1 FROM sync_hidden WHERE id IN (?,?)", arrayOf(m.chat, m.id)).use { it.moveToFirst() }) continue
                 db.execSQL(ChatSyncStore.newChat, arrayOf(m.chat, m.title, m.engine, m.opened, m.time))
                 db.execSQL(ChatSyncStore.rename, arrayOf(m.title, m.chat, m.titleRevision, m.titleRevision, m.title))
                 if (db.rawQuery("SELECT changes()", null).use { it.moveToFirst(); it.getInt(0) > 0 }) {
@@ -127,7 +206,7 @@ class LocalSessionStore(context: Context) : SessionStore, ChatSyncStore {
     }
     override suspend fun loadAgentTasks(): List<SessionAgentTask> = mutate {
         db.rawQuery("SELECT payload FROM agent_tasks ORDER BY rowid", null).use { cursor ->
-            buildList { while (cursor.moveToNext()) add(Json.decodeFromString<SessionAgentTask>(cursor.getString(0))) }
+            buildList { while (cursor.moveToNext()) add(receipts.decodeFromString<SessionAgentTask>(cursor.getString(0))) }
         }
     }
     override suspend fun setModelChoice(sessionId: String, model: String?, reasoningEffort: String?) = mutate {
@@ -167,6 +246,7 @@ class LocalSessionStore(context: Context) : SessionStore, ChatSyncStore {
         val session = loadSessions().firstOrNull { it.id == sessionId } ?: return@mutate
         val next = EngineSwitch.switch(session, engine, System.currentTimeMillis())
         if (next == session) return@mutate
+        db.execSQL(ChatBranchStore.dropFork, arrayOf(sessionId))
         db.update("sessions", ContentValues().apply {
             put("engine", next.engine.name)
             putNull("model"); putNull("reasoning_effort")
@@ -177,7 +257,12 @@ class LocalSessionStore(context: Context) : SessionStore, ChatSyncStore {
         refresh()
     }
     override suspend fun markCaughtUp(sessionId: String) = mutate {
+        db.execSQL(ChatBranchStore.dropFork, arrayOf(sessionId))
         db.execSQL("UPDATE sessions SET catch_up=NULL WHERE id=?", arrayOf(sessionId))
+        refresh()
+    }
+    override suspend fun oweFrom(sessionId: String, since: Long) = mutate {
+        db.execSQL("UPDATE sessions SET catch_up=? WHERE id=? AND (catch_up IS NULL OR catch_up>?)", arrayOf<Any>(since, sessionId, since))
         refresh()
     }
     override suspend fun loadQueuedTurns(): List<QueuedTurn> = mutate {
@@ -252,7 +337,7 @@ class LocalSessionStore(context: Context) : SessionStore, ChatSyncStore {
     }
     private suspend fun <T> mutate(block: () -> T): T = withContext(Dispatchers.IO) { lock.withLock { block() } }
     private fun refresh(sessionId: String? = null) { sessionStream.value = loadSessions(); sessionId?.let { streams[it]?.value = loadMessages(it) } }
-    private fun loadSessions(): List<ChatSession> = db.rawQuery("SELECT id,title,created,updated,thread,EXISTS(SELECT 1 FROM messages WHERE session=sessions.id),engine,parked,catch_up,title_pending,parent_session,model,reasoning_effort FROM sessions ORDER BY updated DESC", null).use { c -> buildList { while (c.moveToNext()) add(ChatSession(c.getString(0), c.getString(1), c.getLong(2), c.getLong(3), c.getString(4), c.getInt(5) == 1, engineOf(c.getString(6)), parkedOf(c.getString(7)), if (c.isNull(8)) null else c.getLong(8), c.getInt(9) == 1, c.getString(10), c.getString(11), c.getString(12))) } }
+    private fun loadSessions(): List<ChatSession> = db.rawQuery("SELECT id,title,created,updated,thread,EXISTS(SELECT 1 FROM messages WHERE session=sessions.id),engine,parked,catch_up,title_pending,parent_session,model,reasoning_effort,${ChatBranchStore.forkColumn} FROM sessions ORDER BY updated DESC", null).use { c -> buildList { while (c.moveToNext()) add(ChatSession(c.getString(0), c.getString(1), c.getLong(2), c.getLong(3), c.getString(4), c.getInt(5) == 1, engineOf(c.getString(6)), parkedOf(c.getString(7)), if (c.isNull(8)) null else c.getLong(8), c.getInt(9) == 1, c.getString(10), c.getString(11), c.getString(12), ChatBranchStore.readFork(c.getString(13)))) } }
     // An unreadable value only loses the thread waiting on the other engine;
     // the chat still opens and that engine is given its text again.
     private fun parkedOf(stored: String?): Map<EngineKind, ParkedThread> =
@@ -303,3 +388,6 @@ class LocalSessionStore(context: Context) : SessionStore, ChatSyncStore {
         override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
     }
 }
+
+/** A field a later version wrote must not hide every child chat from this one. */
+private val receipts = Json { ignoreUnknownKeys = true }

@@ -34,21 +34,21 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.SystemBarStyle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.*
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.androidagent.app.assist.AssistLaunch
 import dev.androidagent.app.ui.*
 import dev.androidagent.core.KeepAwakePolicy
+import kotlinx.coroutines.launch
 import java.io.File
 import java.util.UUID
 import dev.androidagent.uilogic.mimeTypeFor
 
-private const val MAX_PHOTOS = 10
 private const val STATE_PENDING_SHOT = "pending_shot"
 /** With [QuestionNotifier.EXTRA_OPEN_CHAT]: open that chat with its browser page in front. */
 internal const val EXTRA_OPEN_BROWSER = "dev.androidagent.app.OPEN_BROWSER"
@@ -56,10 +56,8 @@ internal const val EXTRA_OPEN_BROWSER = "dev.androidagent.app.OPEN_BROWSER"
 class MainActivity : ComponentActivity() {
     private val model: AgentViewModel by viewModels()
     private var askedForNotifications = false
-    private val filePicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> uris.forEach(model::addAttachment) }
-    // The system photo picker needs no storage permission: Android hands over
-    // only the pictures the user taps.
-    private val photoPicker = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_PHOTOS)) { uris -> uris.forEach(model::addAttachment) }
+    // DocumentsUI grants access to the chosen items and has no photo picker count cap.
+    private val filePicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { model.addAttachments(it) }
     // Where the camera is told to write. Kept across recreation: the camera
     // app can push this activity out of memory while it is open.
     private var pendingShot: File? = null
@@ -87,6 +85,26 @@ class MainActivity : ComponentActivity() {
         val automation = pendingAutomationVoice.also { pendingAutomationVoice = null }
         if (granted) { ensureService(); if (forAssistant) model.startAssistantVoice(automation) else model.toggleVoice() }
         else model.error("Microphone permission is required for voice.")
+    }
+    // The hold that asked is over by the time the user answers: the next one records.
+    private val recordingPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        model.refreshPermissions()
+        if (!granted) model.error("Microphone permission is required for voice messages.")
+    }
+    private val recording by lazy {
+        object : dev.androidagent.app.ui.RecordingControls by model.voiceNotes {
+            override fun start(): Boolean {
+                if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                    recordingPermission.launch(Manifest.permission.RECORD_AUDIO)
+                    return false
+                }
+                return model.voiceNotes.start()
+            }
+            override fun release(): Boolean { ensureService(); return model.voiceNotes.release() }
+            override fun send() { ensureService(); model.voiceNotes.send() }
+            override fun retry(id: String) { ensureService(); model.voiceNotes.retry(id) }
+            override fun sendAgain(chat: String, path: String) { ensureService(); model.voiceNotes.sendAgain(chat, path) }
+        }
     }
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean(AssistLaunch.EXTRA_START_VOICE, voiceForAssistant)
@@ -122,10 +140,28 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.BLACK))
         setContent {
             val state by model.ui.collectAsStateWithLifecycle()
+            val access by model.graph.phoneAccess.prompt.collectAsStateWithLifecycle()
+            access?.let { request ->
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { request.answer.complete(false) },
+                    title = { androidx.compose.material3.Text("Allow Codex on this computer?") },
+                    text = { androidx.compose.material3.Text(
+                        "${request.name} wants to use ${request.account} for up to 15 minutes. " +
+                        "Only allow a trusted computer. It will receive an access token and can use your quota. " +
+                        "Leaving Mike stops sharing. A copied token may still work until it expires."
+                    ) },
+                    confirmButton = { androidx.compose.material3.TextButton(
+                        onClick = { request.answer.complete(true) }
+                    ) { androidx.compose.material3.Text("Allow once") } },
+                    dismissButton = { androidx.compose.material3.TextButton(
+                        onClick = { request.answer.complete(false) }
+                    ) { androidx.compose.material3.Text("Deny") } },
+                )
+            }
             // The visible activity uses a window flag only. The background
             // foreground service owns the screen wake lock while active, so
             // the user's display timeout and system settings are never written.
-            val keepAwake = KeepAwakePolicy.shouldKeepAwake(state.runState, state.voiceState)
+            val keepAwake = KeepAwakePolicy.shouldKeepAwake(state.runState, state.voiceState) || state.recording?.running == true
             LaunchedEffect(keepAwake) {
                 if (keepAwake) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -137,7 +173,10 @@ class MainActivity : ComponentActivity() {
             // change without recomposing the screen.
             val voiceLevel = model.graph.voice.level.collectAsStateWithLifecycle()
             val readVoiceLevel = remember(voiceLevel) { { voiceLevel.value } }
-            androidx.compose.runtime.CompositionLocalProvider(dev.androidagent.app.ui.LocalRemoteMedia provides model.graph.remoteMedia) {
+            androidx.compose.runtime.CompositionLocalProvider(
+                dev.androidagent.app.ui.LocalRemoteMedia provides model.graph.remoteMedia,
+                dev.androidagent.app.ui.LocalVoicePlayer provides model.graph.voicePlayer,
+            ) {
                 AndroidAgentScreen(state, actions(), voiceLevel = readVoiceLevel)
             }
         }
@@ -147,7 +186,7 @@ class MainActivity : ComponentActivity() {
         // user already ended.
         val fromAssistant = savedInstanceState == null && handleAssistantPress(intent)
         if (savedInstanceState == null) { openAskedChat(intent); handleEntry(intent) }
-        dev.androidagent.app.entry.LauncherShortcuts.publish(applicationContext)
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) { dev.androidagent.app.entry.LauncherShortcuts.publish(applicationContext) }
         val fromCapabilityRequest = intent.getBooleanExtra(RuntimePermissionBroker.EXTRA_CAPABILITY_PERMISSION_REQUEST, false)
         intent.removeExtra(RuntimePermissionBroker.EXTRA_CAPABILITY_PERMISSION_REQUEST)
         // First launch asks for this on its own screen, with a reason; asking
@@ -171,8 +210,12 @@ class MainActivity : ComponentActivity() {
         intent ?: return
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         when (intent.action) {
+            dev.androidagent.app.widget.UsageWidget.OPEN_USAGE -> model.editUi {
+                it.copy(usageRequested = true, isSettingsOpen = false, isDrawerOpen = false, isWorkspaceOpen = false,
+                    isComputersOpen = false, isAutomationsOpen = false, subagents = null, browserOpenFor = null)
+            }
             dev.androidagent.app.entry.EntryActions.ACTION_NEW_CHAT -> {
-                model.editUi { it.copy(isSettingsOpen = false, isDrawerOpen = false, isWorkspaceOpen = false, isComputersOpen = false, isAutomationsOpen = false) }
+                model.editUi { it.copy(isSettingsOpen = false, isDrawerOpen = false, isWorkspaceOpen = false, isComputersOpen = false, isAutomationsOpen = false, subagents = null) }
                 model.newChat()
             }
             dev.androidagent.app.entry.EntryActions.ACTION_SHARE -> {
@@ -195,7 +238,7 @@ class MainActivity : ComponentActivity() {
         val browser = intent.getBooleanExtra(EXTRA_OPEN_BROWSER, false)
         intent.removeExtra(QuestionNotifier.EXTRA_OPEN_CHAT)
         intent.removeExtra(EXTRA_OPEN_BROWSER)
-        model.editUi { it.copy(isSettingsOpen = false, isDrawerOpen = false, isWorkspaceOpen = false, isComputersOpen = false, isAutomationsOpen = false) }
+        model.editUi { it.copy(isSettingsOpen = false, isDrawerOpen = false, isWorkspaceOpen = false, isComputersOpen = false, isAutomationsOpen = false, subagents = null) }
         model.select(chat)
         if (browser) model.editUi { it.copy(browserOpenFor = chat) }
     }
@@ -231,17 +274,27 @@ class MainActivity : ComponentActivity() {
     }
     override fun onStart() {
         super.onStart()
+        model.graph.frontWindows.started(this)
         // The app owns the foreground surface. Keep the run state in the
         // overlay, but remove its window until another app is visible.
         model.graph.overlay.setAppForeground(true)
         model.graph.appInFront.value = true
         model.graph.desktopChatSync.foreground(true)
+        model.graph.nodeLink.foreground(true)
     }
     override fun onStop() {
+        // Another window of Mike may have opened over this one: then Mike is still in front.
+        if (model.graph.frontWindows.stopped(this)) leftScreen()
+        super.onStop()
+    }
+    private fun leftScreen() {
+        model.graph.recorder.interrupt()
+        model.graph.voicePlayer.pause()
         model.graph.overlay.setAppForeground(false)
         model.graph.appInFront.value = false
+        model.graph.phoneAccess.stop()
         model.graph.desktopChatSync.foreground(false)
-        super.onStop()
+        model.graph.nodeLink.foreground(false)
     }
     // Every grant the checklist tracks is flipped in a system Settings screen,
     // so the app is always stopped and resumed around the change.
@@ -269,6 +322,7 @@ class MainActivity : ComponentActivity() {
     }
     private fun ensureService() { runCatching { ContextCompat.startForegroundService(this, Intent(this, AgentService::class.java)) }.onFailure { model.error("Could not start the agent service: ${it.message}") } }
     private fun actions() = AgentUiActions(
+        recording = recording,
         onDrawerChanged = { open -> model.editUi { it.copy(isDrawerOpen = open) } },
         onOpenComputers = { ensureService(); model.openComputers() },
         onCloseComputers = { model.editUi { it.copy(isComputersOpen = false, folderBrowser = null) } },
@@ -289,7 +343,7 @@ class MainActivity : ComponentActivity() {
         onComposerDraftChanged = model::composerDraftChanged,
         onShareText = { text ->
             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-            runCatching { startActivity(Intent.createChooser(send, "Send the setup steps")) }
+            runCatching { startActivity(Intent.createChooser(send, "Share")) }
                 .onFailure { model.error("No app on this phone can share text.") }
         },
         onConnectComputer = { id -> ensureService(); model.connectComputer(id) },
@@ -311,10 +365,18 @@ class MainActivity : ComponentActivity() {
         onOpenFolderChat = { id, path -> model.openFolderChat(id, path) },
         onNewChat = { model.newChat() },
         onSelectSession = model::select,
+        onReadOverview = model::readOverview,
+        onDismissUsage = { model.editUi { it.copy(usageRequested = false) } },
+        onShareTarget = model::chooseShareTarget,
+        onDismissShare = model::dismissShare,
         onAttach = { filePicker.launch(arrayOf("*/*")) },
-        onAttachPhoto = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+        onAttachPhoto = { filePicker.launch(arrayOf("image/*", "video/*")) },
         onTakePhoto = ::takePhoto,
         onRemoveAttachment = model::removeAttachment,
+        onUseAgain = model::useAgain,
+        onEditMessage = model::editMessage,
+        onCancelEdit = model::cancelEdit,
+        onContinueFrom = { chat, message -> ensureService(); model.continueFrom(chat, message) },
         onSend = { text, attachments -> ensureService(); model.send(text, attachments) },
         onSteer = { model.steer(it) },
         onQueue = model::enqueue,
@@ -325,6 +387,7 @@ class MainActivity : ComponentActivity() {
         onCancelQueued = model::cancelQueued,
         onResumeQueue = { model.resumeQueue() },
         onVoiceToggle = ::toggleVoice,
+        onVoiceWorkStop = model::stopVoiceWork,
         onVoiceMuteToggle = model::toggleVoiceMute,
         onVoiceChildUpdatesToggle = model::toggleVoiceChildUpdates,
         onOpenSettings = { model.editUi { it.copy(isSettingsOpen = true) } },
@@ -336,6 +399,10 @@ class MainActivity : ComponentActivity() {
             model.editUi { it.copy(isAutomationsOpen = true) }
         },
         onCloseAutomations = { model.editUi { it.copy(isAutomationsOpen = false) } },
+        onOpenSubagents = { chat -> model.editUi { it.copy(subagents = SubagentsView(chat)) } },
+        onCloseSubagents = { model.editUi { it.copy(subagents = null) } },
+        onEndSubagent = model::endSubagent,
+        onRepeatSubagent = model::repeatSubagent,
         onToggleRule = { id, enabled -> model.setRuleEnabled(id, enabled) },
         onRunRule = { id -> ensureService(); model.runRule(id) },
         onDeleteRule = { id -> model.deleteRule(id) },
@@ -418,13 +485,18 @@ class MainActivity : ComponentActivity() {
         onAnswerPanel = { panelId, button, values -> model.graph.coordinator.answerPanel(panelId, button, values) },
         onPanelAction = { panelId, actionId, turnOn -> model.graph.coordinator.runPanelAction(panelId, actionId, turnOn) },
         onPanelSlider = { panelId, sliderId, value -> model.graph.coordinator.runPanelSlider(panelId, sliderId, value) },
+        onReloadSkills = model::reloadSkills,
         onApproveAlways = { requestId, scope ->
             val before = model.graph.sendGrants.grants.value.size
             model.graph.coordinator.approve(requestId, true, scope)
             // Say so either way: a standing permission that silently did not
             // take is how the demo run kept asking.
             val saved = model.graph.sendGrants.grants.value.size > before
-            model.editUi { it.copy(infoMessage = if (saved) "Saved. Mike won't ask again for these sends." else "Sent once. Nothing was saved to always allow.") }
+            model.editUi { it.copy(infoMessage = when {
+                !saved -> "Sent once. Nothing was saved to always allow."
+                !model.graph.sendGrants.kept -> "Mike won't ask again until it restarts. This phone could not save the answer for later."
+                else -> "Saved. Mike won't ask again for these sends."
+            }) }
         },
         onRemoveSendGrant = { grant -> model.graph.sendGrants.remove(grant) },
         onCheckForUpdates = { model.checkForUpdates(manual = true) },

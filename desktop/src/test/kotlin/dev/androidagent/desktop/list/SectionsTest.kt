@@ -41,6 +41,23 @@ class SectionsTest {
 
     private fun List<ListSection>.shape(): List<Pair<String, List<String>>> = map { s -> s.key.id to s.rows.map { it.chat.id } }
 
+    @Test fun phoneGroupsAndPinsAreVisibleWithoutBindingFolders() {
+        val phone = chat("a").copy(phoneProjectId = "one", phoneProjectName = "Work")
+        val pin = phone.copy(id = "b", phonePinned = true)
+        val local = chat("c", pinned = true)
+        val rows = listOf(phone, pin, local)
+        val prefs = dev.androidagent.desktop.env.UiPrefs()
+        assertTrue(prefs.groupProjects(rows))
+        assertFalse(prefs.copy(preferDates = true).groupProjects(rows))
+        assertFalse(prefs.groupProjects(listOf(local)))
+        val grouped = sections(rows, now, zone, ListFilter.All, true, false)
+        assertEquals(listOf("pinned" to listOf("c", "b"), "folder:phone:one/Work" to listOf("a")), grouped.shape())
+        assertTrue(ListFilter.Pinned.accepts(pin))
+        assertTrue(ListFilter.Project(phone.listProjectKey).accepts(pin))
+        assertFalse(ListFilter.Project(null).accepts(phone))
+        assertEquals(null, phone.folder)
+    }
+
     private fun chat(
         id: String,
         lastActivityAt: Long = now,

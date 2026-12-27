@@ -178,48 +178,6 @@ fun actionsLabel(count: Int, live: Boolean): String = when {
 /** The tool a stored tool message came from; it is saved as "name: result". */
 fun toolNameOf(message: ChatMessage): String = message.text.substringBefore(':').trim()
 
-private val TOOL_ACTIONS = mapOf(
-    // tool name to (done, in progress)
-    "tap" to ("Tapped" to "Tapping"),
-    "tap_node" to ("Tapped" to "Tapping"),
-    "swipe" to ("Swiped" to "Swiping"),
-    "scroll_node" to ("Scrolled" to "Scrolling"),
-    "type_text" to ("Typed text" to "Typing"),
-    "set_text" to ("Typed text" to "Typing"),
-    "key" to ("Pressed a key" to "Pressing a key"),
-    "read_ui" to ("Read the screen" to "Reading the screen"),
-    "screenshot" to ("Looked at the screen" to "Looking at the screen"),
-    "open_app" to ("Opened an app" to "Opening an app"),
-    "open_intent" to ("Opened a link" to "Opening a link"),
-    "resolve_intent" to ("Found the right app" to "Finding the right app"),
-    "wait_for_change" to ("Waited for the screen" to "Waiting for the screen"),
-    "act_and_observe" to ("Acted on the screen" to "Working on the screen"),
-    "shell" to ("Ran a command" to "Running a command"),
-    "copy_file" to ("Copied a file" to "Copying a file"),
-    "install_apk" to ("Installed an app" to "Installing an app"),
-    "device_status" to ("Checked the phone" to "Checking the phone"),
-    "run_workflow" to ("Ran a workflow" to "Running a workflow"),
-    "workflow_runner" to ("Ran a workflow" to "Running a workflow"),
-    "act_plan" to ("Ran a sequence" to "Working through a sequence"),
-    "jev" to ("Asked Jev" to "Working with Jev"),
-)
-
-/** "read_ui" as a finished step: "Read the screen". Unknown tools read as their name. */
-fun toolStepLabel(name: String): String =
-    TOOL_ACTIONS[toolKey(name)]?.first ?: plainName(name)
-
-/**
- * The run status as the composer shows it. The coordinator reports a tool by
- * its name ("read ui"); anything else it reports is already a sentence.
- */
-fun runStatusLabel(status: String): String =
-    TOOL_ACTIONS[toolKey(status)]?.second ?: status
-
-private fun toolKey(name: String): String = name.trim().lowercase().replace(' ', '_')
-
-private fun plainName(name: String): String =
-    name.trim().replace('_', ' ').replaceFirstChar { it.uppercase() }.ifEmpty { "Device action" }
-
 /**
  * What the open chat shows of a run, worked out once. The chat's Working line
  * and the composer's Stop come from [statusLine] together, so one cannot show
@@ -244,6 +202,28 @@ data class ChatRunView(
  */
 fun chatListRows(messages: List<ChatMessage>, view: ChatRunView): List<ChatRow> =
     chatRows(messages.filterNot(::isEmptyStreamingReply), view.ownRun)
+
+/**
+ * Keep one chat's finished turns while its last reply streams. A user prompt
+ * breaks both activity groups and copy ranges. Only the last turn can be live.
+ * Check the whole prefix so edits, deletes and sync replays invalidate it.
+ */
+class ChatRowCache {
+    private var history = emptyList<ChatMessage>()
+    private var rows = emptyList<ChatRow>()
+
+    fun project(messages: List<ChatMessage>, view: ChatRunView): List<ChatRow> {
+        val split = messages.indexOfLast { it.role.equals("user", true) }.coerceAtLeast(0)
+        val previous = messages.subList(0, split)
+        if (previous != history) {
+            // Avoid retaining the old streaming reply via a sublist.
+            history = previous.toList()
+            rows = chatRows(history.filterNot(::isEmptyStreamingReply), running = false)
+        }
+        if (split == 0) return chatListRows(messages, view)
+        return rows + chatListRows(messages.subList(split, messages.size), view)
+    }
+}
 
 private fun isEmptyStreamingReply(message: ChatMessage): Boolean =
     message.role.equals("assistant", true) && message.text.isBlank() && message.state.equals("streaming", true)

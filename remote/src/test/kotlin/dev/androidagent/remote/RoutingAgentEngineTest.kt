@@ -2,6 +2,7 @@ package dev.androidagent.remote
 
 import dev.androidagent.core.AccountStatus
 import dev.androidagent.core.AgentEngine
+import dev.androidagent.core.ChatContext
 import dev.androidagent.core.ChatMessage
 import dev.androidagent.core.ChatSession
 import dev.androidagent.core.DeviceCapabilities
@@ -64,6 +65,32 @@ class RoutingAgentEngineTest {
             val request = peers.single().requests.single { it["method"]?.jsonPrimitive?.content == "thread/name/set" }
             assertEquals("thread-two", request["params"]?.jsonObject?.get("threadId")?.jsonPrimitive?.content)
             assertEquals("תיקון שמות הסשנים", request["params"]?.jsonObject?.get("name")?.jsonPrimitive?.content)
+        } finally { router.close() }
+    }
+
+    @Test fun aForkIsMadeOnTheChatsComputerAndBecomesItsThread() = runBlocking {
+        val box = object : SecretBox {
+            override fun seal(plain: ByteArray) = plain
+            override fun open(sealed: ByteArray) = sealed
+        }
+        val store = RemoteStore(File(temp.root, "computers.bin"), box)
+        store.save(RemoteComputer("pc", "PC", "localhost", user = "test"), "test-only")
+        store.bind("chat", RemoteBinding("pc", "C:\\project", "old", importedFromPc = true))
+        val local = ReplyRuntime()
+        val peer = ReplyRuntime().apply { userAgent = "codex/0.177.3"; fork = "copy" }
+        val hub = RemoteHub(store, { _, _ -> ExternalChatgptTokens("test-token", "test-account") }) { _, profile -> CodexEngine(peer, profile) }
+        val router = RoutingAgentEngine(CodexEngine(local), hub)
+        try {
+            val workspace = File(temp.root, "sessions/chat/workspace").apply { mkdirs() }
+            assertEquals("copy", router.forkSession(ChatContext("chat", EngineKind.CODEX, true), workspace, "old", "turn-2", null, emptyList()))
+            val params = peer.requests.single { it["method"]?.jsonPrimitive?.content == "thread/fork" }["params"]!!.jsonObject
+            assertEquals("C:\\project", params["cwd"]?.jsonPrimitive?.content)
+            assertEquals("turn-2", params["lastTurnId"]?.jsonPrimitive?.content)
+            assertTrue(local.requests.isEmpty())
+            val bound = store.binding("chat")!!
+            assertEquals("copy", bound.threadId)
+            assertEquals("the copy is Mike's, also of a thread that came from the computer", false, bound.importedFromPc)
+            assertEquals("turn-3", router.turnPoint("copy", "turn-3"))
         } finally { router.close() }
     }
 
@@ -172,6 +199,32 @@ class RoutingAgentEngineTest {
             assertEquals(1, claude.connects)
         } finally { router.close() }
         assertTrue(claude.closed)
+    }
+
+    @Test fun aRecordingIsAskedOfTheChatsCodexAndNeverOfClaude() = runBlocking {
+        val box = object : SecretBox {
+            override fun seal(plain: ByteArray) = plain
+            override fun open(sealed: ByteArray) = sealed
+        }
+        val store = RemoteStore(File(temp.root, "computers.bin"), box)
+        store.save(RemoteComputer("pc", "PC", "localhost", user = "test"), "test-only")
+        store.bind("there", RemoteBinding("pc", "C:\\project", "old"))
+        fun runtime(ears: Boolean) = ReplyRuntime().apply {
+            models = """{"data":[{"model":"m","inputModalities":["text"${if (ears) ",\"audio\"" else ""}]}]}"""
+        }
+        val local = runtime(false)
+        val peer = runtime(true)
+        val hub = RemoteHub(store, { _, _ -> ExternalChatgptTokens("test-token", "test-account") }) { _, profile -> CodexEngine(peer, profile) }
+        val router = RoutingAgentEngine(CodexEngine(local), hub)
+        try {
+            fun chat(id: String) = File(temp.root, "sessions/$id/workspace").apply { mkdirs() }
+            val note = dev.androidagent.core.VoiceNotes.file(temp.root, "0f8fad5b-d9cb-469f-a165-70867728950e").apply { writeText("x") }
+            assertTrue(router.hears(EngineKind.CODEX, chat("there"), null, "m", note))
+            assertEquals(false, router.hears(EngineKind.CODEX, chat("here"), null, "m", note))
+            assertEquals(false, router.hears(EngineKind.CLAUDE, chat("there"), null, "m", note))
+            assertEquals("a computer gets it inside the request, which has an end", false,
+                router.hears(EngineKind.CODEX, chat("there"), null, "m", note.apply { writeBytes(ByteArray(11 * 1024 * 1024)) }))
+        } finally { router.close() }
     }
 
     @Test fun aCodexChatBesideAClaudeChatStillOpensOnThePhonesCodex() = runBlocking {
@@ -347,6 +400,11 @@ class RoutingAgentEngineTest {
         val requests = java.util.Collections.synchronizedList(mutableListOf<JsonObject>())
         override val status = MutableStateFlow(RuntimeStatus())
         override val homeDirectory = File(".")
+        var userAgent: String? = null
+        /** The id of the thread a fork makes. */
+        var fork: String? = null
+        /** What this runtime answers to model/list. */
+        var models: String? = null
         private val input = PipedInputStream()
         private val replies = PipedOutputStream(input)
         private val output = object : ByteArrayOutputStream() {
@@ -358,10 +416,12 @@ class RoutingAgentEngineTest {
                     requests.add(request)
                     val id = request["id"] ?: return@forEach
                     val method = request["method"]?.jsonPrimitive?.content
-                    val thread = (request["params"] as? JsonObject)?.get("threadId") ?: JsonPrimitive("new-thread")
+                    val thread = fork?.takeIf { method == "thread/fork" }?.let(::JsonPrimitive)
+                        ?: (request["params"] as? JsonObject)?.get("threadId") ?: JsonPrimitive("new-thread")
                     val reply = buildJsonObject {
                         put("id", id)
-                        put("result", if (method == "initialize") buildJsonObject {} else buildJsonObject {
+                        put("result", if (method == "initialize") buildJsonObject { userAgent?.let { put("userAgent", it) } }
+                        else if (method == "model/list" && models != null) Json.parseToJsonElement(models!!) else buildJsonObject {
                             put("thread", buildJsonObject { put("id", thread) })
                         })
                     }

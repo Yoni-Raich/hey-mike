@@ -24,6 +24,8 @@ val prepareFileDelta by tasks.registering(Exec::class) {
 }
 tasks.named("preBuild") { dependsOn(prepareFileDelta) }
 tasks.withType<Test>().configureEach {
+    // Windows defaults to legacy SQLite. Switching modes in one JVM can mix cursor handles.
+    systemProperty("robolectric.sqliteMode", "NATIVE")
     project.findProperty("deltaNativeLibraryPath")?.let { jvmArgs("-Djava.library.path=$it") }
     project.findProperty("deltaFixtureDir")?.let { systemProperty("mike.delta.fixtureDir", it.toString()) }
 }

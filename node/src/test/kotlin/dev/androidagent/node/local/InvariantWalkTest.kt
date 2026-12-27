@@ -30,9 +30,11 @@ import dev.androidagent.node.CheckStop
 import dev.androidagent.node.Compact
 import dev.androidagent.node.ContinueAfterLimit
 import dev.androidagent.node.ContinueAtReset
+import dev.androidagent.node.ContinueInNewChat
 import dev.androidagent.node.CreateChat
 import dev.androidagent.node.Delivery
 import dev.androidagent.node.DismissLimit
+import dev.androidagent.node.EditAndRun
 import dev.androidagent.node.EditQueued
 import dev.androidagent.node.Engine
 import dev.androidagent.node.ForceStop
@@ -41,6 +43,7 @@ import dev.androidagent.node.IntentResult
 import dev.androidagent.node.LimitPlanView
 import dev.androidagent.node.MarkSeen
 import dev.androidagent.node.MarkUnread
+import dev.androidagent.node.MessageRole
 import dev.androidagent.node.MovePin
 import dev.androidagent.node.PermissionLevel
 import dev.androidagent.node.PickEffort
@@ -71,7 +74,7 @@ import org.junit.rules.TemporaryFolder
 import kotlin.random.Random
 
 /**
- * A walk of [STEPS] steps with a fixed [SEED] over five chats. Each step is one of forty intents,
+ * A walk of [STEPS] steps with a fixed [SEED] over five chats. Each step is one of forty-two intents,
  * valid or not for the moment, with the ids of what is there now (a card, a queued turn, a limit
  * option) or made-up ones, or time passing, or the engines starting or stopping to confirm stops.
  * Each turn's script is drawn from replies, approvals, questions, failures, limit stops and long
@@ -158,12 +161,17 @@ class InvariantWalkTest {
                     SwitchAfterLimit(id(), c, s.limit?.options?.firstOrNull()?.target ?: SwitchTarget(Engine.CLAUDE, "no-account"))
                 },
                 Step("limit plan") { c, s -> SaveLimitPlan(id(), c, LimitPlanView(random.nextBoolean(), s.limit?.options.orEmpty().map { it.target }.take(1))) },
+                Step("edit and run") { c, s ->
+                    script(c)
+                    EditAndRun(id(), c, s.messages.filter { it.role == MessageRole.USER }.randomOrNull(random)?.id ?: "no-message", "Another way")
+                },
+                Step("continue in a new chat") { c, s -> ContinueInNewChat(id(), c, s.messages.randomOrNull(random)?.id ?: "no-message") },
                 Step("another chat's card") { c, _ ->
                     val other = chats.filter { it != c }.map { it to h.node.chat(it).first() }.firstOrNull { it.second.run.approval != null }
                     AnswerApproval(id(), c, other?.second?.run?.approval?.id ?: "no-card", ApprovalChoice.ALLOW)
                 },
             )
-            assertEquals(40, steps.size)
+            assertEquals(42, steps.size)
 
             for (step in 1..STEPS) {
                 val chatId = chats[random.nextInt(chats.size)]

@@ -36,7 +36,7 @@ object MessagesTags {
     /** The scrolling area of the pane at [paneIndex]; the lazy list with the scroll actions is inside it. */
     fun scroller(paneIndex: Int): String = "messages:scroller:$paneIndex"
 
-    /** One row of the list, by its `Row.key`: a message's id, `group:<first step>`, `thinking`, `failed`, … */
+    /** One row of the list, by its `Row.key`: a message's id, `group:<first step>`, `running`, `failed`, … */
     fun row(key: String): String = "messages:row:$key"
 
     /** The user bubble of [messageId]. */
@@ -51,31 +51,34 @@ object MessagesTags {
     /** The failed mark of the message [messageId] (states ERROR and FAILED). */
     fun failedMark(messageId: String): String = "messages:failedMark:$messageId"
 
-    /** The hover actions of [messageId], and each of its three buttons. */
+    /** The hover actions of [messageId], and each of its buttons. */
     fun actions(messageId: String): String = "messages:actions:$messageId"
     fun copy(messageId: String): String = "messages:copy:$messageId"
     fun copyMarkdown(messageId: String): String = "messages:copyMarkdown:$messageId"
     fun quote(messageId: String): String = "messages:quote:$messageId"
+    fun editEarlier(messageId: String): String = "messages:editEarlier:$messageId"
+    fun continueFrom(messageId: String): String = "messages:continueFrom:$messageId"
 
     /** An activity group, by its id (the id of its first step), and its header that opens and closes it. */
     fun group(groupId: String): String = "messages:group:$groupId"
     fun groupHeader(groupId: String): String = "messages:groupHeader:$groupId"
 
-    /** One step of a group: a `TOOL` message, by its id. */
+    /** `N earlier steps`, over the newest steps of a live group. */
+    fun earlier(groupId: String): String = "messages:earlier:$groupId"
+
+    /** One step of a group, by its message's id. */
     fun step(messageId: String): String = "messages:step:$messageId"
 
-    /** The `Running …` line of a live run. */
+    /** The run line: what a live run does now. */
     const val running = "messages:running"
-
-    /** The `Thinking…` line. */
-    const val thinking = "messages:thinking"
 
     /** The error block of a failed turn, its buttons, and the unfolded failure text. */
     const val turnFailed = "messages:turnFailed"
-    const val retry = "messages:retry"
+    const val useAgain = "messages:useAgain"
     const val copyDetails = "messages:copyDetails"
     const val details = "messages:details"
     const val failureText = "messages:failureText"
+    const val failureDetail = "messages:failureDetail"
 
     /** The block of a run whose outcome is unknown (ruling 11), and its Copy details. */
     const val uncertain = "messages:uncertain"
@@ -86,6 +89,12 @@ object MessagesTags {
 
     /** The Jump to latest button of the pane at [paneIndex]. */
     fun jump(paneIndex: Int): String = "messages:jump:$paneIndex"
+
+    /** A picture, large. */
+    const val picture = "messages:picture"
+    const val pictureImage = "messages:pictureImage"
+    const val pictureFolder = "messages:pictureFolder"
+    const val pictureClose = "messages:pictureClose"
 
     /** The chip of an attached file, and its 32 thumbnail, by the file's path. */
     fun attachment(path: String): String = "messages:attachment:$path"

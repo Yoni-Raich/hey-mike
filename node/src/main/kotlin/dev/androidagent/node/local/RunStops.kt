@@ -64,12 +64,15 @@ internal class RunStops(private val core: NodeCore, private val bookkeeping: Run
     suspend fun stopChat(intent: StopChat): IntentResult {
         // The limit stops of the chat and its family are forgotten (the stop hook began it); shown before the answer.
         if (stop(intent.chatId)) core.pickLimitIntents.forgetStopped(intent.chatId)
+        // A helper that waits for a place has no run to stop: its request is taken back here.
+        core.helpers.agents.stop(intent.chatId)
         return IntentResult.Accepted(intent.id)
     }
 
     suspend fun stopAll(intent: StopAll): IntentResult {
         core.queue.holdAll(QueueHold.STOPPED)
         for (session in core.platform.sessions.sessions.value) stop(session.id)
+        core.helpers.agents.stop(null)
         // Every chat's: a limit recovery does not continue a chat after "Stop all".
         core.pickLimitIntents.forgetStopped(null)
         return IntentResult.Accepted(intent.id)

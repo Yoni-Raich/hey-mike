@@ -39,10 +39,12 @@ import dev.androidagent.node.Compact
 import dev.androidagent.node.CompleteSignIn
 import dev.androidagent.node.ContinueAfterLimit
 import dev.androidagent.node.ContinueAtReset
+import dev.androidagent.node.ContinueInNewChat
 import dev.androidagent.node.CreateChat
 import dev.androidagent.node.DeleteChat
 import dev.androidagent.node.DismissLimit
 import dev.androidagent.node.DownloadUpdate
+import dev.androidagent.node.EditAndRun
 import dev.androidagent.node.EditQueued
 import dev.androidagent.node.ForceStop
 import dev.androidagent.node.InstallUpdate
@@ -63,6 +65,7 @@ import dev.androidagent.node.RefusalCode
 import dev.androidagent.node.RemoveCodexAccount
 import dev.androidagent.node.RenameChat
 import dev.androidagent.node.RenameNode
+import dev.androidagent.node.RepeatHelper
 import dev.androidagent.node.RestoreMemoryBackup
 import dev.androidagent.node.ResumeQueue
 import dev.androidagent.node.RunMemoryReviewNow
@@ -115,13 +118,13 @@ internal suspend fun NodeCore.dispatch(intent: Intent, origin: Origin): IntentRe
     return when (intent) {
         // Task 9: ChatIntents.kt.
         is CreateChat, is CloseBlankChat, is SetChatFolder, is RenameChat, is DeleteChat, is PinChat, is MovePin,
-        is MarkSeen, is MarkUnread, is SaveDraft, is SetPlanMode, is SetPermission -> chatIntents.perform(intent, origin)
+        is MarkSeen, is MarkUnread, is SaveDraft, is SetPlanMode, is SetPermission, is ContinueInNewChat -> chatIntents.perform(intent, origin)
 
         // Task 10: SubmitIntents.kt.
-        is Submit, is StageFiles, is StageChatFile, is UnstageFile, is PostStatusNote -> submitIntents.perform(intent, origin)
+        is Submit, is EditAndRun, is StageFiles, is StageChatFile, is UnstageFile, is PostStatusNote -> submitIntents.perform(intent, origin)
 
         // Task 11: RunIntents.kt.
-        is Compact, is StopChat, is CheckStop, is ForceStop, is StopAll, is CancelQueued, is EditQueued,
+        is Compact, is StopChat, is CheckStop, is ForceStop, is StopAll, is RepeatHelper, is CancelQueued, is EditQueued,
         is SendQueuedNow, is ResumeQueue, is AnswerApproval, is AnswerQuestion -> runIntents.perform(intent, origin)
 
         // Task 15: Panels.kt answers the panel it shows.
@@ -157,13 +160,14 @@ internal fun NodeCore.consented(): Boolean = settings.state.value.consentVersion
 
 /**
  * The intents that fetch something, or start or ask an engine, and so wait for the terms: the
- * engines' runtime, sign-in, account, usage and models, the Codex accounts, a compaction, and every
- * way a waiting turn starts (send now, resume, a limit's continue or switch).
+ * engines' runtime, sign-in, account, usage and models, the Codex accounts, a compaction, a new chat
+ * from an earlier message (the engine's history is read), and every way a waiting turn starts (send
+ * now, resume, a limit's continue or switch). `EditAndRun` checks it itself, as `Submit` does.
  */
 internal fun needsConsent(intent: Intent): Boolean = when (intent) {
     is PrepareEngine, is StartSignIn, is CompleteSignIn, is SignOut, is RefreshAccount, is RefreshUsage, is RefreshModels,
-    is AddCodexAccount, is SwitchCodexAccount, is Compact, is SendQueuedNow, is ResumeQueue,
-    is ContinueAtReset, is ContinueAfterLimit, is SwitchAfterLimit -> true
+    is AddCodexAccount, is SwitchCodexAccount, is Compact, is SendQueuedNow, is ResumeQueue, is RepeatHelper,
+    is ContinueAtReset, is ContinueAfterLimit, is SwitchAfterLimit, is ContinueInNewChat -> true
     else -> false
 }
 

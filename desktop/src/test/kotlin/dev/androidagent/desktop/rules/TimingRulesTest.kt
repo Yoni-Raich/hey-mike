@@ -37,6 +37,7 @@ import dev.androidagent.desktop.testing.AppTest
 import dev.androidagent.desktop.testing.RecordingNotifier
 import dev.androidagent.desktop.testing.appTest
 import dev.androidagent.desktop.text.MikeStrings
+import dev.androidagent.desktop.env.UiPrefs
 import dev.androidagent.node.ChatStatus
 import dev.androidagent.node.testkit.SampleIds
 import dev.androidagent.node.testkit.SampleNodes
@@ -167,7 +168,8 @@ class TimingRulesTest {
     /** The app's texts at [clock], on the surfaces that show a time. */
     private fun textsAt(clock: Long): Map<String, List<String>> {
         val out = linkedMapOf<String, List<String>>()
-        appTest(busyNode, clock = { clock }) {
+        // The widest list, so a title is not shortened differently beside a longer or shorter time.
+        appTest(busyNode, prefs = UiPrefs(listWidth = UiPrefs.LIST_WIDTHS.last), clock = { clock }) {
             ui.openChat(SampleIds.WORKING)
             advance(0)
             out["list and pane"] = texts()

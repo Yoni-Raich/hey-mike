@@ -3,11 +3,15 @@ package dev.androidagent.desktopapp.shell
 import dev.androidagent.core.ChatMessage
 import dev.androidagent.core.ChatSyncStore
 import dev.androidagent.core.SyncPage
+import dev.androidagent.core.PhoneLibrary
+import dev.androidagent.core.LibraryHint
 import dev.androidagent.remote.ChatLink
 import dev.androidagent.remote.SecretBox
 import dev.androidagent.store.JvmSessionStore
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import dev.androidagent.problems.SyncHealth
+import dev.androidagent.problems.SyncProblem
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -16,6 +20,120 @@ import java.util.UUID
 
 class ChatSyncIntegrationTest {
     @get:Rule val tmp = TemporaryFolder()
+
+    @Test fun aRefusedPhoneLearnsWhyAndTheComputerRemembersItsOwnFailure() = runBlocking {
+        val credentials = tmp.newFolder()
+        val box = object : SecretBox {
+            override fun seal(plain: ByteArray) = plain
+            override fun open(sealed: ByteArray) = sealed
+        }
+        val key = ChatLink.token()
+        JvmSessionStore(tmp.newFolder()).use { desktop ->
+            var full = false
+            val store = object : ChatSyncStore by desktop {
+                override suspend fun merge(page: SyncPage) = if (full) throw java.io.IOException("disk full") else desktop.merge(page)
+            }
+            val chat = desktop.createSession()
+            repeat(3) { desktop.append(ChatMessage(UUID.randomUUID().toString(), chat.id, "user", "text $it", 100L + it)) }
+            val reported = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+            ChatSyncServer(credentials, box, store, onProblem = { reported += it }).use { server ->
+                val invite = server.invite("127.0.0.1").split(':')
+                val pin = invite[3]
+                ChatLink.connect("127.0.0.1", pin) { input, output, _ ->
+                    output.writeUTF("pair"); output.writeUTF(invite[4]); output.writeUTF(key); output.flush(); input.readUTF()
+                }
+                fun sync(token: String = key, body: (java.io.DataOutputStream) -> Unit = { ChatLink.send(it, SyncPage(0, emptyList())) }) =
+                    ChatLink.connect("127.0.0.1", pin) { input, output, _ ->
+                        output.writeUTF("sync"); output.writeUTF(token); output.writeLong(0)
+                        body(output)
+                        ChatLink.receive(input)
+                    }
+                fun refusal(call: () -> Unit) = ChatLink.problemOf(assertThrows(Exception::class.java) { call() })
+                assertEquals(SyncHealth(), server.health.value)
+                assertEquals(SyncProblem.REFUSED, refusal { sync(ChatLink.token()) })
+                assertEquals("a stranger's key says nothing about the paired phone", SyncHealth(), server.health.value)
+                assertEquals(SyncProblem.VERSION, refusal { sync { it.writeInt(7); it.write("{\"a\":1}".toByteArray()); it.flush() } })
+                assertEquals(SyncProblem.VERSION, server.health.value.problem)
+                full = true
+                repeat(2) { assertEquals(SyncProblem.SAVE_THERE, refusal { sync() }) }
+                assertEquals(SyncProblem.SAVE_HERE, server.health.value.problem)
+                assertEquals(listOf("disk full"), reported.map { it.message })
+                full = false
+                assertEquals(3, sync().messages.size)
+                kotlinx.coroutines.withTimeout(5000) { server.health.first { it.problem == null && it.lastSuccess > 0 } }
+                kotlinx.coroutines.withTimeout(15000) { server.health.first { it.waiting == 3 } }
+            }
+            ChatSyncServer(credentials, box, store).use { assertTrue(it.health.value.lastSuccess > 0) }
+        }
+    }
+
+    @Test fun aPhoneWhoseClockIsBehindCanPairWithANewComputer() = runBlocking {
+        val box = object : SecretBox {
+            override fun seal(plain: ByteArray) = plain
+            override fun open(sealed: ByteArray) = sealed
+        }
+        JvmSessionStore(tmp.newFolder()).use { store ->
+            ChatSyncServer(tmp.newFolder(), box, store).use { server ->
+                val pin = server.invite("127.0.0.1").split(':')[3]
+                ChatLink.openPinned("127.0.0.1", pin).use { link ->
+                    val certificate = link.session.peerCertificates.first() as java.security.cert.X509Certificate
+                    certificate.checkValidity(java.util.Date(System.currentTimeMillis() - 3_600_000L))
+                    certificate.checkValidity(java.util.Date(System.currentTimeMillis() + 5L * 365 * 86_400_000L))
+                }
+            }
+        }
+    }
+
+    @Test fun whatThePhoneTookOutOfAChatLeavesTheComputerToo() = runBlocking {
+        val box = object : SecretBox {
+            override fun seal(plain: ByteArray) = plain
+            override fun open(sealed: ByteArray) = sealed
+        }
+        val key = ChatLink.token()
+        fun id() = UUID.randomUUID().toString()
+        JvmSessionStore(tmp.newFolder()).use { desktop -> JvmSessionStore(tmp.newFolder()).use { phone ->
+            val chat = phone.createSession()
+            val said = listOf("one", "noted one", "two", "noted two").mapIndexed { i, text ->
+                ChatMessage(id(), chat.id, if (i % 2 == 0) "user" else "assistant", text, 100L + i).also { phone.append(it) }
+            }
+            ChatSyncServer(tmp.newFolder(), box, desktop).use { server ->
+                val invite = server.invite("127.0.0.1").split(':')
+                val pin = invite[3]
+                ChatLink.connect("127.0.0.1", pin) { input, output, _ ->
+                    output.writeUTF("pair"); output.writeUTF(invite[4]); output.writeUTF(key); output.flush(); input.readUTF()
+                }
+                fun exchange(upload: SyncPage, since: Long, modern: Boolean = true): SyncPage {
+                    fun talk(input: java.io.DataInputStream, output: java.io.DataOutputStream, knows: ChatLink.Knows): SyncPage {
+                        output.writeUTF("sync"); output.writeUTF(key); output.writeLong(since)
+                        ChatLink.send(output, upload, knows.edits, knows.library, knows.removals)
+                        return ChatLink.receive(input)
+                    }
+                    return if (modern) ChatLink.connectLibrary("127.0.0.1", pin) { i, o, knows -> talk(i, o, knows) }
+                    else ChatLink.connect("127.0.0.1", pin) { i, o, edits -> talk(i, o, ChatLink.Knows(edits, library = false, removals = false)) }
+                }
+                val first = phone.page(0)
+                val seen = exchange(first, 0).cursor
+                assertEquals(said, desktop.messages(chat.id).first())
+
+                val changed = ChatMessage(id(), chat.id, "user", "three", 200)
+                phone.replaceFrom(said[2].id, changed)
+                val cut = phone.page(first.cursor)
+                assertEquals(said.drop(2).map { it.id }, cut.removed)
+                // An older link gets the new words only, and the next one that can, the rest.
+                exchange(cut, seen, modern = false)
+                assertEquals(said + changed, desktop.messages(chat.id).first())
+                val back = exchange(cut, seen)
+                assertEquals(said.take(2) + changed, desktop.messages(chat.id).first())
+                // It comes back once, for other devices of the computer, and changes nothing.
+                assertEquals(said.drop(2).map { it.id }, back.removed)
+                phone.merge(back)
+                exchange(first, seen)
+                assertEquals(said.take(2) + changed, desktop.messages(chat.id).first())
+                assertEquals(said.take(2) + changed, phone.messages(chat.id).first())
+                assertTrue(phone.page(phone.page(cut.cursor).cursor).removed.isEmpty())
+            }
+        } }
+    }
 
     @Test fun realTlsPairsOnceAndResumesWithoutDuplicatingMessages() = runBlocking {
         val credentials = tmp.newFolder()
@@ -30,7 +148,7 @@ class ChatSyncIntegrationTest {
             val message = ChatMessage(UUID.randomUUID().toString(), chat.id, "user", "שלום", 100)
             phone.append(message)
             val sent = phone.page(0)
-            var pin: String
+            var pin = ""
             fun exchange(pin: String, token: String, cursor: Long, upload: SyncPage, modern: Boolean = true): SyncPage =
                 ChatLink.connect(host, pin, offerEdits = modern) { input, output, edits ->
                     assertEquals(modern, edits)
@@ -38,7 +156,15 @@ class ChatSyncIntegrationTest {
                     ChatLink.send(output, upload, edits)
                     ChatLink.receive(input)
                 }
-            ChatSyncServer(credentials, box, desktop).use { server ->
+            val layout = PhoneLibrary(mapOf(chat.id to LibraryHint(true, UUID.randomUUID().toString(), "Work")))
+            var shown = PhoneLibrary()
+            fun share(value: PhoneLibrary) = ChatLink.connectLibrary(host, pin) { input, output, knows ->
+                assertEquals(ChatLink.Knows(edits = true, library = true, removals = true), knows)
+                output.writeUTF("sync"); output.writeUTF(key); output.writeLong(0)
+                ChatLink.send(output, SyncPage(sent.cursor, emptyList(), value), knows.edits, knows.library)
+                assertNull(ChatLink.receive(input).library)
+            }
+            ChatSyncServer(credentials, box, desktop, showLibrary = { shown = it }).use { server ->
                 val invite = server.invite(host).split(':')
                 pin = invite[3]
                 fun pair() = ChatLink.connect(host, pin) { input, output, _ ->
@@ -53,8 +179,16 @@ class ChatSyncIntegrationTest {
                 exchange(pin, key, 0, sent) // Simulate a reply lost before the phone saves its cursor.
                 phone.merge(exchange(pin, key, 0, sent))
                 assertEquals(listOf(message), desktop.messages(chat.id).first())
+                exchange(pin, key, 0, sent.copy(library = layout))
+                assertTrue(shown.chats.isEmpty())
+                share(layout)
+                assertEquals(layout, shown)
             }
-            ChatSyncServer(credentials, box, desktop).use {
+            shown = PhoneLibrary()
+            ChatSyncServer(credentials, box, desktop, showLibrary = { shown = it }).use {
+                assertEquals(layout, shown)
+                share(PhoneLibrary())
+                assertTrue(shown.chats.isEmpty())
                 val reply = message.copy(id = UUID.randomUUID().toString(), role = "assistant", text = "Same chat", createdAt = 200)
                 desktop.append(reply)
                 val response = exchange(pin, key, 0, sent)

@@ -7,7 +7,7 @@ Android grants and Mike's action approvals are separate.
 
 ## Optional Jev requests
 
-In Settings > Jev, save your own TypeSafe API key and switch Jev on.
+In Settings > Connections > Jev, save your own TypeSafe API key and switch Jev on.
 Saving or replacing a key leaves Jev off. Test key sends one sample equation
 after confirmation, even when off. TypeSafe may charge for each request.
 
@@ -38,7 +38,7 @@ where you put them. Remove old copies separately and rotate exposed keys.
 | `POST_NOTIFICATIONS` | Foreground-service and app notifications | Allows visible notifications when granted. |
 | `FOREGROUND_SERVICE` and special-use/microphone types | Keep a user-started agent or voice run alive | Shows a foreground-service notification and uses system service rules. |
 | `WAKE_LOCK` | Keep the screen awake during an active typed or voice run | May keep the display on longer and use more battery. |
-| `RECORD_AUDIO` | Optional realtime voice input | Microphone audio is captured only for an active voice session. |
+| `RECORD_AUDIO` | Optional realtime voice input and voice messages | Microphone audio is captured only for an active voice session or while you record a voice message. |
 | `MODIFY_AUDIO_SETTINGS` | Select the voice audio route | Changes audio routing during a voice session. |
 | `REQUEST_INSTALL_PACKAGES` | User-started installation of a downloaded update APK | Opens the Android package installer; it does not silently install. |
 | `QUERY_ALL_PACKAGES` | Resolve installed apps for approved intent actions | Lets the app see more installed-package metadata. |
@@ -63,7 +63,11 @@ While a task is active, the agent may send the model:
 - the user's chat text and session context;
 - semantic screen nodes, visible text, and tool results;
 - screenshots when the observation path needs vision;
-- finalized voice transcripts when realtime voice is used.
+- finalized voice transcripts when realtime voice is used;
+- a voice message you send. If the chat's model can listen, it gets the
+  recording; in a chat on a computer the recording goes to that computer first.
+  Otherwise OpenAI gets the recording to write it down, through your ChatGPT
+  sign-in, and the chat's own model gets the text.
 
 A standing rule sends on **only the fields its own actions write into**. A rule
 that matches on the body of a message but whose prompt uses only the sender's
@@ -80,12 +84,36 @@ The app's local CONNECT proxy resolves and tunnels allowlisted OpenAI HTTPS
 destinations. It does not terminate TLS or record request bodies. Diagnostics
 keep only short redacted error tails. No API key is shipped in the APK.
 
+### Projects and pinned chats
+
+In **Computers**, you can share project names and chat pins with each
+paired desktop. This is off by default. The phone sends chat IDs, names
+of project folders, group IDs and pin status. No folder path or file
+access is included. Turning this off clears the view on the next sync.
+If you stop sync while offline, the last view may remain until the desktop
+forgets the phone. Local desktop folders and pins are unchanged.
+
+### Temporary Codex access
+
+With live control on, choose **Use phone account** in desktop Settings
+and approve **Allow once** on the unlocked phone within one minute.
+Only approve a computer you trust. It receives the current access token,
+account ID and plan over the encrypted link and can use your quota.
+Mike keeps this access in memory and sends no refresh token.
+
+Keep Mike open on the phone. Use **Stop sharing Codex** there or sign out
+on the desktop to end access. Mike checks for changes every few seconds
+and limits sharing to 15 minutes. This limit does not revoke the provider's
+token. A copy could still work until the provider expires it.
+
 ## What is stored locally
 
 Sessions, messages, generated images, screenshots, configuration, runtime files,
 and artifacts are kept in app-private storage. The manifest disables Android
-backup for the app. Raw microphone audio and realtime SDP are not saved or
-logged; finalized transcripts can be stored in the session.
+backup for the app. Raw microphone audio of a call and realtime SDP are not
+saved or logged; finalized transcripts can be stored in the session. The
+recording of a voice message is kept in its chat's files so that you can play
+it, until you delete the chat, or the message before it was sent.
 
 When you hold the power button with Mike as the digital assistant, Android
 gives Mike the text of the app on screen, if "Use text from screen" is on in

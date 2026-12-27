@@ -63,7 +63,8 @@ class CodexAccountVault(
     private val liveAuth: File get() = File(codexHome, AUTH_FILE)
     private val index: File get() = File(directory, INDEX_FILE)
 
-    fun state(): AccountVaultState = synchronized(lock) { read().toState() }
+    /** Empty when the list cannot be read now; a change then fails and leaves the file as it is. */
+    fun state(): AccountVaultState = synchronized(lock) { runCatching { read() }.getOrDefault(Index()).toState() }
 
     /**
      * Keep the credentials Codex is using now as the account called [label].
@@ -154,12 +155,25 @@ class CodexAccountVault(
 
     private fun slot(id: String): File {
         require(SAFE_ID.matches(id)) { "Bad account id" }
-        return File(directory, "$id.auth.json")
+        return File(directory, id + SLOT_SUFFIX)
     }
 
-    private fun read(): Index = runCatching {
-        if (index.isFile) json.decodeFromString(Index.serializer(), index.readText()) else Index()
-    }.getOrDefault(Index())
+    /**
+     * The list. When it is damaged a copy is kept and the list is made again
+     * from the sign-ins beside it, which are whole: only their names are lost.
+     */
+    private fun read(): Index {
+        if (!index.isFile) return Index()
+        val text = index.readText()
+        return runCatching { json.decodeFromString(Index.serializer(), text) }.getOrElse {
+            DamagedFiles.keep(index)
+            val ids = directory.listFiles().orEmpty().filter { it.isFile && it.name.endsWith(SLOT_SUFFIX) }
+                .sortedBy { it.lastModified() }.map { it.name.removeSuffix(SLOT_SUFFIX) to it.lastModified() }
+                .filter { (id, _) -> SAFE_ID.matches(id) }
+            // None is marked live: a wrong guess would overwrite that sign-in with another account's.
+            Index(null, ids.mapIndexed { at, (id, saved) -> SavedAccount(id, "Saved sign-in ${at + 1}", saved) })
+        }
+    }
 
     private fun write(value: Index) {
         writeAtomically(index, json.encodeToString(Index.serializer(), value).toByteArray())
@@ -196,6 +210,7 @@ class CodexAccountVault(
     companion object {
         const val AUTH_FILE = "auth.json"
         private const val INDEX_FILE = "accounts.json"
+        private const val SLOT_SUFFIX = ".auth.json"
         private val SAFE_ID = Regex("[A-Za-z0-9-]{1,64}")
     }
 }

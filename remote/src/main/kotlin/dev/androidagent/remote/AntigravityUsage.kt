@@ -21,7 +21,7 @@ data class AntigravityUsageReading(val limits: List<UsageLimit>, val resetCredit
  * Parses quota limits returned by `agy -p /usage --output-format json`
  * (non-interactive print mode, zero turns / zero token spend).
  */
-internal object AntigravityUsage {
+object AntigravityUsage {
     private val ANSI = Regex("\u001b\\[[0-9;]*[A-Za-z]")
     private val TRAILING_MODELS = Regex("""\s+models$""", RegexOption.IGNORE_CASE)
     private val WORD_AND = Regex("""\s+and\s+""", RegexOption.IGNORE_CASE)

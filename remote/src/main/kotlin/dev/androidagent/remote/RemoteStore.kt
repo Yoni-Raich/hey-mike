@@ -81,6 +81,12 @@ data class RemoteBinding(
     val engine: EngineKind = EngineKind.CODEX,
     /** The other engine's thread on the same computer, kept while the chat runs on [engine]. */
     val parked: ParkedBinding? = null,
+    /**
+     * Earlier threads of Mike's own that the chat no longer uses, because the
+     * user changed a message in them. They stay on the computer and are not
+     * chats to list beside this one.
+     */
+    val left: Set<EngineThread> = emptySet(),
 ) {
     /** The thread [kind] has on the computer for this chat, current or parked. */
     fun thread(kind: EngineKind): String? = when {
@@ -105,7 +111,8 @@ data class RemoteBinding(
         if (engine == kind) {
             if (threadId == id) return this
             // A thread Mike made in place of an earlier one is Mike's.
-            return copy(threadId = id, importedFromPc = if (threadId == null) importedFromPc else false)
+            return copy(threadId = id, importedFromPc = if (threadId == null) importedFromPc else false,
+                left = left.with(engine, threadId, importedFromPc) - EngineThread(kind, id))
         }
         val returning = parked?.takeIf { it.engine == kind && it.threadId == id }
         return copy(
@@ -113,9 +120,17 @@ data class RemoteBinding(
             threadId = id,
             importedFromPc = returning?.importedFromPc ?: false,
             parked = threadId?.let { ParkedBinding(engine, it, importedFromPc) } ?: parked?.takeIf { it.engine != kind },
+            left = (parked?.takeIf { returning == null && it.engine == kind }
+                ?.let { left.with(it.engine, it.threadId, it.importedFromPc) } ?: left) - EngineThread(kind, id),
         )
     }
+
+    /** A conversation of the computer's own stays one to open; what is not known to be Mike's counts as such. */
+    private fun Set<EngineThread>.with(engine: EngineKind, id: String?, imported: Boolean?): Set<EngineThread> =
+        if (id == null || imported != false) this else this + EngineThread(engine, id)
 }
+
+data class EngineThread(val engine: EngineKind, val id: String)
 
 /** A chat's thread on a computer for the engine it is not running on right now. */
 data class ParkedBinding(val engine: EngineKind, val threadId: String, val importedFromPc: Boolean?)
@@ -258,8 +273,9 @@ class RemoteStore(private val file: File, private val box: SecretBox) {
                 existing.computerId == task.computerId && existing.project == task.project &&
                 existing.message == task.message && existing.model == task.model) { "A computer task receipt cannot change destination or request." }
             // Removal or recovery can race the last progress emission. A
-            // terminal receipt must never become live again.
-            if (existing.terminal && existing.status != task.status) return existing
+            // terminal receipt must never become live again. Only an outcome that
+            // is still being checked may be replaced, by the one that was found.
+            if (existing.terminal && existing.status != task.status && !(existing.checking && task.terminal && !task.checking)) return existing
         } else require(stored.state.tasks.values.none { it.originSessionId == task.originSessionId && it.requestId == task.requestId }) {
             "This source chat already reserved that requestId."
         }
@@ -319,6 +335,9 @@ class RemoteStore(private val file: File, private val box: SecretBox) {
                         b.threadId?.let { put("thread", it) }
                         b.importedFromPc?.let { put("importedFromPc", it) }
                         put("engine", b.engine.name)
+                        if (b.left.isNotEmpty()) put("left", buildJsonArray {
+                            b.left.forEach { add(buildJsonObject { put("engine", it.engine.name); put("thread", it.id) }) }
+                        })
                         b.parked?.let { parked ->
                             put("parked", buildJsonObject {
                                 put("engine", parked.engine.name); put("thread", parked.threadId)
@@ -368,6 +387,11 @@ class RemoteStore(private val file: File, private val box: SecretBox) {
                         if (engine == null || thread == null) null
                         else ParkedBinding(engine, thread, (parked["importedFromPc"] as? JsonPrimitive)?.booleanOrNull)
                     },
+                    (b["left"] as? JsonArray).orEmpty().mapNotNull { element ->
+                        val one = element as? JsonObject ?: return@mapNotNull null
+                        val engine = EngineKind.entries.firstOrNull { it.name == one.text("engine") } ?: return@mapNotNull null
+                        one.text("thread")?.let { EngineThread(engine, it) }
+                    }.toSet(),
                 )
             }.toMap()
             val default = root.text("default")?.takeIf { it in ids } ?: computers.firstOrNull()?.id

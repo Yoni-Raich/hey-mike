@@ -22,17 +22,44 @@ data class SharedMessage(val chat: String, val title: String, val engine: String
     }
 }
 
+/** Display hints only. A group is never a path or a working directory. */
 @Serializable
-data class SyncPage(val cursor: Long, val messages: List<SharedMessage>) {
+data class LibraryHint(val pinned: Boolean = false, val group: String = "", val name: String = "")
+
+@Serializable
+data class PhoneLibrary(val chats: Map<String, LibraryHint> = emptyMap()) {
     fun validate() {
-        require(cursor >= 0 && messages.size <= ChatSyncStore.PAGE_SIZE)
+        require(chats.size <= 50_000)
+        for ((id, hint) in chats) {
+            require(id.length == 36 && UUID.fromString(id).toString() == id)
+            require(hint.group.isEmpty() == hint.name.isEmpty())
+            require(hint.group.isEmpty() || UUID.fromString(hint.group).toString() == hint.group)
+            require(hint.name.length <= 120 && hint.name.none { it.isISOControl() || it == '/' || it == '\\' })
+        }
+    }
+}
+
+@Serializable
+data class SyncPage(val cursor: Long, val messages: List<SharedMessage>, val library: PhoneLibrary? = null,
+                    /** Messages the user took out of a chat by going back to an earlier one. Never a whole chat. */
+                    val removed: List<String> = emptyList()) {
+    /** There may be more after this page. */
+    val full: Boolean get() = messages.size + removed.size >= ChatSyncStore.PAGE_SIZE
+
+    fun validate() {
+        require(cursor >= 0 && messages.size + removed.size <= ChatSyncStore.PAGE_SIZE)
         messages.forEach { it.validate() }
+        require(removed.all { it.length in 1..64 })
+        library?.validate()
     }
 }
 
 interface ChatSyncStore {
     suspend fun page(after: Long): SyncPage
     suspend fun merge(page: SyncPage)
+
+    /** How many messages a peer that confirmed up to [after] still has to get. */
+    suspend fun waiting(after: Long): Int = 0
     companion object {
         const val PAGE_SIZE = 8
         private const val eligible = "role IN ('assistant','user') AND state='complete'"
@@ -59,10 +86,20 @@ interface ChatSyncStore {
             "CREATE TRIGGER IF NOT EXISTS sync_removed AFTER DELETE ON sessions BEGIN INSERT OR IGNORE INTO sync_hidden VALUES(OLD.id); END",
         )
         const val backfill = "INSERT OR IGNORE INTO sync_messages(id) SELECT id FROM messages WHERE ${eligible} ORDER BY created,rowid"
-        const val read = """SELECT l.seq,s.id,s.title,s.engine,s.created,m.id,m.role,m.text,m.created,
-            COALESCE(t.rev,0),COALESCE(e.rev,0) FROM sync_messages l JOIN messages m ON m.id=l.id
-            JOIN sessions s ON s.id=m.session LEFT JOIN sync_titles t ON t.chat=s.id
-            LEFT JOIN sync_edits e ON e.id=m.id WHERE l.seq>? AND m.state='complete' ORDER BY l.seq LIMIT 8"""
+
+        // A message that is hidden here and was once shared: it was taken out of its chat.
+        // The messages of a deleted chat are not hidden, only the chat is, so they never count.
+        private const val due = "(m.state='complete' OR (m.id IS NULL AND EXISTS(SELECT 1 FROM sync_hidden h WHERE h.id=l.id)))"
+
+        /** One page. The chat (second column) is null for a message that was removed. */
+        const val read = """SELECT l.seq,s.id,s.title,s.engine,s.created,l.id,m.role,m.text,m.created,
+            COALESCE(t.rev,0),COALESCE(e.rev,0) FROM sync_messages l LEFT JOIN messages m ON m.id=l.id
+            LEFT JOIN sessions s ON s.id=m.session LEFT JOIN sync_titles t ON t.chat=s.id
+            LEFT JOIN sync_edits e ON e.id=m.id WHERE l.seq>? AND $due ORDER BY l.seq LIMIT 8"""
+        const val waiting = "SELECT COUNT(*) FROM sync_messages l LEFT JOIN messages m ON m.id=l.id WHERE l.seq>? AND $due"
+
+        /** Tell the other devices again about a message they were told of before; nothing for one that was never shared. */
+        const val again = "INSERT OR REPLACE INTO sync_messages(id) SELECT id FROM sync_messages WHERE id=?"
         // Equal positive revisions converge by SQLite binary text order. Never rewrite a legacy row at revision zero.
         const val edit = """UPDATE messages SET text=? WHERE id=? AND session=? AND role=? AND created=? AND state='complete'
             AND (? > COALESCE((SELECT rev FROM sync_edits WHERE id=messages.id),0)

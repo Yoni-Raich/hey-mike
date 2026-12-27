@@ -38,7 +38,22 @@ interface ListStrings {
     val all: String
     val projects: String
 
-    /** Under the filter chips: needy chats the filter hides (DESIGN §4.1). */
+    /** The heading over every chat, and the count under a heading. */
+    val everything: String
+    fun chats(n: Int): String
+    fun pinnedChats(n: Int): String
+
+    // The rail's devices.
+    val thisPc: String
+    val phone: String
+    val add: String
+    val addDevice: String
+    val ready: String
+    val connected: String
+    val notConnected: String
+    val historyOnly: String
+
+    /** Under the search field: needy chats the filter hides (DESIGN §4.1). */
     fun moreNeedYou(n: Int): String
     val generalChats: String
 
@@ -54,11 +69,13 @@ interface ListStrings {
     fun helperAsks(question: String): String
     fun limitReached(engine: String): String
     fun limitResets(engine: String, time: String): String
+    /** The reset time has passed: `Codex limit reset at 14:20`. */
+    fun limitWasReset(engine: String, time: String): String
     val usageLimitReached: String
     fun usageLimitResets(time: String): String
+    fun usageLimitWasReset(time: String): String
     fun held(n: Int): String
     fun failedBecause(detail: String): String
-    fun running(detail: String): String
     val thinking: String
     fun continuesAt(time: String): String
     fun doneAgo(time: String): String
@@ -69,7 +86,6 @@ interface ListStrings {
     // The row, for a screen reader and the hover buttons.
     val unread: String
     val openInOtherPane: String
-    val titlePending: String
     val moreActions: String
     val unpin: String
     val renameField: String
@@ -91,34 +107,45 @@ object ListStringsEn : ListStrings {
 
     override val all = "All"
     override val projects = "Projects"
+    override val everything = "Everything"
+    override fun chats(n: Int) = if (n == 1) "1 chat" else "$n chats"
+    override fun pinnedChats(n: Int) = if (n == 1) "1 pinned chat" else "$n pinned chats"
+    override val thisPc = "This PC"
+    override val phone = "Phone"
+    override val add = "Add"
+    override val addDevice = "Add device"
+    override val ready = "Ready"
+    override val connected = "Connected"
+    override val notConnected = "Not connected"
+    override val historyOnly = "Chat history only"
     override fun moreNeedYou(n: Int) = if (n == 1) "1 more needs you in other filters" else "$n more need you in other filters"
     override val generalChats = "General chats"
 
     override val groupByProject = "Group by project"
-    override val showHelpers = "Show helpers"
+    override val showHelpers = "Show subagents"
     override val markAllRead = "Mark all read"
 
     override fun wantsToRun(command: String) = "Wants to run $command"
-    override fun helperWantsToRun(command: String) = "A helper wants to run $command"
+    override fun helperWantsToRun(command: String) = "A subagent wants to run $command"
     override fun asks(question: String) = "Asks: $question"
-    override fun helperAsks(question: String) = "A helper asks: $question"
+    override fun helperAsks(question: String) = "A subagent asks: $question"
     override fun limitReached(engine: String) = "$engine limit reached"
     override fun limitResets(engine: String, time: String) = "$engine limit reached · resets $time"
+    override fun limitWasReset(engine: String, time: String) = "$engine limit reset at $time"
     override val usageLimitReached = "Usage limit reached"
     override fun usageLimitResets(time: String) = "Usage limit reached · resets $time"
+    override fun usageLimitWasReset(time: String) = "Usage limit reset at $time"
     override fun held(n: Int) = if (n == 1) "1 message held" else "$n messages held"
     override fun failedBecause(detail: String) = "Failed: $detail"
-    override fun running(detail: String) = "Running $detail"
     override val thinking = "Thinking"
     override fun continuesAt(time: String) = "Continues at $time"
     override fun doneAgo(time: String) = "Done · $time"
-    override fun helpers(n: Int) = if (n == 1) "1 helper" else "$n helpers"
+    override fun helpers(n: Int) = if (n == 1) "1 subagent" else "$n subagents"
     override val notStarted = "New chat · not started"
     override val folderMissing = "Folder missing"
 
     override val unread = "Unread"
     override val openInOtherPane = "Open in another pane"
-    override val titlePending = "Making a title"
     override val moreActions = "More actions"
     override val unpin = "Unpin"
     override val renameField = "Chat name"

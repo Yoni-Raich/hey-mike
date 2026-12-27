@@ -169,7 +169,7 @@ function Messages($file) {
             $main = -not (Field $row 'isMeta') -and -not (Field $row 'teamName') -and -not (Field $row 'isCompactSummary') -and -not (Field $row 'isVisibleInTranscriptOnly') -and -not (IsAutomatic $row)
             if ($role -in @('user','assistant') -and $main) { $text = ContentText (Field (Field $row 'message') 'content'); $leaf = $uid }
             $order++
-            $nodes[$uid] = @{id=$uid;parent=$parent;logical=$logical;role=$role;text=$text;main=$main;order=$order;createdAt=(Stamp (Field $row 'timestamp'))}
+            $nodes[$uid] = @{id=$uid;parent=$parent;logical=$logical;role=$role;text=$text;main=$main;order=$order;createdAt=(Stamp (Field $row 'timestamp'));stop=$(if ($role -eq 'assistant') { Field (Field $row 'message') 'stop_reason' } else { $null })}
         }
     } finally { $reader.Dispose() }
     $parents = @{}
@@ -191,7 +191,7 @@ function Messages($file) {
     while ($leaf -and $nodes.ContainsKey($leaf)) {
         if ($visited.ContainsKey($leaf)) { throw 'Claude transcript has a parent cycle' }
         $visited[$leaf] = $true; $node = $nodes[$leaf]
-        if ($node.role -in @('user','assistant') -and $node.text) { [void]$chain.Add([ordered]@{id=$node.id;role=$node.role;text=$node.text;createdAt=$node.createdAt}) }
+        if ($node.role -in @('user','assistant') -and $node.text) { [void]$chain.Add([ordered]@{id=$node.id;role=$node.role;text=$node.text;createdAt=$node.createdAt;stop=$node.stop}) }
         $leaf = $node.parent
         if (-not $leaf -and $node.logical) {
             # Across a compaction boundary only to a record still in this file, never back.

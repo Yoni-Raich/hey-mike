@@ -20,6 +20,8 @@
 
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.MikeShapes
+import dev.androidagent.app.ui.theme.MikeType
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -33,18 +35,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Build
-import androidx.compose.material.icons.outlined.Computer
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.MoreHoriz
-import androidx.compose.material.icons.outlined.Psychology
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -93,12 +84,13 @@ import dev.androidagent.uilogic.activityStep
 private const val LIVE_STEPS_SHOWN = 4
 
 private fun ActivityKind.icon(): ImageVector = when (this) {
-    ActivityKind.THINKING -> Icons.Outlined.Psychology
-    ActivityKind.COMMAND -> Icons.Outlined.Terminal
-    ActivityKind.FILES -> Icons.Outlined.Edit
-    ActivityKind.TOOL -> Icons.Outlined.Build
-    ActivityKind.SEARCH -> Icons.Outlined.Search
-    ActivityKind.OTHER -> Icons.Outlined.MoreHoriz
+    ActivityKind.THINKING -> PulseIcons.Brain
+    ActivityKind.COMMAND -> PulseIcons.Terminal
+    ActivityKind.READ -> PulseIcons.TextFile
+    ActivityKind.FILES -> PulseIcons.Edit
+    ActivityKind.TOOL -> PulseIcons.Wrench
+    ActivityKind.SEARCH -> PulseIcons.Search
+    ActivityKind.OTHER -> PulseIcons.MoreHoriz
 }
 
 /**
@@ -125,7 +117,7 @@ internal fun RemoteActivityGroup(row: RemoteActivityRow, where: String?) {
         }
     }
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = MikeShapes.large,
         color = Color.Transparent,
         border = BorderStroke(1.dp, GroupBorder),
         modifier = Modifier.fillMaxWidth(),
@@ -149,7 +141,7 @@ internal fun RemoteActivityGroup(row: RemoteActivityRow, where: String?) {
                         StatusDot(color = MaterialTheme.colorScheme.secondary, size = 8.dp, pulsing = true)
                     }
                 } else {
-                    Icon(Icons.Outlined.Computer, contentDescription = null, modifier = Modifier.size(18.dp), tint = StepInk)
+                    Icon(PulseIcons.Laptop, contentDescription = null, modifier = Modifier.size(18.dp), tint = StepInk)
                 }
                 Text(
                     title,
@@ -159,7 +151,7 @@ internal fun RemoteActivityGroup(row: RemoteActivityRow, where: String?) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Icon(Icons.Outlined.ExpandMore, contentDescription = null, modifier = Modifier.size(18.dp).rotate(chevron), tint = StepInk)
+                Icon(PulseIcons.ExpandMore, contentDescription = null, modifier = Modifier.size(18.dp).rotate(chevron), tint = StepInk)
             }
             if (expanded) {
                 val shown = if (choice == null && row.live) steps.takeLast(LIVE_STEPS_SHOWN) else steps
@@ -169,8 +161,7 @@ internal fun RemoteActivityGroup(row: RemoteActivityRow, where: String?) {
                         Text(
                             if (hidden == 1) "1 earlier step" else "$hidden earlier steps",
                             Modifier.padding(start = 14.dp, bottom = 4.dp),
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
+                            style = MikeType.caption,
                             color = StepInk,
                         )
                     }
@@ -216,21 +207,20 @@ private fun ActivityStepRow(step: ActivityStep) {
                         strokeWidth = 2.dp,
                         color = MaterialTheme.colorScheme.secondary,
                     )
-                    StepState.FAILED -> Icon(Icons.Outlined.ErrorOutline, contentDescription = null, modifier = Modifier.size(16.dp), tint = ink)
+                    StepState.FAILED -> Icon(PulseIcons.Error, contentDescription = null, modifier = Modifier.size(16.dp), tint = ink)
                     else -> Icon(step.kind.icon(), contentDescription = null, modifier = Modifier.size(16.dp), tint = ink)
                 }
             }
             Text(
                 step.label,
                 Modifier.weight(1f),
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
+                style = MikeType.body,
                 color = ink,
                 maxLines = if (open) 4 else 1,
                 overflow = TextOverflow.Ellipsis,
             )
             // Tinted like its label: a brighter arrow than the words it belongs to read as the loudest thing in the row.
-            if (canOpen) Icon(Icons.Outlined.ExpandMore, contentDescription = null, modifier = Modifier.size(16.dp).rotate(chevron), tint = ink)
+            if (canOpen) Icon(PulseIcons.ExpandMore, contentDescription = null, modifier = Modifier.size(16.dp).rotate(chevron), tint = ink)
         }
         if (open && canOpen) {
             SelectionContainer {

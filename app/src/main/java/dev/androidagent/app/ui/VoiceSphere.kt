@@ -20,6 +20,7 @@
 
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.MikeColors
 import android.graphics.Paint
 import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.foundation.Canvas
@@ -65,7 +66,7 @@ internal val VoiceTeal = Color(0xFF83D9CA)
 internal val VoiceBlue = Color(0xFF69A7FF)
 
 /** The composer's voice button, which the sphere grows out of. */
-internal val VoiceButtonBlue = Color(0xFF2F80ED)
+internal val VoiceButtonBlue = MikeColors.voice
 
 private const val POINT_COUNT = 1000
 private const val BANDS = 12

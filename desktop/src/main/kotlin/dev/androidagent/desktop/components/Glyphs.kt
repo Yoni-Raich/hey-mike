@@ -129,6 +129,9 @@ fun StatusGlyph(status: ChatStatus, modifier: Modifier = Modifier, unread: Boole
 
 private enum class GlyphShape { BANG, QUESTION, PANEL, CLOCK_NEEDS, RING_QUESTION, PAUSE, TRIANGLE, ARC_WORKING, ARC_NEEDS, CLOCK_WORKING, DOT, SQUARE, PLAIN_DOT }
 
+/** Whether [status] draws anything; an idle or seen chat has no glyph. */
+internal fun hasGlyph(status: ChatStatus, unread: Boolean): Boolean = glyphShape(status, unread) != null
+
 private fun glyphShape(status: ChatStatus, unread: Boolean): GlyphShape? = when (status) {
     ChatStatus.NEEDS_APPROVAL -> GlyphShape.BANG
     ChatStatus.NEEDS_ANSWER -> GlyphShape.QUESTION

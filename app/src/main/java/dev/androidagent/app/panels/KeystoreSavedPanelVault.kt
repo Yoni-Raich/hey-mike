@@ -58,11 +58,11 @@ class KeystoreSavedPanelVault(
         val mac = prefs.getString(KEY_MAC, null) ?: return SavedPanelVault.Read.Invalid("no signature")
         val alias = prefs.getString(KEY_ALIAS, null)?.takeIf { it.startsWith(aliasPrefix) }
             ?: return SavedPanelVault.Read.Invalid("no key")
-        val key = runCatching { keyStore().getKey(alias, null) as? SecretKey }.getOrNull()
+        // A Keystore that fails now throws from here: the list may be whole.
+        val key = keyStore().getKey(alias, null) as? SecretKey
             ?: return SavedPanelVault.Read.Invalid("its key is gone")
-        val valid = runCatching {
-            MessageDigest.isEqual(Base64.decode(mac, Base64.NO_WRAP), sign(key, body))
-        }.getOrDefault(false)
+        val expected = sign(key, body)
+        val valid = runCatching { MessageDigest.isEqual(Base64.decode(mac, Base64.NO_WRAP), expected) }.getOrDefault(false)
         return if (valid) SavedPanelVault.Read.Valid(body) else SavedPanelVault.Read.Invalid("signature does not match")
     }
 

@@ -30,6 +30,9 @@ import dev.androidagent.core.SessionAgentDelivery
 import dev.androidagent.core.SessionAgentTask
 import dev.androidagent.core.SessionAgentUpdate
 import dev.androidagent.core.SessionAgents
+import dev.androidagent.node.IntentResult
+import dev.androidagent.node.RefusalCode
+import dev.androidagent.node.RepeatHelper
 import dev.androidagent.node.UiRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -80,6 +83,7 @@ internal class Helpers(private val core: NodeCore) {
             options = ::options,
             openChat = { chatId -> core.requests.send(UiRequest.OpenChat("open-${UUID.randomUUID()}", chatId)) },
             now = core.clock,
+            onError = { platform.onBackgroundError("child chats", it) },
         )
     }
 
@@ -117,7 +121,30 @@ internal class Helpers(private val core: NodeCore) {
                 } catch (_: Exception) {
                 }
             },
+            delivered = agents::delivered,
         )
+    }
+
+    /**
+     * `RepeatHelper`: the refusals a person can meet are answered at once. Starting may wait for the
+     * engine, so it goes on in the node's scope, and what goes wrong there shows as the new helper's end.
+     */
+    fun startAgain(intent: RepeatHelper): IntentResult {
+        val old = agents.tasks.value.firstOrNull { it.id == intent.helperId && it.parentSessionId == intent.chatId }
+            ?: return IntentResult.Refused(intent.id, RefusalCode.NOT_FOUND, "This subagent is no longer listed.")
+        if (!old.terminal || old.checking) {
+            return IntentResult.Refused(intent.id, RefusalCode.CONFLICT, "This subagent may still be working. Stop it first.")
+        }
+        core.scope.launch {
+            try {
+                agents.startAgain(old.id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                platform.onBackgroundError("child chats", e)
+            }
+        }
+        return IntentResult.Accepted(intent.id)
     }
 
     /**
@@ -184,6 +211,6 @@ internal class Helpers(private val core: NodeCore) {
 
     internal companion object {
         const val NO_COMPUTERS = "This computer has no other computers linked."
-        const val UNDELIVERED = "A helper's update could not be delivered automatically. Look at its chat before you go on."
+        const val UNDELIVERED = "A subagent's update could not be delivered automatically. Look at its chat before you go on."
     }
 }

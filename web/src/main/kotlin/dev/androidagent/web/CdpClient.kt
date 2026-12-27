@@ -69,6 +69,9 @@ class CdpClient private constructor(private val socket: DevToolsSocket) : CdpCon
 
     @Volatile private var closed = false
 
+    /** Told before every command, on the caller's thread. */
+    @Volatile var beforeCall: () -> Unit = {}
+
     private val reader = thread(name = "devtools-reader", isDaemon = true) {
         val failure = runCatching {
             while (true) {
@@ -109,6 +112,7 @@ class CdpClient private constructor(private val socket: DevToolsSocket) : CdpCon
     override suspend fun call(method: String, params: JsonObject, timeoutMs: Long): JsonObject {
         coroutineContext.ensureActive()
         if (closed) throw IOException("The browser connection is closed")
+        beforeCall()
         val id = nextId.incrementAndGet()
         val waiter = CompletableDeferred<JsonObject>()
         pending[id] = method to waiter

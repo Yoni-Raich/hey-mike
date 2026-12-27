@@ -44,7 +44,7 @@ class KeyMapTest {
     private val design = listOf(
         "Ctrl+K", "Ctrl+N", "Ctrl+Shift+N", "Ctrl+O", "Ctrl+Shift+A", "Ctrl+PageDown", "Ctrl+PageUp",
         "Ctrl+Tab", "Ctrl+Shift+Tab", "Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5", "Ctrl+6", "Ctrl+7",
-        "Ctrl+8", "Ctrl+9", "Ctrl+B", "Ctrl+J", "Ctrl+Shift+1", "Ctrl+Shift+2", "Ctrl+Shift+3", "Ctrl+\\",
+        "Ctrl+8", "Ctrl+9", "Ctrl+B", "Ctrl+J", "Ctrl+Shift+1", "Ctrl+Shift+2", "Ctrl+Shift+3", "Ctrl+Shift+4", "Ctrl+\\",
         "Ctrl+W", "F6", "Shift+F6", "Ctrl+Shift+.", "Ctrl+,", "F1", "Ctrl+/", "Ctrl+=", "Ctrl+-", "Ctrl+0", "Ctrl+Q",
     ).map { it to KeyScope.GLOBAL } + listOf(
         "Ctrl+L", "Ctrl+.", "Ctrl+M", "Ctrl+Shift+P", "Ctrl+U", "Ctrl+F", "F3", "Shift+F3", "F2", "Ctrl+Shift+C",

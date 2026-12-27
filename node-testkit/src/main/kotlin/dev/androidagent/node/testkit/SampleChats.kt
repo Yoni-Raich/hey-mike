@@ -309,9 +309,9 @@ internal object SampleChats {
             statusDetail = "Do you make calls abroad?",
             messages = listOf(
                 user("chat-helpers", 1, "Compare the three phone plans in the folder and pick the cheapest for me."),
-                message("chat-helpers", 2, MessageRole.SUBAGENT, "Two helpers are reading the plans"),
+                message("chat-helpers", 2, MessageRole.SUBAGENT, "Two subagents are reading the plans"),
             ),
-            run = live(RunStage.THINKING, "Waiting for helpers", minutesAgo = 11),
+            run = live(RunStage.THINKING, "Waiting for subagents", minutesAgo = 11),
         ).let {
             it.copy(
                 summary = it.summary!!.copy(fromHelper = true, helperCount = 2),
@@ -319,10 +319,12 @@ internal object SampleChats {
                     HelperView(
                         id = "helper-a", chatId = "chat-helper-a", title = "Read plan A", task = "Read plan A and list its prices",
                         status = HelperStatus.RUNNING, progress = "Reading page 2 of 5", model = "codex-standard", active = true,
+                        parentChatId = "chat-helpers", engine = Engine.CODEX, createdAt = at(11), startedAt = at(11),
                     ),
                     HelperView(
                         id = "helper-b", chatId = "chat-helper-b", title = "Read plan B", task = "Read plan B and list its prices",
-                        status = HelperStatus.WAITING_FOR_USER, progress = "Asked a question", model = "codex-standard", active = true,
+                        status = HelperStatus.WAITING_FOR_USER, progress = "Do you make calls abroad?", model = "codex-standard", active = true,
+                        parentChatId = "chat-helpers", engine = Engine.CODEX, createdAt = at(11), startedAt = at(11),
                     ),
                 ),
             )

@@ -23,8 +23,10 @@ package dev.androidagent.desktopapp.node
 import dev.androidagent.core.ClaudeProcessHost
 import dev.androidagent.core.RuntimeHost
 import dev.androidagent.core.RuntimeStatus
+import dev.androidagent.runtime.desktop.AntigravityLocator
 import dev.androidagent.runtime.desktop.ClaudeLocator
 import dev.androidagent.runtime.desktop.CodexPackageInstaller
+import dev.androidagent.runtime.desktop.DesktopAntigravityHost
 import dev.androidagent.runtime.desktop.DesktopClaudeHost
 import dev.androidagent.runtime.desktop.DesktopCodexHost
 import dev.androidagent.runtime.desktop.DesktopPaths
@@ -52,11 +54,18 @@ class DesktopHosts(
     val claude: ClaudeProcessHost,
     val claudeStartChat: suspend (String, String, Map<String, String>, Map<String, String>, (Map<String, String>) -> List<String>) -> Process,
     val claudeForget: (chatId: String) -> Unit,
+    val antigravity: DesktopAntigravityHost? = null,
 ) {
-    /** codexAccount.stop(), codexChat.stop(), claude.stopAll(), each guarded; never throws. */
+    /** codexAccount.stop(), codexChat.stop(), claude.stopAll(), antigravity.stopAll(), each guarded; never throws. */
     suspend fun stopAll() {
         var cancelled: CancellationException? = null
-        for (step in listOf<suspend () -> Unit>({ codexAccount.stop() }, { codexChat.stop() }, { claude.stopAll() })) {
+        val steps = buildList<suspend () -> Unit> {
+            add { codexAccount.stop() }
+            add { codexChat.stop() }
+            add { claude.stopAll() }
+            antigravity?.let { host -> add { host.stopAll() } }
+        }
+        for (step in steps) {
             try {
                 step()
             } catch (failure: CancellationException) {
@@ -112,6 +121,7 @@ class DesktopHosts(
             val account = newCodexHost(paths, installer, paths.codexHome, codexEnvironment)
             val chat = newCodexHost(paths, installer, null, codexEnvironment)
             val claude = newClaudeHost(paths, ClaudeLocator(inherited), inherited)
+            val antigravity = DesktopAntigravityHost(paths, AntigravityLocator(inherited), inherited)
             return DesktopHosts(
                 paths = paths,
                 codexAccount = GuardedRuntimeHost(account) { guard.safe(it, StatusGuard.CODEX_FALLBACK) },
@@ -119,6 +129,7 @@ class DesktopHosts(
                 claude = GuardedClaudeHost(claude.host) { guard.safe(it, StatusGuard.CLAUDE_FALLBACK) },
                 claudeStartChat = claude.startChat,
                 claudeForget = claude.forget,
+                antigravity = antigravity,
             )
         }
     }

@@ -30,6 +30,7 @@ import dev.androidagent.desktop.env.UiPrefs
 import dev.androidagent.desktop.env.UiPrefsStore
 import dev.androidagent.desktop.env.isOpenableLink
 import dev.androidagent.node.Engine
+import dev.androidagent.problems.ProblemEntry
 import java.io.File
 import java.nio.file.Files
 import java.time.ZoneId
@@ -121,7 +122,12 @@ class RecordingAppControl(
     @Volatile var diagnostics: String? = null,
     @Volatile var terminalEngines: Set<Engine> = emptySet(),
     @Volatile var terminalOpens: Boolean = true,
+    @Volatile var problemEntries: List<ProblemEntry> = emptyList(),
 ) : AppControl {
+    override fun problems(): List<ProblemEntry> = problemEntries
+    override fun problemReport(): String = "report of ${problemEntries.size}"
+    override fun clearProblems() { problemEntries = emptyList() }
+
     @Volatile
     var quits = 0
         private set

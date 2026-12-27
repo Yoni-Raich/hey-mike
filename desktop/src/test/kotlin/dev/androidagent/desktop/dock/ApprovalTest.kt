@@ -80,6 +80,18 @@ class ApprovalTest {
     }
 
     @Test
+    fun `the summary leaves out only what the card draws in its own place`() {
+        val card = ApprovalCard(
+            "a", ApprovalKind.COMMAND, "Run this on the computer?",
+            "Command: git tag\n  v1\nIn: garden\nWhy: Create a tag\nand 1 path outside this chat's folders",
+            command = "git tag\n  v1", workingFolder = "garden", reason = "Create a tag", waitingSince = 0,
+        )
+        assertEquals("and 1 path outside this chat's folders", summaryBeside(card))
+        assertEquals("other words stay", "Command: git tag\n  v1\nWhy: Create a tag\nand 1 path outside this chat's folders", summaryBeside(card.copy(command = "git", reason = "Another")))
+        assertEquals("", summaryBeside(card.copy(summary = "Command: git tag\n  v1\nWhy: Create a tag")))
+    }
+
+    @Test
     fun `S does nothing and the button is absent when choices lacks ALLOW_FOR_CHAT`() {
         for (chat in listOf(SampleIds.APPROVAL_FILES, SampleIds.APPROVAL_NETWORK, SampleIds.APPROVAL_TOOL, SampleIds.APPROVAL_OTHER)) {
             appTest(busy) {

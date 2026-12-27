@@ -1,15 +1,12 @@
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.MikeShapes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -122,7 +119,7 @@ import kotlinx.coroutines.withContext
 @Composable private fun NoAppsYet() {
     Card(
         Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = MikeShapes.bubble,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f)),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -154,7 +151,7 @@ import kotlinx.coroutines.withContext
     val on = status.isOn
     Card(
         Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = MikeShapes.bubble,
         colors = CardDefaults.cardColors(
             containerColor = if (on) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
             else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f),
@@ -192,7 +189,7 @@ import kotlinx.coroutines.withContext
             }
             val waiting = status.waiting ?: 0
             if (on && waiting > 0) {
-                Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.tertiaryContainer) {
+                Surface(shape = MikeShapes.medium, color = MaterialTheme.colorScheme.tertiaryContainer) {
                     Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             "$waiting new ${if (waiting == 1) "ability" else "abilities"} from this app, off until you allow",
@@ -206,7 +203,7 @@ import kotlinx.coroutines.withContext
             }
             TextButton(onClick = { expanded = !expanded; if (expanded) onLoadDetails() }) {
                 Text(if (expanded) "Hide details" else "Details")
-                Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, contentDescription = null, modifier = Modifier.padding(start = 4.dp))
+                Icon(if (expanded) PulseIcons.ExpandLess else PulseIcons.ExpandMore, contentDescription = null, modifier = Modifier.padding(start = 4.dp))
             }
             if (expanded) ConnectedAppDetails(app, caps, grant, on, recent, developer)
         }
@@ -227,7 +224,7 @@ private fun abilities(count: Int) = if (count == 1) "1 ability" else "$count abi
     val image = remember(app.packageName) {
         runCatching { context.packageManager.getApplicationIcon(app.packageName).toBitmap(112, 112).asImageBitmap() }.getOrNull()
     }
-    val shape = RoundedCornerShape(12.dp)
+    val shape = MikeShapes.medium
     if (image != null) {
         Image(image, contentDescription = null, modifier = Modifier.size(48.dp).clip(shape))
     } else {
@@ -272,15 +269,15 @@ private fun abilities(count: Int) = if (count == 1) "1 ability" else "$count abi
                         modifier = Modifier.semantics { contentDescription = "Allow " + cap.title + " in " + app.label },
                     )
                 }
-                Text(cap.description, style = MaterialTheme.typography.bodySmall)
+                Text(cap.description, style = MaterialTheme.typography.bodyMedium)
                 if (on && saved == null) {
-                    Text("New or changed since you last looked. Off until you turn it on.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                    Text("New or changed since you last looked. Off until you turn it on.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.tertiary)
                 }
                 if (on && cap.access == Access.WRITE && saved?.enabled == true) {
                     Row(Modifier.toggleable(value = saved.askFirst, role = Role.Checkbox, onValueChange = { controller.capability(app, cap, ask = it) }),
                         verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = saved.askFirst, onCheckedChange = null)
-                        Text("Ask me before this change", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodySmall)
+                        Text("Ask me before this change", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
                 if (developer) DeveloperTry(app, cap, on) { arguments ->
@@ -294,7 +291,7 @@ private fun abilities(count: Int) = if (count == 1) "1 ability" else "$count abi
             recent.forEach {
                 Text(
                     DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it.time)) + " · " + it.capability + " · " + it.outcome,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium,
                 )
             }
         }
@@ -319,7 +316,7 @@ private fun abilities(count: Int) = if (count == 1) "1 ability" else "$count abi
         running = true
         scope.launch { try { output = run(input) } finally { running = false } }
     }) { Text(if (running) "Running…" else "Try ability") }
-    if (output.isNotBlank()) Text(output, style = MaterialTheme.typography.bodySmall)
+    if (output.isNotBlank()) Text(output, style = MaterialTheme.typography.bodyMedium)
 }
 
 private fun accessLabel(access: Access) = when (access) {
@@ -364,13 +361,13 @@ private fun accessLabel(access: Access) = when (access) {
                     for (cap in group) {
                         Column {
                             Text(cap.title + if (willBeOn[cap.name] == false) " (stays off)" else "", style = MaterialTheme.typography.bodyMedium)
-                            Text(cap.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3)
+                            Text(cap.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3)
                         }
                     }
                 }
                 Text(
                     "You can turn this off at any time. Changes Mike makes show up in the chat.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         },

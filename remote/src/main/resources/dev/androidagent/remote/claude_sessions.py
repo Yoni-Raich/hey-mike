@@ -236,7 +236,8 @@ def messages(file):
                 text = content_text(row.get("message", {}).get("content"))
                 leaf = uid
             nodes[uid] = {"id": uid, "parent": parent, "logical": logical, "role": typ, "text": text,
-                          "main": main, "order": read_bytes, "createdAt": stamp(row.get("timestamp"))}
+                          "main": main, "order": read_bytes, "createdAt": stamp(row.get("timestamp")),
+                          "stop": row.get("message", {}).get("stop_reason") if typ == "assistant" else None}
     # Trailing progress/internal records must not select an older branch.
     parents = {node["parent"] for node in nodes.values()}
     leaves = []
@@ -260,7 +261,7 @@ def messages(file):
         visited.add(leaf)
         node = nodes[leaf]
         if node["role"] in ("user", "assistant") and node["text"]:
-            chain.append({key: node[key] for key in ("id", "role", "text", "createdAt")})
+            chain.append({key: node[key] for key in ("id", "role", "text", "createdAt", "stop")})
         leaf = node["parent"]
         if not leaf and node["logical"]:
             # Across a compaction boundary only to a record still in this file, never back.

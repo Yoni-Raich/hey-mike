@@ -38,18 +38,17 @@ class RtlTextTest {
         assertEquals(emptyList<Int>(), rtlLineStarts("plain\ntext"))
     }
 
-    @Test fun aHebrewListKeepsItsLatinItemsOnTheSameSide() {
-        val list = "פתחתי:\n\n1. דנה כהן\n2. Noa Levi (עבודה)\n3. Team Standup\n\nThen more"
-        assertEquals(
-            "פתחתי:\n\n1. דנה כהן\n2. Noa Levi (עבודה)\n3. \u200FTeam Standup\n\nThen more",
-            keepListsTogether(list),
-        )
+    @Test fun aListStandsOnTheSideMostOfItsItemsReadFrom() {
+        assertTrue(listReadsRtl(listOf("דנה כהן", "Noa Levi (עבודה)", "Team Standup")))
+        assertFalse(listReadsRtl(listOf("Open the file", "Search for שלום", "Save it")))
+        assertFalse(listReadsRtl(listOf("one", "two")))
     }
 
-    @Test fun latinListsAndCodeBlocksAreLeftAlone() {
-        assertEquals("- one\n- two", keepListsTogether("- one\n- two"))
-        val code = "```\n- שלום\n- hello\n```"
-        assertEquals(code, keepListsTogether(code))
+    @Test fun aListHalfInHebrewReadsRightToLeftAndNumbersHaveNoSay() {
+        assertTrue(listReadsRtl(listOf("שלום", "hello")))
+        assertTrue(listReadsRtl(listOf("1234", "שלום", "5678")))
+        assertFalse(listReadsRtl(listOf("1234", "5678")))
+        assertFalse(listReadsRtl(emptyList()))
     }
 
     @Test fun aHebrewWordStaysOnTheLineOfItsNumber() {

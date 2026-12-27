@@ -71,18 +71,38 @@ interface SideStrings {
     val chatId: String
     val created: String
     val lastActive: String
-    val helpers: String
     val copyName: String
     val copyThreadId: String
     val engineUnknown: String
     fun todayAt(time: String): String
     fun effort(value: String): String
 
-    // Helper statuses (`HelperStatus`); starting, stopping, done, failed and stopped are core words.
-    val queued: String
-    val running: String
-    val waitingForYou: String
+    // The Subagents tab; the words of a state that are not core words.
+    val subagents: String
+    val thisChat: String
+    val allChats: String
+    val noSubagents: String
+    val noneInThisChat: String
+    val waiting: String
+    val ended: String
+    val checking: String
+    val checkChat: String
+    val waitsForLimit: String
     val statusUnknown: String
+    fun goesOnAt(time: String): String
+    fun workingCount(n: Int): String
+    fun waitingCount(n: Int): String
+    fun endedCount(n: Int): String
+    val stopAllWorking: String
+    fun stopSubagent(title: String): String
+    val expanded: String
+    val collapsed: String
+    val startedBy: String
+    val task: String
+    val result: String
+    val openChat: String
+    val answerInChat: String
+    val startAgain: String
 
     // The picker.
     val whereShouldMikeWork: String
@@ -147,7 +167,6 @@ object SideStringsEn : SideStrings {
     override val chatId = "Chat ID"
     override val created = "Created"
     override val lastActive = "Last active"
-    override val helpers = "Helpers"
     override val copyName = "Copy name"
     override val copyThreadId = "Copy thread ID"
     override val engineUnknown = "Unknown engine"
@@ -161,10 +180,31 @@ object SideStringsEn : SideStrings {
         else -> value
     }
 
-    override val queued = "Queued"
-    override val running = "Running"
-    override val waitingForYou = "Waiting for you"
+    override val subagents = "Subagents"
+    override val thisChat = "This chat"
+    override val allChats = "All chats"
+    override val noSubagents = "No subagents yet. When Mike splits a task, each part shows here."
+    override val noneInThisChat = "None in this chat"
+    override val waiting = "Waiting"
+    override val ended = "Ended"
+    override val checking = "Checking"
+    override val checkChat = "Check chat"
+    override val waitsForLimit = "Waits for the limit"
     override val statusUnknown = "Status unknown"
+    override fun goesOnAt(time: String) = "Usage limit reached. It goes on by itself at $time."
+    override fun workingCount(n: Int) = "$n working"
+    override fun waitingCount(n: Int) = "$n waiting"
+    override fun endedCount(n: Int) = "$n ended"
+    override val stopAllWorking = "Stop all working"
+    override fun stopSubagent(title: String) = "Stop $title"
+    override val expanded = "Open"
+    override val collapsed = "Closed"
+    override val startedBy = "Started by"
+    override val task = "Task"
+    override val result = "Result"
+    override val openChat = "Open chat"
+    override val answerInChat = "Answer in its chat"
+    override val startAgain = "Start again"
 
     override val whereShouldMikeWork = "Where should Mike work?"
     override val youCanChangeThis = "You can change this until you send the first message."

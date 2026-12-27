@@ -325,4 +325,22 @@ class WorkflowEngineTest {
             listed["workflows"]!!.jsonArray.single().jsonObject["description"]!!.jsonPrimitive.content,
         )
     }
+
+    @Test fun savingAWorkflowOverADamagedFileKeepsACopyOfIt() {
+        val root = temp.newFolder("damaged")
+        val store = WorkflowStore(root)
+        fun flow(name: String) = WorkflowStore.Workflow(name, "com.example.app", "", kotlinx.serialization.json.JsonArray(listOf(kotlinx.serialization.json.JsonPrimitive("x"))))
+        store.save(flow("one"))
+        val file = java.io.File(root, "com.example.app.json")
+        val cut = file.readText().dropLast(5)
+        file.writeText(cut)
+        store.save(flow("two"))
+        assertEquals(listOf("two"), store.forPackage("com.example.app").map { it.name })
+        assertEquals(listOf(cut), DamagedFiles.copiesOf(file).map { it.readText() })
+        assertEquals("a copy is not taken for a package", listOf("com.example.app"), store.packages())
+        // Too many to read back: refused, and the saved ones stay.
+        val huge = WorkflowStore.Workflow("huge", "com.example.app", "", kotlinx.serialization.json.JsonArray(listOf(kotlinx.serialization.json.JsonPrimitive("x".repeat(600_000)))))
+        assertTrue(runCatching { store.save(huge) }.isFailure)
+        assertEquals(listOf("two"), store.forPackage("com.example.app").map { it.name })
+    }
 }

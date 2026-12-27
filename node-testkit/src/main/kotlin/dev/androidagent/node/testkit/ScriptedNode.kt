@@ -109,6 +109,12 @@ import java.io.File
  *   draft is empty or still holds that text. With [autoReply] and an active [scope], a SEND,
  *   and the first queued item when a run completes or `ResumeQueue` frees an idle chat's
  *   queue, start the script [autoReply] returns.
+ * - `EditAndRun`: with a free chat, the user's message and all after it go and the text is sent in
+ *   their place, as a SEND that leaves the draft alone. `Refused(BUSY)` with a live run, a compact,
+ *   queued items, a limit that waits or a helper that runs; `Refused(NOT_FOUND)` for a message that
+ *   is gone and `Refused(INVALID)` for one that is not the user's. `ContinueInNewChat` adds a chat
+ *   with the messages up to there and a note, and answers its id; a message of the user's own waits
+ *   as its draft. The reply still being written is `Refused(BUSY)`.
  * - `AnswerApproval`, `AnswerQuestion` and `AnswerPanel` clear the card. With a playing
  *   script, the script goes on, and a DENY appends a note and ends the run as `DONE`: a deny
  *   also ends a waiting script. Without one, the run ends: `DONE` with `unread = false`, or
@@ -429,7 +435,8 @@ class ScriptedNode(
         val chats = chatOrder
             .map { id -> pending[id] ?: chatFlows.getValue(id).value }
             .sortedByDescending { it.summary!!.lastActivityAt }
-        nodeState.value = base.copy(chats = chats.map { it.summary!! }, queue = chats.flatMap { it.queued })
+        nodeState.value = base.copy(chats = chats.map { it.summary!! }, queue = chats.flatMap { it.queued },
+            helpers = chats.flatMap { chat -> chat.helpers.map { it.copy(parentChatId = chat.chatId) } }.sortedBy { it.createdAt })
     }
 
     internal companion object {

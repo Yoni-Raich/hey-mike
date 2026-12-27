@@ -135,8 +135,9 @@ private suspend fun ScriptedNode.runSteps(run: PlayingRun, script: ScriptedRun) 
                 delay(step.millis)
             }
             is ScriptedRun.Step.Activity -> {
+                val stored = if (step.detail.isEmpty()) step.text else "${step.text}\n\n${step.detail}"
                 write(run) { chat ->
-                    working(chat.copy(messages = chat.messages + message(MessageRole.TOOL, step.text)), RunStage.TOOL, step.text, detail = step.text)
+                    working(chat.copy(messages = chat.messages + message(MessageRole.TOOL, stored).copy(state = if (step.failed) "failed" else MessageState.COMPLETE)), RunStage.TOOL, step.text, detail = step.text)
                 }
                 delay(step.millis)
             }

@@ -196,6 +196,20 @@ interface SettingsStrings {
     val kindComputer: String
     val kindServer: String
     val kindUnknown: String
+    val openMikeOnPhone: String
+    val whatThisDeviceShares: String
+    fun whatICanUseOn(name: String): String
+    val liveControl: String
+    val liveControlNote: String
+    fun routeLabel(route: String): String
+    val allowedProjectsLabel: String
+    val activeRemoteWorkLabel: String
+    val reconnect: String
+    val changeAccess: String
+    val unpair: String
+    val stopRemoteWork: String
+    val historySyncOnly: String
+    val noneGranted: String
 
     // Privacy.
     val agreement: String
@@ -245,6 +259,12 @@ interface SettingsStrings {
     fun diagnosticsSaved(path: String): String
     val diagnosticsFailed: String
     val showInFolder: String
+    val problemsTitle: String
+    val problemsNote: String
+    val noProblems: String
+    val copyReport: String
+    val clearProblems: String
+    fun problemTimes(times: Int): String
     val firstRunSteps: String
     val showAgain: String
 }
@@ -272,7 +292,9 @@ object SettingsStringsEn : SettingsStrings {
     override val dark = "Dark"
     override val light = "Light"
     override val textSize = "Text size"
-    override fun textSizeNote(zoomIn: String, zoomOut: String) = "The whole window. $zoomIn and $zoomOut change it too."
+    override fun textSizeNote(zoomIn: String, zoomOut: String) =
+        // With spaces, as on a key's label: "+-" runs together into one sign.
+        "The whole window. ${zoomIn.replace('+', ' ')} and ${zoomOut.replace('+', ' ')} change it too."
     override fun percent(n: Int) = "$n%"
     override val messageSize = "Message text size"
     override val closeButton = "Close button"
@@ -407,6 +429,20 @@ object SettingsStringsEn : SettingsStrings {
     override val kindComputer = "Computer"
     override val kindServer = "Server"
     override val kindUnknown = "Device"
+    override val openMikeOnPhone = "Open Mike on your phone"
+    override val whatThisDeviceShares = "What this device shares"
+    override fun whatICanUseOn(name: String) = "What I can use on $name"
+    override val liveControl = "Live control"
+    override val liveControlNote = "Turn off to close live channels while keeping local chats, history sync and SSH."
+    override fun routeLabel(route: String) = "Route: $route"
+    override val allowedProjectsLabel = "Allowed projects"
+    override val activeRemoteWorkLabel = "Active remote work"
+    override val reconnect = "Reconnect"
+    override val changeAccess = "Change access"
+    override val unpair = "Unpair"
+    override val stopRemoteWork = "Stop remote work"
+    override val historySyncOnly = "History sync only"
+    override val noneGranted = "None granted"
 
     override val agreement = "What you agreed to"
     override val consentStatements = listOf(
@@ -460,6 +496,12 @@ object SettingsStringsEn : SettingsStrings {
     override fun diagnosticsSaved(path: String) = "Saved: ${Bidi.ltr(path, rtl = false)}"
     override val diagnosticsFailed = "Mike could not make the file."
     override val showInFolder get() = MessagesStringsEn.showInFolder
+    override val problemsTitle = "Problems"
+    override val problemsNote = "What went wrong lately, kept on this computer. The report holds times, versions and places in Mike's code, and no chat text or file names."
+    override val noProblems = "No problems recorded"
+    override val copyReport = "Copy report"
+    override val clearProblems = "Clear the list"
+    override fun problemTimes(times: Int) = "$times times"
     override val firstRunSteps = "First-run steps"
     override val showAgain = "Show again"
 }
@@ -482,6 +524,7 @@ private fun englishName(command: Command): String = when (command) {
     Command.SIDE_ACTIVITY -> "Side area: Activity"
     Command.SIDE_FILES -> "Side area: Files"
     Command.SIDE_DETAILS -> "Side area: Details"
+    Command.SIDE_SUBAGENTS -> "Side area: Subagents"
     Command.OPEN_IN_NEW_PANE -> "Open a chat in a new pane"
     Command.CLOSE_PANE -> "Close the pane"
     Command.FOCUS_NEXT_REGION -> "Next region"
@@ -534,6 +577,6 @@ private fun englishName(command: Command): String = when (command) {
     Command.LIST_DELETE -> "Delete"
     Command.LIST_MENU -> "Context menu"
     Command.LIST_MENU_KEY -> "Context menu, Menu key"
-    Command.LIST_EXPAND -> "Show helpers"
-    Command.LIST_COLLAPSE -> "Hide helpers"
+    Command.LIST_EXPAND -> "Show subagents"
+    Command.LIST_COLLAPSE -> "Hide subagents"
 }

@@ -21,9 +21,12 @@
 package dev.androidagent.core
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import java.io.File
 
 /**
@@ -53,15 +56,64 @@ object ClaudeTranscript {
         (row["uuid"] as? JsonPrimitive)?.content?.takeIf { type in messageTypes && !sidechain && it.isNotBlank() }
     }
 
+    /** [sessionId]'s transcript under [projects], in whichever folder it is. */
+    fun find(projects: File, sessionId: String): File? {
+        require(Regex("[0-9a-fA-F-]{36}").matches(sessionId)) { "Invalid Claude session ID" }
+        return projects.listFiles()?.map { File(it, "$sessionId.jsonl") }?.firstOrNull { it.isFile }
+    }
+
+    private class Node(val id: String, val parent: String?, val role: String, val text: String)
+
+    /**
+     * The finished turns of the conversation in [lines], as the computer's
+     * session reader (`claude_sessions.*`) shows it: from the last message
+     * back along the parents, without what Claude Code wrote itself.
+     */
+    fun turns(lines: Sequence<String>): List<EngineTurn> {
+        val nodes = LinkedHashMap<String, Node>()
+        var leaf: String? = null
+        for (line in lines) {
+            val row = runCatching { Json.parseToJsonElement(line) as? JsonObject }.getOrNull() ?: continue
+            fun word(key: String) = (row[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+            fun yes(key: String) = (row[key] as? JsonPrimitive)?.booleanOrNull == true
+            val id = word("uuid") ?: continue
+            val type = word("type") ?: continue
+            if (yes("isSidechain") || type !in messageTypes && type != "progress") continue
+            val origin = ((row["origin"] as? JsonObject)?.get("kind") as? JsonPrimitive)?.contentOrNull
+            val main = (type == "user" || type == "assistant") && !yes("isMeta") && !yes("isCompactSummary") &&
+                !yes("isVisibleInTranscriptOnly") && word("teamName") == null && (origin == null || origin == "human")
+            // Across a compaction the record names the last one before it apart.
+            nodes[id] = Node(id, word("parentUuid") ?: word("logicalParentUuid"), type,
+                if (main) words((row["message"] as? JsonObject)?.get("content")) else "")
+            if (main) leaf = id
+        }
+        val chain = ArrayDeque<EngineTurn.Said>()
+        var at = leaf?.let(nodes::remove)
+        while (at != null) {
+            if (at.text.isNotBlank()) chain.addFirst(EngineTurn.Said(at.id, at.role, at.text))
+            // Taken out as it is read, so a loop in the file ends.
+            at = at.parent?.let(nodes::remove)
+        }
+        return EngineTurn.of(chain)
+    }
+
+    private fun words(content: JsonElement?): String = when (content) {
+        is JsonPrimitive -> content.contentOrNull.orEmpty()
+        is JsonArray -> content.mapNotNull { part ->
+            ((part as? JsonObject)?.takeIf { (it["type"] as? JsonPrimitive)?.contentOrNull == "text" }?.get("text") as? JsonPrimitive)?.contentOrNull
+        }.joinToString("\n")
+        else -> ""
+    }
+
     /**
      * Append [records] (JSON lines; the first names [LEAF] as its parent) to
      * [sessionId]'s transcript under [projects], in [cwd]'s folder when there
      * is none yet. False when [cwd] has no folder name this can make.
      */
     fun extend(projects: File, cwd: String, sessionId: String, records: List<String>): Boolean {
-        require(Regex("[0-9a-fA-F-]{36}").matches(sessionId)) { "Invalid Claude session ID" }
+        val found = find(projects, sessionId)
         if (records.isEmpty()) return true
-        val file = projects.listFiles()?.map { File(it, "$sessionId.jsonl") }?.firstOrNull { it.isFile }
+        val file = found
             ?: File(projects, folderName(cwd) ?: return false).also { it.mkdirs() }.resolve("$sessionId.jsonl")
         val existing = if (file.isFile) file.readText() else ""
         val parent = leaf(existing.lines().filter { it.isNotBlank() })

@@ -23,10 +23,6 @@ package dev.androidagent.desktop.list
 import dev.androidagent.uilogic.RLM
 import dev.androidagent.uilogic.LRM
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -41,15 +37,16 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -91,6 +88,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -110,13 +108,13 @@ import dev.androidagent.desktop.app.Surface
 import dev.androidagent.desktop.components.MikeTextField
 import dev.androidagent.desktop.components.IconButton
 import dev.androidagent.desktop.components.StatusGlyph
+import dev.androidagent.desktop.components.hasGlyph
 import dev.androidagent.desktop.components.focusRing
 import dev.androidagent.desktop.components.overlayAnchor
 import dev.androidagent.desktop.components.tooltip
 import dev.androidagent.desktop.text.Bidi
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
-import dev.androidagent.desktop.theme.MikeColors
 import dev.androidagent.desktop.theme.MikeDimens
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeMotion
@@ -129,8 +127,8 @@ import java.io.File
 internal val helperIndent = MikeDimens.space20
 
 /**
- * One row of the list (DESIGN §4.1, mockup 04): the status glyph, the title and the time, the
- * second line and the folder chip. 56 high, radius 12.
+ * One row of the list (DESIGN §4.1, mockup 04): the badge (the status glyph, or the
+ * chat's place when nothing goes on), the title and the time over the second line and the folder. At least 44 high, radius 12.
  *
  * - **Looks:** under the pointer (`ListView.hovered`) the `hover` fill, and the pin and ⋯
  *   buttons in place of the time; open in the focused pane the `selected` fill; open in another
@@ -333,23 +331,20 @@ internal fun ChatRow(
             Modifier.padding(
                 start = MikeDimens.rowPaddingInline,
                 end = MikeDimens.rowPaddingInline,
-                top = MikeDimens.rowPaddingTop,
-                bottom = MikeDimens.rowPaddingBottom,
-            ),
+                top = MikeDimens.rowPaddingVertical,
+                bottom = MikeDimens.rowPaddingVertical,
+            ).heightIn(min = MikeDimens.row - MikeDimens.rowPaddingVertical * 2),
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(ROW_GAP),
         ) {
-            StatusGlyph(model.status, Modifier.padding(top = MikeDimens.space2), unread = model.unread)
+            Badge(model)
             Column(Modifier.weight(1f)) {
                 Row(
                     Modifier.fillMaxWidth().height(TITLE_LINE),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8),
                 ) {
-                    when {
-                        renaming -> RenameField(id, ui, actions, Modifier.weight(1f))
-                        model.titlePending -> PendingTitle(id, s.titlePending, Modifier.weight(1f))
-                        else -> RowTitle(model, Modifier.weight(1f))
-                    }
+                    if (renaming) RenameField(id, ui, actions, Modifier.weight(1f)) else RowTitle(model, Modifier.weight(1f))
                     if (!renaming) {
                         if (hovered) {
                             HoverButtons(model, actions)
@@ -364,26 +359,45 @@ internal fun ChatRow(
                         }
                     }
                 }
-                Spacer(Modifier.height(MikeDimens.space2))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8)) {
-                    // The status keeps most of the room; the folder chip shrinks first (mockup `.fchip`, flex 0 3).
-                    LineText(model, Modifier.weight(STATUS_SHARE, fill = false))
-                    if (model.line.resume != null) {
-                        Text(
-                            model.line.resume,
-                            modifier = Modifier
-                                .testTag(ListTags.resume(id))
-                                .focusRing(RoundedCornerShape(MikeDimens.radius6))
-                                .clickable(role = Role.Button) { actions.resume(id) },
-                            style = MikeType.caption.copy(fontWeight = FontWeight.SemiBold),
-                            color = colors.needs,
-                            maxLines = 1,
-                        )
+                // With nothing to say under it, the title stands alone in the middle of the row, as on the phone.
+                if (model.line.plain.isNotEmpty() || model.phonePinned || model.folder != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8)) {
+                        // The status keeps most of the room; the folder chip shrinks first (mockup `.fchip`, flex 0 3).
+                        if (model.line.plain.isNotEmpty()) LineText(model, Modifier.weight(STATUS_SHARE, fill = false))
+                        if (model.line.resume != null) {
+                            Text(
+                                model.line.resume,
+                                modifier = Modifier
+                                    .testTag(ListTags.resume(id))
+                                    .focusRing(RoundedCornerShape(MikeDimens.radius6))
+                                    .clickable(role = Role.Button) { actions.resume(id) },
+                                style = MikeType.caption.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.needs,
+                                maxLines = 1,
+                            )
+                        }
+                        if (model.phonePinned) {
+                            Icon(MikeIcons.pin, contentDescription = "Pinned on phone", tint = colors.text3,
+                                modifier = Modifier.size(MikeDimens.iconChip).tooltip("Pinned on phone"))
+                        }
+                        if (model.folder != null) FolderMark(model, if (model.folderMissing) Modifier else Modifier.weight(1f, fill = false))
                     }
-                    Spacer(Modifier.weight(SPACER_SHARE))
-                    if (model.folder != null) FolderMark(model, if (model.folderMissing) Modifier else Modifier.weight(1f, fill = false))
                 }
             }
+        }
+    }
+}
+
+/** The round badge: the status glyph while there is one, else the project's letter, or this computer for a general chat. */
+@Composable
+private fun Badge(model: RowModel) {
+    val colors = LocalMikeColors.current
+    Box(Modifier.size(MikeDimens.placeBadge).background(colors.tint, CircleShape), contentAlignment = Alignment.Center) {
+        val letter = model.folder?.firstOrNull { it.isLetterOrDigit() }
+        when {
+            hasGlyph(model.status, model.unread) -> StatusGlyph(model.status, unread = model.unread)
+            letter != null -> Text(letter.uppercase(), Modifier.clearAndSetSemantics { }, style = MikeType.monogram, color = colors.text2, maxLines = 1)
+            else -> Icon(if (model.folder != null) MikeIcons.folder else MikeIcons.computer, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconChip))
         }
     }
 }
@@ -413,30 +427,6 @@ private fun RowTitle(model: RowModel, modifier: Modifier) {
     }
 }
 
-/** A quiet line where a title is still being made; it breathes unless motion is reduced. */
-@Composable
-private fun PendingTitle(chatId: String, label: String, modifier: Modifier) {
-    val colors = LocalMikeColors.current
-    val reduced = dev.androidagent.desktop.theme.LocalReducedMotion.current
-    val alpha = if (reduced) {
-        1f
-    } else {
-        val transition = rememberInfiniteTransition(label = "pendingTitle")
-        transition.animateFloat(1f, MikeMotion.pulseLowAlpha, infiniteRepeatable(tween(MikeMotion.pulse / 2), RepeatMode.Reverse), label = "pendingTitle").value
-    }
-    Box(modifier.height(TITLE_LINE), contentAlignment = Alignment.CenterStart) {
-        Box(
-            Modifier
-                .testTag(ListTags.titlePending(chatId))
-                .semantics { contentDescription = label }
-                .fillMaxWidth(PENDING_WIDTH)
-                .height(MikeDimens.space8 + MikeDimens.space2)
-                .graphicsLayer { this.alpha = alpha }
-                .background(colors.tint, RoundedCornerShape(MikeDimens.radius6)),
-        )
-    }
-}
-
 /** The second line: the status words in their colour, a seen failure's `Failed` before the preview. */
 @Composable
 private fun LineText(model: RowModel, modifier: Modifier) {
@@ -460,7 +450,6 @@ private fun LineText(model: RowModel, modifier: Modifier) {
             if (body.isNotEmpty()) append(SecondLine.SEPARATOR)
         }
         append(body)
-        if (line.resume != null) append(SecondLine.SEPARATOR.trimEnd())
     }
     val measurer = rememberTextMeasurer()
     BoxWithConstraints(modifier) {
@@ -479,7 +468,8 @@ private fun LineText(model: RowModel, modifier: Modifier) {
         }
         Text(
             text,
-            modifier = Modifier.fillMaxWidth().testTag(ListTags.line(model.chatId)),
+            // A line that reads right to left sits at the far side, so it takes all the room; another leaves it to the folder.
+            modifier = (if (rtl) Modifier.fillMaxWidth() else Modifier).testTag(ListTags.line(model.chatId)),
             style = MikeType.caption,
             color = ink,
             maxLines = 1,
@@ -603,7 +593,5 @@ private val ROW_GAP = MikeDimens.space8 + MikeDimens.space2
 private val TITLE_LINE = MikeDimens.space20
 private val HOVER_BUTTON = MikeDimens.space24 + MikeDimens.space2
 private val FOLDER_GAP = MikeDimens.space2
-private const val PENDING_WIDTH = 0.55f
 private const val STATUS_SHARE = 2.5f
-private const val SPACER_SHARE = 0.001f
 private const val MAX_SLIDE_ROWS = 6

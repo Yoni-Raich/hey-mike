@@ -110,7 +110,7 @@ private fun ReadyStates(summary: ChatSummary, chat: ChatState, client: NodeClien
         val node by client.state.collectAsState()
         ParentBanner(summary, node.chats.firstOrNull { it.id == parentId }, actions)
     }
-    if (chat.helpers.isNotEmpty()) HelperCards(chat.helpers, actions)
+    if (chat.helpers.isNotEmpty()) HelperCards(chat.helpers, actions, env)
     if (summary.folder?.missing == true || chat.composer.blocked == ComposerBlock.FOLDER_MISSING) {
         FolderGoneCard(summary, chat, actions)
     }

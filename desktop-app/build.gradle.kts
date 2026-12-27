@@ -15,6 +15,7 @@ dependencies {
     implementation(project(":node"))
     implementation(project(":runtime-desktop"))
     implementation(project(":store-jvm"))
+    implementation(project(":text-rules"))
     implementation("com.squareup.okhttp3:okhttp-tls:4.12.0")
     implementation("com.google.zxing:core:3.5.3")
     implementation(compose.desktop.currentOs)
@@ -120,7 +121,7 @@ tasks.test {
 
 // ---- QA: the real product with scripted engines (task E13) ------------------------------------
 // gradlew :desktop-app:runFakeEngines -Pqa.root=<absolute folder under desktop-app\build\qa> [-Pqa.signedOut=true]
-// [-Pqa.update=true]. No real engine is started and no real folder is read. Opens a real window.
+// [-Pqa.update=true] [-Pqa.drive=<file of commands, see QaDriver>]. No real engine is started and no real folder is read. Opens a real window.
 tasks.register<JavaExec>("runFakeEngines") {
     group = "verification"
     description = "Starts Mike on a scratch root (-Pqa.root, required) with scripted engines, for QA."
@@ -134,6 +135,7 @@ tasks.register<JavaExec>("runFakeEngines") {
         val options = mutableListOf("--root", root)
         if (providers.gradleProperty("qa.signedOut").orNull == "true") options += "--signed-out"
         if (providers.gradleProperty("qa.update").orNull == "true") options += "--update"
+        providers.gradleProperty("qa.drive").orNull?.let { options += listOf("--drive", it) }
         args(options)
     }
 }

@@ -149,11 +149,12 @@ object ChatEngines {
             ?: active
 
     /**
-     * Realtime voice is Codex's. A Codex chat always shows the voice button,
-     * which then asks for the sign-in; a chat on another engine can talk too,
-     * on Codex, once Codex is signed in (see [VoiceConversation.begin]).
+     * A Codex chat always shows the voice button, which then asks for the
+     * sign-in. A chat on another engine can talk too, with ChatGPT's voice once
+     * Codex is signed in, or with Gemini's (see [VoiceConversation.begin]).
      */
-    fun hasVoice(kind: EngineKind, codexSignedIn: Boolean): Boolean = kind == EngineKind.CODEX || codexSignedIn
+    fun hasVoice(kind: EngineKind, codexSignedIn: Boolean, geminiVoice: Boolean = false): Boolean =
+        kind == EngineKind.CODEX || codexSignedIn || geminiVoice
 
     /** A stored engine name, or Codex for anything unknown. */
     fun parse(value: String?): EngineKind = EngineKind.values().firstOrNull { it.name == value } ?: EngineKind.CODEX

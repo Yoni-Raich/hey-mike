@@ -20,6 +20,8 @@
 
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.MikeColors
+import dev.androidagent.app.ui.theme.MikeShapes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -36,13 +38,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.Remove
-import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
@@ -118,7 +114,7 @@ internal fun LiveCardView(card: LiveCard, key: String, modifier: Modifier = Modi
     val direction = if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr
     CompositionLocalProvider(LocalLayoutDirection provides direction) {
         Surface(
-            shape = RoundedCornerShape(24.dp),
+            shape = MikeShapes.sheet,
             color = MaterialTheme.colorScheme.surfaceContainer,
             contentColor = MaterialTheme.colorScheme.onSurface,
             modifier = modifier.fillMaxWidth(),
@@ -159,7 +155,7 @@ internal fun LiveCardView(card: LiveCard, key: String, modifier: Modifier = Modi
                                 }
                             }) {
                                 Icon(
-                                    if (action.kind == LiveAction.Kind.RESET) Icons.Outlined.RestartAlt else Icons.Outlined.ContentCopy,
+                                    if (action.kind == LiveAction.Kind.RESET) PulseIcons.Reset else PulseIcons.Copy,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp),
                                 )
@@ -179,15 +175,15 @@ internal fun LiveCardView(card: LiveCard, key: String, modifier: Modifier = Modi
 internal fun LiveCardSkeleton(modifier: Modifier = Modifier) {
     val bone = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
     Surface(
-        shape = RoundedCornerShape(24.dp),
+        shape = MikeShapes.sheet,
         color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = modifier.fillMaxWidth().semantics { contentDescription = "Building a card" },
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.width(120.dp).height(12.dp).clip(RoundedCornerShape(6.dp)).background(bone))
-            Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(bone))
-            Box(Modifier.fillMaxWidth(0.7f).height(8.dp).clip(RoundedCornerShape(4.dp)).background(bone))
-            Box(Modifier.width(160.dp).height(28.dp).clip(RoundedCornerShape(8.dp)).background(bone))
+            Box(Modifier.width(120.dp).height(12.dp).clip(MikeShapes.small).background(bone))
+            Box(Modifier.fillMaxWidth().height(8.dp).clip(MikeShapes.small).background(bone))
+            Box(Modifier.fillMaxWidth(0.7f).height(8.dp).clip(MikeShapes.small).background(bone))
+            Box(Modifier.width(160.dp).height(28.dp).clip(MikeShapes.small).background(bone))
         }
     }
 }
@@ -244,7 +240,7 @@ private fun HeroValue(block: LiveBlock.Value, env: Map<String, Double>) {
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(MikeShapes.bubble)
             .background(ink.copy(alpha = 0.10f))
             .padding(horizontal = 16.dp, vertical = 14.dp)
             // Read again by TalkBack whenever a control changes it.
@@ -350,7 +346,7 @@ private fun LiveStepper(block: LiveBlock.Input, value: Double, onChange: (Double
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(block.label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
         FilledTonalIconButton(onClick = { onChange(value - block.step) }, enabled = value > block.min) {
-            Icon(Icons.Outlined.Remove, contentDescription = "Less ${block.label}")
+            Icon(PulseIcons.Remove, contentDescription = "Less ${block.label}")
         }
         Text(
             block.format.showIsolated(value),
@@ -360,7 +356,7 @@ private fun LiveStepper(block: LiveBlock.Input, value: Double, onChange: (Double
             modifier = Modifier.widthIn(min = 56.dp).semantics { contentDescription = "${block.label} ${block.format.show(value)}"; liveRegion = LiveRegionMode.Polite },
         )
         FilledTonalIconButton(onClick = { onChange(value + block.step) }, enabled = value < block.max) {
-            Icon(Icons.Outlined.Add, contentDescription = "More ${block.label}")
+            Icon(PulseIcons.Add, contentDescription = "More ${block.label}")
         }
     }
 }
@@ -425,7 +421,7 @@ private fun StackedBar(block: LiveBlock.Bar, env: Map<String, Double>) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (block.label.isNotEmpty()) Text(block.label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(7.dp)).background(MaterialTheme.colorScheme.outlineVariant)) {
+        Row(Modifier.fillMaxWidth().height(14.dp).clip(MikeShapes.small).background(MaterialTheme.colorScheme.outlineVariant)) {
             if (total > 0) {
                 parts.forEachIndexed { index, (_, v) ->
                     val share = ((v ?: 0.0) / total).toFloat()
@@ -577,5 +573,5 @@ private fun compact(format: LiveFormat, value: Double): String {
 private val LivePalette = listOf(
     Color(0xFF5B9BFF), Color(0xFFF59E3B), Color(0xFF3CC8B4), Color(0xFFE86FA0), Color(0xFFE5C64A), Color(0xFFA58BFA),
 )
-private val LiveGood = Color(0xFF4ADE80)
-private val LiveWarn = Color(0xFFF5B83B)
+private val LiveGood = MikeColors.done
+private val LiveWarn = MikeColors.needs

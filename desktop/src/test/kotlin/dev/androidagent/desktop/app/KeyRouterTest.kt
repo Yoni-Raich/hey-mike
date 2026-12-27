@@ -28,10 +28,12 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.withKeyDown
 import dev.androidagent.desktop.components.isFocused
 import dev.androidagent.desktop.composer.ComposerTags
 import dev.androidagent.desktop.list.listedChats
+import dev.androidagent.desktop.pane.PaneTags
 import dev.androidagent.desktop.testing.AppTest
 import dev.androidagent.desktop.testing.appTest
 import dev.androidagent.desktop.theme.MikeMotion
@@ -64,6 +66,17 @@ class KeyRouterTest {
             assertEquals("Ctrl+${i + 1}", nth.id, ui.focused?.chatId)
             assertEquals(1, ui.panes.size)
         }
+    }
+
+    @Test
+    fun `the shortcuts work after the control with the focus went away`() = appTest(busy) {
+        ui.openChat(SampleIds.WORKING)
+        advance(0)
+        // Stop takes the focus, then turns off while the run stops, and goes away with the run.
+        compose.onNodeWithTag(PaneTags.stop(0)).requestFocus().performClick()
+        advance(1_000)
+        ctrl(Key.N)
+        assertEquals(Surface.NewChat, ui.surface)
     }
 
     @Test

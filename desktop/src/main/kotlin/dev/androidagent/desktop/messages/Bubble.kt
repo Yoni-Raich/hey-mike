@@ -22,6 +22,9 @@
 package dev.androidagent.desktop.messages
 
 import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.layout.onSizeChanged
 import dev.androidagent.desktop.theme.LocalMessageTextSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -51,6 +54,14 @@ import dev.androidagent.desktop.app.AppActions
 import dev.androidagent.desktop.app.Command
 import dev.androidagent.desktop.app.NodeClient
 import dev.androidagent.desktop.app.PaneModel
+import dev.androidagent.desktop.composer.startEdit
+import dev.androidagent.desktop.composer.whyNoEdit
+import dev.androidagent.desktop.side.sideScreen
+import dev.androidagent.node.ChatState
+import dev.androidagent.node.ContinueInNewChat
+import dev.androidagent.node.IntentResult
+import dev.androidagent.uilogic.ChatWords
+import dev.androidagent.desktop.components.IconButton
 import dev.androidagent.desktop.components.QuietButton
 import dev.androidagent.desktop.components.raisedSurface
 import dev.androidagent.desktop.env.AppEnvironment
@@ -62,8 +73,11 @@ import dev.androidagent.desktop.theme.MikeDimens
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.node.ChatMessageView
+import dev.androidagent.node.FileRef
 import dev.androidagent.node.MessageRole
 import dev.androidagent.node.MessageState
+import dev.androidagent.problems.Problems
+import dev.androidagent.uilogic.plainText
 import dev.androidagent.uilogic.rtlLineStarts
 import dev.androidagent.uilogic.withRtlLines
 
@@ -85,12 +99,12 @@ internal data class Highlights(val ranges: List<IntRange> = emptyList(), val cur
 
 /** One message row of the list, by its [Row.Message.kind]. */
 @Composable
-internal fun MessageView(row: Row.Message, client: NodeClient, env: AppEnvironment, highlights: Highlights) {
+internal fun MessageView(row: Row.Message, client: NodeClient, env: AppEnvironment, highlights: Highlights, engine: String?, onPicture: (FileRef) -> Unit) {
     val message = row.message
     when (row.kind) {
-        MessageKind.USER -> UserMessage(message, client, env, highlights)
+        MessageKind.USER -> UserMessage(message, client, env, highlights, onPicture)
         MessageKind.REPLY, MessageKind.STREAMING, MessageKind.INTERRUPTED -> Reply(message, row.kind, env, highlights)
-        MessageKind.FAILED -> FailedMessage(message, highlights)
+        MessageKind.FAILED -> FailedMessage(message, highlights, engine)
         MessageKind.EXPIRED -> ExpiredLine(message)
         MessageKind.NOTE -> NoteLine(plainText(message.text))
         MessageKind.ROLE_LINE -> RoleLine(message, highlights)
@@ -104,18 +118,20 @@ internal fun MessageView(row: Row.Message, client: NodeClient, env: AppEnvironme
  * (`withRtlLines`). Attachments above it, the `Steered` tag under it.
  */
 @Composable
-private fun UserMessage(message: ChatMessageView, client: NodeClient, env: AppEnvironment, highlights: Highlights) {
+private fun UserMessage(message: ChatMessageView, client: NodeClient, env: AppEnvironment, highlights: Highlights, onPicture: (FileRef) -> Unit) {
     val colors = LocalMikeColors.current
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
         if (message.attachments.isNotEmpty()) {
-            DisableSelection { AttachmentChips(message.attachments, client, env, Modifier.fillMaxWidth(MikeDimens.bubbleMaxFraction).padding(bottom = MikeDimens.gapIconText)) }
+            DisableSelection { AttachmentChips(message.attachments, client, env, Modifier.fillMaxWidth(MikeDimens.bubbleMaxFraction).padding(bottom = MikeDimens.gapIconText), onPicture) }
         }
         if (message.text.isNotEmpty()) {
+            val report = LocalBubbleWidth.current
             Box(Modifier.fillMaxWidth(MikeDimens.bubbleMaxFraction), contentAlignment = Alignment.TopEnd) {
                 Text(
                     highlighted(message.text, highlights, rtlLines = true),
                     modifier = Modifier
                         .testTag(MessagesTags.bubble(message.id))
+                        .onSizeChanged { if (message.attachments.isEmpty()) report(it.width) }
                         .background(colors.bubble, RoundedCornerShape(MikeDimens.bubbleRadius))
                         .padding(horizontal = MikeDimens.bubblePaddingHorizontal, vertical = MikeDimens.bubblePaddingVertical),
                     style = MikeType.forMessage(MikeType.bodyLg, LocalMessageTextSize.current),
@@ -175,7 +191,7 @@ private fun Reply(message: ChatMessageView, kind: MessageKind, env: AppEnvironme
 
 /** A message in the state ERROR or FAILED: a `failed` warning mark, the role's name when it has one, its text, and `Failed`. */
 @Composable
-private fun FailedMessage(message: ChatMessageView, highlights: Highlights) {
+private fun FailedMessage(message: ChatMessageView, highlights: Highlights, engine: String?) {
     val colors = LocalMikeColors.current
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8)) {
         Icon(
@@ -184,8 +200,11 @@ private fun FailedMessage(message: ChatMessageView, highlights: Highlights) {
         )
         Column(Modifier.weight(1f)) {
             roleName(message.role)?.let { Text(it, style = MikeType.caption, color = colors.text3) }
-            Paragraph(message.text, highlights, MikeType.body, colors.text2)
-            Text(
+            // The failure of a run says first, in Mike's words, what it was, as on the phone; the engine's own words follow.
+            val title = remember(message, engine) { if (message.role == MessageRole.SYSTEM) Problems.ofRun(message.text, engine).title else null }
+            if (title != null) Text(title, style = MikeType.body, color = colors.text2, modifier = Modifier.testTag(MessagesTags.failedMark(message.id)))
+            Paragraph(message.text, highlights, if (title == null) MikeType.body else MikeType.caption, if (title == null) colors.text2 else colors.text3)
+            if (title == null) Text(
                 LocalStrings.current.core.failed, style = MikeType.caption, color = colors.failed,
                 modifier = Modifier.testTag(MessagesTags.failedMark(message.id)),
             )
@@ -222,7 +241,6 @@ private fun RoleLine(message: ChatMessageView, highlights: Highlights) {
 /** The role's name on a quiet line; none for a role that shows no name. */
 @Composable
 private fun roleName(role: String): String? = when (role) {
-    MessageRole.REMOTE_ACTIVITY -> LocalStrings.current.messages.roleComputer
     MessageRole.SUBAGENT -> LocalStrings.current.messages.roleHelper
     else -> null
 }
@@ -263,6 +281,9 @@ internal fun highlighted(text: String, highlights: Highlights, rtlLines: Boolean
     }
 }
 
+/** Told the width of the user's bubble in pixels, so the row can put its hover actions beside it. */
+internal val LocalBubbleWidth = compositionLocalOf<(Int) -> Unit> { {} }
+
 /** The messages whose hover actions are offered: what the user and the agent wrote. */
 internal fun hasActions(kind: MessageKind): Boolean =
     kind == MessageKind.USER || kind == MessageKind.REPLY || kind == MessageKind.INTERRUPTED
@@ -271,9 +292,10 @@ internal fun hasActions(kind: MessageKind): Boolean =
  * The hover actions of a message (DESIGN §4.2): `Copy` (plain text), `Copy as Markdown` and
  * `Quote in reply`, on a small raised bar at the message's top end. Quote puts the text, quoted,
  * at the end of the composer of [pane] and asks the composer for the focus; it never sends.
+ * Then, as icons, `Edit and run again` on the user's own messages and `Continue in a new chat` on all.
  */
 @Composable
-internal fun HoverActions(message: ChatMessageView, pane: PaneModel, actions: AppActions, modifier: Modifier = Modifier) {
+internal fun HoverActions(message: ChatMessageView, chat: ChatState, pane: PaneModel, actions: AppActions, modifier: Modifier = Modifier) {
     val strings = LocalStrings.current
     Row(
         modifier
@@ -289,11 +311,37 @@ internal fun HoverActions(message: ChatMessageView, pane: PaneModel, actions: Ap
             onClick = {
                 val text = quoteInto(pane.composer.text, message.text)
                 pane.composer = TextFieldValue(text, TextRange(text.length))
-                pane.typedSince = actions.env.clock()
+                pane.typed(actions.env.clock())
                 actions.state.offer(Command.FOCUS_COMPOSER)
             },
             small = true,
             modifier = Modifier.testTag(MessagesTags.quote(message.id)),
         )
+        if (message.role == MessageRole.USER) {
+            val why = whyNoEdit(chat)
+            IconButton(
+                MikeIcons.edit, ChatWords.EDIT_EARLIER,
+                onClick = {
+                    startEdit(pane, message)
+                    actions.state.offer(Command.FOCUS_COMPOSER)
+                },
+                modifier = Modifier.testTag(MessagesTags.editEarlier(message.id)),
+                enabled = why == null && pane.editing?.sending != true, reason = why, size = MikeDimens.denseTarget,
+            )
+        }
+        IconButton(
+            MikeIcons.fork, ChatWords.CONTINUE_FROM, onClick = { continueInNewChat(message.id, pane, actions) },
+            modifier = Modifier.testTag(MessagesTags.continueFrom(message.id)),
+            enabled = pane.continuingFrom == null, size = MikeDimens.denseTarget,
+        )
+    }
+}
+
+/** Asks for a new chat that goes on from [messageId]; it opens when it is in the node's list, as every new chat does. */
+private fun continueInNewChat(messageId: String, pane: PaneModel, actions: AppActions) {
+    pane.continuingFrom = messageId
+    actions.client.perform(ContinueInNewChat(actions.env.newId(), pane.chatId, messageId)) { result ->
+        pane.continuingFrom = null
+        if (result is IntentResult.Accepted) result.value?.let { actions.state.sideScreen.awaiting = it }
     }
 }

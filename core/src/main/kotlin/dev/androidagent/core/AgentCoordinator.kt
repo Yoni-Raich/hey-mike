@@ -20,6 +20,9 @@
 
 package dev.androidagent.core
 
+import dev.androidagent.problems.Problems
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
@@ -72,6 +75,8 @@ class AgentCoordinator(
      * [adbStatus] so that stays the trailing parameter.
      */
     private val nowNanos: () -> Long = System::nanoTime,
+    /** Where the tools' status lines are read: some open a file, and a run starts on the screen's thread. The caller's own by default. */
+    private val statusReads: CoroutineContext = EmptyCoroutineContext,
     /** The phone shared with other chats' runs; on its own by default. */
     private val share: PhoneShare = PhoneShare(),
     /**
@@ -118,6 +123,11 @@ class AgentCoordinator(
      * Declared before [adbStatus] so that stays the trailing parameter.
      */
     private val chatMediaInto: (suspend (sessionId: String, address: String, source: File, target: File) -> String)? = null,
+    /**
+     * Writes down a recording for a model that cannot listen; one instance for all runs.
+     * Declared before [adbStatus] so that stays the trailing parameter.
+     */
+    private val voiceWords: VoiceWords? = null,
     private val adbStatus: () -> AdbStatus = { AdbStatus() },
 ) : TurnRunner {
     // The card on the screen belongs to whichever run holds the phone. A chat
@@ -128,6 +138,8 @@ class AgentCoordinator(
         override suspend fun show(status: String) { if (mine()) screenOverlay.show(status) }
         override fun update(status: String) { if (mine()) screenOverlay.update(status) }
         override fun hide() { if (mine()) screenOverlay.hide() }
+        override fun screenIdle() { if (mine()) screenOverlay.screenIdle() }
+        override fun endScreenSequence() { if (mine()) screenOverlay.endScreenSequence() }
         override suspend fun showState(state: OverlayState) { if (mine()) screenOverlay.showState(state) }
         override fun updateState(state: OverlayState) { if (mine()) screenOverlay.updateState(state) }
         override fun finish(state: OverlayState) { if (mine()) screenOverlay.finish(state) }
@@ -145,7 +157,9 @@ class AgentCoordinator(
     private val epoch = AtomicLong()
     private val lifecycleLock = Any()
     private val toolQueue = RunToolCalls(scope, lifecycleLock, engine::answerTool)
-    private val response = AssistantResponseBuffer(scope, lifecycleLock, epoch::get, sessions::updateMessage, ::speakOnOverlay)
+    private val response = AssistantResponseBuffer(scope, lifecycleLock, epoch::get, ::keepText, ::speakOnOverlay)
+    /** Why the first line of this run that is not in the store could not be saved. Changed only under [lifecycleLock]. */
+    private var unsaved: Exception? = null
     private var runJob: Job? = null
     /** The engine of the chat the current run belongs to, for the words the run shows. */
     @Volatile private var runEngine: EngineKind = EngineKind.CODEX
@@ -201,8 +215,31 @@ class AgentCoordinator(
             // A local stop can invalidate an event while its storage write suspends.
             // Keep collecting for the next run unless the app scope itself ended.
             currentCoroutineContext().ensureActive()
+        } catch (error: Exception) {
+            // The collector serves every chat, so one event must not end it. A run
+            // whose last event failed here would otherwise wait for ever.
+            if (event is EngineEvent.TurnFinished && matches(event) || event is EngineEvent.Failure && matches(event)) {
+                notKept(error)
+                completion?.complete(Unit)
+            } else if (event.ofThisRun()) notKept(error)
         }
     }
+
+    private fun EngineEvent.ofThisRun(): Boolean = threadIdOrNull()?.let(::ownsThread) == true
+
+    /**
+     * Save one line of a run that is under way. A full disk must not take the run, its Stop button or the
+     * app with it: the run goes on, and says at its end that lines are missing. False when it was not saved.
+     */
+    private suspend fun keep(line: ChatMessage): Boolean = kept { sessions.append(line) }
+
+    private suspend fun keepText(id: String, text: String, state: String) { kept { sessions.updateMessage(id, text, state) } }
+
+    private suspend fun kept(save: suspend () -> Unit): Boolean = try { save(); true }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (error: Exception) { notKept(error); false }
+
+    private fun notKept(error: Exception) = synchronized(lifecycleLock) { if (unsaved == null) unsaved = error }
 
     /** Whether events of [threadId] belong to this coordinator's run. */
     internal fun ownsThread(threadId: String): Boolean = synchronized(lifecycleLock) { thread == threadId }
@@ -236,7 +273,7 @@ class AgentCoordinator(
 
     private fun sendTurn(turn: QueuedTurn, steerIfRunning: Boolean) = sendRequest(turn.sessionId, turn.prompt,
         turn.imagePaths.map(::File), turn.model, turn.effort, turn.skill, turn.planMode, turn.engine, turn.displayPrompt,
-        turn.agentContext, steerIfRunning)
+        turn.agentContext, steerIfRunning && turn.replaces == null && !turn.sendRecording, turn.replaces, turn.spokenSince, turn.recording, turn.sendRecording)
 
     /**
      * Start a run, or, with [steerIfRunning], steer this chat's run. True when
@@ -246,7 +283,8 @@ class AgentCoordinator(
     private fun sendRequest(
         sessionId: String, prompt: String, images: List<File>, model: String?, reasoningEffort: String?,
         skill: AgentSkill?, planMode: Boolean, engineKind: EngineKind?, displayPrompt: String?, agentContext: Boolean = false,
-        steerIfRunning: Boolean = true,
+        steerIfRunning: Boolean = true, replaces: String? = null, spokenSince: Long? = null, recording: String? = null,
+        sendRecording: Boolean = false,
     ): Boolean {
         if (prompt.isBlank() && images.isEmpty()) return true
         synchronized(lifecycleLock) {
@@ -277,9 +315,10 @@ class AgentCoordinator(
             startup.reset()
             remoteItems.clear()
             overlaySpeech = null
+            unsaved = null
             runWorkspace = null
             screenSticky = false
-            runJob = scope.launch { run(token, runCompletion, sessionId, prompt, images, model, reasoningEffort, skill, planMode, engineKind, displayPrompt, agentContext) }
+            runJob = scope.launch { run(token, runCompletion, sessionId, prompt, images, model, reasoningEffort, skill, planMode, engineKind, displayPrompt, agentContext, replaces, spokenSince, recording, sendRecording) }
             return true
         }
     }
@@ -305,6 +344,7 @@ class AgentCoordinator(
             response.reset()
             startup.reset()
             overlaySpeech = null
+            unsaved = null
             completion = null
             runJob = null
             mutableState.value = RunState(RunPhase.THINKING, sessionId, "Voice ready", runId = UUID.randomUUID().toString(), startedAt = now())
@@ -342,6 +382,7 @@ class AgentCoordinator(
             startup.reset()
             remoteItems.clear()
             overlaySpeech = null
+            unsaved = null
             runWorkspace = sessions.workspace(session.id)
             screenSticky = false
             mutableState.value = RunState(RunPhase.THINKING, session.id, "Working", runId = UUID.randomUUID().toString(), startedAt = now())
@@ -349,7 +390,7 @@ class AgentCoordinator(
         }
         // Before the turn's first words, so the chat shows why it woke.
         runCatching {
-            sessions.append(message(session.id, "note", wake))
+            keep(message(session.id, "note", wake))
             trace(session.id, "engine_wake", buildJsonObject { put("text", wake); put("threadId", threadId); put("turnId", turnId) })
         }
         synchronized(lifecycleLock) {
@@ -411,7 +452,9 @@ class AgentCoordinator(
         }
         // Another chat may be driving the phone; the rule waits for it as long
         // as it would have waited for a busy coordinator.
-        val leased = withTimeoutOrNull(waitMs.coerceAtLeast(1)) { share.lease.acquire(this@AgentCoordinator) } != null
+        withTimeoutOrNull(waitMs.coerceAtLeast(1)) { share.lease.acquire(this@AgentCoordinator) }
+        // Asked of the lease, not of the timer: with both at the same moment the phone would stay taken.
+        val leased = share.lease.isHeldBy(this)
         val armed = synchronized(lifecycleLock) {
             val ours = epoch.get() == token
             if (leased && ours) {
@@ -530,6 +573,10 @@ class AgentCoordinator(
         engineKind: EngineKind?,
         displayPrompt: String?,
         agentContext: Boolean,
+        replaces: String?,
+        spokenSince: Long?,
+        recording: String?,
+        sendRecording: Boolean,
     ) {
         try {
             traceFailureReported.set(false)
@@ -538,9 +585,17 @@ class AgentCoordinator(
             overlay.updateState(OverlayState(OverlayPhase.STARTING))
             // The turn names its engine, and the chat moves to it first.
             val before = sessions.getSession(sessionId) ?: error("Chat no longer exists")
+            // Before anything is cut: an engine that cannot be reached now leaves the chat whole.
+            if (replaces != null && (engineKind == null || engineKind == before.engine)) {
+                EarlierMessages(sessions, engine).findPoint(sessionId, replaces, inclusive = false)
+                ensureCurrent(token)
+            }
             if (engineKind != null && before.engine != engineKind) sessions.setEngine(sessionId, engineKind)
-            val sent = message(sessionId, if (agentContext) "note" else "user", displayPrompt ?: prompt, attachments = images.map { it.absolutePath })
-            sessions.append(sent)
+            val sent = message(sessionId, if (agentContext) "note" else "user", displayPrompt ?: prompt,
+                attachments = images.map { it.absolutePath } + listOfNotNull(recording))
+            // After the engine is set, so the chat goes on from a point that engine knows.
+            // What was said in a call is in the chat already, in the user's own words.
+            if (spokenSince == null) { if (replaces == null) sessions.append(sent) else sessions.replaceFrom(replaces, sent) }
             // The chat's level for this turn, read once: given to the engine when the
             // thread opens and written here, so it can be found afterwards. A level
             // that cannot be read is ASK, never FULL.
@@ -550,8 +605,11 @@ class AgentCoordinator(
                 displayPrompt?.let { put("displayText", it) }
                 put("attachments", buildJsonArray { images.forEach { add(it.absolutePath) } })
                 put("fullAccess", full)
+                if (spokenSince != null) put("source", "voice")
+                recording?.let { put("source", "voice_message"); put("recording", it); put("heardByModel", sendRecording) }
+                replaces?.let { put("replaces", it) }
             })
-            if (!agentContext) chatTitles.seed(sessionId, displayPrompt ?: prompt)
+            if (!agentContext && spokenSince == null) chatTitles.seed(sessionId, displayPrompt ?: prompt)
             val session = sessions.getSession(sessionId) ?: error("Chat no longer exists")
             val work = sessions.workspace(sessionId)
             // The phone is taken at the first tool call, so a chat that only
@@ -562,8 +620,15 @@ class AgentCoordinator(
             engine.connect(kind, work)
             check(engine.account(kind, work).signedIn) { "Sign in to ${kind.label} in Settings first." }
             ensureCurrent(token)
+            // What the old thread still does belongs to messages that are gone.
+            if (replaces != null) before.engineThreadId?.let { old -> runCatching { engine.retireThread(old) } }
             // The engine learns the chat and its level each time a turn opens the thread.
-            val openedThread = engine.openSession(ChatContext(sessionId, kind, full), work, session.engineThreadId, model, tools.definitions)
+            val context = ChatContext(sessionId, kind, full)
+            // Until its first turn has begun, a chat that goes on from an earlier
+            // point starts over from that point: a thread made by an attempt that
+            // failed may hold nothing.
+            val forked = session.fork?.let { fork(context, work, it, model) }
+            val openedThread = forked ?: engine.openSession(context, work, session.engineThreadId.takeIf { session.fork == null }, model, tools.definitions)
             synchronized(lifecycleLock) {
                 ensureCurrentLocked(token)
                 thread = openedThread
@@ -574,19 +639,50 @@ class AgentCoordinator(
             // last used in this chat, or the whole chat for a thread that is
             // new although the chat is not (first time on this engine, or a
             // thread the engine lost).
-            val lostThread = session.engineThreadId != null && session.engineThreadId != openedThread
+            val lostThread = if (session.fork != null) forked == null
+                else session.engineThreadId != null && session.engineThreadId != openedThread
             val missedSince = if (lostThread) 0L else session.catchUpFrom
+            // The prompt itself tells what was said in the call.
+            val earlier = if (missedSince == null && voiceWords == null) emptyList()
+                else sessions.messages(sessionId).first().filter { it.id != sent.id && (spokenSince == null || it.createdAt < spokenSince) }
+            val unheard = earlier.filter(VoiceNotes::wordless).let { recordings ->
+                if (recordings.isEmpty() || voiceWords == null) emptyList()
+                else if (hears(kind, work, openedThread, model, null)) recordings.filter { missedSince != null && it.createdAt > missedSince }
+                else recordings
+            }
+            val words = if (unheard.isEmpty()) emptyMap() else {
+                writingDown(token)
+                voiceWords!!.of(unheard)
+            }
+            // A new thread is told in its history; one that holds the recordings, in front of the prompt.
+            val (inHistory, inThread) = unheard.filter { it.id in words }.partition { missedSince != null && it.createdAt > missedSince }
+            inHistory.forEach { sessions.updateMessage(it.id, words.getValue(it.id)) }
             val handoff = missedSince?.let { since ->
-                val missed = sessions.messages(sessionId).first().filter { it.createdAt > since && it.id != sent.id }
+                val missed = earlier.filter { it.createdAt > since }.map { it.copy(text = words[it.id] ?: it.text) }
                 // Into the engine's own history where it can take it, as a
                 // model switch within one engine; text before the prompt where not.
-                if (!engine.seedHistory(openedThread, ChatHandoff.turns(missed))) ChatHandoff.build(missed)
+                if (missed.none(ChatBranch::said)) null
+                else if (!engine.seedHistory(openedThread, ChatHandoff.turns(missed))) ChatHandoff.build(missed)
                 else {
                     // Given once: a turn that then fails to start must not add it again.
-                    if (session.catchUpFrom != null) sessions.markCaughtUp(sessionId)
+                    // A fork is made anew then, so it must be given again.
+                    if (session.catchUpFrom != null && session.fork == null) sessions.markCaughtUp(sessionId)
                     null
                 }
             }
+            // Now the thread's model is known for certain. The recording goes to one that hears, and the words to any other.
+            val listen = recording?.takeIf { sendRecording }?.let(::File)?.takeIf { hears(kind, work, openedThread, model, it) }
+            val told = if (!sendRecording || listen != null) prompt else {
+                writingDown(token)
+                val said = checkNotNull(voiceWords) { "This model cannot listen to a recording." }.of(File(checkNotNull(recording)))
+                checkNotNull(said) { VoiceMessages.SILENT }.also {
+                    sessions.updateMessage(sent.id, it)
+                    chatTitles.seed(sessionId, it)
+                }
+            }
+            val asked = handoff.orEmpty() + (if (inThread.isEmpty()) "" else VoiceWords.told(inThread, words)) + told
+            // Each tool says what it can do now, and some read a file for it.
+            val capabilities = withContext(statusReads) { DeviceCapabilities.of(tools, adbStatus()) }
             ensureCurrent(token)
             synchronized(lifecycleLock) {
                 ensureCurrentLocked(token)
@@ -594,11 +690,9 @@ class AgentCoordinator(
             }
             overlay.updateState(OverlayState(OverlayPhase.THINKING))
             beginTurn(token)
-            val startedTurn = engine.startTurn(
-                openedThread, handoff.orEmpty() + prompt, images, reasoningEffort, skill,
-                DeviceCapabilities.of(tools, adbStatus()),
-                planModel = if (planMode) model else null,
-            )
+            val planModel = if (planMode) model else null
+            val startedTurn = if (listen == null) engine.startTurn(openedThread, asked, images, reasoningEffort, skill, capabilities, planModel)
+                else engine.startTurn(openedThread, asked, images, reasoningEffort, skill, capabilities, planModel, listen)
             if (!activateTurn(token, startedTurn)) {
                 // Some transports finish a sent request after cancellation.
                 // The returned ID still belongs to the original turn, so stop
@@ -608,7 +702,9 @@ class AgentCoordinator(
                 }
                 return
             }
-            if (session.catchUpFrom != null) sessions.markCaughtUp(sessionId)
+            if (session.catchUpFrom != null || session.fork != null) sessions.markCaughtUp(sessionId)
+            // Only now does the thread have them: a turn that did not start must tell them again.
+            inThread.forEach { sessions.updateMessage(it.id, words.getValue(it.id)) }
             ensureCurrent(token)
             if (session.engineThreadId != openedThread) chatTitles.nameNewThread(sessionId, openedThread)
             ensureCurrent(token)
@@ -617,7 +713,7 @@ class AgentCoordinator(
             throw cancelled
         } catch (error: Exception) {
             if (isCurrent(token)) {
-                sessions.append(message(sessionId, "system", error.message ?: "Run failed"))
+                keep(failure(sessionId, error.message ?: "Run failed"))
                 synchronized(lifecycleLock) {
                     if (isCurrentLocked(token)) {
                         response.outcome = "error"
@@ -631,6 +727,39 @@ class AgentCoordinator(
             }
         } finally {
             finalizeRun(token, sessionId)
+        }
+    }
+
+    /** False also when the engine cannot say: the words always work. */
+    private suspend fun hears(kind: EngineKind, workspace: File, threadId: String, model: String?, recording: File?): Boolean = try {
+        engine.hears(kind, workspace, threadId, model, recording)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun writingDown(token: Long) = synchronized(lifecycleLock) {
+        ensureCurrentLocked(token)
+        mutableState.value = state.value.copy(status = "Writing down what you said")
+    }
+
+    /** A thread that goes on from [from], or null when no engine thread holds that point any more. */
+    private suspend fun fork(chat: ChatContext, workspace: File, from: ForkPoint, model: String?): String? =
+        from.threads.firstNotNullOfOrNull { source -> engine.forkSession(chat, workspace, source, from.point, model, tools.definitions) }
+
+    /**
+     * Keep where the engine's thread stands after this turn, so the chat can
+     * later go on from here. Said after the turn's last words are kept. Without
+     * it only the engine's own memory of this place is lost, never the turn.
+     */
+    private suspend fun keepTurnPoint(sessionId: String, kind: EngineKind, threadId: String?, turnId: String?) {
+        if (threadId == null || turnId == null) return
+        runCatching {
+            withTimeout(TURN_POINT_WAIT_MS) {
+                val point = engine.turnPoint(threadId, turnId) ?: return@withTimeout
+                sessions.lastSaid(sessionId)?.let { sessions.saveTurnPoint(TurnPoint(it, kind, threadId, point)) }
+            }
         }
     }
 
@@ -789,7 +918,11 @@ class AgentCoordinator(
         val result = try {
             ensureCurrentTurn(epochToken, threadId, turnId)
             if (tools.requiresDeviceLease(call.tool)) {
-                if (!claimDevice(epochToken, threadId, turnId)) throw CancellationException("Run stopped")
+                when (claimDevice(epochToken, threadId, turnId)) {
+                    PhoneClaim.HELD -> Unit
+                    PhoneClaim.STOPPED -> throw CancellationException("Run stopped")
+                    PhoneClaim.BUSY -> error(PHONE_BUSY)
+                }
                 held = true
             } else synchronized(lifecycleLock) {
                 val work = runWorkspace
@@ -813,7 +946,7 @@ class AgentCoordinator(
                 put("elapsedMs", (nowNanos() - started).coerceAtLeast(0) / 1_000_000)
                 put("source", "panel_action")
             })
-            sessions.append(message(sessionId, "tool", "${call.tool}: ${result.text.take(4_000)}"))
+            keep(message(sessionId, "tool", "${call.tool}: ${result.text.take(4_000)}"))
         }
         val shown = if (ok) "" else panelMessage(result.text)
         synchronized(lifecycleLock) {
@@ -971,15 +1104,14 @@ class AgentCoordinator(
                 if (isCurrentTurn(request.token, request.threadId, request.turnId)) {
                     request.sessionId?.let {
                         val steered = message(it, "user", request.prompt)
-                        sessions.append(steered)
-                        // The message is in the store: report it even if a stop comes now.
-                        withContext(NonCancellable) { reportSteered(it, steered.id) }
+                        // Once it is in the store, report it even if a stop comes now.
+                        if (keep(steered)) withContext(NonCancellable) { reportSteered(it, steered.id) }
                         trace(it, "user", buildJsonObject { put("text", request.prompt); put("source", "steer") })
                     }
                 }
             } catch (error: Exception) {
                 if (error !is CancellationException && isCurrent(request.token)) {
-                    request.sessionId?.let { sessions.append(message(it, "system", error.message ?: "Could not send instruction")) }
+                    request.sessionId?.let { keep(failure(it, "Your message did not reach the run", error.message)) }
                 }
             }
         }
@@ -1018,6 +1150,34 @@ class AgentCoordinator(
         return delivered.await()
     }
 
+    /**
+     * What the user said in a call, for the turn that is running. False when it cannot take it now: it has
+     * not begun, is ending, or waits for the user. The caller offers it again.
+     */
+    internal suspend fun receiveSpoken(sessionId: String, prompt: String, allowed: () -> Boolean): Boolean {
+        val request = synchronized(lifecycleLock) {
+            val current = state.value
+            if (!allowed()) return true
+            if (voiceMode || current.sessionId != sessionId || !acceptsAgentMessage() || current.waitingForUser) return false
+            SteerRequest(epoch.get(), sessionId, thread!!, turn!!, prompt)
+        }
+        val taken = CompletableDeferred<Boolean>()
+        val job = launchControl {
+            try {
+                if (!isCurrentTurn(request.token, request.threadId, request.turnId)) return@launchControl
+                engine.steer(request.threadId, request.turnId, request.prompt)
+                taken.complete(true)
+                trace(sessionId, "user", buildJsonObject { put("text", prompt); put("source", "voice") })
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // The turn ended first or the engine refused it; it goes to the next one.
+            }
+        }
+        job.invokeOnCompletion { taken.complete(false) }
+        return taken.await()
+    }
+
     fun stop() {
         if (synchronized(lifecycleLock) { voiceMode }) {
             endVoice()
@@ -1040,6 +1200,7 @@ class AgentCoordinator(
             val toolsInFlight = toolQueue.cancelJobs()
             val flush = response.cancelFlush()
             val result = StopContext(
+                engine = runEngine,
                 stoppingEpoch = stoppingEpoch,
                 snapshot = snapshot,
                 threadId = thread,
@@ -1099,11 +1260,13 @@ class AgentCoordinator(
                 context.toolsInFlight.forEach { job -> runCatching { withTimeout(2_000) { job.join() } } }
                 val stopConfirmed = engineStop.await()
                 context.flush?.let { job -> runCatching { withTimeout(1_000) { job.join() } } }
-                context.assistantId?.let { id ->
-                    runCatching {
-                        response.save(id, context.text.ifBlank { "Stopped." }, "interrupted")
-                    }
+                val stoppedId = context.assistantId
+                runCatching {
+                    if (stoppedId != null) response.save(stoppedId, context.text.ifBlank { STOPPED_REPLY }, "interrupted")
+                    // Stopped before it wrote a word: without a row the chat ends on the person's message, as if it still ran.
+                    else context.snapshot.sessionId?.let { keep(message(it, "assistant", STOPPED_REPLY).copy(state = "interrupted")) }
                 }
+                context.snapshot.sessionId?.let { keepTurnPoint(it, context.engine, context.threadId, context.turnId) }
                 runCatching { overlay.setCaptureHidden(false) }
                 var recheck = false
                 val keptUnconfirmed = synchronized(lifecycleLock) {
@@ -1329,7 +1492,7 @@ class AgentCoordinator(
                 }
             } catch (error: Exception) {
                 if (error !is CancellationException && isCurrent(request.token)) {
-                    state.value.sessionId?.let { sessions.append(message(it, "system", error.message ?: "Approval failed")) }
+                    state.value.sessionId?.let { keep(failure(it, "Your answer did not reach the run", error.message)) }
                 }
             } finally {
                 synchronized(lifecycleLock) {
@@ -1627,6 +1790,7 @@ class AgentCoordinator(
                     appendAssistant(event.text, event.itemId)
                 }
                 lastMessageWasFinal = event.phase == "final_answer"
+                if (lastMessageWasFinal) endScreenSequence()
                 flushAssistantSegment(clear = false)
             }
             is EngineEvent.GeneratedImage -> if (matches(event)) {
@@ -1652,11 +1816,11 @@ class AgentCoordinator(
                     }
                 } } catch (cancelled: CancellationException) { throw cancelled }
                 catch (failure: Exception) {
-                    sessions.append(message(sessionId, "system", "Could not show the generated image: ${failure.message}"))
+                    keep(message(sessionId, "system", "Could not show the generated image: ${failure.message}"))
                     return
                 }
                 ensureCurrent(token)
-                sessions.append(message(sessionId, "assistant", "Generated image", listOf(image.absolutePath)))
+                keep(message(sessionId, "assistant", "Generated image", listOf(image.absolutePath)))
                 trace(sessionId, "assistant", buildJsonObject {
                     put("text", "Generated image")
                     put("attachment", image.absolutePath)
@@ -1677,9 +1841,9 @@ class AgentCoordinator(
                 val visible = SecretRedactor.redact("${event.title}\n\n${event.detail.take(4_000)}")
                 if (remoteItems.add(key)) {
                     flushAssistantSegment()
-                    sessions.append(message(sessionId, "remote_activity", visible).copy(id = key, state = event.state))
+                    keep(message(sessionId, "remote_activity", visible).copy(id = key, state = event.state))
                 } else {
-                    sessions.updateMessage(key, visible, event.state)
+                    keepText(key, visible, event.state)
                 }
                 if (event.state == "streaming") synchronized(lifecycleLock) {
                     if (isCurrentTurnLocked(epoch.get(), event.threadId, event.turnId)) {
@@ -1724,7 +1888,7 @@ class AgentCoordinator(
                 }) }
                 if (isVoiceMode()) {
                     if (event.status == "failed") {
-                        state.value.sessionId?.let { sessions.append(message(it, "system", event.error ?: "Voice task failed")) }
+                        state.value.sessionId?.let { keep(failure(it, "The voice task failed", event.error)) }
                     }
                     synchronized(lifecycleLock) {
                         if (voiceMode && thread == event.threadId && turn == event.turnId) {
@@ -1735,6 +1899,7 @@ class AgentCoordinator(
                                 controlling = false,
                                 approval = null,
                             )
+                            if (deviceHeld && screenSticky) overlay.hide()
                             screenSticky = false
                         }
                     }
@@ -1751,7 +1916,7 @@ class AgentCoordinator(
                                 limit = (event.limitReached ?: UsageLimitText.recognize(error))?.copy(engine = runEngine),
                             )
                         }
-                        state.value.sessionId?.let { sessions.append(message(it, "system", error)) }
+                        state.value.sessionId?.let { keep(failure(it, error)) }
                     }
                     "interrupted" -> synchronized(lifecycleLock) {
                         response.outcome = "interrupted"
@@ -1759,7 +1924,7 @@ class AgentCoordinator(
                     }
                     "completed" -> if (event.backgroundTasks.isNotEmpty()) state.value.sessionId?.let { sessionId ->
                         // Said in the chat, so later output is not a surprise.
-                        sessions.append(message(sessionId, "system",
+                        keep(message(sessionId, "system",
                             "${runEngine.label} is still running in the background: ${event.backgroundTasks.joinToString("; ")}. " +
                                 "When it finishes, the follow-up shows here as a new run you can stop."))
                     }
@@ -1767,7 +1932,7 @@ class AgentCoordinator(
                 if (!isVoiceMode()) completion?.complete(Unit)
             }
             is EngineEvent.Failure -> if (matches(event)) {
-                state.value.sessionId?.let { sessions.append(message(it, "system", event.message)) }
+                state.value.sessionId?.let { keep(failure(it, event.message)) }
                 if (isVoiceMode()) {
                     synchronized(lifecycleLock) {
                         if (voiceMode) {
@@ -1812,6 +1977,7 @@ class AgentCoordinator(
             if (!isCurrentTurn(token, event.threadId.orEmpty(), event.turnId.orEmpty())) return@launch
             // The chat's own tools leave the phone alone, so they do not wait for it.
             if (event.name in ChatTools.NAMES) {
+                endScreenSequence()
                 serveChatTool(token, sessionId, event, receivedAt, call)
                 return@launch
             }
@@ -1822,11 +1988,22 @@ class AgentCoordinator(
                     if (!isCurrentTurnLocked(token, event.threadId.orEmpty(), event.turnId.orEmpty()) || work == null) return@launch
                     tools.beginIndependentTool(event.name, token.toString(), work)
                 }
-            } else if (!claimDevice(token, event.threadId.orEmpty(), event.turnId.orEmpty())) return@launch
+            } else when (claimDevice(token, event.threadId.orEmpty(), event.turnId.orEmpty())) {
+                PhoneClaim.HELD -> Unit
+                PhoneClaim.STOPPED -> return@launch
+                PhoneClaim.BUSY -> {
+                    val busy = toolRefusal("phone_busy", PHONE_BUSY)
+                    if (isCurrentTurn(token, event.threadId.orEmpty(), event.turnId.orEmpty())) {
+                        keep(message(sessionId, "tool", "${event.name}: ${busy.text}"))
+                        call.answer(busy)
+                    }
+                    return@launch
+                }
+            }
             val visible = usesScreen(event.name, event.arguments)
             if (visible) {
                 synchronized(lifecycleLock) { if (deviceHeld) screenSticky = true }
-            }
+            } else endScreenSequence()
             val capture = tools.hidesOverlayDuringCapture(event.name)
             // act_and_observe wraps the real action, so report that
             // instead: callers care that a tap is happening, not
@@ -1901,7 +2078,8 @@ class AgentCoordinator(
                 synchronized(lifecycleLock) {
                     if (isCurrentTurnLocked(token, event.threadId.orEmpty(), event.turnId.orEmpty())) {
                         mutableState.value = state.value.copy(phase = RunPhase.THINKING, controlling = false, status = "Working")
-                        if (!independent) overlay.updateState(OverlayState(OverlayPhase.THINKING))
+                        if (visible) overlay.screenIdle()
+                        else if (!independent) overlay.updateState(OverlayState(OverlayPhase.THINKING))
                     }
                 }
                 handBackUnlessOnScreen()
@@ -1923,7 +2101,7 @@ class AgentCoordinator(
                 })
             }
             if (isCurrentTurn(token, event.threadId.orEmpty(), event.turnId.orEmpty())) {
-                sessions.append(message(sessionId, "tool", "${event.name}: ${result.text.take(4_000)}", attachments = result.attachmentPaths))
+                keep(message(sessionId, "tool", "${event.name}: ${result.text.take(4_000)}", attachments = result.attachmentPaths))
                 if (call.answer(result)) {
                     traceToolTiming(sessionId, event, receivedAt, dispatchStarted, dispatchFinished, resultStarted, waitedNanos)
                 }
@@ -2089,7 +2267,7 @@ class AgentCoordinator(
         val askedAt = nowNanos()
         val reply = try {
             // In the chat as Mike's own words, so the history reads as asked and answered.
-            sessions.append(message(sessionId, "assistant", question.question))
+            keep(message(sessionId, "assistant", question.question))
             withTimeoutOrNull(ChatTools.ASK_TIMEOUT_MS) { pending.reply.await() }
         } finally {
             approvalNanos.addAndGet(nowNanos() - askedAt)
@@ -2111,7 +2289,7 @@ class AgentCoordinator(
                 "The user chose not to answer. Go on without it if you can; otherwise say what you need and end your turn.",
             )
             else -> {
-                sessions.append(message(sessionId, "user", answer))
+                keep(message(sessionId, "user", answer))
                 trace(sessionId, "user", buildJsonObject { put("text", answer); put("source", "ask_reply") })
                 ChatTools.answered(answer)
             }
@@ -2181,7 +2359,7 @@ class AgentCoordinator(
         var titleId: String? = null
         var answer: PanelReply? = null
         val reply = try {
-            titleId = message(sessionId, "assistant", panel.title).also { sessions.append(it) }.id
+            titleId = message(sessionId, "assistant", panel.title).also { keep(it) }.id
             // A tap on an action counts as use: the wait starts over while the user works the panel.
             while (answer == null) {
                 val seen = pending.touched.get()
@@ -2219,7 +2397,7 @@ class AgentCoordinator(
         }
         val said = reply.typed ?: AgentPanels.summary(panel, reply)
         if (said.isNotBlank()) {
-            sessions.append(message(sessionId, "user", said))
+            keep(message(sessionId, "user", said))
             trace(sessionId, "user", buildJsonObject { put("text", said); put("source", "panel_reply") })
         }
         val real = AgentPanels.result(panel, reply, mask = false, log = log)
@@ -2345,7 +2523,7 @@ class AgentCoordinator(
             val session = state.value.sessionId ?: return
             val id = UUID.randomUUID().toString()
             synchronized(lifecycleLock) { response.start(id, itemId) }
-            sessions.append(ChatMessage(id, session, "assistant", "", System.currentTimeMillis(), "streaming"))
+            keep(ChatMessage(id, session, "assistant", "", System.currentTimeMillis(), "streaming"))
         }
         synchronized(lifecycleLock) {
             ensureCurrentLocked(token)
@@ -2406,7 +2584,7 @@ class AgentCoordinator(
                 val flush = response.cancelFlush()
                 startup.reset()
                 voiceMode = false
-                AssistantFinal(response.id, response.text, response.outcome, flush, deviceHeld.also { deviceHeld = false })
+                AssistantFinal(response.id, response.text, response.outcome, flush, deviceHeld.also { deviceHeld = false }, runEngine, thread, turn)
             }
         } ?: return
         final.flush?.let { job -> runCatching { withTimeout(1_000) { job.join() } } }
@@ -2426,18 +2604,29 @@ class AgentCoordinator(
                 response.markTraced(id, final.text)
             }
         }
-        if (final.text.isBlank()) {
+        // A failed run has said so in its own row, with the reason.
+        if (final.text.isBlank() && final.outcome != "error") {
             val text = when (final.outcome) {
-                "error" -> "The task could not finish. ${state.value.status}"
                 "interrupted" -> "Stopped. Actions already completed were not undone."
                 else -> "The run ended without a final reply. Check the activity details for the actions that completed."
             }
-            sessions.append(message(sessionId, "assistant", text))
+            keep(message(sessionId, "assistant", text))
             trace(sessionId, "assistant", buildJsonObject { put("text", text); put("phase", final.outcome) })
+        }
+        withContext(NonCancellable) { keepTurnPoint(sessionId, final.engine, final.threadId, final.turnId) }
+        // Said last: the words above may be the ones that did not fit.
+        val lost = synchronized(lifecycleLock) { unsaved.also { unsaved = null } }
+        if (lost != null && final.outcome != "error" && epoch.get() == token) {
+            val reason = "$NOT_SAVED: ${lost.message ?: lost.javaClass.simpleName}"
+            runCatching { sessions.append(failure(sessionId, reason)) }
+            if (final.outcome != "interrupted") synchronized(lifecycleLock) {
+                if (epoch.get() == token) mutableState.value = state.value.copy(phase = RunPhase.ERROR, status = reason, startedAt = null)
+            }
         }
         val terminalOverlay = synchronized(lifecycleLock) {
             when {
-                state.value.phase == RunPhase.ERROR -> OverlayState(OverlayPhase.ERROR, state.value.status)
+                state.value.phase == RunPhase.ERROR -> OverlayState(OverlayPhase.ERROR,
+                    Problems.ofRun(state.value.status, runEngine.label, uncertain = state.value.outcomeUnknown).title)
                 final.outcome == "interrupted" -> OverlayState(OverlayPhase.DONE, "Interrupted")
                 else -> OverlayState(OverlayPhase.DONE)
             }
@@ -2492,9 +2681,12 @@ class AgentCoordinator(
      */
     suspend fun claimBrowserScreen(): Boolean {
         val current = synchronized(lifecycleLock) { Triple(epoch.get(), thread, turn) }
-        val threadId = current.second ?: return false
-        val turnId = current.third ?: return false
-        if (!claimDevice(current.first, threadId, turnId)) return false
+        // A voice run holds the phone from its start, with or without a turn of its own.
+        if (!synchronized(lifecycleLock) { deviceHeld }) {
+            val threadId = current.second ?: return false
+            val turnId = current.third ?: return false
+            if (claimDevice(current.first, threadId, turnId) != PhoneClaim.HELD) return false
+        }
         val work = synchronized(lifecycleLock) { if (deviceHeld) { screenSticky = true; runWorkspace } else null } ?: return false
         tools.screenInUse(current.first.toString(), work)
         return true
@@ -2502,15 +2694,23 @@ class AgentCoordinator(
 
     /**
      * Take the phone for this run before its first tool call. Another chat may
-     * be driving it; this run waits, saying so, until that chat is done.
+     * be driving it; this run waits, saying so, until that chat is done. After
+     * [PHONE_WAIT_MS] it is told so: an engine gives up on a call by itself
+     * later than that, and then the model reads a bare timeout.
      */
-    private suspend fun claimDevice(token: Long, threadId: String, turnId: String): Boolean {
-        if (synchronized(lifecycleLock) { deviceHeld }) return true
+    private suspend fun claimDevice(token: Long, threadId: String, turnId: String): PhoneClaim {
+        if (synchronized(lifecycleLock) { deviceHeld }) return PhoneClaim.HELD
         if (!share.lease.tryAcquire(this)) {
             synchronized(lifecycleLock) {
                 if (isCurrentTurnLocked(token, threadId, turnId)) mutableState.value = state.value.copy(status = "Waiting for the phone")
             }
-            share.lease.acquire(this)
+            withTimeoutOrNull(PHONE_WAIT_MS) { share.lease.acquire(this@AgentCoordinator) }
+            // Asked of the lease, not of the timer: both can happen at the same moment.
+            val got = share.lease.isHeldBy(this)
+            synchronized(lifecycleLock) {
+                if (isCurrentTurnLocked(token, threadId, turnId)) mutableState.value = state.value.copy(status = "Working")
+            }
+            if (!got) return PhoneClaim.BUSY
         }
         // Armed only while the turn is still current, under the same lock a
         // stop reads [deviceHeld] in, so exactly one side hands the phone back.
@@ -2525,8 +2725,10 @@ class AgentCoordinator(
             }
         }
         if (!armed) share.lease.release(this)
-        return armed
+        return if (armed) PhoneClaim.HELD else PhoneClaim.STOPPED
     }
+
+    private enum class PhoneClaim { HELD, STOPPED, BUSY }
 
     /**
      * After a call that left the screen alone (files, contacts, a computer,
@@ -2546,6 +2748,10 @@ class AgentCoordinator(
         if (released) share.lease.release(this)
     }
 
+    private fun endScreenSequence() = synchronized(lifecycleLock) {
+        if (deviceHeld && screenSticky) overlay.endScreenSequence()
+    }
+
     private fun usesScreen(name: String, arguments: JsonObject): Boolean =
         tools.needsControl(name, arguments) || tools.hidesOverlayDuringCapture(name) || name in SCREEN_READS
 
@@ -2559,6 +2765,15 @@ class AgentCoordinator(
 
     private fun message(session: String, role: String, text: String, attachments: List<String> = emptyList()) =
         ChatMessage(UUID.randomUUID().toString(), session, role, text, System.currentTimeMillis(), attachmentPaths = attachments)
+
+    /**
+     * The row of a run that failed: the raw reason, marked as an error. The screens turn it into words.
+     */
+    private fun failure(session: String, reason: String) = message(session, "system", reason).copy(state = FAILED_RUN)
+
+    /** Something smaller failed while the run went on: [what] in our words, then the raw [reason]. */
+    private fun failure(session: String, what: String, reason: String?) =
+        message(session, "system", if (reason.isNullOrBlank()) what else "$what\n$reason").copy(state = FAILED_STEP)
 
     private data class SteerRequest(val token: Long, val sessionId: String?, val threadId: String, val turnId: String, val prompt: String)
     /** [answer] is null when the user chose not to answer. */
@@ -2580,8 +2795,10 @@ class AgentCoordinator(
         /** What the taps did, for Mike. Guarded by the coordinator's lifecycle lock. */
         val log = mutableListOf<PanelActionLog>()
     }
-    private data class AssistantFinal(val id: String?, val text: String, val outcome: String, val flush: Job?, val device: Boolean)
+    private data class AssistantFinal(val id: String?, val text: String, val outcome: String, val flush: Job?, val device: Boolean,
+        val engine: EngineKind, val threadId: String?, val turnId: String?)
     private data class StopContext(
+        val engine: EngineKind,
         val stoppingEpoch: Long,
         val snapshot: RunState,
         val threadId: String?,
@@ -2628,10 +2845,18 @@ class AgentCoordinator(
     /** Internal rather than private so tests can advance to the real deadline. */
     internal companion object {
         const val LOCAL_APPROVAL_TIMEOUT_MS = 120_000L
+        /** Shorter than the 10 minutes Claude Code gives a tool call, so the model reads our answer. */
+        const val PHONE_WAIT_MS = 5 * 60_000L
+        const val PHONE_BUSY = "Another chat has been using the phone's screen for the last 5 minutes, so this call was not run. " +
+            "Nothing changed. Go on with work that does not need the phone, or try this call again."
+        /** Read by [Problems] as a storage problem. */
+        const val NOT_SAVED = "Mike could not save all of this chat"
         const val STOP_NOT_CONFIRMED = "Stop not confirmed"
         const val STOP_FORCED = "Stopped; what the last step did is not known"
         /** How long [forceStop] waits for the engine to end its process. */
         const val FORCE_WAIT_MS = 2_000L
+        /** How long a run's end waits for the engine to say where its thread stands. */
+        const val TURN_POINT_WAIT_MS = 2_000L
         /** The longest [trySteer] waits for the engine before it answers false. */
         const val TRY_STEER_BOUND_MS = 5_000L
 

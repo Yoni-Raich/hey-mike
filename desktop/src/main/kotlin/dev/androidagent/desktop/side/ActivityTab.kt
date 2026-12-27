@@ -62,6 +62,8 @@ import dev.androidagent.desktop.components.SecondaryButton
 import dev.androidagent.desktop.components.control
 import dev.androidagent.desktop.components.washColor
 import dev.androidagent.desktop.env.AppEnvironment
+import dev.androidagent.desktop.messages.isStep
+import dev.androidagent.desktop.messages.stepOf
 import dev.androidagent.desktop.text.Bidi
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
@@ -72,17 +74,18 @@ import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.node.ChatMessageView
 import dev.androidagent.node.ChatState
 import dev.androidagent.node.MessageRole
-import dev.androidagent.node.MessageState
+import dev.androidagent.uilogic.ActivityStep
+import dev.androidagent.uilogic.StepState
 
 /**
- * One turn of a chat as the Activity tab lists it: the steps (the `TOOL` messages) that followed
+ * One turn of a chat as the Activity tab lists it: the steps that followed
  * one user message, oldest first. [id] is that user message's id ("" before the first one);
  * [ask] is its first line, null when there is none.
  */
 data class ActivityTurn(val id: String, val ask: String?, val steps: List<ChatMessageView>)
 
 /**
- * The steps of a chat (ruling 11: the `TOOL` messages), by turn, the newest turn first, each
+ * The steps of a chat (ruling 11: Mike's tools and the engines' own steps), by turn, the newest turn first, each
  * turn's steps in the order they ran. A turn starts at a user message that did not join a running
  * turn (`steered`). A turn with no step is left out; so is every other role, a role no build knows
  * included.
@@ -96,15 +99,13 @@ fun activityTurns(messages: List<ChatMessageView>): List<ActivityTurn> {
         if (steps.isNotEmpty()) turns += ActivityTurn(id, ask, steps)
     }
     for (message in messages) {
-        when (message.role) {
-            MessageRole.USER -> if (!message.steered) {
-                close()
-                steps = mutableListOf()
-                id = message.id
-                ask = firstLine(message.text).ifEmpty { null }
-            }
-            MessageRole.TOOL -> steps += message
-            else -> Unit
+        if (isStep(message)) {
+            steps += message
+        } else if (message.role == MessageRole.USER && !message.steered) {
+            close()
+            steps = mutableListOf()
+            id = message.id
+            ask = firstLine(message.text).ifEmpty { null }
         }
     }
     close()
@@ -116,7 +117,7 @@ private const val MAX_LINES = 2_000
 
 /**
  * The Activity tab (DESIGN §4.3, ruling 11): the chat's steps, newest turn first, one line each
- * (the first line of the text, left to right, shortened in the middle). The selected step
+ * (worded as in the chat, left to right, shortened in the middle). The selected step
  * (`ui.side.selectedStep`, which a message group may also set) opens below its row with its whole
  * text in the mono font, left to right in either window, selectable, with Copy; it is scrolled
  * into view when it is chosen. No chat or no step: `Nothing yet`.
@@ -149,16 +150,24 @@ internal fun ActivityTab(chat: ChatState?, client: NodeClient, ui: AppState, env
             if (turn.ask != null) {
                 item(key = "turn:${turn.id}") { TurnHeader(turn.ask, first = at == 0) }
             }
-            items(turn.steps, key = { it.id }) { step ->
-                val on = step.id == selected
+            items(turn.steps, key = { it.id }) { message ->
+                val on = message.id == selected
+                val step = stepOf(message, live = at == 0 && chat?.run?.active == true)
                 Column {
                     StepRow(step, on) { ui.side.selectedStep = if (on) null else step.id }
-                    if (on) StepDetail(step) { AppActions(client, ui, env).copy(step.text) }
+                    if (on) {
+                        val output = outputOf(message, step)
+                        StepDetail(output) { AppActions(client, ui, env).copy(output) }
+                    }
                 }
             }
         }
     }
 }
+
+/** What a step's detail holds: an engine's step without the engine's own name for it, else the whole text. */
+private fun outputOf(message: ChatMessageView, step: ActivityStep): String =
+    if (message.role == MessageRole.REMOTE_ACTIVITY) step.detail.ifEmpty { step.label } else message.text
 
 /** The first line of the user message a turn answers: `text-3`, one line, in its own direction. */
 @Composable
@@ -187,7 +196,7 @@ private fun TurnHeader(ask: String, first: Boolean) {
  * build knows is drawn as a finished one. Hover and press wash it; the keyboard reaches it.
  */
 @Composable
-private fun StepRow(step: ChatMessageView, selected: Boolean, onClick: () -> Unit) {
+private fun StepRow(step: ActivityStep, selected: Boolean, onClick: () -> Unit) {
     val colors = LocalMikeColors.current
     val shape = RoundedCornerShape(MikeDimens.radius8)
     val source = remember { MutableInteractionSource() }
@@ -204,14 +213,14 @@ private fun StepRow(step: ChatMessageView, selected: Boolean, onClick: () -> Uni
             .padding(horizontal = MikeDimens.space8),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        MiddleText(firstLine(step.text), MikeType.note, ink, Modifier.weight(1f), ltr = true)
+        MiddleText(step.label, MikeType.note, ink, Modifier.weight(1f), ltr = true)
     }
 }
 
-private fun stepColor(state: String, selected: Boolean, colors: MikeColors): Color = when (state) {
-    MessageState.FAILED, MessageState.ERROR -> colors.failed
-    MessageState.STREAMING -> colors.working
-    else -> if (selected) colors.text else colors.text2
+private fun stepColor(state: StepState, selected: Boolean, colors: MikeColors): Color = when (state) {
+    StepState.FAILED -> colors.failed
+    StepState.RUNNING -> colors.working
+    StepState.DONE, StepState.STOPPED -> if (selected) colors.text else colors.text2
 }
 
 /**
@@ -220,13 +229,13 @@ private fun stepColor(state: String, selected: Boolean, colors: MikeColors): Col
  * selectable; Copy under it.
  */
 @Composable
-private fun StepDetail(step: ChatMessageView, onCopy: () -> Unit) {
+private fun StepDetail(output: String, onCopy: () -> Unit) {
     val colors = LocalMikeColors.current
     val strings = LocalStrings.current
     val card = RoundedCornerShape(MikeDimens.radius12)
     val box = RoundedCornerShape(MikeDimens.commandBlockRadius)
-    val lines = step.text.lines()
-    val shown = if (lines.size > MAX_LINES) lines.takeLast(MAX_LINES).joinToString("\n") else step.text
+    val lines = output.lines()
+    val shown = if (lines.size > MAX_LINES) lines.takeLast(MAX_LINES).joinToString("\n") else output
     Column(
         Modifier
             .testTag(SideTags.stepDetail)

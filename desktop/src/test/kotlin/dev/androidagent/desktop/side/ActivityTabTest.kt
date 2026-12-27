@@ -60,7 +60,7 @@ class ActivityTabTest {
     }
 
     @Test
-    fun `the steps are the chat's TOOL messages, newest turn first`() = appTest(busy) {
+    fun `the steps are the chat's step messages, newest turn first`() = appTest(busy) {
         val turns = activityTurns(messages)
         assertEquals(listOf(listOf("t3", "t4"), listOf("t1", "t2")), turns.map { turn -> turn.steps.map { it.id } })
         assertEquals(listOf("Now run the tests", "Look at the repository"), turns.map { it.ask })
@@ -125,6 +125,19 @@ class ActivityTabTest {
         compose.onNodeWithTag(SideTags.step("t1")).assertIsDisplayed()
         compose.onNodeWithTag(SideTags.stepDetail).assertIsDisplayed()
         compose.onNodeWithTag(SideTags.stepText, useUnmergedTree = true).assertTextEquals("Step 1")
+    }
+
+    @Test
+    fun `an engine's step is worded as in the chat, and its detail is its output alone`() = appTest(busy) {
+        val step = message("e1", MessageRole.REMOTE_ACTIVITY, "Command execution\n\nnpm test\nExit code: 0", state = "completed")
+        node.setChat(SampleIds.IDLE) { it.copy(messages = listOf(message("u1", MessageRole.USER, "Test it"), step)) }
+        showActivity()
+        compose.onNodeWithTag(SideTags.step("e1")).performClick()
+        advance(0)
+        compose.onNodeWithTag(SideTags.stepCopy).performClick()
+        advance(0)
+        assertTrue(platform.copied.single(), "npm test" in platform.copied.single())
+        assertTrue("the engine's own title is left out", "Command execution" !in platform.copied.single())
     }
 
     @Test

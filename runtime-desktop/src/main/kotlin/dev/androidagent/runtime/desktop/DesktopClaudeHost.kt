@@ -19,7 +19,9 @@
  */
 package dev.androidagent.runtime.desktop
 
+import dev.androidagent.core.snapshot
 import dev.androidagent.core.ClaudeProcessHost
+import dev.androidagent.core.ClaudeTranscript
 import dev.androidagent.core.RuntimePhase
 import dev.androidagent.core.RuntimeStatus
 import dev.androidagent.engineclaude.ClaudeCodeVersion
@@ -184,6 +186,14 @@ class DesktopClaudeHost internal constructor(
         }
     }
 
+    /** Only that session's transcript, where the user's own Claude Code keeps it; nothing beside it is read. */
+    override suspend fun transcript(sessionId: String): File? = withContext(Dispatchers.IO) {
+        val environment = inherited()
+        fun value(name: String) = environment.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value?.takeIf { it.isNotBlank() }
+        val config = value("CLAUDE_CONFIG_DIR")?.let(::File) ?: value("USERPROFILE")?.let { File(it, ".claude") }
+        config?.let { ClaudeTranscript.find(File(it, "projects"), sessionId) }
+    }
+
     /**
      * Ends every process this host started, each with its tree, and waits for them. A start in flight is waited for
      * and its process ended too: when this returns, no process started before the call is alive. Safe to call twice.
@@ -191,7 +201,7 @@ class DesktopClaudeHost internal constructor(
     override suspend fun stopAll() {
         withContext(NonCancellable) {
             startLock.withLock {
-                val running = processes.toList()
+                val running = processes.snapshot()
                 if (running.isNotEmpty()) withContext(Dispatchers.IO) { end(running) }
             }
         }

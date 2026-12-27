@@ -21,6 +21,7 @@
 package dev.androidagent.desktop.list
 
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.MouseButton
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -65,6 +66,22 @@ class ListKeysTest {
 
     private fun AppTest.drawnOrder(): List<String> =
         sections(node.state.value.chats, SampleNodes.NOW, ZoneId.of("Asia/Jerusalem"), ListFilter.All, false, false).rowIds()
+
+    @Test
+    fun `with no run the rows' times still move, each minute`() {
+        var now = SampleNodes.NOW
+        appTest(busy, clock = { now }) {
+            node.state.value.chats.map { it.id }.filter { it != SampleIds.IDLE }.forEach(node::removeChat)
+            node.setChat(SampleIds.IDLE) { chat -> chat.copy(summary = chat.summary!!.copy(lastActivityAt = now)) }
+            advance(0)
+            fun time() = compose.onNodeWithTag(ListTags.time(SampleIds.IDLE), useUnmergedTree = true)
+                .fetchSemanticsNode().config[SemanticsProperties.Text].joinToString("") { it.text }
+            assertTrue(time(), "now" in time())
+            now += 12 * 60_000L
+            advance(60_000)
+            assertTrue(time(), "12 min" in time())
+        }
+    }
 
     @Test
     fun `Up and Down move the focus over rows across sections`() = appTest(busy) {

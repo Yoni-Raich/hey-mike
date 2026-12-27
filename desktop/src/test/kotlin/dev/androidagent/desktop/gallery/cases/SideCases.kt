@@ -39,11 +39,13 @@ import dev.androidagent.desktop.side.BlankChatPane
 import dev.androidagent.desktop.side.SideArea
 import dev.androidagent.desktop.side.sideScreen
 import dev.androidagent.desktop.testing.Arranged
+import dev.androidagent.desktop.testing.SampleHelpers
 import dev.androidagent.desktop.testing.appCase
 import dev.androidagent.node.ChatFolder
 import dev.androidagent.node.ChatMessageView
 import dev.androidagent.node.Engine
 import dev.androidagent.node.EngineDefault
+import dev.androidagent.node.HelperStatus
 import dev.androidagent.node.MessageRole
 import dev.androidagent.node.MessageState
 import dev.androidagent.node.Query
@@ -174,8 +176,7 @@ object SideCases : CaseList {
         appCase(
             "side/details", listOf("S03"),
             listOf(
-                "Details of the chat with two helpers: RUNS ON `This computer · Desk`, FOLDER, ENGINE with the model under it, THREAD ID mono, CHAT ID mono, CREATED, LAST ACTIVE; each id with a copy button.",
-                "A second card: HELPERS, each with a status dot (working blue, needs amber), title, status and progress, and Stop.",
+                "Details of a chat: RUNS ON `This computer · Desk`, FOLDER, ENGINE with the model under it, THREAD ID mono, CHAT ID mono, CREATED, LAST ACTIVE; each id with a copy button.",
             ),
             arrange = {
                 node.setChat(SampleIds.HELPERS) { it.copy(engineThreadId = "019a7c3e-5d21-7f40-9b8e-2c61f0d4a913", selection = it.selection.copy(model = "codex-standard", effort = "high")) }
@@ -185,23 +186,60 @@ object SideCases : CaseList {
         appCase(
             "side/details-project", listOf("S03"),
             listOf(
-                "A project chat with a finished helper: the folder's name over its path (left to right, shortened in the middle); no Stop for the finished helper.",
+                "A project chat: the folder's name over its path (left to right, shortened in the middle).",
                 "A chat that has not run yet shows `Not started yet` for the thread id.",
             ),
             frame = sideFrame,
+            arrange = { showSide(SampleIds.WORKING, SideTab.DETAILS) },
+        ) { side() },
+        appCase(
+            "side/subagents", listOf("S03"),
+            listOf(
+                "Four tabs fit in 360: Activity · Files · Details · Subagents. Under them This chat / All chats, then `1 needs you · 1 working` with Stop all working.",
+                "Needs you (amber) before Working, each with its count; a row: glyph, title, time, state · engine, last step or question, and Stop.",
+                "Read plan B is open: Started by, Task, Model, then Answer in its chat (filled), Stop, Files.",
+            ),
             arrange = {
-                node.setChat(SampleIds.WORKING) { chat ->
-                    chat.copy(
-                        helpers = listOf(
-                            dev.androidagent.node.HelperView(
-                                id = "helper-done", chatId = null, title = "Check the date picker", task = "Check it",
-                                status = dev.androidagent.node.HelperStatus.COMPLETED, progress = "Found nothing wrong",
-                            ),
-                        ),
-                        summary = chat.summary!!.copy(helperCount = 1),
-                    )
-                }
-                showSide(SampleIds.WORKING, SideTab.DETAILS)
+                showSide(SampleIds.HELPERS, SideTab.SUBAGENTS)
+                ui.sideScreen.openSubagents = setOf("helper-b")
+            },
+        ),
+        appCase(
+            "side/subagents-1", listOf("S03"),
+            listOf("One subagent that is done, open: its result as a selectable text; Open chat, Files, Start again; no Stop and no Stop all working."),
+            frame = sideFrame,
+            arrange = {
+                node.setChat(SampleIds.HELPERS) { it.copy(helpers = SampleHelpers.of(12).filter { h -> h.status == HelperStatus.COMPLETED }.take(1)) }
+                showSide(SampleIds.HELPERS, SideTab.SUBAGENTS)
+                ui.sideScreen.openSubagents = setOf(node.state.value.helpers.first().id)
+            },
+        ) { side() },
+        appCase(
+            "side/subagents-5", listOf("S03"),
+            listOf("Five subagents, one in each main state; a Hebrew title and a Hebrew step read right to left inside the row."),
+            frame = sideFrame,
+            arrange = {
+                node.setChat(SampleIds.HELPERS) { it.copy(helpers = SampleHelpers.of(5)) }
+                showSide(SampleIds.HELPERS, SideTab.SUBAGENTS)
+            },
+        ) { side() },
+        appCase(
+            "side/subagents-20", listOf("S03"),
+            listOf("Twenty subagents: four groups, scrolling; long titles take two lines and end in …; every state has its word and its glyph."),
+            frame = sideFrame,
+            arrange = {
+                node.setChat(SampleIds.HELPERS) { it.copy(helpers = SampleHelpers.of(20)) }
+                showSide(SampleIds.HELPERS, SideTab.SUBAGENTS)
+            },
+        ) { side() },
+        appCase(
+            "side/subagents-empty", listOf("S03"),
+            listOf("No chat has a subagent: one quiet sentence in the middle."),
+            node = SampleNodes::empty,
+            frame = sideFrame,
+            arrange = {
+                ui.side.open = true
+                ui.side.tab = SideTab.SUBAGENTS
             },
         ) { side() },
         appCase(

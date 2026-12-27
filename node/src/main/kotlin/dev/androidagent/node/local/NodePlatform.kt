@@ -28,6 +28,7 @@ import dev.androidagent.core.DeviceToolGateway
 import dev.androidagent.core.EngineKind
 import dev.androidagent.core.InMemorySavedPanelVault
 import dev.androidagent.core.InMemorySendGrantStore
+import dev.androidagent.core.RunState
 import dev.androidagent.core.RuntimeStatus
 import dev.androidagent.core.SavedPanelVault
 import dev.androidagent.core.SendGrantStore
@@ -37,6 +38,7 @@ import dev.androidagent.node.AppUpdate
 import dev.androidagent.node.ChatStatus
 import dev.androidagent.node.NodeInfo
 import dev.androidagent.node.NodeSettings
+import dev.androidagent.node.PairedNode
 import dev.androidagent.remote.SecretBox
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -93,6 +95,12 @@ class NodePlatform(
      * [context], for a context the caller drives itself (a test's scheduler).
      */
     val closeWaitMillis: Long = 5_000,
+    /** Live paired peers known to this host (empty when standalone / unpaired). */
+    val pairedNodes: StateFlow<List<PairedNode>> = MutableStateFlow<List<PairedNode>>(emptyList()).asStateFlow(),
+    /** Told of each run that ended in an error, once, on the node's own dispatcher. */
+    val onRunFailed: (RunState, EngineKind?) -> Unit = { _, _ -> },
+    /** Told when work behind the chats failed: which part, and the error. It is tried again by itself. */
+    val onBackgroundError: (String, Throwable) -> Unit = { _, _ -> },
 )
 
 /** One engine of the platform: the engine, its runtime, and what prepares and forgets for it. */

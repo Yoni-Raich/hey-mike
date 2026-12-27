@@ -60,6 +60,14 @@ internal object QuestionNotices {
     fun due(waiting: Map<String, UserQuestion>, appInFront: Boolean, openChat: String?): Map<String, UserQuestion> =
         waiting.filterKeys { chat -> !(appInFront && chat == openChat) }
 
+    /**
+     * With notifications off, the question that may bring the app forward: one that is [due] and was
+     * asked while the app was in the background. A question in [known] was there before, so leaving
+     * its chat or the app never pulls the user back to it.
+     */
+    fun toRaise(due: Map<String, UserQuestion>, known: Set<String>, appInFront: Boolean): String? =
+        if (appInFront) null else due.entries.firstOrNull { it.value.id !in known }?.key
+
     /** The question as the notification shows it: options numbered, so "2" is an answer. */
     fun body(question: UserQuestion): String =
         if (question.options.isEmpty()) question.question
@@ -72,8 +80,8 @@ internal object QuestionNotices {
  * for each of up to two options, and a reply field that takes an option, its
  * number, or the user's own words.
  *
- * With notifications blocked there is nowhere to ask, so the app comes to the
- * front on the asking chat instead, as it does for an approval.
+ * With notifications blocked there is nowhere to ask, so a question asked while
+ * the app is in the background brings it to the front on the asking chat, once.
  */
 class QuestionNotifier(
     private val context: Context,
@@ -86,34 +94,46 @@ class QuestionNotifier(
     private val conversationOwner: (String) -> String = { it },
     private val conversationOrder: (String) -> Int = { 0 },
 ) {
-    /** Question ids with a notification up, or already raised in the app. */
+    private data class Notices(val due: Map<String, UserQuestion>, val waiting: Set<String>, val front: Boolean)
+
+    /** Question ids with a notification up. */
     private val posted = mutableSetOf<String>()
+    /** Every waiting question id this has already handled. */
+    private val known = mutableSetOf<String>()
 
     init {
         scope.launch {
             combine(runs.sessionStates, appInFront, openChat) { states, front, open ->
                 val waiting = QuestionNotices.waiting(states, conversationOwner, conversationOrder)
                 val visible = if (front && open != null) runs.sourceState(open).let { it.pendingQuestion?.id ?: it.pendingPanel?.id } else null
-                QuestionNotices.due(waiting, front, open).filterValues { it.id != visible }
-            }.distinctUntilChanged().collect { due -> show(due) }
+                Notices(QuestionNotices.due(waiting, front, open).filterValues { it.id != visible },
+                    waiting.values.mapTo(mutableSetOf()) { it.id }, front)
+            }.distinctUntilChanged().collect(::show)
         }
     }
 
-    private fun show(due: Map<String, UserQuestion>) {
+    private fun show(notices: Notices) {
+        val due = notices.due
         val manager = NotificationManagerCompat.from(context)
         val ids = due.values.map { it.id }.toSet()
         (posted - ids).forEach { gone -> runCatching { manager.cancel(gone, NOTIFICATION_ID) } }
         posted.retainAll(ids)
-        due.forEach { (chat, question) ->
-            if (!posted.add(question.id)) return@forEach
-            val notified = manager.areNotificationsEnabled() && try {
-                manager.notify(question.id, NOTIFICATION_ID, notification(chat, question))
-                true
-            } catch (denied: SecurityException) {
-                false
-            }
-            if (!notified) runCatching { context.startActivity(openChatIntent(chat)) }
+        val silent = due.filterValues { it.id !in posted }.filterNot { (chat, question) -> post(manager, chat, question) }
+        QuestionNotices.toRaise(silent, known, notices.front)?.let { chat -> runCatching { context.startActivity(openChatIntent(chat)) } }
+        known.retainAll(notices.waiting)
+        known += notices.waiting
+    }
+
+    /** @return false when notifications are off, so the question reached nobody. */
+    private fun post(manager: NotificationManagerCompat, chat: String, question: UserQuestion): Boolean {
+        val notified = manager.areNotificationsEnabled() && try {
+            manager.notify(question.id, NOTIFICATION_ID, notification(chat, question))
+            true
+        } catch (denied: SecurityException) {
+            false
         }
+        if (notified) posted += question.id
+        return notified
     }
 
     private fun notification(chat: String, question: UserQuestion): android.app.Notification {

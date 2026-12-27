@@ -42,6 +42,7 @@ import dev.androidagent.desktop.pane.PaneHeader
 import dev.androidagent.desktop.pane.PaneState
 import dev.androidagent.desktop.pane.screen
 import dev.androidagent.desktop.testing.Arranged
+import dev.androidagent.desktop.testing.SampleHelpers
 import dev.androidagent.desktop.testing.appCase
 import dev.androidagent.node.ChatFolder
 import dev.androidagent.node.ChatState
@@ -56,7 +57,7 @@ import dev.androidagent.node.testkit.SampleNodes
  * the part cases draw headers alone, stacked, at a pane's width.
  */
 object PaneCases : CaseList {
-    /** A pane's width beside the list (1440 − 288), and a narrow pane. */
+    /** A pane's width beside the list (1440 − 320), and a narrow pane. */
     private fun stack(count: Int, extra: Int = 0) = Frame.Part(
         DpSize(1152.dp, (count * 56 + extra).dp),
         DpSize(480.dp, (count * 56 + extra).dp),
@@ -248,15 +249,23 @@ object PaneCases : CaseList {
         appCase(
             "pane/helper-cards", listOf("P29"),
             listOf(
-                "A parent with two helpers: a card on surface, radius 12, headed 2 HELPERS (overline), then one row each: the glyph (blue arc, amber ?), the title, Running · Reading page 2 of 5 / Waiting for you · Asked a question, and a quiet Stop with the square icon.",
+                "A parent with two subagents: a card on surface, radius 12, headed 2 SUBAGENTS (overline) with `1 needs you · 1 working`, then one row each, the one that needs you first: the glyph (amber ?, blue arc), the title, Needs you · its question / Working · Reading page 2 of 5, the time, and a quiet Stop with the square icon.",
                 "The header pill: Working · 11:00.",
             ),
             arrange = { ui.openChat(SampleIds.HELPERS) },
         ),
         appCase(
+            "pane/subagents-20", listOf("P29"),
+            listOf("20 subagents: three rows, the ones that need you first, and `Show all 20` at the end of the heading. The chat keeps its room."),
+            arrange = {
+                node.setChat(SampleIds.HELPERS) { it.copy(helpers = SampleHelpers.of(20)) }
+                ui.openChat(SampleIds.HELPERS)
+            },
+        ),
+        appCase(
             "pane/parent-banner", listOf("P29"),
             listOf(
-                "A helper chat: under the header a banner on surface, radius 12, 36 high: a back arrow, Helper of Compare three phone plans, and Open at the end.",
+                "A subagent chat: under the header a banner on surface, radius 12, 36 high: a back arrow, Subagent of Compare three phone plans, and Open at the end.",
             ),
             arrange = { ui.openChat(SampleIds.HELPER_A) },
         ),

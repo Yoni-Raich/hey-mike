@@ -46,6 +46,87 @@ class AgentCoordinatorTest {
         assertEquals(enriched, rig.engine.prompts.single())
         rig.close()
     }
+    @Test fun theChatKeepsARecordingAndTheEngineGetsOnlyItsWords() = runTest {
+        val rig = Rig(this)
+        val path = "/chat/voice-0f8fad5b-d9cb-469f-a165-70867728950e.m4a"
+        rig.coordinator.send(QueuedTurn(sessionId = "one", prompt = "open Chrome", recording = path))
+        runCurrent()
+        assertEquals(listOf(path), rig.store.messages.first { it.role == "user" }.attachmentPaths)
+        assertEquals("open Chrome", rig.engine.prompts.single())
+        rig.close()
+    }
+
+    private val heardPath = "/chat/voice-0f8fad5b-d9cb-469f-a165-70867728950e.m4a"
+    private fun spoken(chat: String = "one", model: String? = null, engine: EngineKind? = null) = QueuedTurn(
+        sessionId = chat, prompt = VoiceNotes.NOTE, displayPrompt = "", recording = heardPath, sendRecording = true, model = model, engine = engine)
+
+    @Test fun aModelThatHearsGetsTheRecordingItself() = runTest {
+        val rig = Rig(this)
+        rig.engine.hearing = setOf("ears")
+        rig.coordinator.send(spoken(model = "ears"))
+        runCurrent()
+        assertEquals(File(heardPath), rig.engine.recordings.single())
+        assertEquals(VoiceNotes.NOTE, rig.engine.prompts.single())
+        rig.store.messages.single { it.role == "user" }.let {
+            assertEquals("", it.text); assertEquals(listOf(heardPath), it.attachmentPaths)
+        }
+        assertTrue(rig.written.isEmpty())
+        rig.close()
+    }
+
+    @Test fun aModelThatTurnsOutDeafGetsTheWordsInTheSameMessage() = runTest {
+        val rig = Rig(this)
+        rig.coordinator.send(spoken(model = "deaf"))
+        runCurrent()
+        assertEquals("open Chrome", rig.engine.prompts.single())
+        assertEquals(listOf<File?>(null), rig.engine.recordings)
+        assertEquals("open Chrome", rig.store.messages.single { it.role == "user" }.text)
+        assertEquals(1, rig.written.size)
+        rig.close()
+    }
+
+    @Test fun anotherModelOfTheSameThreadIsToldWhatItCannotHearOnce() = runTest {
+        val rig = Rig(this)
+        rig.engine.hearing = setOf("ears")
+        suspend fun turn(turn: QueuedTurn) {
+            rig.coordinator.send(turn); runCurrent()
+            rig.engine.emit(EngineEvent.TurnFinished("completed", threadId = "thread", turnId = "turn")); advanceUntilIdle()
+        }
+        turn(spoken(model = "ears"))
+        turn(QueuedTurn(sessionId = "one", prompt = "Still with ears", model = "ears"))
+        assertEquals("nothing is written down while the model hears", 0, rig.written.size)
+        turn(QueuedTurn(sessionId = "one", prompt = "Now you", model = "deaf"))
+        assertTrue(rig.engine.prompts.last().let { "open Chrome" in it && it.endsWith("Now you") })
+        turn(QueuedTurn(sessionId = "one", prompt = "Again", model = "deaf"))
+        assertEquals("Again", rig.engine.prompts.last())
+        assertEquals(1, rig.written.size)
+        rig.close()
+    }
+
+    @Test fun anotherEngineGetsTheWordsInItsHistory() = runTest {
+        val rig = Rig(this)
+        rig.engine.hearing = setOf("ears")
+        rig.engine.threads = mapOf(EngineKind.CODEX to "c", EngineKind.CLAUDE to "a")
+        rig.coordinator.send(spoken(model = "ears")); runCurrent()
+        rig.engine.emit(EngineEvent.TurnFinished("completed", threadId = "c", turnId = "turn")); advanceUntilIdle()
+        rig.coordinator.send(QueuedTurn(sessionId = "one", prompt = "Go on", engine = EngineKind.CLAUDE)); runCurrent()
+        val prompt = rig.engine.prompts.last()
+        assertTrue(prompt, "open Chrome" in prompt && VoiceNotes.UNWRITTEN !in prompt && prompt.endsWith("Go on"))
+        assertEquals("open Chrome", rig.store.messages.first { it.role == "user" }.text)
+        rig.close()
+    }
+
+    @Test fun wordsThatCannotBeHadDoNotStopTheNextTurn() = runTest {
+        val rig = Rig(this)
+        rig.engine.hearing = setOf("ears")
+        rig.coordinator.send(spoken(model = "ears")); runCurrent()
+        rig.engine.emit(EngineEvent.TurnFinished("completed", threadId = "thread", turnId = "turn")); advanceUntilIdle()
+        rig.words = null
+        rig.coordinator.send(QueuedTurn(sessionId = "one", prompt = "Go on", model = "deaf")); runCurrent()
+        assertEquals("Go on", rig.engine.prompts.last())
+        rig.close()
+    }
+
     @Test fun stopRevokesBeforeWaitingForEngineAndBlocksAnActionWaitingForOverlay() = runTest {
         val rig = Rig(this)
         rig.overlay.waitForShow = CompletableDeferred()
@@ -82,6 +163,19 @@ class AgentCoordinatorTest {
         assertEquals(0, rig.tools.executions)
         assertFalse(rig.store.messages.any { it.text.contains("late output") })
         assertTrue(rig.engine.answers.any { !it.success && it.text.contains("stopped") })
+        rig.close()
+    }
+
+    @Test fun aRunStoppedBeforeItWroteAnythingSaysSoInTheChat() = runTest {
+        val rig = Rig(this)
+        rig.coordinator.send("one", "Read the screen")
+        runCurrent()
+        rig.coordinator.stop()
+        advanceUntilIdle()
+        assertFalse(rig.coordinator.state.value.active)
+        val last = rig.store.messages.last { it.sessionId == "one" }
+        assertEquals(listOf("assistant", STOPPED_REPLY, "interrupted"), listOf(last.role, last.text, last.state))
+        assertEquals(1, rig.store.messages.count { it.text == STOPPED_REPLY })
         rig.close()
     }
 
@@ -238,6 +332,9 @@ class AgentCoordinatorTest {
         rig.engine.emit(EngineEvent.TurnFinished("failed", threadId = "thread", turnId = "turn"))
         runCurrent()
         assertTrue(rig.store.messages.any { it.role == "system" && it.text == "Claude could not finish" })
+        // One row says it, marked as the run's failure, and nothing speaks for the engine.
+        assertEquals(listOf(FAILED_RUN), rig.store.messages.filter { it.role == "system" }.map { it.state })
+        assertFalse(rig.store.messages.any { it.role == "assistant" })
         rig.close()
     }
 
@@ -261,7 +358,7 @@ class AgentCoordinatorTest {
         rig.close()
     }
 
-    @Test fun screenReadShowsControlsBeforeCaptureAndKeepsThemForTheNextAction() = runTest {
+    @Test fun screenControlsCoverEachActionButHideWhileThinkingWithoutGivingUpThePhone() = runTest {
         val rig = Rig(this)
         rig.coordinator.send("one", "Read and tap")
         runCurrent()
@@ -271,12 +368,17 @@ class AgentCoordinatorTest {
         runCurrent()
         assertEquals(1, rig.overlay.shown)
         assertTrue(rig.overlay.captureWasAttached)
+        assertFalse(rig.overlay.visible)
+        assertFalse(rig.tools.revoked)
         assertTrue(rig.overlay.states.any { it.phase == OverlayPhase.CONTROLLING && it.detail == "read ui" })
         rig.engine.emit(EngineEvent.ToolCall("tap", "tap", buildJsonObject {}, "thread", "turn"))
         runCurrent()
         assertTrue(rig.overlay.states.any { it.phase == OverlayPhase.CONTROLLING && it.detail == "tap" })
         assertEquals(listOf("read_ui", "tap"), rig.tools.names)
         assertTrue(rig.tools.controlWasVisible)
+        assertEquals(2, rig.overlay.shown)
+        assertFalse(rig.overlay.visible)
+        assertFalse(rig.tools.revoked)
         rig.close()
     }
 
@@ -698,6 +800,11 @@ class AgentCoordinatorTest {
         assertEquals(1, rig.overlay.shown)
         assertTrue(rig.tools.controlWasVisible)
         assertFalse(rig.tools.revoked) // Keep control across screen work.
+        assertEquals(0, rig.overlay.sequenceEnds)
+        rig.engine.emit(EngineEvent.ToolCall("again", "contacts", buildJsonObject { put("operation", "search") }, "thread", "turn"))
+        runCurrent()
+        assertEquals(1, rig.overlay.sequenceEnds)
+        assertFalse(rig.tools.revoked)
         rig.close()
     }
 
@@ -1659,6 +1766,72 @@ class AgentCoordinatorTest {
         scope.cancel()
     }
 
+    @Test fun aFullDiskEndsTheRunWithItsReasonAndNeverStopsLaterRuns() = runTest {
+        val rig = Rig(this)
+        rig.coordinator.send("one", "Tap")
+        runCurrent()
+        rig.store.full = true
+        rig.engine.emit(EngineEvent.ToolCall("t", "tap", buildJsonObject { }, "thread", "turn"))
+        runCurrent()
+        assertTrue("the engine still gets its answer", rig.engine.answers.single().success)
+        rig.engine.emit(EngineEvent.TextDelta("Done with it", "thread", "turn"))
+        rig.engine.emit(EngineEvent.TurnFinished("completed", null, "thread", "turn"))
+        advanceTimeBy(5_000); runCurrent()
+        val end = rig.coordinator.outcomes.value.getValue("one")
+        assertEquals(RunPhase.ERROR, end.phase)
+        assertEquals("${AgentCoordinator.NOT_SAVED}: database or disk is full", end.status)
+        assertEquals(dev.androidagent.problems.ProblemKind.STORAGE, dev.androidagent.problems.Problems.ofRun(end.status, "Codex").kind)
+        assertTrue(rig.coordinator.canStart())
+
+        // The turn that failed keeps the engine's reason, and still ends.
+        rig.store.full = false
+        rig.coordinator.send("one", "Again")
+        runCurrent()
+        rig.store.full = true
+        rig.engine.emit(EngineEvent.TurnFinished("failed", "model overloaded", "thread", "turn"))
+        runCurrent()
+        assertEquals("model overloaded", rig.coordinator.outcomes.value.getValue("one").status)
+
+        // A message that cannot be saved is not sent, and says why.
+        val turns = rig.engine.prompts.size
+        rig.coordinator.send("one", "Lost")
+        runCurrent()
+        assertEquals(turns, rig.engine.prompts.size)
+        assertEquals("database or disk is full", rig.coordinator.outcomes.value.getValue("one").status)
+
+        rig.store.full = false
+        rig.coordinator.send("one", "Third")
+        runCurrent()
+        rig.engine.emit(EngineEvent.TextDelta("All good", "thread", "turn"))
+        rig.engine.emit(EngineEvent.TurnFinished("completed", null, "thread", "turn"))
+        advanceTimeBy(5_000); runCurrent()
+        assertEquals(RunPhase.IDLE, rig.coordinator.outcomes.value.getValue("one").phase)
+        assertTrue(rig.store.messages.any { it.text == "All good" && it.state == "complete" })
+        rig.close()
+    }
+
+    @Test fun theToolsStatusLinesAreReadWhereTheHostSaysAndNotWhereTheRunStarts() = runTest {
+        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val engine = FakeEngine()
+        var inside = false
+        val reads = object : CoroutineDispatcher() {
+            override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) {
+                inside = true
+                try { block.run() } finally { inside = false }
+            }
+        }
+        val places = mutableListOf<Boolean>()
+        val coordinator = AgentCoordinator(
+            scope, engine, FakeStore(), FakeTools(FakeOverlay()), FakeOverlay(),
+            statusReads = reads,
+        ) { places += inside; AdbStatus() }
+        coordinator.send("one", "Go")
+        runCurrent()
+        assertEquals(1, engine.prompts.size)
+        assertEquals(listOf(true), places)
+        scope.cancel()
+    }
+
     private class Rig(
         test: TestScope,
         grants: SendGrantStore = InMemorySendGrantStore(),
@@ -1676,6 +1849,9 @@ class AgentCoordinatorTest {
         var foregroundRequests = 0
         /** Addresses show_media asked for, in order. */
         val fetched = mutableListOf<String>()
+        /** Recordings that were written down, and what is said in them. */
+        val written = mutableListOf<File>()
+        var words: String? = "open Chrome"
         val coordinator = AgentCoordinator(
             scope, engine, store, tools, overlay,
             sendGrants = grants,
@@ -1692,6 +1868,7 @@ class AgentCoordinatorTest {
             },
             fullAccess = { fullAccess },
             panelHost = host,
+            voiceWords = VoiceWords { file, _ -> written += file; words },
         ) { adbStatus.value }
         fun close() { scope.cancel() }
     }
@@ -1734,7 +1911,7 @@ class AgentCoordinatorTest {
         override suspend fun logout() = Unit
         override suspend fun models() = listOf("test")
         override suspend fun openSession(workspace: File, threadId: String?, model: String?, tools: List<ToolDefinition>) = threads[kind] ?: "thread"
-        override suspend fun startTurn(threadId: String, prompt: String, images: List<File>): String { turns++; prompts += prompt; return "turn" }
+        override suspend fun startTurn(threadId: String, prompt: String, images: List<File>): String { turns++; prompts += prompt; recordings += heard; heard = null; return "turn" }
         override suspend fun startTurn(threadId: String, prompt: String, images: List<File>, reasoningEffort: String?): String {
             this.reasoningEffort = reasoningEffort
             return startTurn(threadId, prompt, images)
@@ -1772,6 +1949,15 @@ class AgentCoordinatorTest {
             this.planModel = planModel
             return startTurn(threadId, prompt, images, reasoningEffort, skill, capabilities)
         }
+        /** Models that listen, and the recording each turn got. */
+        var hearing = emptySet<String>()
+        val recordings = mutableListOf<File?>()
+        override suspend fun hears(kind: EngineKind, workspace: File, threadId: String?, model: String?, recording: File?) = model in hearing
+        override suspend fun startTurn(
+            threadId: String, prompt: String, images: List<File>, reasoningEffort: String?, skill: AgentSkill?,
+            capabilities: DeviceCapabilities, planModel: String?, recording: File?,
+        ): String { heard = recording; return startTurn(threadId, prompt, images, reasoningEffort, skill, capabilities, planModel) }
+        private var heard: File? = null
         val steers = mutableListOf<String>()
         override suspend fun seedHistory(threadId: String, turns: List<HandoffTurn>): Boolean {
             if (threadId !in seedable) return false
@@ -1800,12 +1986,13 @@ class AgentCoordinatorTest {
         override suspend fun createSession(engine: EngineKind) = sessions.value.first()
         override suspend fun getSession(id: String) = sessions.value.firstOrNull { it.id == id }
         override fun messages(sessionId: String) = flowOf(messages.filter { it.sessionId == sessionId })
-        override suspend fun append(message: ChatMessage) { messages.add(message) }
+        var full = false
+        override suspend fun append(message: ChatMessage) { if (full) error("database or disk is full"); messages.add(message) }
         override suspend fun appendTrace(sessionId: String, entry: JsonObject) {
             if (entry["type"]?.jsonPrimitive?.content == "approval_auto_allowed") approvalTraceGate?.await()
             traces.add(entry)
         }
-        override suspend fun updateMessage(id: String, text: String, state: String) { val i = messages.indexOfFirst { it.id == id }; if (i >= 0) messages[i] = messages[i].copy(text = text, state = state) }
+        override suspend fun updateMessage(id: String, text: String, state: String) { if (full) error("database or disk is full"); val i = messages.indexOfFirst { it.id == id }; if (i >= 0) messages[i] = messages[i].copy(text = text, state = state) }
         private fun change(sessionId: String, change: (ChatSession) -> ChatSession) {
             sessions.value = sessions.value.map { if (it.id == sessionId) change(it) else it }
         }
@@ -1850,6 +2037,8 @@ class AgentCoordinatorTest {
         override suspend fun cancel() = Unit
     }
     private class FakeOverlay : ControlOverlay {
+        var sequenceEnds = 0
+        override fun endScreenSequence() { sequenceEnds++ }
         var waitForShow: CompletableDeferred<Unit>? = null
         var shown = 0
         var visible = false

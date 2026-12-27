@@ -41,6 +41,7 @@ object DockTags {
     const val approvalFolder = "dock:approvalFolder"
     fun approvalFile(index: Int): String = "dock:approvalFile:$index"
     const val approvalReason = "dock:approvalReason"
+    const val approvalTarget = "dock:approvalTarget"
 
     /** Allow on an approval card. */
     const val approvalAllow = "approval:allow"
@@ -64,6 +65,7 @@ object DockTags {
     const val otherAnswer = "dock:otherAnswer"
     const val skip = "dock:skip"
     const val questionHint = "dock:questionHint"
+    const val questionHeading = "dock:questionHeading"
 
     // The panel card.
     const val panelCard = "dock:panel"
@@ -81,6 +83,14 @@ object DockTags {
     fun limitOption(index: Int): String = "dock:limitOption:$index"
     const val limitClose = "dock:limitClose"
     const val dontWait = "dock:dontWait"
+    const val limitNow = "dock:limitNow"
+    const val limitOpenPlan = "dock:limitOpenPlan"
+
+    // The limit plan.
+    const val limitPlan = "dock:limitPlan"
+    const val limitPlanWait = "dock:limitPlanWait"
+    const val limitPlanOff = "dock:limitPlanOff"
+    fun limitPlanOption(engine: String, account: String?): String = "dock:limitPlanOption:$engine:${account.orEmpty()}"
 
     // The stop-not-confirmed card.
     const val stopCard = "dock:stop"

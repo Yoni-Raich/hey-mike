@@ -28,7 +28,9 @@ import dev.androidagent.core.AgentSkill
 import dev.androidagent.core.ChatContext
 import dev.androidagent.core.CompactResult
 import dev.androidagent.core.DeviceCapabilities
+import dev.androidagent.core.EngineKind
 import dev.androidagent.core.EngineEvent
+import dev.androidagent.core.EngineTurn
 import dev.androidagent.core.HandoffTurn
 import dev.androidagent.core.ToolDefinition
 import dev.androidagent.core.ToolResult
@@ -94,6 +96,26 @@ class CodexPair(
     private val lock = Mutex()
     private val accountLock = Mutex()
 
+    private class Borrowed(val id: String, val current: suspend () -> ExternalChatgptTokens)
+    @Volatile private var borrowed: Borrowed? = null
+    val usingPhone get() = borrowed != null
+
+    suspend fun usePhone(id: String, current: suspend () -> ExternalChatgptTokens) = lock.withLock {
+        accountLock.withLock {
+            account.connect()
+            check(!account.account().signedIn && borrowed == null)
+            chat.close()
+            borrowed = Borrowed(id, current)
+        }
+    }
+
+    suspend fun releasePhone(id: String) = lock.withLock {
+        if (borrowed?.id == id) {
+            borrowed = null
+            chat.close()
+        }
+    }
+
     override val events: Flow<EngineEvent> = merge(
         account.events.filter { it is EngineEvent.AccountChanged || (it is EngineEvent.UsageChanged && it.threadId.isNullOrBlank()) },
         chat.events.filter { it !is EngineEvent.AccountChanged },
@@ -112,6 +134,7 @@ class CodexPair(
      */
     suspend fun swapAccount(swap: () -> Unit) {
         lock.withLock {
+            check(!usingPhone)
             try {
                 chat.close()
             } finally {
@@ -138,6 +161,12 @@ class CodexPair(
     private suspend fun ready(): Boolean = lock.withLock { readyLocked() }
 
     private suspend fun readyLocked(): Boolean {
+        borrowed?.let { lease ->
+            val tokens = lease.current()
+            supply(tokens) { error("Reconnect the phone to renew Codex access.") }
+            chat.connect()
+            return true
+        }
         val tokens = accountLock.withLock {
             account.connect()
             if (!account.account().signedIn) return false
@@ -156,10 +185,16 @@ class CodexPair(
         return chat
     }
 
-    override suspend fun account(): AccountStatus = accountLock.withLock { account.account() }
-    override suspend fun refreshUsage() = accountLock.withLock { account.refreshUsage() }
-    override suspend fun login(): AccountStatus = accountLock.withLock { account.login() }
-    override suspend fun logout() = accountLock.withLock { account.logout() }
+    override suspend fun account(): AccountStatus = accountLock.withLock { if (usingPhone) AccountStatus(true, "Phone (temporary)") else account.account() }
+    override suspend fun refreshUsage() = accountLock.withLock { if (!usingPhone) account.refreshUsage() }
+    override suspend fun login(): AccountStatus = accountLock.withLock {
+        check(!usingPhone)
+        account.login()
+    }
+    override suspend fun logout() {
+        val lease = borrowed
+        if (lease != null) releasePhone(lease.id) else accountLock.withLock { account.logout() }
+    }
     override suspend fun completeLogin(code: String): AccountStatus = accountLock.withLock { account.completeLogin(code) }
 
     override fun setLongContext(enabled: Boolean) = chat.setLongContext(enabled)
@@ -175,6 +210,14 @@ class CodexPair(
 
     override suspend fun openSession(chat: ChatContext, workspace: File, threadId: String?, model: String?, tools: List<ToolDefinition>): String =
         chatEngine().openSession(chat, workspace, threadId, model, tools)
+
+    override suspend fun forkSession(
+        chat: ChatContext, workspace: File, sourceThreadId: String, point: String, model: String?, tools: List<ToolDefinition>,
+    ): String? = chatEngine().forkSession(chat, workspace, sourceThreadId, point, model, tools)
+
+    override suspend fun turnPoint(threadId: String, turnId: String): String? = chat.turnPoint(threadId, turnId)
+    override suspend fun earlierTurns(workspace: File, threadId: String): List<EngineTurn> = chat.earlierTurns(workspace, threadId)
+    override suspend fun retireThread(threadId: String) = chat.retireThread(threadId)
 
     override suspend fun renameThread(threadId: String, title: String) = chatEngine().renameThread(threadId, title)
     override suspend fun threadName(threadId: String): String? = chatEngine().threadName(threadId)
@@ -201,6 +244,14 @@ class CodexPair(
         capabilities: DeviceCapabilities, planModel: String?,
     ): String = chatEngine().startTurn(threadId, prompt, images, reasoningEffort, skill, capabilities, planModel)
 
+    override suspend fun startTurn(
+        threadId: String, prompt: String, images: List<File>, reasoningEffort: String?, skill: AgentSkill?,
+        capabilities: DeviceCapabilities, planModel: String?, recording: File?,
+    ): String = chatEngine().startTurn(threadId, prompt, images, reasoningEffort, skill, capabilities, planModel, recording)
+
+    override suspend fun hears(kind: EngineKind, workspace: File, threadId: String?, model: String?, recording: File?): Boolean =
+        chatEngine().hears(kind, workspace, threadId, model, recording)
+
     override suspend fun compact(threadId: String): CompactResult? = chatEngine().compact(threadId)
     override suspend fun seedHistory(threadId: String, turns: List<HandoffTurn>): Boolean = chatEngine().seedHistory(threadId, turns)
 
@@ -218,6 +269,7 @@ class CodexPair(
      * the stuck call fails as its engine ends.
      */
     override suspend fun close() {
+        borrowed = null
         val locked = withTimeoutOrNull(closeLockWaitMillis) { lock.lock() } != null
         try {
             try {

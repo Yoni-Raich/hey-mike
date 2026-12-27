@@ -27,6 +27,7 @@ import dev.androidagent.node.ChatStatus
 import dev.androidagent.node.ChatSummary
 import dev.androidagent.node.Engine
 import dev.androidagent.uilogic.containsRtl
+import dev.androidagent.uilogic.runStatusLabel
 import java.time.Instant
 
 /** The colour of a row's second line (DESIGN §4.1, the table's last column). */
@@ -64,7 +65,8 @@ data class SecondLine(
  * composable only lays it out.
  *
  * - [title]: the chat's title, not shortened (the row shortens it in the middle to its width,
- *   [fitMiddle]); [titlePending] draws a quiet line in its place.
+ *   [fitMiddle]). Until the agent names the chat it is the start of the first request, as on the
+ *   phone; an engine that never names one leaves it at that.
  * - [bold]: an unread chat's title is SemiBold, and a screen reader hears "Unread".
  * - [trailing]: the elapsed time while a run goes (`3:12`), else the time of the last activity
  *   (`12 min`, `14:05`, `Yesterday`, `3 Dec`); empty while waiting for a reset.
@@ -76,13 +78,13 @@ data class RowModel(
     val status: ChatStatus,
     val unread: Boolean,
     val title: String,
-    val titlePending: Boolean,
     val bold: Boolean,
     val line: SecondLine,
     val trailing: String,
     val folder: String?,
     val folderMissing: Boolean,
     val pinned: Boolean,
+    val phonePinned: Boolean = false,
 )
 
 /**
@@ -125,11 +127,13 @@ fun rowModel(chat: ChatSummary, now: Long, strings: MikeStrings, formats: Format
             ChatStatus.LIMIT_REACHED -> {
                 val engine = engineName(chat.engine)
                 val resets = chat.resumesAt?.let { Bidi.ltr(formats.resetTime(it, now)) }
+                val passed = chat.resumesAt?.let { it <= now } == true
                 SecondLine(
                     when {
                         engine == null && resets == null -> s.usageLimitReached
-                        engine == null -> s.usageLimitResets(resets!!)
+                        engine == null -> if (passed) s.usageLimitWasReset(resets!!) else s.usageLimitResets(resets!!)
                         resets == null -> s.limitReached(engine)
+                        passed -> s.limitWasReset(engine, resets)
                         else -> s.limitResets(engine, resets)
                     },
                     LineTone.NEEDS,
@@ -143,7 +147,7 @@ fun rowModel(chat: ChatSummary, now: Long, strings: MikeStrings, formats: Format
                 SecondLine(leadPreview, LineTone.QUIET, lead = core.failed, value = rawPreview)
             }
             ChatStatus.STARTING -> SecondLine(core.starting, LineTone.WORKING)
-            ChatStatus.WORKING -> SecondLine(detail?.let { s.running(code(it)) } ?: s.thinking, LineTone.WORKING, value = detail, middle = true)
+            ChatStatus.WORKING -> SecondLine(detail?.let { Bidi.auto(runStatusLabel(it)) } ?: s.thinking, LineTone.WORKING, value = detail?.let(::runStatusLabel), middle = true)
             ChatStatus.STOPPING -> SecondLine(core.stopping, LineTone.NEEDS)
             ChatStatus.WAITING_FOR_RESET -> SecondLine(
                 chat.resumesAt?.let { s.continuesAt(Bidi.ltr(formats.resetTime(it, now))) } ?: core.glyphWaitingForReset,
@@ -168,13 +172,13 @@ fun rowModel(chat: ChatSummary, now: Long, strings: MikeStrings, formats: Format
         status = chat.status,
         unread = chat.unread,
         title = chat.title,
-        titlePending = chat.titlePending,
         bold = chat.unread,
         line = withHelpers,
         trailing = trailing(chat, now, formats),
-        folder = chat.folder?.name,
+        folder = chat.listProjectName,
         folderMissing = chat.folder?.missing == true,
         pinned = chat.pinned,
+        phonePinned = chat.phonePinned,
     )
 }
 

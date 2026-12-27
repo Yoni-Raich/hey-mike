@@ -46,6 +46,8 @@ data class NodeState(
     val chats: List<ChatSummary> = emptyList(),
     /** The queued turns of every chat, in the order they will start. */
     val queue: List<QueuedItem> = emptyList(),
+    /** The helpers of every chat, in the order they were asked for. Each is the same as in its parent's [ChatState.helpers]. */
+    val helpers: List<HelperView> = emptyList(),
     val engines: List<EngineState> = emptyList(),
     val codexAccounts: CodexAccounts = CodexAccounts(),
     val settings: NodeSettings = NodeSettings(),
@@ -145,6 +147,10 @@ data class ChatSummary(
     val needsYou: Boolean = false,
     /** In the "Working" section of the list. The node decides it with [ChatStatus.inProgress]. */
     val inProgress: Boolean = false,
+    /** Phone library display only. Never resolve these as a local path or grant. */
+    val phoneProjectId: String? = null,
+    val phoneProjectName: String? = null,
+    val phonePinned: Boolean = false,
 )
 
 /** A turn waiting in the queue, with what was captured when it was submitted. */
@@ -314,7 +320,20 @@ data class RecentFolder(
 )
 
 /** Another node paired with this one. */
-@Serializable data class PairedNode(val id: String, val name: String, val kind: NodeKind, val reachable: Boolean)
+@Serializable
+data class PairedNode(
+    val id: String,
+    val name: String,
+    val kind: NodeKind,
+    val reachable: Boolean,
+    val route: String = "",
+    val statusNote: String = "",
+    val liveEnabled: Boolean = false,
+    val sharedByThisDevice: List<String> = emptyList(),
+    val usableOnPeer: List<String> = emptyList(),
+    val allowedProjects: List<String> = emptyList(),
+    val activeRemoteWork: List<String> = emptyList(),
+)
 
 /** Where an app update stands. */
 @Serializable(with = UpdatePhaseSerializer::class)

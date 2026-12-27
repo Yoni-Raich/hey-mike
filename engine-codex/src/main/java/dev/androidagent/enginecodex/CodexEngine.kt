@@ -143,6 +143,10 @@ class CodexEngine(
     /** Dynamic tool calls not yet answered, with their thread and turn, so a server cancel reaches the app. */
     private val pendingToolCalls = ConcurrentHashMap<String, Pair<String, String>>()
     private val selectedModels = ConcurrentHashMap<String, String>()
+    /** The model the server named when it opened a thread, which runs what the user left to it. */
+    private val threadModels = ConcurrentHashMap<String, String>()
+    /** Which models listen, from the server's last list. */
+    @Volatile private var hearing: Hearing? = null
     /**
      * With [EngineProfile.permissionPerChat]: each thread's level as its chat
      * last opened it, true for FULL. A thread not in it gets the profile's
@@ -150,7 +154,12 @@ class CodexEngine(
      * engine opened for a chat while it lives (or copied from one).
      */
     private val chatAccess = ConcurrentHashMap<String, Boolean>()
+    /** Whether the running server is known to copy a thread up to a turn; when not, each copy is checked. */
+    @Volatile private var forksAtTurn = false
+    @Volatile private var takesVoiceHistory = false
     private val compactions = ConcurrentHashMap<String, Compaction>()
+    /** The commands each running turn started, by turn and item ID, so Stop can end those that go on without it. */
+    private val turnCommands = ConcurrentHashMap<String, MutableSet<String>>()
     private val ids = AtomicLong()
     private val stream = MutableSharedFlow<EngineEvent>(extraBufferCapacity = 128)
     override val events: Flow<EngineEvent> = stream.asSharedFlow()
@@ -162,6 +171,8 @@ class CodexEngine(
     @Volatile private var voiceThreadId: String? = null
     @Volatile private var voiceClosedSignal: CompletableDeferred<Unit>? = null
     @Volatile private var process: Process? = null
+    /** The process [close] is ending: its reader fails because Mike closed it, which is not a lost connection. */
+    @Volatile private var closing: Process? = null
     private var writer: BufferedWriter? = null
     private var readerJob: Job? = null
     @Volatile private var initialized = false
@@ -191,7 +202,7 @@ class CodexEngine(
                     }
                 }
             } catch (error: Exception) {
-                if (isActive && error !is CancellationException) {
+                if (isActive && closing !== started && error !is CancellationException) {
                     failure = if (error is kotlinx.serialization.SerializationException) {
                         "Codex connection ended: an incomplete or invalid JSON message was received. Task outcome is unknown."
                     } else SecretRedactor.redact("Codex connection ended: ${error.message}").take(500)
@@ -227,10 +238,12 @@ class CodexEngine(
             }
         }
         try {
-            request("initialize", buildJsonObject {
+            val server = request("initialize", buildJsonObject {
                 put("clientInfo", buildJsonObject { put("name", "android_agent"); put("title", "Hey Mike"); put("version", "0.1.0") })
                 put("capabilities", buildJsonObject { put("experimentalApi", true) })
             })
+            forksAtTurn = forksAtTurn(server.string("userAgent"))
+            takesVoiceHistory = takesVoiceHistory(server.string("userAgent"))
             notify("initialized", buildJsonObject {})
             check(process === started && started.isAlive) { "Codex stopped during startup" }
             // A chat server that started again holds no token: it gets the last one before anything else.
@@ -276,8 +289,26 @@ class CodexEngine(
 
     override suspend fun modelCatalog(): List<AgentModel> {
         connect()
-        return parseModelCatalog(request("model/list", buildJsonObject {}))
+        val result = request("model/list", buildJsonObject {})
+        return parseModelCatalog(result).also { models -> hearing = Hearing(models.associate { it.id to it.hears }, defaultModel(result)) }
     }
+
+    override suspend fun hears(kind: EngineKind, workspace: File, threadId: String?, model: String?, recording: File?): Boolean {
+        if (kind != EngineKind.CODEX || recording != null && !takes(recording)) return false
+        return listens(model?.takeIf(String::isNotBlank) ?: threadId?.let { selectedModels[it] ?: threadModels[it] })
+    }
+
+    /** What the server's list says of [model], or of its default. A model it does not list cannot hear. */
+    private suspend fun listens(model: String?): Boolean {
+        val known = hearing?.takeIf { model == null || model in it.models }
+        if (known == null) modelCatalog()
+        val now = hearing ?: return false
+        return now.models[model ?: now.default] == true
+    }
+
+    /** A recording that goes inside the request must also fit in it. */
+    private fun takes(recording: File): Boolean =
+        VoiceNotes.fits(recording) && (!profile.inlineImages || recording.length() <= INLINE_AUDIO_BYTES)
 
     override suspend fun skillCatalog(workspace: File, forceReload: Boolean): List<AgentSkill> {
         connect()
@@ -343,6 +374,63 @@ class CodexEngine(
     }
 
     /**
+     * A new thread that holds [sourceThreadId] up to and including the turn
+     * [point]. The source is only read, also while it runs a later turn.
+     */
+    override suspend fun forkSession(
+        chat: ChatContext,
+        workspace: File,
+        sourceThreadId: String,
+        point: String,
+        model: String?,
+        tools: List<ToolDefinition>,
+    ): String? = forkSessionAt(workspace.absolutePath, sourceThreadId, point, model, tools,
+        chat.fullAccess.takeIf { profile.permissionPerChat }, if (accountReadBridge) CodexToolCatalog(workspace) else null)
+
+    /** [forkSession] for a working directory on the machine Codex runs on. */
+    suspend fun forkSessionAt(cwd: String, sourceThreadId: String, point: String, model: String?, tools: List<ToolDefinition>): String? =
+        forkSessionAt(cwd, sourceThreadId, point, model, tools, null, null)
+
+    private suspend fun forkSessionAt(
+        cwd: String,
+        sourceThreadId: String,
+        point: String,
+        model: String?,
+        tools: List<ToolDefinition>,
+        fullAccess: Boolean?,
+        catalog: CodexToolCatalog?,
+    ): String? {
+        if (sourceThreadId.isBlank() || point.isBlank()) return null
+        connect()
+        // A fork keeps the tools its source was started with, whatever is sent.
+        if (catalog != null && !catalog.matches(sourceThreadId, tools)) return null
+        val sessionProfile = profile.copy(disableAccountApps = profile.disableAccountApps || accountReadBridge)
+            .let { base -> fullAccess?.let(base::forChat) ?: base }
+        val result = try {
+            request("thread/fork", JsonObject(resumeSessionParams(cwd, sourceThreadId, model, null, sessionProfile) + ("lastTurnId" to JsonPrimitive(point))))
+        } catch (error: IllegalStateException) {
+            if (error is CancellationException || NO_FORK.none { error.message.orEmpty().contains(it, ignoreCase = true) }) throw error
+            return null
+        }
+        val fork = result["thread"]?.jsonObject?.string("id")?.takeIf { it.isNotBlank() } ?: error("Codex returned no thread for the copy")
+        // An older server does not know the point and copies the whole thread.
+        if (!forksAtTurn && lastTurnOf(fork) != point) return null
+        catalog?.record(fork, tools)
+        if (fullAccess != null) chatAccess[fork] = fullAccess
+        keepModel(fork, result)
+        if (!model.isNullOrBlank()) selectedModels[fork] = model else selectedModels.remove(fork)
+        return fork
+    }
+
+    private suspend fun lastTurnOf(threadId: String): String? {
+        val result = request("thread/read", buildJsonObject { put("threadId", threadId); put("includeTurns", true) })
+        return ((result["thread"] as? JsonObject)?.get("turns") as? JsonArray)?.lastOrNull()?.jsonObject?.string("id")
+    }
+
+    /** A fork takes the id of its last turn, which it keeps in every copy of the thread. */
+    override suspend fun turnPoint(threadId: String, turnId: String): String? = turnId.takeIf { it.isNotBlank() }
+
+    /**
      * The threads this app-server has open. Any string in the answer counts,
      * so a list of ids and a list of thread objects read the same.
      */
@@ -357,6 +445,17 @@ class CodexEngine(
         connect()
         val result = request("thread/read", buildJsonObject { put("threadId", threadId); put("includeTurns", true) })
         return parseThreadMessages(result)
+    }
+
+    override suspend fun earlierTurns(workspace: File, threadId: String): List<EngineTurn> {
+        connect()
+        val result = try {
+            request("thread/read", buildJsonObject { put("threadId", threadId); put("includeTurns", true) })
+        } catch (error: IllegalStateException) {
+            if (error is CancellationException || NO_FORK.none { error.message.orEmpty().contains(it, ignoreCase = true) }) throw error
+            return emptyList()
+        }
+        return parseTurns(result)
     }
 
     override suspend fun openSession(workspace: File, threadId: String?, model: String?, tools: List<ToolDefinition>): String =
@@ -453,6 +552,7 @@ class CodexEngine(
                     val result = request("thread/resume", resumeSessionParams(cwd, resumeId, model, attempt, sessionProfile))
                     val resumedId = result["thread"]?.jsonObject?.string("id")?.takeIf { it.isNotBlank() }
                     if (resumedId != null) {
+                        keepModel(resumedId, result)
                         if (!model.isNullOrBlank()) selectedModels[resumedId] = model else selectedModels.remove(resumedId)
                         return resumedId
                     }
@@ -476,8 +576,13 @@ class CodexEngine(
         val result = request("thread/start", startParams)
         val opened = result["thread"]?.jsonObject?.string("id")?.takeIf { it.isNotBlank() } ?: error("Codex returned no thread ID")
         catalog?.record(opened, tools)
+        keepModel(opened, result)
         if (!model.isNullOrBlank()) selectedModels[opened] = model else selectedModels.remove(opened)
         return opened
+    }
+
+    private fun keepModel(threadId: String, result: JsonObject) {
+        result.string("model").takeIf(String::isNotBlank)?.let { threadModels[threadId] = it } ?: threadModels.remove(threadId)
     }
 
     override suspend fun startTurn(threadId: String, prompt: String, images: List<File>): String =
@@ -524,11 +629,26 @@ class CodexEngine(
         skill: AgentSkill?,
         capabilities: DeviceCapabilities,
         planModel: String?,
+    ): String = startTurn(threadId, prompt, images, reasoningEffort, skill, capabilities, planModel, recording = null)
+
+    override suspend fun startTurn(
+        threadId: String,
+        prompt: String,
+        images: List<File>,
+        reasoningEffort: String?,
+        skill: AgentSkill?,
+        capabilities: DeviceCapabilities,
+        planModel: String?,
+        recording: File?,
     ): String {
+        // The server takes sound for any model and drops it without a word for one that cannot hear.
+        if (recording != null) check(takes(recording) && listens(planModel ?: selectedModels[threadId] ?: threadModels[threadId])) {
+            "This model cannot listen to the recording."
+        }
         val result = request(
             "turn/start",
             turnStartParams(threadId, prompt, images, reasoningEffort, skill, capabilities, planModel, profile.inlineImages,
-                selectedModels[threadId], if (profile.permissionPerChat) chatAccess[threadId] else null, profile.askReadOnly),
+                selectedModels[threadId], if (profile.permissionPerChat) chatAccess[threadId] else null, profile.askReadOnly, recording),
         )
         return result["turn"]?.jsonObject?.string("id")?.takeIf { it.isNotBlank() } ?: error("Codex returned no turn ID")
     }
@@ -551,17 +671,27 @@ class CodexEngine(
         return null
     }
 
+    /** The models of one list and whether each hears; [default] is what a thread gets without a choice. */
+    private class Hearing(val models: Map<String, Boolean>, val default: String?)
+
     private class Compaction {
         var turnId: String? = null
         val finished = CompletableDeferred<TurnEnd>()
     }
     private class TurnEnd(val status: String, val error: String?)
 
+    override suspend fun openVoiceFront(cwd: String, instructions: String): String {
+        connect()
+        val result = request("thread/start", voiceFrontParams(cwd, instructions))
+        return result["thread"]?.jsonObject?.string("id")?.takeIf { it.isNotBlank() } ?: error("Codex returned no thread ID")
+    }
+
     override suspend fun startVoice(
         threadId: String,
         model: String?,
         transport: RealtimeTransport,
         offerSdp: String?,
+        start: VoiceStart,
     ) = voiceLock.withLock {
         require(threadId.isNotBlank()) { "threadId must not be blank" }
         if (mutableVoiceState.value.active) error("A voice session is already active")
@@ -576,7 +706,7 @@ class CodexEngine(
         mutableVoiceState.value = VoiceState(VoicePhase.STARTING, "Starting voice", threadId)
         try {
             connect()
-            request("thread/realtime/start", realtimeStartParams(threadId, model, transport, offerSdp))
+            request("thread/realtime/start", realtimeStartParams(threadId, model, transport, offerSdp, start))
             Unit
         } catch (error: CancellationException) {
             throw error
@@ -589,13 +719,15 @@ class CodexEngine(
         }
     }
 
+    override suspend fun takesVoiceHistory(threadId: String, transport: RealtimeTransport): Boolean =
+        takesVoiceHistory && transport == RealtimeTransport.WEBRTC
+
     override suspend fun appendAudio(audio: RealtimeAudioChunk) = voiceLock.withLock {
         val threadId = requireVoiceThread()
         try {
+            // Audio and text go up all through a call; who speaks is not decided by sending them.
             request("thread/realtime/appendAudio", realtimeAppendAudioParams(threadId, audio))
-            if (mutableVoiceState.value.phase !in setOf(VoicePhase.STOPPING, VoicePhase.ERROR)) {
-                mutableVoiceState.value = VoiceState(VoicePhase.LISTENING, "Listening", threadId)
-            }
+            Unit
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -608,9 +740,7 @@ class CodexEngine(
         val threadId = requireVoiceThread()
         try {
             request("thread/realtime/appendText", realtimeAppendTextParams(threadId, text, role))
-            if (mutableVoiceState.value.phase !in setOf(VoicePhase.STOPPING, VoicePhase.ERROR)) {
-                mutableVoiceState.value = VoiceState(VoicePhase.LISTENING, "Listening", threadId)
-            }
+            Unit
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -676,7 +806,39 @@ class CodexEngine(
         request("turn/steer", buildJsonObject { put("threadId", threadId); put("expectedTurnId", turnId); put("input", buildJsonArray { add(buildJsonObject { put("type", "text"); put("text", prompt) }) }) })
     }
 
-    override suspend fun interrupt(threadId: String, turnId: String) { request("turn/interrupt", buildJsonObject { put("threadId", threadId); put("turnId", turnId) }) }
+    /**
+     * Codex keeps a command running after its turn was interrupted. The user
+     * stopped the work, so the commands of this turn end too. Those of earlier
+     * turns stay: a server the user asked for may be among them.
+     */
+    override suspend fun interrupt(threadId: String, turnId: String) {
+        val commands = turnCommands[turnId]
+        request("turn/interrupt", buildJsonObject { put("threadId", threadId); put("turnId", turnId) })
+        // Apart from the answer: the caller waits two seconds to learn whether the turn was stopped.
+        if (!commands.isNullOrEmpty()) scope.launch {
+            try { endCommands(threadId, commands) } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                System.err.println("CodexEngine: commands of a stopped turn may still run: ${SecretRedactor.redact(error.message ?: error.toString())}")
+            }
+        }
+    }
+
+    private suspend fun endCommands(threadId: String, commands: Set<String>) {
+        var cursor: String? = null
+        repeat(MAX_COMMAND_PAGES) {
+            val page = request("thread/backgroundTerminals/list", buildJsonObject {
+                put("threadId", threadId); cursor?.let { put("cursor", it) }
+            })
+            (page["data"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+                .filter { it.string("itemId") in commands && it.string("processId").isNotBlank() }
+                .forEach { terminal ->
+                    request("thread/backgroundTerminals/terminate", buildJsonObject {
+                        put("threadId", threadId); put("processId", terminal.string("processId"))
+                    })
+                }
+            cursor = page.string("nextCursor").ifBlank { null } ?: return
+        }
+    }
 
     override suspend fun answerTool(requestId: String, result: ToolResult) {
         pendingToolCalls.remove(requestId)
@@ -743,8 +905,14 @@ class CodexEngine(
 
     override suspend fun close() {
         // Wake a blocked relay writer before waiting for an in-flight connect.
-        withContext(Dispatchers.IO) { process?.destroy() }
-        connectLock.withLock { closeConnectionLocked() }
+        withContext(Dispatchers.IO) { process?.also { closing = it }?.destroy() }
+        connectLock.withLock {
+            closeConnectionLocked()
+            closing = null
+            externalAuth = null
+            lastExternalAuth = null
+            externalRefresh = null
+        }
     }
 
     private suspend fun closeConnectionLocked(cancelReader: Boolean = true, failure: String? = null) {
@@ -758,6 +926,7 @@ class CodexEngine(
         pending.clear()
         compactions.values.forEach { it.finished.completeExceptionally(IllegalStateException("Codex process stopped during compaction. Completion was not confirmed.")) }
         compactions.clear()
+        turnCommands.clear()
         approvals.clear()
         pendingToolCalls.clear()
         val closedVoiceThreadId = voiceThreadId
@@ -908,6 +1077,10 @@ class CodexEngine(
                 }
                 voiceStream.emit(VoiceEvent.TranscriptDone(threadId, role, text))
             }
+            method == "thread/realtime/itemAdded" -> {
+                parseHandoff(params)?.let { voiceStream.emit(it) }
+                if (id != null) respond(id, buildJsonObject {})
+            }
             method == "thread/realtime/outputAudio/delta" -> {
                 val threadId = params.string("threadId")
                 val audioJson = params["audio"] as? JsonObject
@@ -962,6 +1135,7 @@ class CodexEngine(
             method == "account/rateLimits/updated" -> stream.emit(EngineEvent.UsageChanged(null, limits = parseRateLimits(params), resetCredits = parseResetCredits(params)))
             method == "turn/completed" -> {
                 val turn = params["turn"] as? JsonObject ?: params
+                turnCommands.remove(turn.string("id"))
                 val turnError = (turn["error"] as? JsonObject)?.let(::rpcErrorMessage)
                 compactions[params.string("threadId")]?.let {
                     if (it.turnId == turn.string("id")) it.finished.complete(TurnEnd(turn.string("status"), turnError))
@@ -979,6 +1153,9 @@ class CodexEngine(
                 val item = params["item"] as? JsonObject
                 item?.let { itemActivity(it, params, complete = false) }?.let { stream.emit(it) }
                 val type = item?.string("type").orEmpty()
+                if (type == "commandExecution") {
+                    turnCommands.getOrPut(params.string("turnId")) { ConcurrentHashMap.newKeySet() }.add(item!!.string("id"))
+                }
                 if (type !in setOf("agentMessage", "userMessage", "")) stream.emit(EngineEvent.Activity(when (type) { "reasoning" -> "Working"; "commandExecution" -> "Working in session files"; "fileChange" -> "Updating session files"; else -> "Working" }, params.string("threadId"), params.string("turnId")))
             }
             method == "error" -> {
@@ -1014,6 +1191,10 @@ class CodexEngine(
         val code = error["code"]?.jsonPrimitive?.longOrNull
         val pieces = mutableListOf<String>()
         val message = error.string("message").takeIf { it.isNotBlank() }
+        // Codex's own sentence says it all here: which limit, and often when it resets.
+        if (message != null && usageLimitOf(error) != null && UsageLimitText.recognize(message) != null) {
+            return SecretRedactor.redact(message).trim()
+        }
         if (message != null) pieces.add(message)
         // Only details carried by this error belong to this failure. Process
         // stderr can describe another thread or an earlier account refresh.
@@ -1028,6 +1209,8 @@ class CodexEngine(
     }
 
     companion object {
+        private const val MAX_COMMAND_PAGES = 10
+
         /** What a chat server with [EngineProfile.externalAuthOnly] answers while it holds no token of Mike's. */
         const val NO_EXTERNAL_TOKEN = "Sign in to ChatGPT in Mike first."
 
@@ -1171,8 +1354,17 @@ class CodexEngine(
                         .ifBlank { id },
                     reasoningEfforts = efforts,
                     defaultReasoningEffort = defaultEffort,
+                    hears = (model["inputModalities"] as? JsonArray).orEmpty().any { (it as? JsonPrimitive)?.contentOrNull == "audio" },
                 )
             }
+
+        /** The model a thread gets when none is asked for. */
+        private fun defaultModel(result: JsonObject): String? = (result["data"] as? JsonArray).orEmpty()
+            .mapNotNull { it as? JsonObject }.firstOrNull { (it["isDefault"] as? JsonPrimitive)?.booleanOrNull == true }
+            ?.let { model -> model.string("model").ifBlank { model.string("id") }.trim().ifBlank { null } }
+
+        /** Base64 of this stays well below what one request may hold. */
+        internal const val INLINE_AUDIO_BYTES = 10L * 1024 * 1024
 
         /**
          * Resume an existing thread.
@@ -1182,6 +1374,20 @@ class CodexEngine(
          * as "this thread has no tools" - the difference between the fallback
          * attempt and taking every tool away from a resumed chat.
          */
+        /** Codex's words for a thread or turn it cannot copy: it is gone, put away, or not finished. */
+        private val NO_FORK = listOf("turn not found", "no rollout found", "thread not found", "is archived", "in-progress turn")
+
+        /** Whether the server that named itself [userAgent] is known to copy up to a turn. */
+        internal fun forksAtTurn(userAgent: String): Boolean = atLeast(userAgent, 177)
+
+        /** Whether that server takes `initialItems` and `clientManagedHandoffs`: read in the source of every tenth release from 0.150 on. */
+        internal fun takesVoiceHistory(userAgent: String): Boolean = atLeast(userAgent, 150)
+
+        private fun atLeast(userAgent: String, minorVersion: Int): Boolean {
+            val (major, minor) = Regex("""/(\d+)\.(\d+)\.""").find(userAgent)?.destructured?.let { (a, b) -> (a.toIntOrNull() ?: 0) to (b.toIntOrNull() ?: 0) } ?: return false
+            return major > 0 || minor >= minorVersion
+        }
+
         internal fun resumeSessionParams(
             workspace: File,
             threadId: String,
@@ -1228,6 +1434,43 @@ class CodexEngine(
             put("dynamicTools", dynamicTools(tools))
         }
 
+        /**
+         * Takes the shell, the web, the user's apps and subagents from a thread. Some models keep the frame of a
+         * code tool whatever is asked; what is left inside it cannot run a command, and the read-only sandbox
+         * refuses a change to a file. Checked against the requests of the bundled Codex 0.177.3.
+         */
+        internal val NOTHING_TO_ACT_WITH: JsonObject = buildJsonObject {
+            listOf("shell_tool", "unified_exec", "view_image", "image_generation", "apps", "goals", "sleep_tool")
+                .forEach { put("features.$it", false) }
+            put("features.multi_agent_v2.disable_native_tools", true)
+            put("web_search", "disabled")
+        }
+
+        /**
+         * A thread behind a call that another agent works for. Codex always answers a handoff with a turn on this
+         * thread as well, so it is given nothing it could act with.
+         */
+        internal fun voiceFrontParams(cwd: String, instructions: String): JsonObject = buildJsonObject {
+            put("cwd", cwd)
+            put("approvalPolicy", "never")
+            put("sandbox", "read-only")
+            put("developerInstructions", instructions)
+            put("config", buildJsonObject {
+                NOTHING_TO_ACT_WITH.forEach { (key, value) -> put(key, value) }
+                put("model_reasoning_effort", "low")
+            })
+            put("dynamicTools", JsonArray(emptyList()))
+        }
+
+        /** The request in a `handoff_request` item; other items of the call are not for the app. */
+        internal fun parseHandoff(params: JsonObject): VoiceEvent.Delegated? {
+            val item = params["item"] as? JsonObject ?: return null
+            if (item.string("type") != "handoff_request") return null
+            val id = item.string("handoff_id").ifBlank { item.string("item_id") }
+            if (id.isBlank()) return null
+            return VoiceEvent.Delegated(params.string("threadId"), id, item.string("input_transcript").trim())
+        }
+
         internal fun sessionConfig(profile: EngineProfile): JsonObject = buildJsonObject {
             put("features.image_generation", true)
             if (profile.disableAccountApps) put("features.apps", false)
@@ -1270,6 +1513,8 @@ class CodexEngine(
             fullAccess: Boolean? = null,
             /** [EngineProfile.askReadOnly]: with [fullAccess] false, the turn's sandbox is `readOnly`. */
             askReadOnly: Boolean = false,
+            /** What the user said, for a model that hears; [prompt] says that it is their message. */
+            recording: File? = null,
         ): JsonObject = buildJsonObject {
             put("threadId", threadId)
             put("input", buildJsonArray {
@@ -1285,6 +1530,17 @@ class CodexEngine(
                     put("name", skill.name)
                     put("path", skill.path)
                 })
+                recording?.let { file ->
+                    add(buildJsonObject {
+                        if (inlineImages) {
+                            put("type", "audio")
+                            put("url", "data:audio/mp4;base64," + Base64.getEncoder().encodeToString(file.readBytes()))
+                        } else {
+                            put("type", "localAudio")
+                            put("path", file.absolutePath)
+                        }
+                    })
+                }
                 images.forEach { file ->
                     add(buildJsonObject {
                         if (inlineImages) {
@@ -1327,6 +1583,7 @@ class CodexEngine(
             model: String?,
             transport: RealtimeTransport,
             offerSdp: String?,
+            start: VoiceStart = VoiceStart(),
         ): JsonObject = buildJsonObject {
             if (transport == RealtimeTransport.WEBRTC) {
                 require(!offerSdp.isNullOrBlank()) { "WebRTC voice requires a local SDP offer" }
@@ -1348,6 +1605,17 @@ class CodexEngine(
                 })
             }
             if (!model.isNullOrBlank()) put("model", model)
+            start.instructions?.let { put("prompt", it) }
+            if (!start.threadContext) put("includeStartupContext", false)
+            // The service takes earlier lines only in its V3 sessions, which are the WebRTC ones.
+            if (start.history.isNotEmpty() && transport == RealtimeTransport.WEBRTC) {
+                put("initialItems", JsonArray(start.history.map { line ->
+                    require(line.role in REALTIME_TEXT_ROLES) { "Realtime text role must be user, developer, or assistant" }
+                    buildJsonObject { put("role", line.role); put("text", line.text) }
+                }))
+            }
+            if (start.delegate) put("clientManagedHandoffs", true)
+            start.workerInstructions?.let { put("realtimeStartInstructions", it) }
         }
 
         /** A picture the app-server cannot open by path, carried in the request. */
@@ -1391,20 +1659,31 @@ class CodexEngine(
 
         internal fun parseThreadMessages(result: JsonObject): List<CodexThreadMessage> {
             val turns = (result["thread"] as? JsonObject)?.get("turns") as? JsonArray ?: return emptyList()
-            return turns.flatMap { turn ->
-                ((turn as? JsonObject)?.get("items") as? JsonArray).orEmpty().mapNotNull { element ->
-                    val item = element as? JsonObject ?: return@mapNotNull null
-                    when (item.string("type")) {
-                        "userMessage" -> {
-                            val text = (item["content"] as? JsonArray).orEmpty()
-                                .mapNotNull { part -> (part as? JsonObject)?.takeIf { it.string("type") == "text" }?.string("text") }
-                                .joinToString("\n").trim()
-                            text.takeIf { it.isNotEmpty() }?.let { CodexThreadMessage("user", it) }
-                        }
-                        "agentMessage" -> item.string("text").trim().takeIf { it.isNotEmpty() }?.let { CodexThreadMessage("assistant", it) }
-                        else -> null
-                    }
+            return turns.flatMap { turn -> (turn as? JsonObject)?.let(::turnMessages).orEmpty() }
+        }
+
+        /** The turns that ended, each with the last words of both sides. */
+        internal fun parseTurns(result: JsonObject): List<EngineTurn> =
+            ((result["thread"] as? JsonObject)?.get("turns") as? JsonArray).orEmpty().mapNotNull { element ->
+                val turn = element as? JsonObject ?: return@mapNotNull null
+                val id = turn.string("id").takeIf { it.isNotBlank() && turn.string("status") != "inProgress" } ?: return@mapNotNull null
+                val said = turnMessages(turn)
+                val reply = said.lastOrNull { it.role == "assistant" } ?: return@mapNotNull null
+                EngineTurn(id, said.lastOrNull { it.role == "user" }?.text.orEmpty(), reply.text)
+            }
+
+        private fun turnMessages(turn: JsonObject): List<CodexThreadMessage> = (turn["items"] as? JsonArray).orEmpty().mapNotNull { element ->
+            val item = element as? JsonObject ?: return@mapNotNull null
+            when (item.string("type")) {
+                "userMessage" -> {
+                    val text = (item["content"] as? JsonArray).orEmpty()
+                        .mapNotNull { part -> (part as? JsonObject)?.takeIf { it.string("type") == "text" }?.string("text") }
+                        // Mike's own words around a recording are not the user's.
+                        .joinToString("\n") { it.replace(VoiceNotes.NOTE, VoiceNotes.UNWRITTEN) }.trim()
+                    text.takeIf { it.isNotEmpty() }?.let { CodexThreadMessage("user", it) }
                 }
+                "agentMessage" -> item.string("text").trim().takeIf { it.isNotEmpty() }?.let { CodexThreadMessage("assistant", it) }
+                else -> null
             }
         }
 

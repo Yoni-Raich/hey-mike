@@ -38,10 +38,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableStateOf
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
+import dev.androidagent.desktop.app.AppActions
+import dev.androidagent.desktop.app.PhoneSignIn
+import dev.androidagent.desktop.app.codexDevicePage
 import dev.androidagent.desktop.app.TerminalPlace
 import dev.androidagent.desktop.app.rememberTerminalSignIn
 import dev.androidagent.desktop.app.terminalOffered
@@ -148,11 +155,54 @@ private fun EngineCard(ctx: SettingsContext, engine: EngineState) {
 
         SignInLine(ctx, engine, offerSignIn = !offered)
 
-        if (kind == Engine.CODEX) Accounts(ctx, enabled)
+        if (kind == Engine.CODEX) {
+            val pending = engine.signIn as? SignIn.InProgress
+            if (pending != null) {
+                val url = codexDevicePage(pending)
+                val code = pending.userCode?.takeIf { it.isNotBlank() }
+                FlowRow(
+                    modifier = Modifier.padding(vertical = MikeDimens.space8),
+                    horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8),
+                    verticalArrangement = Arrangement.spacedBy(MikeDimens.space8),
+                ) {
+                    if (code != null) SecondaryButton(strings.firstRun.copyCode, {
+                        AppActions(ctx.client, ctx.ui, ctx.env).copy(code)
+                    }, Modifier.testTag("codex:copyCode"), icon = MikeIcons.copy, small = true)
+                    if (url != null) PrimaryButton(strings.firstRun.openSignInPage, {
+                        ctx.env.platform.openLink(url)
+                    }, Modifier.testTag("codex:open"), icon = MikeIcons.openExternal, small = true)
+                }
+                if (url != null && code != null) PhoneSignIn(url)
+            }
+            val phone = ctx.node.nodes.firstOrNull { it.kind == dev.androidagent.node.NodeKind.PHONE }
+            val usePhone = ctx.env.usePhoneCodex
+            if (phone != null && usePhone != null && (engine.signIn is SignIn.SignedOut || engine.signIn is SignIn.Failed)) {
+                val scope = rememberCoroutineScope()
+                val notice = remember(phone.id, phone.reachable) { mutableStateOf("") }
+                val waiting = remember(phone.id) { mutableStateOf(false) }
+                SecondaryButton("Use phone account", {
+                    waiting.value = true
+                    scope.launch {
+                        try { notice.value = usePhone(phone.id) } finally { waiting.value = false }
+                    }
+                }, Modifier.testTag("codex:usePhone"), enabled = enabled && phone.reachable && phone.liveEnabled && !waiting.value, small = true)
+                Text(when {
+                    waiting.value -> "Approve on your phone within one minute."
+                    !phone.liveEnabled || !phone.reachable -> "Turn on live control and open Mike on your phone."
+                    notice.value.isNotBlank() -> notice.value
+                    else -> "Temporary access for up to 15 minutes. Keep Mike open on your phone."
+                }, style = MikeType.caption, color = colors.text2)
+            }
+            if ((engine.signIn as? SignIn.SignedIn)?.label == "Phone (temporary)") {
+                Text("Sign out to stop using the phone account.", style = MikeType.caption, color = colors.text2)
+                return@SettingCard
+            }
+            Accounts(ctx, enabled && pending == null)
+        }
 
         FlowRow(horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8), verticalArrangement = Arrangement.spacedBy(MikeDimens.space8)) {
             if (kind == Engine.CODEX) {
-                SecondaryButton(s.addAccount, { ctx.send(control, AddCodexAccount(ctx.id())) }, Modifier.testTag(SettingsTags.addAccount), enabled = enabled, icon = MikeIcons.add, small = true)
+                SecondaryButton(s.addAccount, { ctx.send(control, AddCodexAccount(ctx.id())) }, Modifier.testTag(SettingsTags.addAccount), enabled = enabled && engine.signIn !is SignIn.InProgress, icon = MikeIcons.add, small = true)
             }
             when (engine.runtime.stage) {
                 RuntimeStage.MISSING ->

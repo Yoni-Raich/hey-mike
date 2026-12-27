@@ -140,7 +140,8 @@ class AntigravityEngineTest {
                         override fun close() { bridgesClosed[idx] = true }
                     }
                 },
-                idleTimeoutMs = 150L,
+                // Long enough that a busy computer never closes the peer between two steps below.
+                idleTimeoutMs = 1_500L,
             ) { Host().also { hosts += it } }
             try {
                 // Turn 1: cold open.

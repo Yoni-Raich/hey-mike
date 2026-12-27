@@ -22,6 +22,7 @@ package dev.androidagent.desktopapp.node
 
 import dev.androidagent.desktopapp.AppVersion
 import dev.androidagent.node.NodePhase
+import dev.androidagent.node.PairedNode
 import dev.androidagent.node.local.CodexPair
 import dev.androidagent.node.local.LocalMikeNode
 import dev.androidagent.node.local.NodeInstructions
@@ -35,6 +36,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -94,8 +98,12 @@ class DesktopNode private constructor(val node: LocalMikeNode, val desktop: Desk
             factory: DesktopNodeFactory = DesktopNodeFactory(
                 codex = { h, m, n -> DesktopEngines.codex(h, PARTS, m, n) },
                 claude = { h, m, n -> DesktopEngines.claude(h, PARTS, m, n) },
+                antigravity = { h, m, n -> DesktopEngines.antigravity(h, m, n) },
             ),
             clock: () -> Long = System::currentTimeMillis,
+            pairedNodes: StateFlow<List<PairedNode>> = MutableStateFlow<List<PairedNode>>(emptyList()).asStateFlow(),
+            /** Where runs that fail are kept for the Problems list. */
+            problems: dev.androidagent.problems.ProblemLog? = null,
         ): DesktopNode {
             // The node name is the node's own setting. The node does not exist while its engines are built, and its
             // settings are not read before it is READY, so until then the name saved by the last run is read
@@ -105,7 +113,7 @@ class DesktopNode private constructor(val node: LocalMikeNode, val desktop: Desk
                 holder.get()?.state?.value?.takeIf { it.phase == NodePhase.READY }?.settings?.nodeName
                     ?: savedNodeName(hosts.paths.node)
             }
-            val desktop = factory.build(hosts, version, secrets, updater, computerName, nodeName, clock)
+            val desktop = factory.build(hosts, version, secrets, updater, computerName, nodeName, clock, pairedNodes, problems)
             try {
                 // Never fails the start: a folder it cannot remove stays for the next start.
                 runCatching {

@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -68,6 +69,20 @@ class RegionFocus {
 
     var current: Region? by mutableStateOf(null)
     var pending: Region? by mutableStateOf(null)
+
+    /**
+     * True while nothing at all in the window has the focus (a dialog and a menu count): the control that had it went
+     * away, as Stop does when the run ends. Keys reach the app only through a focused control, so with nobody holding
+     * the focus every shortcut is dead; the shell then gives it back to the pane.
+     */
+    var lost: Boolean by mutableStateOf(false)
+
+    /**
+     * The way Tab or Shift+Tab just went, for a few frames; null otherwise. Tab on the last control leaves nothing with
+     * the focus. That is no lost control: the focus goes on to the first one, else Tab could never leave a pane.
+     * A region itself is a stop for F6 and for opening a chat only: Tab goes past it, to its first control.
+     */
+    var tabbed: FocusDirection? by mutableStateOf(null)
 
     fun pane(index: Int): FocusRequester = panes.getOrPut(index) { FocusRequester() }
 
@@ -165,6 +180,7 @@ class KeyRouter(private val client: NodeClient, private val ui: AppState, privat
             Command.SIDE_ACTIVITY -> showSide(SideTab.ACTIVITY)
             Command.SIDE_FILES -> showSide(SideTab.FILES)
             Command.SIDE_DETAILS -> showSide(SideTab.DETAILS)
+            Command.SIDE_SUBAGENTS -> showSide(SideTab.SUBAGENTS)
             Command.FOCUS_NEXT_REGION -> moveFocus(+1)
             Command.FOCUS_PREVIOUS_REGION -> moveFocus(-1)
             Command.CLOSE_PANE -> ui.closePane(ui.focusedPane)
@@ -216,7 +232,7 @@ class KeyRouter(private val client: NodeClient, private val ui: AppState, privat
     /**
      * Ctrl+Shift+A (DESIGN §5.5): across all chats, the one whose own approval, question or panel
      * has waited longest (`statusSince`, the oldest first; the node's order between equals), a
-     * helper's own chat included; else the first chat of the list that needs the user.
+     * subagent's own chat included; else the first chat of the list that needs the user.
      */
     private fun oldestRequest(node: NodeState, ui: AppState): String? {
         val asking = node.chats.withIndex()

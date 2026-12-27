@@ -23,6 +23,7 @@ package dev.androidagent.desktop.theme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.CallSplit
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
@@ -44,12 +45,14 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Keyboard
+import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.MoreHoriz
@@ -106,12 +109,17 @@ object MikeIcons {
     val collapse: ImageVector = Icons.Outlined.ExpandLess
     val search: ImageVector = Icons.Outlined.Search
     val newChat: ImageVector = Icons.Outlined.Create
+    /** The New chat card and the rail's All, as on the phone. */
+    val compose: ImageVector = Icons.Outlined.EditNote
+    val everything: ImageVector = Icons.Outlined.Layers
     val menu: ImageVector = Icons.Outlined.Menu
     val folder: ImageVector = Icons.Outlined.Folder
     val file: ImageVector = Icons.Outlined.Description
     val attach: ImageVector = Icons.Outlined.AttachFile
     val pin: ImageVector = Icons.Outlined.PushPin
     val edit: ImageVector = Icons.Outlined.Edit
+    /** A chat that goes on in a new one. */
+    val fork: ImageVector = Icons.AutoMirrored.Outlined.CallSplit
     val delete: ImageVector = Icons.Outlined.Delete
     val copy: ImageVector = Icons.Outlined.ContentCopy
     val paste: ImageVector = Icons.Outlined.ContentPaste
@@ -152,8 +160,8 @@ object MikeIcons {
         "sideArea" to sideArea, "queue" to queue,
         "stop" to stop, "steer" to steer, "send" to send, "clock" to clock, "check" to check,
         "close" to close, "add" to add, "more" to more, "expand" to expand, "collapse" to collapse,
-        "search" to search, "newChat" to newChat, "menu" to menu, "folder" to folder, "file" to file,
-        "attach" to attach, "pin" to pin, "edit" to edit, "delete" to delete, "copy" to copy,
+        "search" to search, "newChat" to newChat, "compose" to compose, "everything" to everything, "menu" to menu, "folder" to folder, "file" to file,
+        "attach" to attach, "pin" to pin, "edit" to edit, "fork" to fork, "delete" to delete, "copy" to copy,
         "openExternal" to openExternal, "refresh" to refresh, "download" to download,
         "permission" to permission, "thought" to thought, "terminal" to terminal, "tool" to tool,
         "web" to web, "warning" to warning, "settings" to settings, "engines" to engines,
@@ -163,5 +171,5 @@ object MikeIcons {
     )
 
     /** The icons that flip in a right-to-left layout. */
-    val mirrored: Set<ImageVector> = setOf(back, forward, chevronStart, chevronEnd, sideArea, queue)
+    val mirrored: Set<ImageVector> = setOf(back, forward, chevronStart, chevronEnd, sideArea, queue, fork)
 }

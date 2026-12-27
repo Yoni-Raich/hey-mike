@@ -50,7 +50,7 @@ Window
 │   ├── Messages (readable column, max 760)
 │   ├── Dock: approval / question / panel / limit / queue
 │   └── Composer: attachments · field · Steer|Queue · Stop · Send · chips
-├── Side area (end edge, optional) — tabs: Activity · Files · Details
+├── Side area (end edge, optional) — tabs: Activity · Files · Details · Subagents
 └── Overlays: command palette · model menu · slash menu · dialogs · toasts
 Outside the window: tray icon and menu · Windows notifications · taskbar badge
 ```
@@ -121,7 +121,7 @@ same arrangement. Nothing the user opened is lost by resizing.
 
 **Header (52).** Orb (20, tinted by the most urgent state of all chats: amber
 if anything needs you, teal working, grey idle) · "Mike" · spacer · New chat
-icon button (Ctrl+N) · list menu (⋯: Group by project, Show helpers, Mark all
+icon button (Ctrl+N) · list menu (⋯: Group by project, Show subagents, Mark all
 read). Below it a search field-shaped button "Search chats and actions · Ctrl K"
 (36 high) that opens the palette.
 
@@ -168,9 +168,9 @@ question the user rarely has; it is a badge and a filter instead.
   with ellipsis. Absent for general chats.
 - Place: absent for chats on this computer. Later: a 12 phone icon for chats
   whose home is the phone; grey hollow ring when that node is not reachable.
-- Helpers (subagents): a parent row shows "· 2 helpers" in its second line; the
-  list menu option "Show helpers" nests them under the parent (indent 20). A
-  helper's need rolls up to the parent ("A helper wants to run …").
+- Subagents: a parent row shows "· 2 subagents" in its second line; the
+  list menu option "Show subagents" nests them under the parent (indent 20). A
+  subagent's need rolls up to the parent ("A subagent wants to run …").
 - Hover: `hover` fill; shows pin and ⋯ buttons at the trailing edge in place
   of the time. Selected (open in a pane): `selected` fill. Open in another pane:
   a 2 dp `text-3` bar at the start edge.
@@ -187,7 +187,7 @@ its own shape and words.
 | Approval waiting | amber filled circle with white `!`, soft pulse 2 s | `Wants to run git tag v0.9.0` | needs |
 | Question waiting | amber filled circle with `?` | `Asks: Which module should own the cache?` | needs |
 | Panel waiting | amber filled circle with `▤` | `Waiting for your answer` | needs |
-| Usage limit | amber clock | `Codex limit reached · resets 14:20` | needs |
+| Usage limit | amber clock | `Codex limit reached · resets 14:20`; once passed `Codex limit reset at 14:20` | needs |
 | Stop not confirmed | amber hollow circle with `?` | `Stop not confirmed` | needs |
 | Queue held by Stop | amber pause bars | `2 messages held · Resume` | needs |
 | Failed (unseen) | red triangle with `!` | `Failed: Gradle sync failed` | failed |
@@ -237,7 +237,7 @@ windows, reset times, refresh, switch account; phone `ChatTopBar` status sheet,
   the chat runs. Tooltip: "Stop this chat (Ctrl+.). Steps that already ran are
   not undone." While stopping: disabled, `Stopping…`.
 - ⋯ menu: Rename · Pin · Open in new pane · Open folder in Explorer · Open
-  terminal here · Copy chat ID · Compact · Delete.
+  terminal here · Copy chat ID · Compact · Usage limit plan… · Delete.
 
 **Messages.** A centred column, max 760, 24 between turns, 12 within.
 
@@ -259,13 +259,16 @@ windows, reset times, refresh, switch account; phone `ChatTopBar` status sheet,
   for engine switches, compaction, stops.
 - Failed turn: an error block under the last reply: `failed-bg` fill, radius
   12, title `This turn failed`, the reason in plain words, the raw error behind
-  "Details", buttons `Retry` and `Copy details`.
-- Run line (bottom of the column while running): mini orb 16 + what happens
+  "Details", buttons `Edit and send again` (the last message goes back into the
+  composer, after any draft; nothing is sent, because a step of the failed run
+  may already have happened) and `Copy details`.
+- Run line (bottom of the column while running): mini orb 24 + what happens
   now (`Running ./gradlew :core:test --rerun-tasks`) + elapsed. This is the
   phone's `RunStatusLine`.
 - Jump to latest: a round 36 button at the bottom end of the column when the
   user scrolled up; shows a count of new items. End also jumps.
-- Message hover actions (top end of the message): Copy · Copy as Markdown ·
+- Message hover actions (top end of the message; beside a short bubble of the
+  user, never over its words): Copy · Copy as Markdown ·
   Quote in reply. Text is selectable across messages.
 
 **Dock** (between messages and composer, same width as the composer, radius
@@ -308,7 +311,8 @@ See section 5.
 
 ### 4.3 Side area
 
-Tabs (36, underline style): **Activity · Files · Details**. Ctrl+Shift+1/2/3.
+Tabs (36, underline style): **Activity · Files · Details · Subagents**.
+Ctrl+Shift+1/2/3/4.
 
 - **Activity**: the run's steps as a list (same words as the group), newest at
   the bottom, followed live. The selected step expands below: full command
@@ -323,7 +327,14 @@ Tabs (36, underline style): **Activity · Files · Details**. Ctrl+Shift+1/2/3.
   message. A filter field at the top. Phone: `WorkspaceFiles.kt`.
 - **Details**: home (`This computer · DESKTOP-7Q3K`), folder, engine and its
   thread id, model, permission, created, tokens and context gauge (phone
-  `CompactAndContext.kt`), helpers with their status and Stop, chat ID (copy).
+  `CompactAndContext.kt`), chat ID (copy).
+- **Subagents** (added for 1.0): every subagent of this chat, or of all chats,
+  in the order Needs you, Working, Waiting, Ended (the last 20). A row has the
+  title, the state as a word and a shape, the engine, the current step or
+  question, the time and Stop. A click opens who started it, the task, the
+  model, the result, its files, its chat, and "Start again", which asks once
+  and makes a new subagent. The pane shows the three that matter most and
+  "Show all". Phone: `SubagentsSheet.kt`, with the same words.
 
 ### 4.4 New chat and the place picker
 
@@ -576,7 +587,9 @@ The model chip opens a two-column menu (Ctrl+M), anchored above the chip:
 - Drag and drop onto a pane, a list row, or the composer; Ctrl+U; paste
   images and files; pasted text over 32 KB becomes a `.txt` attachment.
 - Cap 50 MB per file (phone). Chips show icon, name (middle ellipsis), size,
-  ✕. Images show a 32 thumbnail.
+  ✕. Images show a 32 thumbnail. In a sent message a click on one shows the
+  picture over the window with `Show in folder` and `Close`; Mike draws it
+  itself and never hands the file to another program.
 - Files force Queue while running (5.2).
 
 ### 5.9 Search
@@ -638,7 +651,7 @@ previous.
 | Ctrl+1 … Ctrl+9 | Open the 1st…9th chat of the list |
 | Ctrl+B | Show or hide the chat list |
 | Ctrl+J | Show or hide the side area |
-| Ctrl+Shift+1 / 2 / 3 | Side area: Activity / Files / Details |
+| Ctrl+Shift+1 / 2 / 3 / 4 | Side area: Activity / Files / Details / Subagents |
 | Ctrl+\ | Open a chat in a new pane (palette picks which) |
 | Ctrl+W | Close the focused pane |
 | F6 / Shift+F6 | Move focus: list → pane 1 → pane 2 … → side area |
@@ -669,6 +682,7 @@ previous.
 | F2 | Rename chat |
 | Ctrl+Shift+C | Copy the last reply |
 | Ctrl+Home / End | Top / latest (when focus is in the messages) |
+| Page Up / Page Down, ↑ / ↓ | Scroll (when focus is in the messages) |
 | Ctrl+E | Expand or collapse the activity group under focus |
 
 ### Cards (when focused)
@@ -693,7 +707,7 @@ previous.
 | U | Mark unread |
 | Del | Delete (confirms; refused while it works) |
 | Shift+F10, Menu | Context menu |
-| → / ← | Expand / collapse helpers (mirrored in RTL) |
+| → / ← | Expand / collapse subagents (mirrored in RTL) |
 
 All keys are listed and rebindable in Settings → Keyboard. Single-letter keys
 work only where no text field has focus.
@@ -707,6 +721,11 @@ work only where no text field has focus.
    region; it takes it only from an empty focused composer of the same pane.
 6. After answering a card: the next card of the same chat, else the composer.
 7. After deleting a chat: the next row in the list.
+8. Tab goes round the whole window: the list, then each pane's header,
+   messages, cards, message box and chips, then the side area, then the list
+   again. Every stop is a control with a visible focus.
+9. A control that goes away with the focus (Stop, when the run ends) gives it
+   to the composer.
 
 ---
 
@@ -773,10 +792,10 @@ stay done." `Quit` · `Cancel`.
 | Empty list | List | 4.1 |
 | No chat open | Pane | Orb 64 idle, "Pick a chat or start a new one", New chat, Open folder, and the Needs-you list if any |
 | Long title | Row, header, palette, toast | One line with end ellipsis; full text in tooltip; paths use middle ellipsis |
-| Failed turn | Chat; list (Needs you until seen) | 4.2 error block, Retry |
+| Failed turn | Chat; list (Needs you until seen) | 4.2 error block, Edit and send again |
 | Engine process crashed | Chat; list | "Codex stopped unexpectedly during this turn. Its outcome is unknown — check the files before you continue." `Restart Codex` · `Copy details`. Never retries by itself. |
 | Offline | Thin bar under the title bar (`needs-bg`) | "You are offline. Nothing is sent until you are back, and nothing is sent by itself then." Send disabled with that tooltip. |
-| Usage limit | Limit card in dock; chip; list | "Codex 5-hour limit reached. Resets at 14:20." Options (phone `LimitRecoveryUi`): `Continue at 14:20 automatically` · `Switch account` · `Use Claude for this chat`. |
+| Usage limit | Limit card in dock; chip; list | "Codex 5-hour limit reached. Resets at 14:20." Options (phone `LimitRecoveryUi`): `Continue at 14:20 automatically` · `Switch account` · `Use Claude for this chat`, then `Try again now` and `Set up for next time` (`Edit plan` when there is one): where the chat moves at its next limit, in order, and whether it waits. |
 | Update available | Pill in list footer | "Update 0.10.0 ready" → dialog "Restart to update? 1 chat is working." `Restart when chats finish` · `Restart now` (stops them, says so) · `Later` |
 | Stop not confirmed | 5.4 | |
 | Delete refused | Toast | "This chat is working. Stop it first." |

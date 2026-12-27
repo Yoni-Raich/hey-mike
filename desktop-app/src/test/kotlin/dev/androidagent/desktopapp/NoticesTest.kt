@@ -52,6 +52,9 @@ class NoticesTest {
         "com.google.zxing" to listOf("ZXing"),
         "com.squareup.okhttp3" to listOf("OkHttp"),
         "com.squareup.okio" to listOf("Okio"),
+        "com.authlete" to listOf("Authlete CBOR"),
+        "com.google.code.gson" to listOf("Gson"),
+        "org.bouncycastle" to listOf("Bouncy Castle"),
     )
 
     private fun blocksFor(group: String): List<String>? = blocks.keys
@@ -77,7 +80,7 @@ class NoticesTest {
         }
         assertTrue("the runtime's own legal folder is named", """runtime\legal""" in notices)
         // Each licence text is appended once.
-        for (title in listOf("[A] Apache License", "[B1] Skia", "[B2] JSch", "[C] SIL Open Font License")) {
+        for (title in listOf("[A] Apache License", "[B1] Skia", "[B2] JSch", "[B3] Bouncy Castle", "[C] SIL Open Font License")) {
             assertTrue("$title is not appended once", Regex("(?m)^" + Regex.escape(title)).findAll(notices).count() == 1)
         }
         assertTrue("the Apache text is whole", "END OF TERMS AND CONDITIONS" in notices)

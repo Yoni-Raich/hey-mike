@@ -50,6 +50,50 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EnginesPageTest {
+    @Test
+    fun `phone sign in requires a user click and targets only the paired phone`() = appTest(busy) {
+        val requests = mutableListOf<String>()
+        env.usePhoneCodex = { requests.add(it); "Denied" }
+        node.setState { state -> state.copy(
+            nodes = listOf(PairedNode("mobile", "Mobile", NodeKind.PHONE, reachable = true, liveEnabled = true)),
+            engines = state.engines.map {
+                if (it.kind == Engine.CODEX) it.copy(signIn = SignIn.SignedOut) else it
+            },
+        ) }
+        openSettings(SettingsTab.ENGINES)
+        assertTrue(requests.isEmpty())
+        click("codex:usePhone")
+        advance(0)
+        assertEquals(listOf("mobile"), requests)
+    }
+
+    @Test
+    fun `Codex settings show the official page and copy only the requested code`() = appTest(busy) {
+        val url = "https://auth.openai.com/codex/device"
+        fun pending(page: String?) {
+            node.setState { state -> state.copy(engines = state.engines.map {
+                if (it.kind == Engine.CODEX) it.copy(signIn = SignIn.InProgress(page, "TEST-CODE")) else it
+            }) }
+        }
+        pending(url)
+        openSettings(SettingsTab.ENGINES)
+        assertTrue(exists("codex:qr"))
+        assertTrue(platform.opened.isEmpty())
+        click("codex:copyCode")
+        assertEquals(listOf("TEST-CODE"), platform.copied)
+        click("codex:open")
+        assertEquals(listOf(url), platform.opened)
+        pending("https://auth.openai.com.evil.invalid/codex/device")
+        advance(0)
+        assertFalse(exists("codex:qr"))
+        assertFalse(exists("codex:open"))
+        pending(null)
+        advance(0)
+        assertTrue(exists("codex:qr"))
+        click(SettingsTags.cancelSignIn(Engine.CODEX))
+        assertFalse(exists("codex:qr"))
+    }
+
     private fun AppTest.dialogOpen(): Boolean = exists(ComponentTags.dialogPrimary(SettingsTags.dialog))
 
     @Test

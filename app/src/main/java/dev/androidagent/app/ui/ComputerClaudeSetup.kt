@@ -1,5 +1,6 @@
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.MikeType
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -56,11 +57,11 @@ internal fun ColumnScope.ComputerClaudeSetup(
         }
     }
     HorizontalDivider(Modifier.padding(top = 14.dp, bottom = 12.dp))
-    Text("Claude on ${computer.label}", fontSize = 15.sp, fontWeight = FontWeight.Medium)
-    Text(CLAUDE_NOTICE, fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+    Text("Claude on ${computer.label}", style = MikeType.bodyLg, fontWeight = FontWeight.Medium)
+    Text(CLAUDE_NOTICE, style = MikeType.caption, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
     when {
         url != null -> {
-            Text("Finish sign-in on the page, then paste its code here. The account stays on ${computer.label}.", fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+            Text("Finish sign-in on the page, then paste its code here. The account stays on ${computer.label}.", style = MikeType.body, modifier = Modifier.padding(top = 8.dp))
             TextButton(onClick = { actions.onOpenUrl(url) }, enabled = !busy) { Text("Open sign-in page") }
             OutlinedTextField(
                 value = code, onValueChange = { code = it },
@@ -77,11 +78,11 @@ internal fun ColumnScope.ComputerClaudeSetup(
         }
         busy -> Unit
         claude?.ready == true -> {
-            Text("Signed in${claude.account.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()}", fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+            Text("Signed in${claude.account.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()}", style = MikeType.body, modifier = Modifier.padding(top = 8.dp))
             TextButton(onClick = { actions.onCheckComputerClaude(computer.id) }, enabled = enabled) { Text("Check again") }
         }
         claude?.installed == true -> {
-            Text("Sign in once on ${computer.label}. You can do it from this phone.", fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+            Text("Sign in once on ${computer.label}. You can do it from this phone.", style = MikeType.body, modifier = Modifier.padding(top = 8.dp))
             OutlinedButton(onClick = { actions.onComputerClaudeLogin(computer.id) }, enabled = enabled, modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp)) {
                 Text("Connect Claude to ${computer.label}")
             }
@@ -90,7 +91,7 @@ internal fun ColumnScope.ComputerClaudeSetup(
             Text(
                 if (claude != null && claude.error == null) "Install Claude Code on ${computer.label}, then check again."
                 else "Check whether Claude Code is ready on ${computer.label}.",
-                fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp),
+                style = MikeType.body, modifier = Modifier.padding(top = 8.dp),
             )
             TextButton(onClick = { actions.onCheckComputerClaude(computer.id) }, enabled = enabled) { Text("Check Claude") }
         }
@@ -99,11 +100,11 @@ internal fun ColumnScope.ComputerClaudeSetup(
         Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
             Spacer(Modifier.width(10.dp))
-            Text("Connecting Claude…", fontSize = 13.sp)
+            Text("Connecting Claude…", style = MikeType.body)
         }
     }
     (signIn?.error ?: claude?.error)?.let {
-        Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
+        Text(it, style = MikeType.body, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
     }
     if (busy || url != null) {
         TextButton(onClick = { code = ""; actions.onCancelComputerClaudeLogin(computer.id) }) { Text("Cancel sign-in") }

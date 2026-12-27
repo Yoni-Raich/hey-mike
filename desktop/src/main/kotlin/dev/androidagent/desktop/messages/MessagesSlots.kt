@@ -21,6 +21,8 @@
 
 package dev.androidagent.desktop.messages
 
+import androidx.compose.ui.layout.layout
+import dev.androidagent.desktop.attention.engineName
 import dev.androidagent.desktop.theme.LocalMessageTextSize
 import dev.androidagent.desktop.components.SelectableArea
 import androidx.compose.runtime.CompositionLocalProvider
@@ -29,8 +31,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -65,21 +69,26 @@ import androidx.compose.ui.AbsoluteAlignment
 import dev.androidagent.uilogic.firstStrongIsRtl
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -93,6 +102,7 @@ import dev.androidagent.desktop.app.Command
 import dev.androidagent.desktop.app.KeyScope
 import dev.androidagent.desktop.app.NodeClient
 import dev.androidagent.desktop.app.PaneModel
+import dev.androidagent.desktop.app.Surface
 import dev.androidagent.desktop.components.LazyScrollArea
 import dev.androidagent.desktop.components.focusRing
 import dev.androidagent.desktop.components.raisedSurface
@@ -107,6 +117,7 @@ import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.node.ChatState
 import dev.androidagent.node.MessageRole
+import dev.androidagent.uilogic.plainText
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
@@ -125,7 +136,7 @@ import kotlinx.coroutines.launch
  * The rows are [messageRows] of [chat]. The list hugs the bottom: it is laid out from the newest
  * row up, so it stays at the end while the user is at the end, and stays where it is when the
  * user has scrolled up; then `Jump to latest` shows, with the count of messages that arrived
- * below. End (and Ctrl+End) jump, Ctrl+Home goes to the top, Ctrl+E opens or closes the activity
+ * below. Page Up, Page Down and the arrows scroll. End (and Ctrl+End) jump, Ctrl+Home goes to the top, Ctrl+E opens or closes the activity
  * group nearest the view's end; Ctrl+Shift+C, offered by the shell, copies the last reply. The
  * current find match of `pane.find` is scrolled into view and painted.
  *
@@ -146,6 +157,7 @@ fun MessageList(chat: ChatState, pane: PaneModel, paneIndex: Int, client: NodeCl
     val tracker = remember { Tracker() }
     val scope = rememberCoroutineScope()
     val focus = remember { FocusRequester() }
+    val lineStep = with(LocalDensity.current) { MikeDimens.space40.toPx() }
 
     // Read before this frame's layout: whether the user was at the end before these rows came.
     val wasAtEnd = Snapshot.withoutReadObservation { !listState.canScrollBackward }
@@ -171,6 +183,22 @@ fun MessageList(chat: ChatState, pane: PaneModel, paneIndex: Int, client: NodeCl
     fun jumpToLatest() {
         unseen = 0
         scope.launch { if (reduced) listState.scrollToItem(0) else listState.animateScrollToItem(0) }
+    }
+
+    /** Plain Page Up, Page Down, Up and Down. The list is laid out from its end, so up is forward. False for another key. */
+    fun scrollByKey(event: KeyEvent): Boolean {
+        if (event.isCtrlPressed || event.isShiftPressed || event.isAltPressed || event.isMetaPressed) return false
+        // A page keeps one line of the last one in view.
+        val page = (listState.layoutInfo.viewportSize.height - lineStep).coerceAtLeast(lineStep)
+        val by = when (event.key) {
+            Key.PageUp -> page
+            Key.PageDown -> -page
+            Key.DirectionUp -> lineStep
+            Key.DirectionDown -> -lineStep
+            else -> return false
+        }
+        scope.launch { if (reduced) listState.scrollBy(by) else listState.animateScrollBy(by) }
+        return true
     }
 
     fun toggleNearestGroup() {
@@ -232,6 +260,8 @@ fun MessageList(chat: ChatState, pane: PaneModel, paneIndex: Int, client: NodeCl
                 }
                 true
             }
+            // After the children: what is focused in a message keeps its own arrows.
+            .onKeyEvent { it.type == KeyEventType.KeyDown && scrollByKey(it) }
             .focusRequester(focus)
             .focusable(),
     ) {
@@ -255,13 +285,16 @@ fun MessageList(chat: ChatState, pane: PaneModel, paneIndex: Int, client: NodeCl
                     contentPadding = PaddingValues(top = MikeDimens.space24, bottom = MikeDimens.space8),
                     reverseLayout = true,
                 ) {
+                    val edited = editedRow(reversed, pane.editing?.messageId)
                     itemsIndexed(reversed, key = { _, it -> it.key }, contentType = { _, it -> it::class }) { at, row ->
                         val gap = when {
                             at == reversed.lastIndex -> 0.dp
                             row is Row.Message && row.kind == MessageKind.USER -> MikeDimens.space24
                             else -> MikeDimens.space12
                         }
-                        RowFrame(row, gap, side, pane, actions, preset?.actionsFor) {
+                        // Above the first row is the list's own padding: its bar has that room.
+                        val room = if (at == reversed.lastIndex) MikeDimens.space24 else gap
+                        RowFrame(row, gap, room, side, at < edited, chat, pane, actions, preset?.actionsFor) {
                             RowContent(row, chat, pane, client, ui, env, actions, matches, currentIndex)
                         }
                     }
@@ -285,18 +318,35 @@ private class Tracker {
     var ids: Set<String> = emptySet()
 }
 
+/** How much of a message its name for a screen reader holds. */
+private const val NAME_MAX = 500
+
+/** How much is left of a row that goes away when the edit is sent. The phone has the same. */
+private const val LEAVING_ALPHA = 0.38f
+
+/** Where the message being edited is in [reversed], the rows from the newest up: every row before it goes away when the edit is sent. -1 without one. */
+internal fun editedRow(reversed: List<Row>, messageId: String?): Int =
+    if (messageId == null) -1 else reversed.indexOfFirst { it is Row.Message && it.message.id == messageId }
+
 /**
  * One row in the readable column, [gap] below the one above it, with the hover actions of a
  * message on top of its neighbours while they show: when the pointer is over the row, when the
- * keyboard is inside it, or when a picture asks for them ([forced]).
+ * keyboard is inside it, or when a picture asks for them ([forced]). The bar may rise by [room].
+ * A row that is [leaving] is dimmed: sending the edit removes it.
  */
 @Composable
-private fun RowFrame(row: Row, gap: Dp, side: Dp, pane: PaneModel, actions: AppActions, forced: String?, content: @Composable () -> Unit) {
+private fun RowFrame(
+    row: Row, gap: Dp, room: Dp, side: Dp, leaving: Boolean, chat: ChatState, pane: PaneModel, actions: AppActions, forced: String?,
+    content: @Composable () -> Unit,
+) {
     val message = (row as? Row.Message)?.takeIf { hasActions(it.kind) }?.message
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
     var focused by remember { mutableStateOf(false) }
     val shown = message != null && (hovered || focused || forced == message.id)
+    var bubble by remember { mutableIntStateOf(0) }
+    val strings = LocalStrings.current.messages
+    val name = remember(message, strings) { message?.let { strings.messageName(it.role == MessageRole.USER, plainText(it.text).take(NAME_MAX)) }.orEmpty() }
     Box(
         Modifier
             .testTag(MessagesTags.row(row.key))
@@ -308,22 +358,31 @@ private fun RowFrame(row: Row, gap: Dp, side: Dp, pane: PaneModel, actions: AppA
         contentAlignment = Alignment.TopCenter,
     ) {
         Box(Modifier.widthIn(max = MikeDimens.messageColumnMax).fillMaxWidth().padding(horizontal = side)) {
-            Box(if (message != null) Modifier.fillMaxWidth().focusRing(RoundedCornerShape(MikeDimens.radius12)).focusable() else Modifier.fillMaxWidth()) {
-                content()
+            Box((if (leaving) Modifier.alpha(LEAVING_ALPHA) else Modifier).then(if (message != null) Modifier.fillMaxWidth().focusRing(RoundedCornerShape(MikeDimens.radius12)).semantics { contentDescription = name }.focusable() else Modifier.fillMaxWidth())) {
+                CompositionLocalProvider(LocalBubbleWidth provides { bubble = it }) { content() }
             }
             if (shown) {
                 // Raised into this row's own gap, never over the message above it (task W, B5), at the end of the
                 // message's own direction: the side its first line does not start from, so it never lies over that
                 // line's words (a Hebrew reply keeps its bar at the left; task C4).
-                // A bubble keeps it at the window's end, the bubble's own side.
+                // A bubble has it beside it, before its first line; a bubble too wide for that has it at its own end.
                 val side = when {
                     (row as? Row.Message)?.kind == MessageKind.USER -> Alignment.TopEnd
                     firstStrongIsRtl(message.text) -> AbsoluteAlignment.TopLeft
                     else -> AbsoluteAlignment.TopRight
                 }
-                HoverActions(message, pane, actions, Modifier.align(side).offset(y = -gap))
+                HoverActions(message, chat, pane, actions, Modifier.align(side).then(if ((row as? Row.Message)?.kind == MessageKind.USER) Modifier.besideBubble({ bubble }, room) else Modifier.offset(y = -room)))
             }
         }
+    }
+}
+
+/** Puts the bar at the row's end in front of a bubble [width] wide, level with its top; with no room there, over its end and [gap] higher. */
+private fun Modifier.besideBubble(width: () -> Int, gap: Dp): Modifier = layout { measurable, constraints ->
+    val bar = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+    layout(bar.width, bar.height) {
+        val before = width() + MikeDimens.space8.roundToPx()
+        if (width() > 0 && before + bar.width <= constraints.maxWidth) bar.placeRelative(-before, 0) else bar.placeRelative(0, -gap.roundToPx())
     }
 }
 
@@ -345,12 +404,11 @@ private fun RowContent(
             val id = row.message.id
             val mine = matches.withIndex().filter { it.value.messageId == id }
             val highlights = Highlights(mine.map { it.value.range }, mine.indexOfFirst { it.index == currentIndex })
-            MessageView(row, client, env, highlights)
+            MessageView(row, client, env, highlights, chat.summary?.engine?.let(::engineName)) { ui.open(Surface.Dialog(PictureDialog(pane.chatId, it))) }
         }
         // Steps and run lines are controls and live status, not what was said: a selection skips them.
         is Row.Activity -> DisableSelection { ActivityGroup(row, pane, ui) }
-        is Row.Running -> DisableSelection { RunningLine(row.text) }
-        Row.Thinking -> DisableSelection { ThinkingLine() }
+        is Row.Running -> DisableSelection { RunLine(row, env) }
         is Row.TurnFailed -> TurnFailedBlock(row, chat, pane, actions)
         is Row.Uncertain -> UncertainBlock(row, actions)
         Row.Stopped -> StoppedNote()

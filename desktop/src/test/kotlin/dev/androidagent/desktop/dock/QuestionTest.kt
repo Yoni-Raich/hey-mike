@@ -22,8 +22,11 @@ package dev.androidagent.desktop.dock
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import dev.androidagent.desktop.composer.ComposerTags
 import dev.androidagent.desktop.testing.AppTest
@@ -61,6 +64,13 @@ class QuestionTest {
     }
 
     @Test
+    fun `a screen reader hears each option with its number`() = appTest(busy) {
+        open(SampleIds.QUESTION)
+        compose.onNodeWithTag(DockTags.option(2)).assertContentDescriptionEquals("2. מאי")
+        compose.onNodeWithTag(DockTags.otherAnswer).assertContentDescriptionEquals("O. Other answer…")
+    }
+
+    @Test
     fun `a digit above the number of options does nothing`() = appTest(busy) {
         open(SampleIds.QUESTION)
         focusCard(DockTags.questionCard)
@@ -75,6 +85,20 @@ class QuestionTest {
         press(Key.O)
         compose.onNodeWithTag(ComposerTags.field(0)).assertIsFocused()
         assertEquals(emptyList<Any>(), sent().filter { it is AnswerQuestion || it is AnswerApproval })
+    }
+
+    /** A keyboard types the letter between the two, and it goes to whatever has the focus. */
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun `O keeps the focus on the card until the key is let go`() = appTest(busy) {
+        open(SampleIds.QUESTION)
+        focusCard(DockTags.questionCard)
+        compose.onNodeWithTag(DockTags.questionCard).performKeyInput { keyDown(Key.O) }
+        advance(0)
+        compose.onNodeWithTag(DockTags.questionCard).assertIsFocused()
+        compose.onNodeWithTag(DockTags.questionCard).performKeyInput { keyUp(Key.O) }
+        advance(0)
+        compose.onNodeWithTag(ComposerTags.field(0)).assertIsFocused()
     }
 
     @Test

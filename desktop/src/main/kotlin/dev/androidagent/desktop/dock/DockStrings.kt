@@ -21,6 +21,7 @@
 package dev.androidagent.desktop.dock
 
 import dev.androidagent.desktop.text.Bidi
+import dev.androidagent.uilogic.ChatWords
 
 /**
  * The texts of the dock: approvals, questions, panels, limits, the queue (task B6), read through `LocalStrings.current.dock`. A member is
@@ -47,6 +48,9 @@ interface DockStrings {
 
     /** The label before the engine's reason. */
     val reason: String
+
+    /** The label before the target device name on a cross-device tool approval. */
+    val targetDevice: String
 
     /** Under the buttons when typed text answers the card (DESIGN §5.1). */
     val typeAnswerHint: String
@@ -78,6 +82,8 @@ interface DockStrings {
 
     /** `Resets at 14:20.` */
     fun resetsAt(time: String): String
+    /** The same, once that time has passed. */
+    fun wasResetAt(time: String): String
     fun continueAt(time: String): String
     val continueWhenItResets: String
 
@@ -95,6 +101,14 @@ interface DockStrings {
     val continuing: String
     val limitUnknown: String
     val closeLimit: String
+
+    /** The limit plan: the account the chat is on, and the order buttons of [name]. */
+    fun nowOn(name: String): String
+    fun moveUp(name: String): String
+    fun moveDown(name: String): String
+
+    /** Under the wait choice when it is the only one: Mike must keep running for it, unlike on the phone. */
+    val waitAlone: String
     val stopNotConfirmedBody: String
     val forceEnd: String
 
@@ -137,23 +151,29 @@ object DockStringsEn : DockStrings {
     override val approvalTool = "Mike wants to use a tool"
     override val approvalOther = "Mike asks for your approval"
     override val inFolder = "In"
-    override val reason = "Reason:"
-    override val typeAnswerHint = "Or type your answer below · Esc back to typing"
+    override val reason = "Why:"
+    override val targetDevice = "Target:"
+    override val typeAnswerHint = "Or type your own answer below · Esc back to typing"
     override val showAll = "Show all"
     override val showLess = "Show less"
     override fun moreLines(n: Int) = if (n == 1) "1 more line" else "$n more lines"
     override fun approvalNeeded(chat: String, what: String) = "Approval needed in $chat: $what"
     override fun questionAsked(chat: String, question: String) = "Mike asks in $chat: $question"
-    override val question = "Question"
+    override val question = ChatWords.ASKING
     override val otherAnswer = "Other answer…"
-    override val skip = "Skip"
+    override val skip = ChatWords.SKIP
     override fun questionHint(options: Int, typed: Boolean): String {
-        val keys = if (options <= 1) "1 to answer" else "1–$options to answer"
-        return if (typed) "$keys · or type below" else keys
+        val keys = when (options) {
+            0 -> null
+            1 -> "1 to answer"
+            else -> "1–$options to answer"
+        }
+        return listOfNotNull(keys, ChatWords.answerHint(options).takeIf { typed }).joinToString(" · ")
     }
     override fun limitReached(engine: String, hours: Int) = if (hours > 0) "$engine $hours-hour limit reached." else "$engine limit reached."
     override fun weeklyLimitReached(engine: String) = "$engine weekly limit reached."
     override fun resetsAt(time: String) = "Resets at $time."
+    override fun wasResetAt(time: String) = "It reset at $time."
     override fun continueAt(time: String) = "Continue at $time automatically"
     override val continueWhenItResets = "Continue when it resets"
     override val yourMessageWaits = "Your message waits"
@@ -167,6 +187,10 @@ object DockStringsEn : DockStrings {
     override val continuing = "Continuing…"
     override val limitUnknown = "This limit is in a state this version does not know."
     override val closeLimit = "Close"
+    override fun nowOn(name: String) = "Now on $name"
+    override fun moveUp(name: String) = "Move $name up"
+    override fun moveDown(name: String) = "Move $name down"
+    override val waitAlone = "Waits for the reset, then goes on by itself while Mike is running."
     override val stopNotConfirmedBody = "Mike sent Stop but could not confirm it. The agent may finish its current step."
     override val forceEnd = "Force end"
     override fun heldByStop(n: Int) = "Stop held ${messages(n)}. Resume runs them in order."

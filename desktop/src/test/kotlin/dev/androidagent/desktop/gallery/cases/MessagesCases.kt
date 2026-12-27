@@ -30,12 +30,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import dev.androidagent.desktop.app.EditedMessage
+import dev.androidagent.desktop.app.Surface
 import dev.androidagent.desktop.gallery.CaseList
 import dev.androidagent.desktop.gallery.Frame
 import dev.androidagent.desktop.gallery.ScreenCase
 import dev.androidagent.desktop.messages.LocalMessagesPreset
 import dev.androidagent.desktop.messages.MessageList
 import dev.androidagent.desktop.messages.MessagesPreset
+import dev.androidagent.desktop.messages.PictureDialog
 import dev.androidagent.desktop.messages.Thumbnails
 import dev.androidagent.desktop.testing.Arranged
 import dev.androidagent.desktop.testing.appCase
@@ -100,7 +103,7 @@ object MessagesCases : CaseList {
             "messages/roles", listOf("P15", "P21"),
             listOf(
                 "The system line and the note are quiet `text-3` lines, centred between two rules.",
-                "The computer's and the helper's messages are quiet lines led by the role's name and an icon.",
+                "The computer's step is a closed group, `Worked`; the subagent's message is a quiet line led by the role's name and an icon.",
                 "The message of a role no build knows is its text, plain; nothing breaks.",
             ),
             node = SampleNodes::edgeCases,
@@ -115,7 +118,7 @@ object MessagesCases : CaseList {
         appCase(
             "messages/states", listOf("P20", "P19"),
             listOf(
-                "ERROR and FAILED messages show their text with a `failed` warning and the word `Failed`; the computer's one names its role; Markdown ticks are not shown.",
+                "The ERROR message shows its text with a `failed` warning and the word `Failed`; the computer's failed step is a closed group that says `1 failed`.",
                 "The panel that closed after it was used is one quiet line: its title, then that choices made stay done.",
                 "The message in a state no build knows is its text, plain.",
             ),
@@ -141,7 +144,7 @@ object MessagesCases : CaseList {
         appCase(
             "messages/group-finished", listOf("P11"),
             listOf(
-                "A finished activity group is closed: a bordered box, radius 12, a 36 header with a chevron and `4 steps`.",
+                "A finished activity group is closed: a bordered box, radius 16, a 36 header with the computer icon, what was done, `1 failed` and a chevron at its end.",
                 "No step line shows until it is opened.",
             ),
             arrange = { steps(open = false) },
@@ -149,7 +152,7 @@ object MessagesCases : CaseList {
         appCase(
             "messages/group-open", listOf("P11"),
             listOf(
-                "The same group opened: four 30 lines under the header, each with a 16 icon, separated by hairlines.",
+                "The same group opened: four 30 lines under the header beside a rule, each with the 16 icon of its kind.",
                 "The failed step is in `failed` with a warning icon; the selected step has the `tint` wash, and the side area is open on Activity.",
                 "Long commands are shortened in the middle so their head shows.",
             ),
@@ -162,7 +165,7 @@ object MessagesCases : CaseList {
         appCase(
             "messages/live-thinking", listOf("P13"),
             listOf(
-                "SampleNodes.live, 0.4 s after a message to an idle chat: the thinking line, the working arc and `Thinking…`, under the new bubble.",
+                "SampleNodes.live, 0.4 s after a message to an idle chat: the run line, a mini orb and `Thinking…` with the elapsed time, under the new bubble.",
             ),
             node = liveAt(400),
             arrange = { ui.openChat(SampleIds.IDLE) },
@@ -170,16 +173,40 @@ object MessagesCases : CaseList {
         appCase(
             "messages/live-group", listOf("P12"),
             listOf(
-                "1.0 s in: the run is on a tool. The live group says `1 step`, shows its newest step, and the `Running Read the project notes` line in `working` with the arc.",
-                "No thinking line while a tool runs.",
+                "1.0 s in: the run is on a tool. The live group has a pulsing dot, says `1 step` and shows its newest step.",
+                "Under it, the one run line: the mini orb, `Running Read the project notes` and the elapsed time.",
             ),
             node = liveAt(1_000),
             arrange = { ui.openChat(SampleIds.IDLE) },
         ),
         appCase(
+            "messages/live-engine", listOf("P12"),
+            listOf(
+                "A long live run of an engine: `Working` with a pulsing dot, `2 earlier steps`, then the newest four, the last one running with the arc.",
+                "Under it the run line: the mini orb, `Running a command` and `2:05`.",
+            ),
+            arrange = {
+                node.setChat(SampleIds.IDLE) {
+                    it.copy(
+                        messages = listOf(
+                            msg(1, MessageRole.USER, "Why does the test fail about one run in five?"),
+                            step("s1", "Thinking\n\nPause and resume share state"),
+                            step("s2", "Command execution\n\ngit status"),
+                            step("s3", "Command execution\n\ngit log -5 --oneline\nExit code: 0"),
+                            step("s4", "Command execution\n\nrg pause core/src\nExit code: 1").copy(state = MessageState.FAILED),
+                            step("s5", "File change\n\ncore/src/main/kotlin/SessionRunQueue.kt"),
+                            step("s6", "Command execution\n\n./gradlew :core:test").copy(state = MessageState.STREAMING),
+                        ),
+                        run = RunView(stage = RunStage.THINKING, runId = "r", status = "Running a command", startedAt = SampleNodes.NOW - 125_000L),
+                    )
+                }
+                ui.openChat(SampleIds.IDLE)
+            },
+        ),
+        appCase(
             "messages/live-streaming", listOf("P14"),
             listOf(
-                "The reply arrives: it is drawn as it streams (B3's renderer, `streaming`), with no thinking line under it.",
+                "The reply arrives: it is drawn as it streams (B3's renderer, `streaming`), with the run line, `Writing…`, under it.",
                 "The group above it is finished and closed: `1 step`.",
             ),
             node = liveAt(1_500) {
@@ -196,9 +223,9 @@ object MessagesCases : CaseList {
         appCase(
             "messages/failed-turn", listOf("P16"),
             listOf(
-                "Under the last row: the error block, `failed-bg`, radius 12, a warning and `This turn failed` in `failed`.",
+                "Under the last row: the error block, `failed-bg`, radius 12, a warning and what failed in words, in `failed`, then what stays done and what to do.",
                 "Details is open: the node's failure text in full, left to right.",
-                "`Retry` (primary), `Copy details` and `Details`; Retry sends the last user message again.",
+                "`Edit and send again` (primary), `Copy details` and `Hide details`; the first puts the last user message back into the composer and sends nothing.",
             ),
             arrange = {
                 ui.openChat(SampleIds.FAILED)
@@ -208,7 +235,7 @@ object MessagesCases : CaseList {
         appCase(
             "messages/uncertain", listOf("P17"),
             listOf(
-                "A run that ended UNCERTAIN: the block says `Ended. The outcome of the last step is unknown.` with `Copy details` only (ruling 11).",
+                "A run that ended UNCERTAIN: the block says `Ended. The outcome of the last step is unknown.`, that it may have happened, and what to check; `Copy details` only (ruling 11).",
                 "Nothing offers to run it again.",
             ),
             node = SampleNodes::edgeCases,
@@ -223,12 +250,26 @@ object MessagesCases : CaseList {
             "messages/attachments", listOf("P22", "P23"),
             listOf(
                 "Above the bubble, at the end edge: the image's chip, 32 high, radius 10, `bubble` fill, its 32 thumbnail at the start, the name and `text-3` size.",
-                "The thumbnail is decoded from the file on this computer; a click shows the file in its folder.",
+                "The thumbnail is decoded from the file on this computer; a click shows the picture large.",
             ),
             node = { SampleNodes.edgeCases().also { SampleFiles.install(it, Files.createTempDirectory("mike-case-files").toFile()) } },
             arrange = {
                 warm(SampleIds.EDGE_IMAGE)
                 ui.openChat(SampleIds.EDGE_IMAGE)
+            },
+        ),
+        appCase(
+            "messages/picture", listOf("P22"),
+            listOf(
+                "The picture over the dimmed window, as large as the window lets it be and never larger than it is.",
+                "Under it its name at the start, `Show in folder` and `Close` at the end.",
+            ),
+            node = { SampleNodes.edgeCases().also { SampleFiles.install(it, Files.createTempDirectory("mike-case-files").toFile()) } },
+            arrange = {
+                warm(SampleIds.EDGE_IMAGE)
+                ui.openChat(SampleIds.EDGE_IMAGE)
+                val file = runBlocking { node.chat(SampleIds.EDGE_IMAGE).first() }.messages.first().attachments.single()
+                ui.open(Surface.Dialog(PictureDialog(SampleIds.EDGE_IMAGE, file)))
             },
         ),
         appCase(
@@ -242,12 +283,30 @@ object MessagesCases : CaseList {
         appCase(
             "messages/hover-actions", listOf("P27"),
             listOf(
-                "The pointer on the reply: a small raised bar at its top end with `Copy`, `Copy as Markdown` and `Quote in reply`.",
+                "The pointer on the reply: a small raised bar at its top end with `Copy`, `Copy as Markdown`, `Quote in reply` and the branch icon of `Continue in a new chat`.",
                 "It sits in the gap at the reply's top, at the end of the reply's own direction, beside its first line, never over its words (task C4).",
             ),
             frame = part,
             arrange = { ui.openChat(SampleIds.IDLE) },
         ) { messages(MessagesPreset(actionsFor = "${SampleIds.IDLE}-m2")) },
+        appCase(
+            "messages/hover-actions-user", listOf("P27"),
+            listOf(
+                "The pointer on the user's message: the same bar, with a pencil (`Edit and run again`) before the branch icon.",
+                "It lies beside the bubble, or over its end and higher when there is no room; the bubble's words can be read.",
+            ),
+            frame = part,
+            arrange = { ui.openChat(SampleIds.IDLE) },
+        ) { messages(MessagesPreset(actionsFor = "${SampleIds.IDLE}-m1")) },
+        appCase(
+            "messages/editing", listOf("P27"),
+            listOf("The user's message is being edited: it stays as it is, and the reply after it, which sending removes, is dimmed."),
+            frame = part,
+            arrange = {
+                ui.openChat(SampleIds.IDLE)
+                ui.panes[0].editing = EditedMessage("${SampleIds.IDLE}-m1", emptyList())
+            },
+        ) { messages(MessagesPreset()) },
         appCase(
             "messages/jump", listOf("P26"),
             listOf(
@@ -278,10 +337,10 @@ object MessagesCases : CaseList {
             it.copy(
                 messages = listOf(
                     msg(1, MessageRole.USER, "Why does the test fail about one run in five?"),
-                    step("s1", "Thought about how pause and resume share state"),
-                    step("s2", "Ran git log -5 --oneline -- core/src/main/kotlin/dev/androidagent/core/SessionRunQueue.kt"),
-                    step("s3", "Failed: ./gradlew :core:test --tests \"*SessionRunQueueTest\" --rerun-tasks").copy(state = MessageState.FAILED),
-                    step("s4", "Changed SessionRunQueue.kt"),
+                    step("s1", "Thinking\n\nPause and resume share state"),
+                    step("s2", "Command execution\n\ngit log -5 --oneline -- core/src/main/kotlin/dev/androidagent/core/SessionRunQueue.kt"),
+                    step("s3", "Command execution\n\n./gradlew :core:test --tests \"*SessionRunQueueTest\" --rerun-tasks\nExit code: 1").copy(state = MessageState.FAILED),
+                    step("s4", "File change\n\ncore/src/main/kotlin/SessionRunQueue.kt"),
                     msg(2, MessageRole.ASSISTANT, "Found it: two calls wrote the same field without a lock. Both now take one lock."),
                 ),
                 run = RunView(result = RunResult.COMPLETED, status = "Done"),
@@ -315,5 +374,6 @@ object MessagesCases : CaseList {
     private fun msg(n: Int, role: String, text: String, chatId: String = SampleIds.IDLE) =
         ChatMessageView("$chatId-m$n", role, text, SampleNodes.NOW - (10 - n) * 60_000L)
 
-    private fun step(id: String, text: String) = ChatMessageView("${SampleIds.IDLE}-$id", MessageRole.TOOL, text, SampleNodes.NOW)
+    /** A step as an engine's run stores it: the engine's title, a blank line, its detail. */
+    private fun step(id: String, text: String) = ChatMessageView("${SampleIds.IDLE}-$id", MessageRole.REMOTE_ACTIVITY, text, SampleNodes.NOW, state = "completed")
 }

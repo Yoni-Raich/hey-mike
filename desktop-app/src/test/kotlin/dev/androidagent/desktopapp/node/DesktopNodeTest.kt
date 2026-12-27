@@ -132,6 +132,12 @@ class DesktopNodeTest {
 
     private fun perform(node: DesktopNode, intent: dev.androidagent.node.Intent): IntentResult = runBlocking { node.node.perform(intent) }
 
+    /** Sends as a person can: the window offers Send only once the engine's sign-in was read and the composer is free. */
+    private fun submit(node: DesktopNode, id: String, chatId: String, text: String): IntentResult {
+        await(node.node.chat(chatId), "a composer that can send") { it.composer.canSubmit }
+        return perform(node, Submit(id, chatId, text))
+    }
+
     @Test fun `a fresh root becomes READY with no chat`() {
         val node = start()
         val state = readyState(node)
@@ -159,7 +165,7 @@ class DesktopNodeTest {
         assertEquals(IntentResult.Accepted("c1"), perform(first, AcceptConsent("c1", textVersion = 1)))
         val created = perform(first, CreateChat("n1", engine = Engine.CODEX)) as IntentResult.Accepted
         val chatId = created.value ?: throw AssertionError("CreateChat gave no chat id")
-        assertTrue(perform(first, Submit("s1", chatId, "שלום Mike")) is IntentResult.Accepted)
+        assertTrue(submit(first, "s1", chatId, "שלום Mike") is IntentResult.Accepted)
         await(first.node.chat(chatId), "the reply") { state ->
             state.messages.any { it.role == MessageRole.ASSISTANT && it.text == "ok" && it.state == MessageState.COMPLETE }
         }
@@ -235,7 +241,7 @@ class DesktopNodeTest {
         perform(first, AcceptConsent("c1", textVersion = 1))
         val live = (perform(first, CreateChat("n1", engine = Engine.CLAUDE)) as IntentResult.Accepted).value!!
         // A chat with nothing sent is dropped at the next start; this one is a real chat.
-        assertTrue(perform(first, Submit("s1", live, "hello")) is IntentResult.Accepted)
+        assertTrue(submit(first, "s1", live, "hello") is IntentResult.Accepted)
         await(first.node.chat(live), "the reply") { state -> state.messages.any { it.role == MessageRole.ASSISTANT && it.text == "ok" } }
         first.close()
         val liveFolder = File(File(paths.node, "chats"), live).apply { mkdirs() }

@@ -20,6 +20,9 @@
 
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.MikeColors
+import dev.androidagent.app.ui.theme.MikeShapes
+import dev.androidagent.app.ui.theme.MikeType
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -36,19 +39,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Computer
-import androidx.compose.material.icons.outlined.PhoneAndroid
-import androidx.compose.material.icons.outlined.AccessibilityNew
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.EditNote
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.Menu
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -58,7 +48,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -76,17 +65,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.androidagent.a11y.A11yStatus
-import dev.androidagent.core.AccountUsageOverview
 import dev.androidagent.core.AdbStatus
 import dev.androidagent.core.ConnectionPhase
 import dev.androidagent.core.EngineKind
@@ -154,14 +145,20 @@ internal fun adbFix(status: AdbStatus): AdbFix? = when {
     else -> AdbFix.SET_UP
 }
 
-private val ReadyTeal = Color(0xFF83D9CA)
-private val WorkingBlue = Color(0xFF69A7FF)
-private val BlockedAmber = Color(0xFFF6B86A)
-private val RingTrack = Color(0xFF262626)
-private val StatusSheetFill = Color(0xFF1B1B1B)
-private val StatusMuted = Color(0xFF8F8F8F)
-private val BackendTile = Color(0xFF262626)
-private val BackendTileInk = Color(0xFFE6E6E6)
+private val ReadyTeal = MikeColors.done
+private val WorkingBlue = MikeColors.working
+private val BlockedAmber = MikeColors.needs
+private val RingTrack = MikeColors.raised
+private val StatusSheetFill = MikeColors.surface
+private val StatusMuted = MikeColors.text3
+private val BackendTile = MikeColors.raised
+private val BackendTileInk = MikeColors.text
+
+/** 64, or what the title and the line under it need when the text is large. */
+@Composable
+internal fun chatTopBarHeight(): Dp = with(LocalDensity.current) {
+    maxOf(64.dp, MikeType.title.lineHeight.toDp() + MikeType.caption.lineHeight.toDp() + 8.dp)
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -169,6 +166,7 @@ internal fun ChatTopBar(state: AgentUiState, actions: AgentUiActions, onOpenDraw
     var showStatus by remember { mutableStateOf(false) }
     val title = state.activeSessionTitle?.takeIf { it.isNotBlank() } ?: "Hey Mike"
     TopAppBar(
+        expandedHeight = chatTopBarHeight(),
         navigationIcon = { PanelButton(state, onOpenDrawer) },
         title = {
             Column {
@@ -176,7 +174,7 @@ internal fun ChatTopBar(state: AgentUiState, actions: AgentUiActions, onOpenDraw
                     title,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
+                    style = MikeType.title,
                 )
                 // Which machine this chat acts on, so a command is never sent
                 // to the computer by someone who thought it was the phone.
@@ -190,23 +188,25 @@ internal fun ChatTopBar(state: AgentUiState, actions: AgentUiActions, onOpenDraw
                     Text(
                         providerName(state.activeEngine),
                         maxLines = 1,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+                        style = MikeType.caption,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
         },
         actions = {
-            ChildAgentsButton(state, actions)
             AgentStatusButton(state) { showStatus = true }
             // A running chat keeps running beside the new one, so there is nothing to confirm.
             IconButton(onClick = actions.onNewChat) {
-                Icon(Icons.Outlined.EditNote, contentDescription = "New chat")
+                Icon(PulseIcons.NewChat, contentDescription = "New chat", tint = Color.Unspecified)
             }
         },
         colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
     )
-    if (showStatus) StatusSheet(state, actions) { showStatus = false }
+    if (showStatus || state.usageRequested) StatusSheet(state, actions) {
+        showStatus = false
+        actions.onDismissUsage()
+    }
 }
 
 /**
@@ -218,16 +218,16 @@ internal fun ChatTopBar(state: AgentUiState, actions: AgentUiActions, onOpenDraw
 @Composable
 private fun RemotePlace(computer: String, folder: String?) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp)
+    val style = MikeType.caption
     val where = listOfNotNull(computer, folder).joinToString(" · ")
     Row(
         Modifier.semantics(mergeDescendants = true) { contentDescription = "Works on $where, and can also use this phone" },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Outlined.Computer, contentDescription = null, tint = muted, modifier = Modifier.size(14.dp))
+        Icon(PulseIcons.Laptop, contentDescription = null, tint = muted, modifier = Modifier.size(14.dp))
         Text(" $where", maxLines = 1, overflow = TextOverflow.Ellipsis, style = style, color = muted, modifier = Modifier.weight(1f, fill = false))
         Text("  ·  ", style = style, color = muted)
-        Icon(Icons.Outlined.PhoneAndroid, contentDescription = null, tint = muted, modifier = Modifier.size(14.dp))
+        Icon(PulseIcons.Phone, contentDescription = null, tint = muted, modifier = Modifier.size(14.dp))
         Text(" This phone", maxLines = 1, style = style, color = muted)
     }
 }
@@ -261,7 +261,7 @@ private fun PanelButton(state: AgentUiState, onOpenDrawer: () -> Unit) {
     }
     IconButton(onClick = onOpenDrawer, modifier = Modifier.semantics { contentDescription = spoken }) {
         Box {
-            Icon(Icons.Outlined.Menu, contentDescription = null, modifier = Modifier.size(22.dp))
+            Icon(PulseIcons.Menu, contentDescription = null, modifier = Modifier.size(22.dp), tint = Color.Unspecified)
             if (ruleAlert) {
                 // A ring in the bar's own background, so the dot never merges
                 // into the glyph at this size.
@@ -321,110 +321,111 @@ private fun AgentStatusButton(state: AgentUiState, onClick: () -> Unit) {
 @Composable
 private fun StatusSheet(state: AgentUiState, actions: AgentUiActions, onDismiss: () -> Unit) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    androidx.compose.runtime.LaunchedEffect(state.savedAccounts, state.usageLimits, state.isRefreshingAccount, state.usageReadAtMillis) {
+        actions.onReadOverview()
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = StatusSheetFill) {
+        StatusContent(state, actions, onDismiss)
+    }
+}
+
+@Composable
+internal fun StatusContent(state: AgentUiState, actions: AgentUiActions, onDismiss: () -> Unit) {
+    var usage by androidx.compose.runtime.saveable.rememberSaveable(state.usageRequested) { mutableStateOf(true) }
+    Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            StatusTab("Usage left", usage) { usage = true }
+            StatusTab("Controls", !usage) { usage = false }
+            Box(Modifier.weight(1f))
+            if (usage) IconButton(onClick = actions.onRefreshUsage, enabled = !state.isRefreshingAccount) {
+                if (state.isRefreshingAccount) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                else Icon(PulseIcons.Refresh, "Refresh " + providerName(state.activeEngine),
+                    Modifier.size(20.dp), tint = StatusMuted)
+            }
+        }
+        androidx.compose.runtime.key(usage) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (usage) UsageBanners(state, actions) else ControlPanel(state, actions, onDismiss)
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusTab(title: String, active: Boolean, onSelect: () -> Unit) {
+    Box(Modifier.heightIn(min = 48.dp).clickable(role = androidx.compose.ui.semantics.Role.Tab, onClick = onSelect)
+        .semantics { selected = active }.padding(end = 22.dp), contentAlignment = Alignment.CenterStart) {
+        Text(title, style = MikeType.titleLg, color = if (active) MikeColors.text else MikeColors.text3)
+        if (active) Box(Modifier.align(Alignment.BottomStart).size(24.dp, 2.dp).background(MikeColors.accent))
+    }
+}
+
+@Composable
+private fun ControlPanel(state: AgentUiState, actions: AgentUiActions, onDismiss: () -> Unit) {
     val control = phoneControl(state.a11yStatus.connected, state.adbStatus.phase, state.runs.isNotEmpty())
-    val windows = remember(state.usageLimits) { UsageSummary.windows(state.usageLimits, System.currentTimeMillis() / 1000L) }
     val dot = when (control.state) {
         ControlState.WORKING -> WorkingBlue
         ControlState.READY -> ReadyTeal
         ControlState.BLOCKED -> BlockedAmber
     }
     val adbFix = adbFix(state.adbStatus)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = StatusSheetFill) {
-        // Scrolls: with banked resets listed, the Settings row at the end was
-        // cut in half and could not be reached.
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(
-                Modifier.padding(vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                StatusDot(color = dot, size = 10.dp, pulsing = control.state == ControlState.WORKING)
-                Text(control.sentence(), fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-            }
-            StatusLabel("Phone control")
-            Column {
-                BackendRow(
-                    icon = Icons.Outlined.AccessibilityNew,
-                    title = "Accessibility",
-                    note = a11yNote(state.a11yStatus),
-                    on = state.a11yStatus.connected,
-                    busy = false,
-                    fixLabel = if (state.a11yStatus.blockedByRestrictedSetting) "Allow" else "Turn on",
-                    onFix = if (state.a11yStatus.blockedByRestrictedSetting) actions.onOpenAppInfo else actions.onOpenAccessibilitySettings,
-                )
-                BackendRow(
-                    icon = Icons.Outlined.Terminal,
-                    title = "Wireless ADB",
-                    note = adbNote(state.adbStatus),
-                    on = state.adbStatus.phase == ConnectionPhase.CONNECTED,
-                    busy = adbFix == null,
-                    fixLabel = when (adbFix) {
-                        AdbFix.TURN_ON -> "Turn on"
-                        AdbFix.PAIR -> "Pair"
-                        else -> "Set up"
-                    },
-                    onFix = when (adbFix) {
-                        // Stays open: the row turns into a spinner, then a check.
-                        AdbFix.TURN_ON -> actions.onTurnOnWireless
-                        // Pairing lives in the app's settings; the switch alone is not enough.
-                        else -> ({ onDismiss(); actions.onOpenSettings() })
-                    },
-                )
-            }
-            // The open chat's own account: Codex, Claude, or the computer's Antigravity.
-            val computerLabel = state.activeSessionId?.let(state.remoteBindings::get)?.computerId
-                ?.let { id -> state.computers.firstOrNull { it.id == id }?.label }
-            val usageTitle = if (state.activeEngine == EngineKind.ANTIGRAVITY && !computerLabel.isNullOrBlank()) {
-                "Usage · Antigravity · $computerLabel"
-            } else {
-                "Usage · ${providerName(state.activeEngine)}"
-            }
-            StatusLabel(usageTitle)
-            if (windows.isEmpty()) {
-                Text(
-                    when (state.activeEngine) {
-                        EngineKind.CLAUDE -> "Claude shares its 5-hour and weekly limits after your first message."
-                        EngineKind.ANTIGRAVITY -> "Antigravity quota is not available for this computer yet. Tap Refresh usage to check."
-                        EngineKind.CODEX -> "Account quota is not available for this account yet."
-                    },
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
-                    color = StatusMuted,
-                )
-            }
-            windows.forEach { window -> UsageWindowRow(window) }
-            when (state.activeEngine) {
-                EngineKind.CODEX -> ResetCreditsRows(state.savedAccounts.activeId?.let(state.resetCredits::get))
-                EngineKind.ANTIGRAVITY -> ResetCreditsRows(state.antigravityResetCredits)
-                else -> Unit
-            }
-            // Claude and Antigravity limits can be a saved reading: say how old it is.
-            val readAt = state.usageReadAtMillis ?: state.claude.usageReadAtMillis.takeIf { state.activeEngine == EngineKind.CLAUDE }
-            if (state.activeEngine in setOf(EngineKind.CLAUDE, EngineKind.ANTIGRAVITY) && windows.isNotEmpty() && readAt != null) {
-                Text(
-                    AccountUsageOverview.readText(readAt, System.currentTimeMillis()),
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                    color = StatusMuted,
-                )
-            }
-            TextButton(onClick = actions.onRefreshUsage, enabled = !state.isRefreshingAccount) {
-                LoadingButtonContent(loading = state.isRefreshingAccount, icon = Icons.Outlined.Refresh, label = "Refresh usage", loadingLabel = "Refreshing…")
-            }
-            if (state.savedAccounts.accounts.isNotEmpty() && state.activeEngine == EngineKind.CODEX) {
-                StatusLabel("Account")
-                AccountSwitcher(state, actions)
-            }
-            HorizontalDivider(color = RingTrack)
-            Column {
-                LinkRow(Icons.Outlined.Folder, "Workspace files") { onDismiss(); actions.onOpenWorkspaceFiles() }
-                LinkRow(Icons.Outlined.Settings, "Settings") { onDismiss(); actions.onOpenSettings() }
-            }
+    state.activeSessionId?.let { id ->
+        val binding = state.remoteBindings[id]
+        if (binding?.engine == EngineKind.CLAUDE && binding.threadId != null && state.activeEngine == EngineKind.CLAUDE) {
+            ClaudeSessionStrip(
+                computer = state.computers.firstOrNull { it.id == binding.computerId }?.label ?: "the computer",
+                syncing = id in state.pcSyncing, opening = id in state.pcDesktopOpening, notice = state.pcSyncProblems[id],
+                enabled = !state.runState.active && id !in state.pcSyncing && id !in state.pcDesktopOpening,
+                canOpenDesktop = id !in state.pcBusyChats,
+                onRefresh = { actions.onSyncPcChat(id) }, onOpenDesktop = { actions.onOpenClaudeDesktop(id) },
+            )
         }
+    }
+    Row(
+        Modifier.padding(vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        StatusDot(color = dot, size = 10.dp, pulsing = control.state == ControlState.WORKING)
+        Text(control.sentence(), style = MikeType.bodyLg, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+    }
+    StatusLabel("Phone control")
+    Column {
+        BackendRow(
+            icon = PulseIcons.Accessibility,
+            title = "Accessibility",
+            note = a11yNote(state.a11yStatus),
+            on = state.a11yStatus.connected,
+            busy = false,
+            fixLabel = if (state.a11yStatus.blockedByRestrictedSetting) "Allow" else "Turn on",
+            onFix = if (state.a11yStatus.blockedByRestrictedSetting) actions.onOpenAppInfo else actions.onOpenAccessibilitySettings,
+        )
+        BackendRow(
+            icon = PulseIcons.Terminal,
+            title = "Wireless ADB",
+            note = adbNote(state.adbStatus),
+            on = state.adbStatus.phase == ConnectionPhase.CONNECTED,
+            busy = adbFix == null,
+            fixLabel = when (adbFix) {
+                AdbFix.TURN_ON -> "Turn on"
+                AdbFix.PAIR -> "Pair"
+                else -> "Set up"
+            },
+            onFix = when (adbFix) {
+                // Stays open: the row turns into a spinner, then a check.
+                AdbFix.TURN_ON -> actions.onTurnOnWireless
+                // Pairing lives in the app's settings; the switch alone is not enough.
+                else -> ({ onDismiss(); actions.onOpenSettings() })
+            },
+        )
+    }
+    HorizontalDivider(color = RingTrack)
+    Column {
+        // The composer shows the ones at work; those that ended are found from here.
+        if (state.childAgents.isNotEmpty()) LinkRow(PulseIcons.Subagents, "Subagents") { onDismiss(); actions.onOpenSubagents(null) }
+        LinkRow(PulseIcons.Files, "Workspace files") { onDismiss(); actions.onOpenWorkspaceFiles() }
+        LinkRow(PulseIcons.Settings, "Settings") { onDismiss(); actions.onOpenSettings() }
     }
 }
 
@@ -432,7 +433,7 @@ private fun StatusSheet(state: AgentUiState, actions: AgentUiActions, onDismiss:
 private fun StatusLabel(text: String) {
     // Sentence case, like the settings headings. Tracked capitals here and
     // sentence case there read as two different apps.
-    Text(text, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, color = StatusMuted, modifier = Modifier.semantics { heading() })
+    Text(text, style = MikeType.body, fontWeight = FontWeight.Medium, color = StatusMuted, modifier = Modifier.semantics { heading() })
 }
 
 @Composable
@@ -450,21 +451,21 @@ private fun BackendRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(Modifier.size(36.dp).background(BackendTile, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(36.dp).background(BackendTile, MikeShapes.medium), contentAlignment = Alignment.Center) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = BackendTileInk)
         }
         Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 15.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurface)
-            Text(note, fontSize = 12.5.sp, lineHeight = 17.sp, color = StatusMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MikeType.bodyLg, color = MaterialTheme.colorScheme.onSurface)
+            Text(note, style = MikeType.caption, color = StatusMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         when {
-            on -> Icon(Icons.Outlined.Check, contentDescription = "$title is on", tint = ReadyTeal)
+            on -> Icon(PulseIcons.Check, contentDescription = "$title is on", tint = ReadyTeal)
             busy -> CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-            else -> Surface(onClick = onFix, shape = RoundedCornerShape(17.dp), color = Color(0xFFF2F2F2)) {
+            else -> Surface(onClick = onFix, shape = MikeShapes.bubble, color = MikeColors.text) {
                 Text(
                     fixLabel,
-                    color = Color(0xFF111111),
-                    fontSize = 13.sp,
+                    color = MikeColors.onPrimary,
+                    style = MikeType.body,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.heightIn(min = 34.dp).padding(horizontal = 14.dp, vertical = 8.dp),
                 )
@@ -476,12 +477,12 @@ private fun BackendRow(
 @Composable
 private fun LinkRow(icon: ImageVector, text: String, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick),
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(MikeShapes.medium).clickable(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = Color(0xFFAAAAAA))
-        Text(text, Modifier.weight(1f), fontSize = 15.sp, color = BackendTileInk)
-        Icon(Icons.Outlined.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color(0xFF6B6B6B))
+        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = Color.Unspecified)
+        Text(text, Modifier.weight(1f), style = MikeType.bodyLg, color = BackendTileInk)
+        Icon(PulseIcons.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp), tint = MikeColors.text3)
     }
 }

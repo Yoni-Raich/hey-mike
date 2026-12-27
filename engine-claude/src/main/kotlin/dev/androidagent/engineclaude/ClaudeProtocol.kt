@@ -53,6 +53,9 @@ import java.time.format.DateTimeFormatter
 import java.util.Base64
 import java.util.Locale
 
+/** The session a new one goes on from, up to and including the message whose uuid is [point]. */
+internal data class ClaudeOrigin(val threadId: String, val point: String)
+
 /**
  * The wire shapes of `claude -p` in stream-json mode (Claude Code 2.1.293).
  *
@@ -132,6 +135,7 @@ internal object ClaudeProtocol {
         mcpConfig: String,
         systemPromptFile: String,
         accountTools: List<String> = emptyList(),
+        from: ClaudeOrigin? = null,
     ): List<String> = buildList {
         add("-p")
         add("--input-format"); add("stream-json")
@@ -139,7 +143,7 @@ internal object ClaudeProtocol {
         add("--verbose")
         add("--include-partial-messages")
         add("--replay-user-messages")
-        if (resume) { add("--resume"); add(sessionId) } else { add("--session-id"); add(sessionId) }
+        addSession(sessionId, resume, from)
         add("--model"); add(model)
         if (effort != null) { add("--effort"); add(effort) }
         add("--tools"); add(BUILTIN_TOOLS.joinToString(","))
@@ -171,6 +175,7 @@ internal object ClaudeProtocol {
         appendPromptFile: String,
         permissionMode: String,
         askUser: Boolean,
+        from: ClaudeOrigin? = null,
     ): List<String> = buildList {
         add("-p")
         add("--input-format"); add("stream-json")
@@ -178,7 +183,7 @@ internal object ClaudeProtocol {
         add("--verbose")
         add("--include-partial-messages")
         add("--replay-user-messages")
-        if (resume) { add("--resume"); add(sessionId) } else { add("--session-id"); add(sessionId) }
+        addSession(sessionId, resume, from)
         add("--model"); add(model)
         if (effort != null) { add("--effort"); add(effort) }
         add("--mcp-config"); add(mcpConfig)
@@ -186,6 +191,24 @@ internal object ClaudeProtocol {
         add("--permission-mode"); add(permissionMode)
         if (askUser) { add("--permission-prompt-tool"); add("stdio") }
         add("--append-system-prompt-file"); add(appendPromptFile)
+    }
+
+    /**
+     * Which session the process works in: [sessionId] again, a new one under
+     * that id, or a new one that starts with what [from] held up to its point.
+     * Claude Code only reads the first session then; it stays as it is.
+     */
+    private fun MutableList<String>.addSession(sessionId: String, resume: Boolean, from: ClaudeOrigin?) {
+        when {
+            resume -> { add("--resume"); add(sessionId) }
+            from != null -> {
+                add("--resume"); add(from.threadId)
+                add("--fork-session")
+                add("--resume-session-at"); add(from.point)
+                add("--session-id"); add(sessionId)
+            }
+            else -> { add("--session-id"); add(sessionId) }
+        }
     }
 
     /**
