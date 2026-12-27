@@ -25,6 +25,7 @@ import dev.androidagent.core.FAILED_RUN
 import dev.androidagent.core.FAILED_STEP
 import dev.androidagent.problems.ProblemKind
 import dev.androidagent.problems.Problems
+import java.time.ZoneId
 
 /** The row that says why a run failed. */
 val ChatMessage.isRunFailure: Boolean get() = role.equals("system", true) && state.equals(FAILED_RUN, true)
@@ -47,11 +48,26 @@ fun failedPrompt(messages: List<ChatMessage>, failure: ChatMessage): String? =
     messages.takeWhile { it.id != failure.id }.lastOrNull { it.role.equals("user", true) }
         ?.takeIf { it.attachmentPaths.isEmpty() }?.text?.takeIf { it.isNotBlank() }
 
-/** What the banner over a chat says: one readable headline, what to do when Mike knows it, and the raw text. */
-data class BannerText(val headline: String, val next: String?, val detail: String?, val canPrepare: Boolean)
+/**
+ * What the banner over a chat says: one readable headline, what to do when Mike knows it, and the raw text.
+ * A usage limit says only that and when it ends: the engine's own sentence is long and holds addresses.
+ */
+data class BannerText(
+    val headline: String,
+    val next: String?,
+    val detail: String?,
+    val canPrepare: Boolean,
+    val limit: Boolean = false,
+    /** When the usage comes back, in epoch millis, if the engine said it. */
+    val resetsAt: Long? = null,
+)
 
-fun bannerText(raw: String): BannerText {
+fun bannerText(raw: String, nowMillis: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): BannerText {
     val problem = Problems.ofRun(raw)
+    if (problem.kind == ProblemKind.LIMIT) return BannerText(
+        "Usage limit reached", "Choose another account or model, or try again later.", null, canPrepare = false,
+        limit = true, resetsAt = limitResetIn(raw, nowMillis, zone),
+    )
     val known = problem.kind != ProblemKind.RUN
     val said = Problems.sentenceIn(raw)
     val headline = said ?: if (known) problem.title else "Something in Mike did not work"

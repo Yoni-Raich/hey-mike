@@ -21,6 +21,8 @@
 package dev.androidagent.uilogic
 
 import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -36,6 +38,19 @@ fun resetClock(atMillis: Long, nowMillis: Long, zone: ZoneId = ZoneId.systemDefa
     }
     return at.format(DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH))
 }
+
+/** The time in Codex's "try again at 1:58 AM" or "try again at Dec 27th, 2026 1:58 AM", in epoch millis. */
+fun limitResetIn(text: String, nowMillis: Long, zone: ZoneId = ZoneId.systemDefault()): Long? {
+    val (month, day, year, clock) = TRY_AGAIN.find(text)?.destructured ?: return null
+    return runCatching {
+        val date = if (month.isEmpty()) Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+            else LocalDate.parse("$month $day $year", DateTimeFormatter.ofPattern("MMM d yyyy", Locale.ENGLISH))
+        val time = LocalTime.parse(clock.uppercase(), DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH))
+        date.atTime(time).atZone(zone).toInstant().toEpochMilli()
+    }.getOrNull()
+}
+
+private val TRY_AGAIN = Regex("try again at (?:([A-Z][a-z]{2}) (\\d{1,2})(?:st|nd|rd|th), (\\d{4}) )?(\\d{1,2}:\\d{2} [AaPp][Mm])")
 
 /** `2h 14m`, `12m`, `under a minute`. */
 fun limitTimeLeft(millis: Long): String {

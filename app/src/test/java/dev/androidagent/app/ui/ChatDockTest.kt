@@ -143,6 +143,16 @@ class ChatDockTest {
         scene("edit", talk, keyboard = 0) { problems += it.fieldProblem("edit without keyboard"); problems += it.unseen(ChatWords.EDITING_NOTE) }
         scene("edit-large-font", talk, font = 1.5f) { problems += it.fieldProblem("edit at 1.5"); problems += it.unseen(ChatWords.EDITING_NOTE) }
         scene("edit-files", talk.copy(attachments = listOf(file))) { problems += it.fieldProblem("edit with a file"); problems += it.unseen("notes-from-the-meeting.pdf") }
+        val limit = "You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at Dec 27th, 2026 1:58 AM."
+        val calm = state(RunState())
+        scene("error-limit", calm.copy(errorMessage = limit), keyboard = 0) { problems += it.unseen("Usage limit reached"); problems += it.closable("limit") }
+        scene("error-limit-no-time", calm.copy(errorMessage = "You've hit your usage limit."), keyboard = 0) { problems += it.closable("limit without a time") }
+        scene("error-long", calm.copy(errorMessage = "Could not send the file to the computer: the folder on the computer is read only, so nothing was copied and the message was not sent.")) {
+            problems += it.closable("long error"); problems += it.fieldProblem("long error")
+        }
+        scene("error-network-large-font", calm.copy(errorMessage = "java.net.UnknownHostException: Unable to resolve host \"chatgpt.com\""), font = 1.5f) {
+            problems += it.closable("network error at 1.5"); problems += it.unseen("Try again"); problems += it.unseen(ChatWords.DETAILS)
+        }
         // A popup is not in the window's picture, so the menu is drawn on the page itself.
         scene("message-menu", talk, keyboard = 0, page = {
             AndroidAgentTheme { Surface(Modifier.padding(60.dp)) { Column(Modifier.width(260.dp)) { MessageMenu({}, {}, {}, {}) } } }
@@ -154,6 +164,14 @@ class ChatDockTest {
         fun unseen(text: String): String? {
             val node = nodes.firstOrNull { n -> n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true } ?: return "no $text"
             return "$text is cut".takeIf { node.boundsInRoot.height < node.size.height - 1 || node.boundsInRoot.bottom > bottom }
+        }
+
+        /** The error can be closed: its button is whole and big enough to touch. */
+        fun closable(name: String): String? {
+            val icon = nodes.firstOrNull { n -> n.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("Dismiss error") == true }
+                ?: return "$name: no close button"
+            val button = generateSequence(icon) { it.parent }.first { SemanticsActions.OnClick in it.config }
+            return "$name: the close button is ${button.boundsInRoot.width / density} dp wide".takeIf { button.boundsInRoot.width < 40 * density }
         }
 
         /** The subagents row says [expected] and touches the field; null: there is no row. */

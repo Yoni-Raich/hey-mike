@@ -80,6 +80,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.HourglassTop
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Menu
@@ -186,11 +187,13 @@ import kotlinx.coroutines.launch
 import dev.androidagent.problems.Problems
 import dev.androidagent.problems.Redactor
 import dev.androidagent.uilogic.ActionsRow
+import dev.androidagent.uilogic.ChatWords
 import dev.androidagent.uilogic.bannerText
 import dev.androidagent.uilogic.currentFailure
 import dev.androidagent.uilogic.failedPrompt
 import dev.androidagent.uilogic.isRunFailure
 import dev.androidagent.uilogic.isStepFailure
+import dev.androidagent.uilogic.limitResetNote
 import dev.androidagent.uilogic.MessageRow
 import dev.androidagent.uilogic.RemoteActivityRow
 import dev.androidagent.uilogic.SUGGEST_WORKFLOWS_PROMPT
@@ -424,8 +427,7 @@ fun AndroidAgentScreen(
                 Box(Modifier.voiceStage(voiceMode.topBar)) { ParentChatBanner(state, actions) }
                 // Above the list, not in it: a chat stands at its end, and a card at its start is never seen.
                 if (state.errorMessage != null) {
-                    Box(Modifier.voiceStage(voiceMode.chat).padding(horizontal = 20.dp, vertical = 8.dp)
-                        .heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
+                    Box(Modifier.voiceStage(voiceMode.chat).padding(horizontal = 12.dp, vertical = 8.dp)) {
                         ErrorBanner(
                             message = state.errorMessage,
                             onRetry = actions.onRetry,
@@ -1479,46 +1481,51 @@ private fun StatusCard(card: AgentStatusCard) {
 }
 
 
+/**
+ * Something outside a run did not work. It is as small as the words allow and can always be closed.
+ * The raw text opens under it, in a height of its own, so the buttons stay in view.
+ */
 @Composable
 private fun ErrorBanner(message: String, onRetry: () -> Unit, onDismiss: () -> Unit) {
     val shown = remember(message) { bannerText(message) }
     var expanded by rememberSaveable(message) { mutableStateOf(false) }
+    // A headline too long for the card opens in full under Details, like the raw text.
+    var cut by remember(message) { mutableStateOf(false) }
+    val detail = shown.detail ?: shown.headline.takeIf { cut }
     val clipboard = LocalClipboardManager.current
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Surface(
         Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Assertive },
-        shape = MikeShapes.bubble,
-        color = MaterialTheme.colorScheme.errorContainer,
+        shape = MikeShapes.large,
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            // What happened is the headline. A fixed "Something went wrong"
-            // above it made every failure look the same.
-            Row(verticalAlignment = Alignment.Top) {
-                Icon(Icons.Outlined.ErrorOutline, null, tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(top = 2.dp).size(20.dp))
-                Spacer(Modifier.width(10.dp))
-                SelectionContainer(Modifier.weight(1f)) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(shown.headline, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onErrorContainer)
-                        shown.next?.let {
-                            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
-                        }
-                        if (expanded && shown.detail != null) {
-                            Text(shown.detail.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
-                        }
-                    }
+        Column(Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (shown.limit) Icons.Outlined.HourglassTop else Icons.Outlined.ErrorOutline, null,
+                    tint = if (shown.limit) MikeColors.needs else MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
+                // The weight is on a plain column: a selection container drops it, and the close button was pushed out.
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(shown.headline, style = MikeType.body, fontWeight = FontWeight.Medium, maxLines = 3,
+                        overflow = TextOverflow.Ellipsis, onTextLayout = { cut = it.hasVisualOverflow })
+                    val next = shown.resetsAt?.let { at -> limitResetNote(at, rememberNow()).replaceFirstChar(Char::uppercase) } ?: shown.next
+                    if (next != null) Text(next, style = MikeType.caption, color = muted)
                 }
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Outlined.Close, "Dismiss error", modifier = Modifier.size(18.dp))
+                    Icon(Icons.Outlined.Close, "Dismiss error", tint = muted, modifier = Modifier.size(18.dp))
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (shown.canPrepare || detail != null) Row(Modifier.padding(start = 20.dp)) {
                 // It sets the engine up again, so it is offered only where that can help.
                 if (shown.canPrepare) TextButton(onClick = onRetry) { Text("Try again") }
-                TextButton(onClick = { clipboard.setText(AnnotatedString(shown.detail ?: shown.headline)) }) { Text("Copy") }
-                if (shown.detail != null) {
-                    TextButton(onClick = { expanded = !expanded }) {
-                        Text(if (expanded) "Hide details" else "Details")
-                    }
+                if (detail != null) {
+                    TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) ChatWords.HIDE_DETAILS else ChatWords.DETAILS) }
+                    if (expanded) TextButton(onClick = { clipboard.setText(AnnotatedString(detail)) }) { Text(ChatWords.COPY_DETAILS) }
+                }
+            }
+            if (expanded && detail != null) {
+                Box(Modifier.padding(start = 32.dp, end = 12.dp, bottom = 10.dp).heightIn(max = 140.dp).verticalScroll(rememberScrollState())) {
+                    SelectionContainer { Text(detail, style = MikeType.caption, color = muted) }
                 }
             }
         }

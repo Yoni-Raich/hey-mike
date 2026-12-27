@@ -28,6 +28,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
 
 class RunFailuresTest {
     private fun row(id: String, role: String, text: String = id, state: String = "complete", files: List<String> = emptyList()) =
@@ -64,5 +67,20 @@ class RunFailuresTest {
         assertEquals("Choose a folder first.", own.headline)
         assertNull(own.detail)
         assertFalse(own.canPrepare)
+    }
+
+    @Test fun aUsageLimitIsOneShortLineAndItsTime() {
+        val zone = ZoneId.of("Asia/Jerusalem")
+        fun at(text: String) = ZonedDateTime.of(LocalDateTime.parse(text), zone).toInstant().toEpochMilli()
+        val now = at("2026-12-27T00:19:00")
+        val said = "You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at "
+        val banner = bannerText(said + "Dec 27th, 2026 1:58 AM.", now, zone)
+        assertTrue(banner.limit)
+        assertEquals("Usage limit reached", banner.headline)
+        assertNull("no addresses and no raw text", banner.detail)
+        assertEquals(at("2026-12-27T01:58:00"), banner.resetsAt)
+        assertEquals(at("2026-12-27T13:05:00"), bannerText(said + "1:05 PM.", now, zone).resetsAt)
+        assertNull(bannerText("You've hit your usage limit.", now, zone).resetsAt)
+        assertNull(bannerText(said + "Dec 41st, 2026 1:58 AM.", now, zone).resetsAt)
     }
 }

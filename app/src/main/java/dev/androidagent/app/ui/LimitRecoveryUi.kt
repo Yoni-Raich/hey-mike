@@ -119,7 +119,7 @@ private fun ChatLimits.titleOf(target: LimitTarget): String =
 
 /** Ticks once a second while shown, so countdowns move. */
 @Composable
-private fun rememberNow(): Long {
+internal fun rememberNow(): Long {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
