@@ -13,6 +13,8 @@
   comes back.
 - The 1080 desktop pictures were drawn before and after. The icon sheets, main window,
   settings, menus and command palette were looked at in dark or light.
+- The full gate of AGENTS.md passed on 1.0.0-beta.1375, with the Python checks and
+  `Mike.exe --self-check` (exit 0).
 - **Not checked: the new icons in an installed Mike Desktop, and on real phone screens.**
 
 ## 27 December 2026 · All 1.0.0 work goes into dev (1.0.0-beta.1374)
