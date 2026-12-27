@@ -357,6 +357,7 @@ class MainActivity : ComponentActivity() {
         onCancelQueued = model::cancelQueued,
         onResumeQueue = { model.resumeQueue() },
         onVoiceToggle = ::toggleVoice,
+        onVoiceWorkStop = model::stopVoiceWork,
         onVoiceMuteToggle = model::toggleVoiceMute,
         onVoiceChildUpdatesToggle = model::toggleVoiceChildUpdates,
         onOpenSettings = { model.editUi { it.copy(isSettingsOpen = true) } },

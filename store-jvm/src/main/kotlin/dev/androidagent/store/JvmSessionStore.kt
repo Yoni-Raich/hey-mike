@@ -383,6 +383,10 @@ class JvmSessionStore(root: File) : SessionStore, ChatMetaStore, AutoCloseable, 
         exec("UPDATE sessions SET catch_up=NULL WHERE id=?", sessionId)
         refresh()
     }
+    override suspend fun oweFrom(sessionId: String, since: Long) = mutate {
+        exec("UPDATE sessions SET catch_up=? WHERE id=? AND (catch_up IS NULL OR catch_up>?)", since, sessionId, since)
+        refresh()
+    }
     override suspend fun loadQueuedTurns(): List<QueuedTurn> = mutate {
         query("SELECT payload FROM run_queue ORDER BY position") { rows ->
             buildList { while (rows.next()) add(Json.decodeFromString<QueuedTurn>(rows.getString(1))) }

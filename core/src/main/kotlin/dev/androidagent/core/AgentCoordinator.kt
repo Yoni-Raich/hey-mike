@@ -266,7 +266,7 @@ class AgentCoordinator(
 
     private fun sendTurn(turn: QueuedTurn, steerIfRunning: Boolean) = sendRequest(turn.sessionId, turn.prompt,
         turn.imagePaths.map(::File), turn.model, turn.effort, turn.skill, turn.planMode, turn.engine, turn.displayPrompt,
-        turn.agentContext, steerIfRunning && turn.replaces == null, turn.replaces)
+        turn.agentContext, steerIfRunning && turn.replaces == null, turn.replaces, turn.spokenSince)
 
     /**
      * Start a run, or, with [steerIfRunning], steer this chat's run. True when
@@ -276,7 +276,7 @@ class AgentCoordinator(
     private fun sendRequest(
         sessionId: String, prompt: String, images: List<File>, model: String?, reasoningEffort: String?,
         skill: AgentSkill?, planMode: Boolean, engineKind: EngineKind?, displayPrompt: String?, agentContext: Boolean = false,
-        steerIfRunning: Boolean = true, replaces: String? = null,
+        steerIfRunning: Boolean = true, replaces: String? = null, spokenSince: Long? = null,
     ): Boolean {
         if (prompt.isBlank() && images.isEmpty()) return true
         synchronized(lifecycleLock) {
@@ -310,7 +310,7 @@ class AgentCoordinator(
             unsaved = null
             runWorkspace = null
             screenSticky = false
-            runJob = scope.launch { run(token, runCompletion, sessionId, prompt, images, model, reasoningEffort, skill, planMode, engineKind, displayPrompt, agentContext, replaces) }
+            runJob = scope.launch { run(token, runCompletion, sessionId, prompt, images, model, reasoningEffort, skill, planMode, engineKind, displayPrompt, agentContext, replaces, spokenSince) }
             return true
         }
     }
@@ -566,6 +566,7 @@ class AgentCoordinator(
         displayPrompt: String?,
         agentContext: Boolean,
         replaces: String?,
+        spokenSince: Long?,
     ) {
         try {
             traceFailureReported.set(false)
@@ -582,7 +583,8 @@ class AgentCoordinator(
             if (engineKind != null && before.engine != engineKind) sessions.setEngine(sessionId, engineKind)
             val sent = message(sessionId, if (agentContext) "note" else "user", displayPrompt ?: prompt, attachments = images.map { it.absolutePath })
             // After the engine is set, so the chat goes on from a point that engine knows.
-            if (replaces == null) sessions.append(sent) else sessions.replaceFrom(replaces, sent)
+            // What was said in a call is in the chat already, in the user's own words.
+            if (spokenSince == null) { if (replaces == null) sessions.append(sent) else sessions.replaceFrom(replaces, sent) }
             // The chat's level for this turn, read once: given to the engine when the
             // thread opens and written here, so it can be found afterwards. A level
             // that cannot be read is ASK, never FULL.
@@ -592,9 +594,10 @@ class AgentCoordinator(
                 displayPrompt?.let { put("displayText", it) }
                 put("attachments", buildJsonArray { images.forEach { add(it.absolutePath) } })
                 put("fullAccess", full)
+                if (spokenSince != null) put("source", "voice")
                 replaces?.let { put("replaces", it) }
             })
-            if (!agentContext) chatTitles.seed(sessionId, displayPrompt ?: prompt)
+            if (!agentContext && spokenSince == null) chatTitles.seed(sessionId, displayPrompt ?: prompt)
             val session = sessions.getSession(sessionId) ?: error("Chat no longer exists")
             val work = sessions.workspace(sessionId)
             // The phone is taken at the first tool call, so a chat that only
@@ -628,7 +631,10 @@ class AgentCoordinator(
                 else session.engineThreadId != null && session.engineThreadId != openedThread
             val missedSince = if (lostThread) 0L else session.catchUpFrom
             val handoff = missedSince?.let { since ->
-                val missed = sessions.messages(sessionId).first().filter { it.createdAt > since && it.id != sent.id }
+                val missed = sessions.messages(sessionId).first().filter {
+                    // The prompt itself tells what was said in the call.
+                    it.createdAt > since && it.id != sent.id && (spokenSince == null || it.createdAt < spokenSince)
+                }
                 // Into the engine's own history where it can take it, as a
                 // model switch within one engine; text before the prompt where not.
                 if (missed.none(ChatBranch::said)) null
@@ -1093,6 +1099,34 @@ class AgentCoordinator(
         }
         job.invokeOnCompletion { if (!delivered.isCompleted) delivered.complete(true) }
         return delivered.await()
+    }
+
+    /**
+     * What the user said in a call, for the turn that is running. False when it cannot take it now: it has
+     * not begun, is ending, or waits for the user. The caller offers it again.
+     */
+    internal suspend fun receiveSpoken(sessionId: String, prompt: String, allowed: () -> Boolean): Boolean {
+        val request = synchronized(lifecycleLock) {
+            val current = state.value
+            if (!allowed()) return true
+            if (voiceMode || current.sessionId != sessionId || !acceptsAgentMessage() || current.waitingForUser) return false
+            SteerRequest(epoch.get(), sessionId, thread!!, turn!!, prompt)
+        }
+        val taken = CompletableDeferred<Boolean>()
+        val job = launchControl {
+            try {
+                if (!isCurrentTurn(request.token, request.threadId, request.turnId)) return@launchControl
+                engine.steer(request.threadId, request.turnId, request.prompt)
+                taken.complete(true)
+                trace(sessionId, "user", buildJsonObject { put("text", prompt); put("source", "voice") })
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // The turn ended first or the engine refused it; it goes to the next one.
+            }
+        }
+        job.invokeOnCompletion { taken.complete(false) }
+        return taken.await()
     }
 
     fun stop() {

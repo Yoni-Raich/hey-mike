@@ -22,6 +22,7 @@ import dev.androidagent.core.ToolResult
 import dev.androidagent.core.VoiceEvent
 import dev.androidagent.core.VoiceStart
 import dev.androidagent.core.VoiceState
+import dev.androidagent.core.threadIdOrNull
 import dev.androidagent.engineclaude.ClaudeCodeEngine
 import dev.androidagent.enginecodex.CodexEngine
 import kotlinx.coroutines.CoroutineScope
@@ -101,6 +102,10 @@ class RoutingAgentEngine(
     override suspend fun takesVoiceHistory(threadId: String, transport: RealtimeTransport): Boolean =
         voiceOwner(threadId).takesVoiceHistory(threadId, transport)
 
+    /** Always the phone's own Codex: a call for a chat of another engine or computer needs only its voice. */
+    override suspend fun openVoiceFront(cwd: String, instructions: String): String =
+        localVoice.openVoiceFront(cwd, instructions).also { voiceFronts += it }
+
     override suspend fun appendAudio(audio: RealtimeAudioChunk) = voiceEngine.value.appendAudio(audio)
     override suspend fun appendText(text: String, role: String) = voiceEngine.value.appendText(text, role)
     override suspend fun appendSpeech(text: String) = voiceEngine.value.appendSpeech(text)
@@ -109,6 +114,8 @@ class RoutingAgentEngine(
     private val store get() = hub.store
     /** Remote thread -> computer. Rebuilt from the store after a restart. */
     private val threads = ConcurrentHashMap<String, String>()
+    /** Threads that only carried a call. What Codex writes there is no chat's. */
+    private val voiceFronts = ConcurrentHashMap.newKeySet<String>()
     private val localCodexThreads = ConcurrentHashMap.newKeySet<String>()
     /** Threads Claude owns. Rebuilt from the chats after a restart. */
     private val claudeThreads = ConcurrentHashMap.newKeySet<String>()
@@ -127,6 +134,8 @@ class RoutingAgentEngine(
     }
 
     private fun phoneEvents(source: Flow<EngineEvent>, kind: EngineKind): Flow<EngineEvent> = source.transform { event ->
+        // A request still goes on: no run owns it, so it is refused rather than left open.
+        if (event.threadIdOrNull() in voiceFronts && event !is EngineEvent.ToolCall && event !is EngineEvent.Approval) return@transform
         val events = if (event is EngineEvent.Failure && event.threadId.isNullOrBlank()) {
             phoneThreadIds(kind).map { event.copy(threadId = it, turnId = null, uncertain = true) }
         } else listOf(event)

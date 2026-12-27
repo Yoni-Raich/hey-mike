@@ -377,6 +377,16 @@ no peer call. The shared contracts are in `:core` (`ConnectedNodes`,
   call starts, only the start reports what went wrong. A lost connection gets a
   short grace; a temporary loss of the sound holds the call. Times to the first
   sound are in the log under `MikeVoice`, without anything that was said.
+- **Voice in a chat that is not on Codex.** The chat keeps its engine, model and thread.
+  The voice gets a thread of its own (`openVoiceFront`: no tools, no writes, nothing of the
+  chat), which only listens. What it passes on arrives once as `VoiceEvent.Delegated` and
+  `VoiceWork` starts or steers an ordinary run of the chat. So approvals, the screen lease,
+  Stop and history are the same as for typed text. Two things can end: hanging up ends the
+  call and leaves the work, and Stop on the work leaves the call. A spoken yes or no
+  answers a gate only from the user's own transcript, never from the voice's wording.
+  Claude's voice calls and Antigravity's live voice are not used: neither has a documented
+  way in for another app (Claude: its own apps; Antigravity: its app and interactive
+  terminal, not print mode). Checked 2026-12-27.
 - **Rules and panels.** Match events locally. Pass only needed fields to a
   model. Keep user approvals for actions. Test triggers separately from the
   actions they run. Recheck actual state after a live panel action.

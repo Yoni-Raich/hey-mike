@@ -66,6 +66,11 @@ data class QueuedTurn(
      * drops the turn rather than running it long after its moment.
      */
     val validUntil: Long? = null,
+    /**
+     * The user said this in a live call: the chat holds their words already and [prompt] tells them, from
+     * the message of this time on. Nothing is added to the chat for it.
+     */
+    val spokenSince: Long? = null,
     /** App-supplied child context must never masquerade as the user's words or answer a gate. */
     val agentContext: Boolean = false,
     /** A follow-up must stay behind the interrupted task across retries and restarts. */

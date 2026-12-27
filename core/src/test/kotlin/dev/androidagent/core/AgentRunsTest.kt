@@ -119,6 +119,125 @@ class AgentRunsTest {
         rig.close()
     }
 
+    /** A call in chat "one" whose work the chat's own engine does. */
+    private inner class Call(private val test: TestScope, val rig: Rig, opening: String? = null) {
+        private val base = System.currentTimeMillis()
+        private var lines = 0
+        val updates = VoiceChildUpdates { test.testScheduler.currentTime }
+        val notes = mutableListOf<String>()
+        val work = VoiceWork("one", rig.scope, rig.store, rig.runs, updates, describe = { "Send the message" }, note = { notes += it },
+            opening = opening, now = { base + test.testScheduler.currentTime })
+        suspend fun say(text: String, role: String = "user", answered: Boolean = false) {
+            val line = ChatMessage("line-${lines++}", "one", role, text, base + test.testScheduler.currentTime)
+            rig.store.append(line); work.heard(line, answered)
+        }
+        fun ask(id: String, text: String) { work.delegated(id, text); test.runCurrent() }
+        suspend fun answer(text: String, status: String = "completed") {
+            rig.engine.emit(EngineEvent.MessageCompleted(text, "thread-one", "turn-thread-one", "item-$text", "final_answer"))
+            rig.engine.emit(EngineEvent.TurnFinished(status, threadId = "thread-one", turnId = "turn-thread-one")); test.runCurrent()
+        }
+        /** What the voice would be given now, after a quiet moment. */
+        fun spoken(): List<String> { test.advanceTimeBy(9_000); test.runCurrent()
+            return updates.take("one", VoicePhase.LISTENING).map { VoiceChildUpdates.handoff(listOf(it)) }.also { if (it.isNotEmpty()) { updates.assistantStarted(); updates.assistantFinished() } } }
+    }
+
+    @Test fun aCallPassesARequestToTheChatsOwnAgentOnceAndSpeaksItsAnswerOnce() = runTest {
+        val rig = Rig(this); val call = Call(this, rig, opening = "On the screen: Settings"); runCurrent()
+        call.say("Turn the light off please"); call.say("One moment", "assistant")
+        call.ask("h1", "turn off the light"); call.ask("h1", "turn off the light")
+        assertEquals(listOf("thread-one"), rig.engine.started)
+        val prompt = rig.engine.prompts.single()
+        assertTrue(prompt, prompt.contains("User: Turn the light off please") && prompt.contains("Mike's voice: One moment") && prompt.contains("On the screen: Settings"))
+        assertEquals("the words stand in the chat once", 1, rig.store.messages.count { it.role == "user" })
+        call.answer("The light is off.")
+        val spoken = call.spoken().single()
+        assertTrue(spoken, spoken.contains("The light is off.") && spoken.contains("done"))
+        assertTrue(call.spoken().isEmpty())
+        call.say("Thanks, and the heater"); call.ask("h2", "turn off the heater")
+        assertEquals(2, rig.engine.started.size)
+        assertFalse("told once", rig.engine.prompts.last().contains("light off") || rig.engine.prompts.last().contains("Settings"))
+        rig.close()
+    }
+
+    @Test fun aRequestDuringTheWorkJoinsItAndOneMadeWhileItStartsIsKept() = runTest {
+        val rig = Rig(this); val gate = CompletableDeferred<Unit>(); rig.engine.startGates["thread-one"] = gate
+        val call = Call(this, rig); runCurrent()
+        call.say("Find a flight"); call.ask("h1", "find a flight")
+        call.say("In the morning"); call.ask("h2", "a morning flight"); advanceTimeBy(1_000); runCurrent()
+        assertTrue(rig.engine.steered.isEmpty())
+        gate.complete(Unit); runCurrent(); advanceTimeBy(300); runCurrent()
+        assertEquals(1, rig.engine.started.size)
+        assertTrue(rig.engine.steered.single().contains("User: In the morning"))
+        assertFalse(rig.engine.steered.single().contains("Find a flight"))
+        rig.close()
+    }
+
+    @Test fun aRequestThatOutrunsTheTranscriptWaitsForTheUsersWords() = runTest {
+        val rig = Rig(this); val call = Call(this, rig); runCurrent()
+        call.ask("h1", "call mum"); assertTrue(rig.engine.started.isEmpty())
+        advanceTimeBy(400); call.say("Call my mum at home"); runCurrent()
+        assertTrue(rig.engine.prompts.single().contains("User: Call my mum at home"))
+        call.answer("Calling."); call.ask("h2", "stop the call"); advanceTimeBy(1_600); runCurrent()
+        assertTrue("no words came: the voice's request still goes", rig.engine.prompts.last().contains("stop the call"))
+        rig.close()
+    }
+
+    @Test fun aSpokenAnswerSettlesTheApprovalAndIsNotSentAsWork() = runTest {
+        val rig = Rig(this); val call = Call(this, rig); runCurrent()
+        call.say("Send it"); call.ask("h1", "send it")
+        rig.engine.emit(EngineEvent.Approval("ok", "item/commandExecution/requestApproval", buildJsonObject {}, "thread-one", "turn-thread-one")); runCurrent()
+        val asked = call.spoken().single()
+        assertTrue(asked, asked.contains("Send the message") && asked.contains("yes or no"))
+        call.ask("h2", "yes, send it")
+        assertTrue(rig.runs.answerApprovalByReply("yes", record = false, sessionId = "one"))
+        call.say("yes", answered = true); call.ask("h3", "the user said yes"); advanceTimeBy(2_000); runCurrent()
+        assertEquals(listOf("ok" to true), rig.engine.approvals)
+        assertTrue(rig.engine.steered.isEmpty()); assertEquals(1, rig.engine.started.size)
+        rig.close()
+    }
+
+    @Test fun hangingUpLeavesTheWorkAndOwesTheRestWhileCancelDropsWhatWasAsked() = runTest {
+        val rig = Rig(this); val call = Call(this, rig); runCurrent()
+        call.say("Write the summary"); call.work.delegated("h1", "write the summary"); call.work.hangUp(); runCurrent()
+        assertEquals("asked just before the end", 1, rig.engine.started.size)
+        assertNotNull(rig.runs.stateOf("one"))
+        assertNull(rig.store.getSession("one")!!.catchUpFrom)
+        call.answer("Summary.")
+        val next = Call(this, rig); runCurrent()
+        next.say("Something else"); val at = rig.store.messages.last().createdAt
+        next.work.delegated("h9", "something else"); next.work.cancel(); next.work.hangUp(); runCurrent(); advanceTimeBy(2_000); runCurrent()
+        assertEquals(1, rig.engine.started.size)
+        assertEquals(at - 1, rig.store.getSession("one")!!.catchUpFrom)
+        rig.close()
+    }
+
+    @Test fun aCallTellsAnUnfinishedEarlierPartOnceAndReportsAFailure() = runTest {
+        val rig = Rig(this)
+        val base = System.currentTimeMillis()
+        rig.store.append(ChatMessage("old", "one", "user", "Typed before the call", base - 5_000))
+        rig.store.oweFrom("one", base - 6_000)
+        val call = Call(this, rig); runCurrent()
+        call.say("Go on with it"); call.ask("h1", "go on")
+        val prompt = rig.engine.prompts.single()
+        assertTrue(prompt.contains("Typed before the call"))
+        assertEquals(prompt, 1, Regex("Go on with it").findAll(prompt).count())
+        rig.engine.emit(EngineEvent.TurnFinished("failed", "No network", "thread-one", "turn-thread-one")); runCurrent()
+        val spoken = call.spoken().single()
+        assertTrue(spoken, spoken.contains("failed"))
+        rig.close()
+    }
+
+    @Test fun progressIsKnownToTheVoiceButNotSpoken() = runTest {
+        val rig = Rig(this); val call = Call(this, rig); runCurrent()
+        call.say("Look it up"); call.ask("h1", "look it up")
+        rig.engine.emit(EngineEvent.MessageCompleted("Opened the first page", "thread-one", "turn-thread-one", "a", "commentary")); runCurrent()
+        assertTrue(call.spoken().isEmpty())
+        assertTrue(call.notes.single().contains("Opened the first page"))
+        call.answer("Found it."); assertTrue(call.spoken().single().contains("Found it."))
+        assertEquals(1, call.notes.size)
+        rig.close()
+    }
+
     @Test fun stopBeforeQueuedCompletionDeliveryNeverRestartsTheParent() = runTest {
         val rig = Rig(this); rig.deliverChildren(); runCurrent()
         rig.agents.invoke("one", request()) { true }; runCurrent()
@@ -1203,6 +1322,9 @@ class AgentRunsTest {
             if (i >= 0) { messages[i] = messages[i].copy(text = text, state = state); publish(messages[i].sessionId) }
         }
         override suspend fun setThread(sessionId: String, threadId: String) = Unit
+        private fun change(id: String, change: (ChatSession) -> ChatSession) { sessions.value = sessions.value.map { if (it.id == id) change(it) else it } }
+        override suspend fun markCaughtUp(sessionId: String) = change(sessionId) { it.copy(catchUpFrom = null) }
+        override suspend fun oweFrom(sessionId: String, since: Long) = change(sessionId) { it.copy(catchUpFrom = minOf(since, it.catchUpFrom ?: since)) }
         override suspend fun rename(sessionId: String, title: String) = Unit
         override suspend fun deleteSession(sessionId: String) = Unit
         override fun workspace(sessionId: String) = File("session-$sessionId")

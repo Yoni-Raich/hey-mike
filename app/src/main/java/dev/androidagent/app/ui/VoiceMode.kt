@@ -283,6 +283,10 @@ internal fun VoiceModeLayer(
                 )
             }
             VoiceStatus(voice, state.voiceMuted, Modifier.voiceStage(motion.status, lift = 10.dp))
+            // The chat's own agent works while the voice goes on listening.
+            if (motion.shown && state.voiceBridged && chatRunView(state).ownRun) Box(Modifier.padding(horizontal = 20.dp)) {
+                RunStatusRow(state.runState, showStop = true, onStop = actions.onVoiceWorkStop)
+            }
             if (motion.shown) {
                 VoiceChildAgents(state, actions)
                 VoiceChildUpdateControl(state.voiceChildUpdates, live && state.voiceState.active, actions.onVoiceChildUpdatesToggle)
@@ -312,7 +316,8 @@ internal fun VoiceModeLayer(
                 )
                 EndVoiceButton(
                     enabled = live,
-                    onClick = actions.onStop,
+                    // Hanging up on a bridged call leaves the work going; it has its own Stop above.
+                    onClick = if (state.voiceBridged) actions.onVoiceToggle else actions.onStop,
                     modifier = Modifier.voiceStage(motion.end, lift = 28.dp, scaleFrom = 0.9f),
                 )
             }

@@ -319,6 +319,12 @@ class AgentRuns(
         return active?.receiveAgentContext(prompt, allowed) ?: true
     }
 
+    /** What the user said in a call ([QueuedTurn.spokenSince]): it joins the chat's run or starts one. False: offer it again. */
+    suspend fun deliverSpoken(turn: QueuedTurn): Boolean {
+        val running = synchronized(this) { slotFor(turn.sessionId) } ?: return start(turn)
+        return running.receiveSpoken(turn.sessionId, turn.prompt) { turn.dispatchAllowed() }
+    }
+
     override fun stop(sessionId: String) = synchronized(this) {
         try { onStopSession(sessionId) }
         finally { family(sessionId).forEach { slotFor(it)?.stop() } }
@@ -449,7 +455,7 @@ class AgentRuns(
     }
 }
 
-internal fun EngineEvent.threadIdOrNull(): String? = when (this) {
+fun EngineEvent.threadIdOrNull(): String? = when (this) {
     is EngineEvent.TurnStarted -> threadId
     is EngineEvent.TextDelta -> threadId
     is EngineEvent.ToolCall -> threadId

@@ -633,6 +633,12 @@ class CodexEngine(
     }
     private class TurnEnd(val status: String, val error: String?)
 
+    override suspend fun openVoiceFront(cwd: String, instructions: String): String {
+        connect()
+        val result = request("thread/start", voiceFrontParams(cwd, instructions))
+        return result["thread"]?.jsonObject?.string("id")?.takeIf { it.isNotBlank() } ?: error("Codex returned no thread ID")
+    }
+
     override suspend fun startVoice(
         threadId: String,
         model: String?,
@@ -1024,6 +1030,10 @@ class CodexEngine(
                 }
                 voiceStream.emit(VoiceEvent.TranscriptDone(threadId, role, text))
             }
+            method == "thread/realtime/itemAdded" -> {
+                parseHandoff(params)?.let { voiceStream.emit(it) }
+                if (id != null) respond(id, buildJsonObject {})
+            }
             method == "thread/realtime/outputAudio/delta" -> {
                 val threadId = params.string("threadId")
                 val audioJson = params["audio"] as? JsonObject
@@ -1366,6 +1376,32 @@ class CodexEngine(
             put("config", sessionConfig(profile))
             if (!model.isNullOrBlank()) put("model", model)
             put("dynamicTools", dynamicTools(tools))
+        }
+
+        /**
+         * A thread behind a call that another agent works for. Codex always answers a handoff with a turn on this
+         * thread as well, so it is given nothing it could act with.
+         */
+        internal fun voiceFrontParams(cwd: String, instructions: String): JsonObject = buildJsonObject {
+            put("cwd", cwd)
+            put("approvalPolicy", "never")
+            put("sandbox", "read-only")
+            put("developerInstructions", instructions)
+            put("config", buildJsonObject {
+                listOf("shell_tool", "unified_exec", "view_image", "image_generation", "apps").forEach { put("features.$it", false) }
+                put("web_search", "disabled")
+                put("model_reasoning_effort", "low")
+            })
+            put("dynamicTools", JsonArray(emptyList()))
+        }
+
+        /** The request in a `handoff_request` item; other items of the call are not for the app. */
+        internal fun parseHandoff(params: JsonObject): VoiceEvent.Delegated? {
+            val item = params["item"] as? JsonObject ?: return null
+            if (item.string("type") != "handoff_request") return null
+            val id = item.string("handoff_id").ifBlank { item.string("item_id") }
+            if (id.isBlank()) return null
+            return VoiceEvent.Delegated(params.string("threadId"), id, item.string("input_transcript").trim())
         }
 
         internal fun sessionConfig(profile: EngineProfile): JsonObject = buildJsonObject {

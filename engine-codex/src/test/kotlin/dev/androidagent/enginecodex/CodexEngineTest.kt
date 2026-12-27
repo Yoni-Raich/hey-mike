@@ -927,4 +927,21 @@ class CodexEngineTest {
         val mike = CodexEngine.historyItem(HandoffTurn(HandoffTurn.ASSISTANT, "Got it"))
         assertEquals("""{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Got it"}]}""", mike.toString())
     }
+
+    @Test
+    fun aThreadThatOnlyCarriesACallCanDoNothingAndItsHandoffsReachTheApp() {
+        val params = CodexEngine.voiceFrontParams("/work", "Say OK")
+        assertEquals("read-only", params["sandbox"]!!.jsonPrimitive.content)
+        assertEquals("never", params["approvalPolicy"]!!.jsonPrimitive.content)
+        assertTrue(params["dynamicTools"]!!.jsonArray.isEmpty())
+        listOf("shell_tool", "unified_exec", "apps").forEach { assertEquals("false", params["config"]!!.jsonObject["features.$it"]!!.jsonPrimitive.content) }
+
+        fun item(json: String) = CodexEngine.parseHandoff(kotlinx.serialization.json.Json.parseToJsonElement(json).jsonObject)
+        assertEquals(
+            dev.androidagent.core.VoiceEvent.Delegated("t", "h1", "Open the door"),
+            item("""{"threadId":"t","item":{"type":"handoff_request","handoff_id":"h1","item_id":"i","input_transcript":" Open the door ","active_transcript":[]}}"""),
+        )
+        assertEquals(null, item("""{"threadId":"t","item":{"type":"response.cancelled"}}"""))
+        assertEquals(null, item("""{"threadId":"t","item":{"type":"handoff_request"}}"""))
+    }
 }

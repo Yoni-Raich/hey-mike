@@ -361,7 +361,8 @@ internal fun AgentComposer(
         // run somewhere else (another chat, a voice call) is reported here,
         // with its Stop.
         if (state.runState.active && !active) {
-            RunStatusRow(state.runState, showStop = !voiceActive, onStop = actions.onStop)
+            val work = voiceActive && state.voiceBridged
+            RunStatusRow(state.runState, showStop = !voiceActive || work, onStop = if (work) actions.onVoiceWorkStop else actions.onStop)
         }
         queueHeading(state)?.let { QueuedTurns(state, it, actions) }
         if (query != null) {
@@ -719,7 +720,7 @@ private fun ComposerButton(
 }
 
 @Composable
-private fun RunStatusRow(runState: RunState, showStop: Boolean, onStop: () -> Unit) {
+internal fun RunStatusRow(runState: RunState, showStop: Boolean, onStop: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         RunStatusLine(runState, Modifier.weight(1f))
         if (showStop) TextButton(onClick = onStop) { Text("Stop active task") }

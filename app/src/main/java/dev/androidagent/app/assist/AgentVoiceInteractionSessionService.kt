@@ -246,7 +246,7 @@ class AgentVoiceInteractionSession(private val context: Context) : VoiceInteract
                 graph.voice.setMuted(true)
                 try {
                     val context = ScreenText.context(checkNotNull(captured).await())
-                    graph.voiceConversation.addContext(context.guidance, context.quoted)
+                    graph.voiceConversation.tell(context.guidance, context.quoted)
                 } finally { if (!inputMode.typing) graph.voice.setMuted(wasMuted) }
             }
             waking.value = null

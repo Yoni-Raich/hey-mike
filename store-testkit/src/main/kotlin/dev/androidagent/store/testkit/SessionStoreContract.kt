@@ -229,6 +229,19 @@ abstract class SessionStoreContract {
         assertNull(reopen(store).getSession(chat.id)!!.catchUpFrom)
     }
 
+    @Test fun whatAnEngineIsOwedReachesBackToTheOldestUntoldMessage() = runBlocking {
+        val store = store()
+        val chat = store.createSession(EngineKind.CLAUDE)
+        store.oweFrom(chat.id, 50)
+        store.oweFrom(chat.id, 90)
+        assertEquals(50L, store.getSession(chat.id)!!.catchUpFrom)
+        store.oweFrom(chat.id, 20)
+        val again = reopen(store)
+        assertEquals(20L, again.getSession(chat.id)!!.catchUpFrom)
+        again.markCaughtUp(chat.id)
+        assertNull(again.getSession(chat.id)!!.catchUpFrom)
+    }
+
     @Test fun provisionalAndChosenTitlesSurviveAReopenAndManualNamesAreProtected() = runBlocking {
         var store = store()
         val chat = store.createSession()

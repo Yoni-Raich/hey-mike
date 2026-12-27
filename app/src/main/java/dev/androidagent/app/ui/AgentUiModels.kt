@@ -175,6 +175,8 @@ data class AgentUiState(
     val fullAccess: Boolean = false,
     val voiceState: VoiceState = VoiceState(),
     val voiceSessionId: String? = null,
+    /** The call's work runs as ordinary turns of its chat, with a Stop of its own. */
+    val voiceBridged: Boolean = false,
     /** Browse and type in child chats while the source voice conversation keeps talking. */
     val voiceBrowsing: Boolean = false,
     val voiceTranscript: String = "",
@@ -409,6 +411,8 @@ data class AgentUiActions(
     val onCancelQueued: (String) -> Unit = {},
     val onResumeQueue: () -> Unit = {},
     val onVoiceToggle: () -> Unit = {},
+    /** Stop what the chat of a bridged call works on; the call goes on. */
+    val onVoiceWorkStop: () -> Unit = {},
     val onVoiceMuteToggle: () -> Unit = {},
     val onVoiceChildUpdatesToggle: () -> Unit = {},
     val onOpenSettings: () -> Unit = {},

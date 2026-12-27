@@ -65,6 +65,14 @@ class VoiceChildUpdates(private val now: () -> Long = { System.nanoTime() / 1_00
         prune(source)
     }
 
+    /** A complete change that did not come from a child chat; see [VoiceWork]. It takes the place of an unspoken older one. */
+    @Synchronized fun offer(update: VoiceChildAnnouncement) {
+        if (announced[update.task.id] != update.revision) pending[update.task.id] = update
+    }
+
+    /** The voice passed the user's words on instead of answering them: no reply is due. */
+    @Synchronized fun handedOver() { awaitingReply = false }
+
     /** Keep a short pause inside speech closed until its finalized transcript, not just silence. */
     @Synchronized fun input(level: Float) {
         if (level < INPUT_LEVEL) { inputSince = null; return }
@@ -134,6 +142,8 @@ class VoiceChildUpdates(private val now: () -> Long = { System.nanoTime() / 1_00
             !assistantTurnOpen && !recent(lastOutput, time)) {
             inFlight = false; activeBatch = emptyList()
         }
+        // A voice that chose to stay silent must not hold a result back for the rest of the call.
+        if (awaitingReply && lastInput?.let { time - it >= REPLY_WAIT_MS } == true) awaitingReply = false
         return !paused && !inFlight && phase == VoicePhase.LISTENING && !userTurnOpen &&
             !assistantTurnOpen && !awaitingReply && !recent(lastInput, time) &&
             !recent(lastOutput, time) && time >= nextAnnouncement
@@ -183,13 +193,19 @@ class VoiceChildUpdates(private val now: () -> Long = { System.nanoTime() / 1_00
 
     companion object {
         private const val INPUT_LEVEL = 0.25f
+        private const val REPLY_WAIT_MS = 20_000L
         private fun useful(text: String): Boolean = text.isNotBlank() && text.trim().lowercase().trimEnd('.', '…') !in setOf(
             "working", "thinking", "running", "completed", "done", "voice ready", "agent update",
             "working in session files", "updating session files", "starting", "stopping", "listening",
             "no change", "no changes", "nothing changed", "no new updates", "no updates",
             "the run ended without a final reply. check the activity details for the actions that completed",
         )
-        fun handoff(updates: List<VoiceChildAnnouncement>): String =
+        fun handoff(updates: List<VoiceChildAnnouncement>): String {
+            val (work, children) = updates.partition { it.task.id == VoiceWork.TASK_ID }
+            return (work.map(VoiceWork::report) + listOfNotNull(children.takeIf { it.isNotEmpty() }?.let(::childHandoff))).joinToString("\n\n")
+        }
+
+        private fun childHandoff(updates: List<VoiceChildAnnouncement>): String =
             "Give one brief spoken summary of these pending child updates in the user's language. " +
                 "Group useful changes; do not read each progress segment, technical activity or empty status. " +
                 "Use the full child context already received when needed. Do not repeat old announcements. " +

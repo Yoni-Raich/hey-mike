@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Live voice works in every chat, not only in Codex chats. In a chat on Claude or
+  Antigravity, that agent does the work with its own model, files and tools, and the voice
+  passes on what you say and tells you what came of it. The speaking voice is still
+  ChatGPT's and needs the ChatGPT sign-in. Ending the call leaves the work running; Stop on
+  the work leaves the call open. You can answer an approval by voice, in your own words.
 - Live voice starts sooner and knows the chat from its first word: what was said in the
   chat, the screen it was opened over and what Mike remembers go in with the opening, not
   as messages before the sound. It speaks as Mike, in your language.

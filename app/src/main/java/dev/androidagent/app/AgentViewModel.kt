@@ -329,6 +329,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                 mutable.update { it.copy(voiceTranscript = line.text, voiceTranscriptRole = line.role) }
             }
         }
+        viewModelScope.launch { graph.voiceConversation.bridged.collect { bridged -> mutable.update { it.copy(voiceBridged = bridged) } } }
         viewModelScope.launch { graph.voiceConversation.failures.collect { error(it) } }
         // Voice started from the assistant panel records into a chat this
         // screen did not pick; show that chat while the conversation is live.
@@ -1525,6 +1526,8 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleVoice() {
         if (graph.voice.state.value.active) stopVoice() else startVoice()
     }
+    /** Only the work: the call it was asked for in goes on. */
+    fun stopVoiceWork() { graph.voiceConversation.sessionId.value?.let(graph.stops::stop) }
     fun toggleVoiceMute() = graph.voice.setMuted(!graph.voice.muted.value)
     private var assistantVoiceJob: Job? = null
 
@@ -1557,8 +1560,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                 val id = current.filterNotNull().first()
                 if (graph.voice.state.value.active) return@task
                 if (!graph.coordinator.state.value.active && graph.sessions.messages(id).first().isNotEmpty()) {
-                    // Voice is Codex's, so a chat made for it starts there.
-                    current.value = graph.sessions.createSession(EngineKind.CODEX).id
+                    current.value = graph.sessions.createSession(mutable.value.defaultEngine).id
                 }
                 mutable.update { it.copy(voiceSummon = "Opening your conversation") }
                 beginVoice(automation)
@@ -1578,6 +1580,11 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         automation?.requireCurrent()
         val sessionId = current.value ?: kotlin.error("Choose a chat first.")
         mutable.update { it.copy(errorMessage = null) }
+        val chat = graph.sessions.getSession(sessionId)
+        // What is asked for in the call runs on the model the picker shows, also before the chat's first turn.
+        if (chat != null && chat.engine != EngineKind.CODEX && chat.model == null) engines.of(chat.engine).let {
+            graph.sessions.setModelChoice(sessionId, it.model, it.effort)
+        }
         graph.voiceConversation.begin(sessionId, mutable.value.selectedModel.takeIf { mutable.value.activeEngine == EngineKind.CODEX }
             ?: engines.of(EngineKind.CODEX).model, automation)
     }

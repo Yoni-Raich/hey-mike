@@ -326,7 +326,8 @@ class AgentGraph(private val app: Application) {
     /** Stop one chat's run, as its Stop button does. */
     fun stopChat(id: String) {
         stops.stop(id)
-        if (id == voiceConversation.sessionId.value) {
+        // The call of a bridged chat is not its run: Stop ends the work and the call goes on.
+        if (id == voiceConversation.sessionId.value && !voiceConversation.bridged.value) {
             runCoordinator.endVoice()
             scope.launch { runCatching { voice.stop() } }
         }
@@ -743,6 +744,7 @@ class AgentGraph(private val app: Application) {
                 else runCoordinator.family(id).forEach(limitRecovery::stop)
             }
             if (::sessionAgents.isInitialized) sessionAgents.stop(id)
+            voiceConversation.workStopped(id)
             if (id != null) runCoordinator.family(id).forEach(computerTasks::stopOrigin)
             else computerTasks.stopAll()
         }, create = { share ->
@@ -792,7 +794,8 @@ class AgentGraph(private val app: Application) {
                 when {
                     chat == null || !allowed() -> true
                     state?.waitingForUser == true || state?.phase == dev.androidagent.core.RunPhase.STOPPING -> false
-                    voiceConversation.sessionId.value == source -> voiceConversation.deliverChildUpdates(source, updates, allowed)
+                    // Its own agent reads them in a bridged call, and the voice tells what comes of it.
+                    voiceConversation.sessionId.value == source && !voiceConversation.bridged.value -> voiceConversation.deliverChildUpdates(source, updates, allowed)
                     else -> runCoordinator.deliverAgentContext(chat, dev.androidagent.core.SessionAgentUpdate.prompt(updates), allowed)
                 }
             },
@@ -802,7 +805,7 @@ class AgentGraph(private val app: Application) {
                 System.currentTimeMillis())) },
             delivered = sessionAgents::delivered,
             // A voice call decides for itself what to say; a typed chat reads finished messages.
-            finishedOnly = { voiceConversation.sessionId.value != it },
+            finishedOnly = { voiceConversation.sessionId.value != it || voiceConversation.bridged.value },
         )
         questions = QuestionNotifier(app, scope, runCoordinator, sessions, appInFront, openChat,
             conversationOwner = { child -> runCoordinator.ancestorsOf(child).lastOrNull() ?: child },

@@ -286,6 +286,7 @@ internal class SyncStore(private val inner: JvmSessionStore) : SessionStore by i
     override suspend fun setThread(sessionId: String, threadId: String) = runBlocking { inner.setThread(sessionId, threadId) }
     override suspend fun setEngine(sessionId: String, engine: EngineKind) = runBlocking { inner.setEngine(sessionId, engine) }
     override suspend fun markCaughtUp(sessionId: String) = runBlocking { inner.markCaughtUp(sessionId) }
+    override suspend fun oweFrom(sessionId: String, since: Long) = runBlocking { inner.oweFrom(sessionId, since) }
     override suspend fun rename(sessionId: String, title: String) = runBlocking { inner.rename(sessionId, title) }
     override suspend fun setAutomaticTitle(sessionId: String, title: String, complete: Boolean): Boolean =
         runBlocking { inner.setAutomaticTitle(sessionId, title, complete) }

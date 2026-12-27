@@ -261,6 +261,10 @@ class LocalSessionStore(context: Context) : SessionStore, ChatSyncStore, AutoClo
         db.execSQL("UPDATE sessions SET catch_up=NULL WHERE id=?", arrayOf(sessionId))
         refresh()
     }
+    override suspend fun oweFrom(sessionId: String, since: Long) = mutate {
+        db.execSQL("UPDATE sessions SET catch_up=? WHERE id=? AND (catch_up IS NULL OR catch_up>?)", arrayOf<Any>(since, sessionId, since))
+        refresh()
+    }
     override suspend fun loadQueuedTurns(): List<QueuedTurn> = mutate {
         db.rawQuery("SELECT payload FROM run_queue ORDER BY position", null).use { cursor ->
             buildList { while (cursor.moveToNext()) add(Json.decodeFromString<QueuedTurn>(cursor.getString(0))) }

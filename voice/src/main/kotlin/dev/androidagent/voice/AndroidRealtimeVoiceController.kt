@@ -532,7 +532,7 @@ class AndroidRealtimeVoiceController(
                     }
                 }
             }
-            is VoiceEvent.TranscriptDelta, is VoiceEvent.TranscriptDone -> Unit
+            is VoiceEvent.TranscriptDelta, is VoiceEvent.TranscriptDone, is VoiceEvent.Delegated -> Unit
         }
     }
 

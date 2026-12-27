@@ -132,6 +132,8 @@ interface SessionStore {
     suspend fun setEngine(sessionId: String, engine: EngineKind) {}
     /** The chat's engine has now been given everything said so far, on a thread of its own. */
     suspend fun markCaughtUp(sessionId: String) {}
+    /** The chat's engine has not been given what was said after [since]; its next turn tells it. */
+    suspend fun oweFrom(sessionId: String, since: Long) {}
     /** Keep where the engine's thread stood after the turn that ended with this message. */
     suspend fun saveTurnPoint(point: TurnPoint) {}
     suspend fun turnPoints(sessionId: String): List<TurnPoint> = emptyList()
@@ -639,6 +641,9 @@ sealed interface VoiceEvent {
     data class TranscriptDelta(val threadId: String, val role: String, val delta: String) : VoiceEvent
     data class TranscriptDone(val threadId: String, val role: String, val text: String) : VoiceEvent
     data class OutputAudio(val threadId: String, val audio: RealtimeAudioChunk) : VoiceEvent
+
+    /** The voice passed a request on to the agent behind it. [request] is the voice's own wording of it. */
+    data class Delegated(val threadId: String, val id: String, val request: String) : VoiceEvent
     data class Failure(val message: String, val threadId: String? = null) : VoiceEvent
     data class Closed(val threadId: String, val reason: String? = null) : VoiceEvent
 }
@@ -661,6 +666,13 @@ interface RealtimeVoiceEngine {
      * that does not is told the same things with [appendText] instead.
      */
     suspend fun takesVoiceHistory(threadId: String, transport: RealtimeTransport): Boolean = false
+
+    /**
+     * Open a thread that only carries a call whose work another agent does ([VoiceStart.delegate]): no tools, no
+     * writes, nothing of the chat in it. The caller retires it by not using it again.
+     */
+    suspend fun openVoiceFront(cwd: String, instructions: String): String =
+        error("This engine cannot carry a call for another agent")
     suspend fun appendAudio(audio: RealtimeAudioChunk)
     suspend fun appendText(text: String, role: String = "user")
     suspend fun appendSpeech(text: String)
