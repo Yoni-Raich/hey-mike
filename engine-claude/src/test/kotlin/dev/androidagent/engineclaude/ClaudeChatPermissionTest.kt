@@ -325,6 +325,7 @@ class ClaudeChatPermissionTest {
         // A background task finishes while the chat is still FULL: the CLI starts a cycle by itself.
         first.send("""{"type":"system","subtype":"task_notification","task_id":"b1","status":"completed","summary":"done"}""")
         first.send("""{"type":"system","subtype":"init"}""")
+        first.send("""{"type":"system","subtype":"status","status":"requesting"}""")
         val woken = awaitEvent<EngineEvent.TurnStarted>(count = 2)
         assertEquals("done", woken.wake)
 

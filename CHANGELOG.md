@@ -12,6 +12,9 @@
 - When Mike restarts or loses its connection during a task on a Windows computer, the
   task no longer waits 10 minutes for each phone tool. It is told that the phone is away,
   and goes on.
+- A message sent after a task that left a command running on the computer is answered in
+  the chat again. Claude Code's empty notice about that command ended the new message at
+  once, so its answer was not shown and its phone tools were refused.
 - An automation that starts a workflow is refused when one of its fields is not known, so a
   wrong name no longer drops the workflow's values. A workflow that calls a tool it
   cannot use is refused when saved, not when it runs. When the Codex usage limit is

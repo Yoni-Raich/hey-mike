@@ -63,7 +63,12 @@ import java.util.UUID
  * the CLI reports `task_notification` and then runs a cycle of its own, with
  * no frame from the app. That cycle becomes a turn here ([TurnStarted.wake]),
  * so the app shows it, serves its tools and can stop it, instead of it working
- * unseen on the computer.
+ * unseen on the computer. It does so at the cycle's first sign of work: for a
+ * task that was still running when an earlier process of the chat ended, the
+ * CLI opens a cycle and closes it at once with an empty `result`, and there is
+ * nothing to show. That result can come while the app's next message already
+ * waits, so a result the CLI marks as a notice's own never ends a turn whose
+ * message has not started ([Turn.claimed]).
  *
  * **Final answer.** The last text of a completed turn is sent again with
  * phase `final_answer` just before `TurnFinished`: the same item id and text,
@@ -83,6 +88,9 @@ internal class ClaudeStreamMapper(
         var limit: LimitReached? = null
         var syntheticError: String? = null
         var workStarted = false
+        /** Whether the CLI has started on a frame of this turn; until then no `result` is about it. */
+        var claimed = false
+            internal set
         var authRetries = 0
         var ended = false
             internal set
@@ -127,12 +135,16 @@ internal class ClaudeStreamMapper(
     private val backgroundTasks = linkedMapOf<String, String>()
     /** A background task finished while the CLI was idle, so its next cycle is the CLI's own: why. */
     private var wake: String? = null
+    /** Why the cycle that just opened by itself did so, until it shows work or ends. */
+    private var opening: String? = null
 
     fun begin(turnId: String, frameUuid: String, internal: Boolean = false): Turn {
         check(active == null) { "A turn is already running in this chat." }
         val turn = Turn(turnId, internal).also { it.frames += frameUuid }
         active = turn
-        if (!busy) owner = turn
+        // A cycle that opened for a notice and has shown nothing yet becomes this turn's.
+        if (!busy || opening != null) owner = turn
+        opening = null
         lastText = null
         builtinTools.clear()
         return turn
@@ -201,6 +213,7 @@ internal class ClaudeStreamMapper(
         busy = false
         owner = null
         wake = null
+        opening = null
         backgroundTasks.clear()
         val turn = active?.takeIf { !it.ended } ?: return emptyList()
         if (turn.interruptRequested) return end(turn, "interrupted", null)
@@ -210,7 +223,19 @@ internal class ClaudeStreamMapper(
         return signals + end(turn, "failed", message)
     }
 
-    fun map(message: JsonObject): List<Signal> = when (message.string("type")) {
+    fun map(message: JsonObject): List<Signal> {
+        val woken = opening?.takeIf { showsWork(message) }?.let(::wakeTurn)
+        return listOfNotNull(woken) + signalsOf(message)
+    }
+
+    /** Whether the CLI's cycle calls the model, so it has something to show. */
+    private fun showsWork(message: JsonObject): Boolean = when (message.string("type")) {
+        "stream_event", "assistant" -> true
+        "system" -> message.string("subtype") == "status" && message.string("status") == "requesting"
+        else -> false
+    }
+
+    private fun signalsOf(message: JsonObject): List<Signal> = when (message.string("type")) {
         "control_response" -> controlResponse(message)
         "control_request" -> message.string("request_id").takeIf { it.isNotBlank() }?.let { id ->
             listOf(Signal.ControlRequest(id, message["request"] as? JsonObject ?: JsonObject(emptyMap())))
@@ -239,7 +264,7 @@ internal class ClaudeStreamMapper(
         if (uuid.isBlank()) return emptyList()
         val turn = active
         return when {
-            turn != null && !turn.ended && uuid in turn.frames -> { owner = turn; busy = true; emptyList() }
+            turn != null && !turn.ended && uuid in turn.frames -> { owner = turn; turn.claimed = true; busy = true; emptyList() }
             // Busy means a cycle has started and its result has not come: this
             // frame was queued into that same cycle (the CLI merges messages
             // waiting together), so it stays that cycle's turn's. An idle CLI
@@ -247,7 +272,7 @@ internal class ClaudeStreamMapper(
             uuid in retired && busy && turn != null && owner === turn && !turn.ended -> { turn.frames += uuid; emptyList() }
             uuid in retired && turn == null -> {
                 val woken = wakeTurn(LATE_MESSAGE)
-                active?.frames?.add(uuid)
+                active?.run { frames += uuid; claimed = true }
                 busy = true
                 listOf(woken)
             }
@@ -280,10 +305,10 @@ internal class ClaudeStreamMapper(
     private fun systemEvents(message: JsonObject, turn: Turn?): List<Signal> {
         return when (message.string("subtype")) {
             "init" -> {
-                val woken = wake?.takeIf { !busy && active == null }?.let(::wakeTurn)
+                if (!busy && active == null) opening = wake
                 wake = null
                 busy = true
-                listOfNotNull(woken, Signal.Init(message))
+                listOf(Signal.Init(message))
             }
             "background_tasks_changed" -> {
                 backgroundTasks.clear()
@@ -318,6 +343,7 @@ internal class ClaudeStreamMapper(
         val turn = Turn("wake-${UUID.randomUUID()}", internal = false)
         active = turn
         owner = turn
+        opening = null
         lastText = null
         builtinTools.clear()
         return Signal.Emit(EngineEvent.TurnStarted(threadId, turn.turnId, wake = reason))
@@ -508,8 +534,11 @@ internal class ClaudeStreamMapper(
 
     private fun result(message: JsonObject): List<Signal> {
         busy = false
-        val turn = cycleTurn()
-        owner = null
+        opening = null
+        // The CLI closed a notice's cycle; the turn's own message is still in its queue.
+        val waiting = cycleTurn()?.takeIf { it.frames.isNotEmpty() && !it.claimed && !it.interruptRequested && ofNotice(message) }
+        val turn = if (waiting == null) cycleTurn() else null
+        owner = waiting
         val signals = mutableListOf<Signal>()
         ClaudeProtocol.parseUsage(message)?.let { totals ->
             val merged = totals.copy(context = usage?.context, contextWindow = totals.contextWindow ?: usage?.contextWindow)
@@ -546,6 +575,10 @@ internal class ClaudeStreamMapper(
         }
         return signals + end(turn, status, error)
     }
+
+    /** Whether [message], a `result`, is for the CLI's own notice of a background task. */
+    private fun ofNotice(message: JsonObject): Boolean =
+        (message["origin"] as? JsonObject)?.string("kind") == "task-notification"
 
     private fun errorOf(message: JsonObject, turn: Turn): String {
         turn.rejection?.let { return it }

@@ -184,10 +184,12 @@ class ClaudeStreamMapperTest {
 
         mapper.map(line("""{"type":"system","subtype":"task_notification","task_id":"b1","status":"completed","summary":"Background command \"Wait for CI\" completed (exit code 0)"}"""))
         mapper.map(line("""{"type":"system","subtype":"background_tasks_changed","tasks":[]}"""))
-        val woke = mapper.map(line("""{"type":"system","subtype":"init"}"""))
+        val opened = mapper.map(line("""{"type":"system","subtype":"init"}"""))
+        assertTrue(opened.any { it is Signal.Init })
+        assertTrue("nothing to show until the cycle works", opened.events().none { it is EngineEvent.TurnStarted })
+        val woke = mapper.map(line("""{"type":"system","subtype":"status","status":"requesting"}"""))
         val started = woke.events().filterIsInstance<EngineEvent.TurnStarted>().single()
         assertEquals("Background command \"Wait for CI\" completed (exit code 0)", started.wake)
-        assertTrue(woke.any { it is Signal.Init })
         val turn = mapper.toolTurn()
         assertNotNull("the woken cycle may use the phone's tools", turn)
         assertEquals(started.turnId, turn!!.turnId)
@@ -214,6 +216,60 @@ class ClaudeStreamMapperTest {
         val again = mapper.map(line("""{"type":"system","subtype":"init"}"""))
         assertTrue(again.events().none { it is EngineEvent.TurnStarted })
         assertSame(turn, mapper.toolTurn())
+    }
+
+    // Recorded from Claude Code 2.1.358: a chat resumed after a turn that left
+    // a background command. The CLI closes that command's notice with an empty
+    // result of its own, before it starts on the message waiting behind it.
+    private val leftTask = """{"type":"system","subtype":"task_notification","task_id":"b1","status":"stopped","summary":"Background shell command didn't finish before the previous session ended"}"""
+    private val emptyNoticeResult = """{"type":"result","subtype":"success","is_error":false,"num_turns":0,"result":"","origin":{"kind":"task-notification"}}"""
+
+    @Test fun aLeftBackgroundTaskDoesNotEndTheMessageWaitingBehindIt() {
+        // The notice can come before the app's turn begins or after it.
+        for (noticeFirst in listOf(true, false)) {
+            val mapper = ClaudeStreamMapper(thread)
+            if (noticeFirst) mapper.map(line(leftTask))
+            val turn = mapper.begin("turn-2", "a")
+            if (!noticeFirst) mapper.map(line(leftTask))
+            mapper.map(line("""{"type":"command_lifecycle","command_uuid":"a","state":"queued"}"""))
+            val before = mapper.map(line("""{"type":"system","subtype":"init"}""")) + mapper.map(line(emptyNoticeResult))
+            assertTrue("$before", before.events().none { it is EngineEvent.TurnFinished || it is EngineEvent.TurnStarted })
+            assertSame(turn, mapper.active)
+
+            val started = mapper.map(line("""{"type":"command_lifecycle","command_uuid":"a","state":"started"}""")) +
+                mapper.map(line("""{"type":"system","subtype":"init"}"""))
+            assertTrue(started.events().none { it is EngineEvent.TurnStarted })
+            assertSame("the message keeps the phone's tools", turn, mapper.toolTurn())
+            val done = mapper.map(line("""{"type":"result","subtype":"success","is_error":false,"num_turns":2,"result":"hello"}""")).events()
+            assertEquals("turn-2", done.filterIsInstance<EngineEvent.TurnFinished>().single().turnId)
+        }
+    }
+
+    @Test fun aLeftBackgroundTaskOfAnIdleChatStartsNoTurn() {
+        val mapper = ClaudeStreamMapper(thread)
+        val signals = listOf(leftTask, """{"type":"system","subtype":"init"}""", emptyNoticeResult).flatMap { mapper.map(line(it)) }
+        assertTrue("$signals", signals.events().none { it is EngineEvent.TurnFinished || it is EngineEvent.TurnStarted })
+        assertNull(mapper.active)
+        // A message sent next is a turn as usual.
+        val turn = mapper.begin("turn-2", "a")
+        assertSame(turn, mapper.toolTurn())
+    }
+
+    @Test fun aMessageSentAsTheNoticeCycleOpensTakesThatCycle() {
+        val mapper = ClaudeStreamMapper(thread)
+        mapper.map(line(leftTask))
+        mapper.map(line("""{"type":"system","subtype":"init"}"""))
+        // The app's turn begins before the cycle has shown whether it works.
+        val turn = mapper.begin("turn-2", "a")
+        val working = mapper.map(line("""{"type":"system","subtype":"status","status":"requesting"}""")).events()
+        assertTrue(working.none { it is EngineEvent.TurnStarted })
+        assertSame(turn, mapper.toolTurn())
+        mapper.map(line("""{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"noted","origin":{"kind":"task-notification"}}"""))
+        assertSame("its own message has not run yet", turn, mapper.active)
+        mapper.map(line("""{"type":"command_lifecycle","command_uuid":"a","state":"started"}"""))
+        // Merged into one cycle with the notice, the result is the message's too.
+        val done = mapper.map(line("""{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"ok","origin":{"kind":"task-notification"}}""")).events()
+        assertEquals("turn-2", done.filterIsInstance<EngineEvent.TurnFinished>().single().turnId)
     }
 
     @Test fun aLateSteerWithNoTurnWaitingGetsATurnOfItsOwn() {
