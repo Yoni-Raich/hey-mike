@@ -32,10 +32,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -78,7 +74,7 @@ internal fun ProblemCard(problem: Problem, key: String, onUseAgain: (() -> Unit)
     ) {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Icon(Icons.Outlined.ErrorOutline, null, Modifier.padding(top = 2.dp).size(20.dp), tint = MaterialTheme.colorScheme.error)
+                Icon(PulseIcons.Error, null, Modifier.padding(top = 2.dp).size(20.dp), tint = MaterialTheme.colorScheme.error)
                 Text(problem.title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
             }
             problem.said?.takeIf { it != problem.title }?.let {
@@ -107,10 +103,10 @@ internal fun ProblemLine(title: String, detail: String, key: String) {
                 .clickable(enabled = detail.isNotBlank(), onClickLabel = if (open) "Hide details" else "Show details") { open = !open },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(Icons.Outlined.ErrorOutline, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
+            Icon(PulseIcons.Error, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (detail.isNotBlank()) Icon(
-                if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, Modifier.size(18.dp),
+                if (open) PulseIcons.ExpandLess else PulseIcons.ExpandMore, null, Modifier.size(18.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

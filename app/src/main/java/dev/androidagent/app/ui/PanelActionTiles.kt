@@ -51,42 +51,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.VolumeOff
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.Air
-import androidx.compose.material.icons.rounded.AirplanemodeActive
-import androidx.compose.material.icons.rounded.Alarm
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.BatteryFull
-import androidx.compose.material.icons.rounded.Bluetooth
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.DirectionsCar
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FlashlightOff
-import androidx.compose.material.icons.rounded.FlashlightOn
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.Lightbulb
-import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.Phone
-import androidx.compose.material.icons.rounded.PhotoCamera
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.PowerSettingsNew
-import androidx.compose.material.icons.rounded.ScreenRotation
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.Sms
-import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material.icons.rounded.Tv
-import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -145,40 +109,40 @@ internal fun panelTileColor(): Color = MaterialTheme.colorScheme.run { lerp(surf
 @Composable
 internal fun panelInsetColor(): Color = MaterialTheme.colorScheme.run { lerp(background, surface, 0.72f) }
 
-/** Icons whose meaning has a direction, such as "next", are mirrored in right-to-left layouts. */
-private fun tileIcon(name: String, on: Boolean): Pair<ImageVector, Boolean> = when (name) {
-    "flashlight" -> (if (on) Icons.Rounded.FlashlightOn else Icons.Rounded.FlashlightOff) to false
-    "wifi" -> Icons.Rounded.Wifi to false
-    "bluetooth" -> Icons.Rounded.Bluetooth to false
-    "volume" -> Icons.AutoMirrored.Rounded.VolumeUp to false
-    "mute" -> Icons.AutoMirrored.Rounded.VolumeOff to false
-    "brightness" -> Icons.Rounded.LightMode to false
-    "moon" -> Icons.Rounded.DarkMode to false
-    "music" -> Icons.Rounded.MusicNote to false
-    "play" -> Icons.Rounded.PlayArrow to true
-    "pause" -> Icons.Rounded.Pause to false
-    "next" -> Icons.Rounded.SkipNext to true
-    "alarm" -> Icons.Rounded.Alarm to false
-    "timer" -> Icons.Rounded.Timer to false
-    "phone" -> Icons.Rounded.Phone to false
-    "message" -> Icons.Rounded.Sms to false
-    "location" -> Icons.Rounded.LocationOn to false
-    "camera" -> Icons.Rounded.PhotoCamera to false
-    "home" -> Icons.Rounded.Home to false
-    "lock" -> Icons.Rounded.Lock to false
-    "power" -> Icons.Rounded.PowerSettingsNew to false
-    "star" -> Icons.Rounded.Star to false
-    "heart" -> Icons.Rounded.Favorite to false
-    "light" -> Icons.Rounded.Lightbulb to false
-    "fan" -> Icons.Rounded.Air to false
-    "tv" -> Icons.Rounded.Tv to false
-    "car" -> Icons.Rounded.DirectionsCar to false
-    "rotate" -> Icons.Rounded.ScreenRotation to false
-    "airplane" -> Icons.Rounded.AirplanemodeActive to false
-    "battery" -> Icons.Rounded.BatteryFull to false
-    "bell" -> Icons.Rounded.Notifications to false
-    "sparkle" -> Icons.Rounded.AutoAwesome to false
-    else -> Icons.Rounded.Bolt to false
+/** Directional icons (`play`, `next`, `volume`, `mute`) carry `autoMirror = true` on their Pulse vectors. */
+private fun tileIcon(name: String, on: Boolean): ImageVector = when (name) {
+    "flashlight" -> if (on) PulseIcons.FlashlightOn else PulseIcons.FlashlightOff
+    "wifi" -> PulseIcons.Wifi
+    "bluetooth" -> PulseIcons.Bluetooth
+    "volume" -> PulseIcons.VolumeUp
+    "mute" -> PulseIcons.VolumeOff
+    "brightness" -> PulseIcons.Sun
+    "moon" -> PulseIcons.Moon
+    "music" -> PulseIcons.Music
+    "play" -> PulseIcons.Play
+    "pause" -> PulseIcons.Pause
+    "next" -> PulseIcons.SkipNext
+    "alarm" -> PulseIcons.Alarm
+    "timer" -> PulseIcons.Timer
+    "phone" -> PulseIcons.Phone
+    "message" -> PulseIcons.Message
+    "location" -> PulseIcons.Location
+    "camera" -> PulseIcons.Camera
+    "home" -> PulseIcons.Home
+    "lock" -> PulseIcons.Lock
+    "power" -> PulseIcons.Power
+    "star" -> PulseIcons.Star
+    "heart" -> PulseIcons.Heart
+    "light" -> PulseIcons.Lightbulb
+    "fan" -> PulseIcons.Fan
+    "tv" -> PulseIcons.Tv
+    "car" -> PulseIcons.Car
+    "rotate" -> PulseIcons.Rotate
+    "airplane" -> PulseIcons.Airplane
+    "battery" -> PulseIcons.Battery
+    "bell" -> PulseIcons.Notifications
+    "sparkle" -> PulseIcons.Sparkle
+    else -> PulseIcons.Bolt
 }
 
 /** The real call under a tile or slider, in monospace. It reads left to right in every language. */
@@ -335,12 +299,11 @@ private fun ActionTile(
     ) {
         Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
             if (state.running) RunningRing(color = if (lit) onContainer else scheme.secondary, spin = motion)
-            val (icon, directional) = when {
-                failed -> Icons.Rounded.ErrorOutline to false
-                done -> Icons.Rounded.Check to false
+            val icon = when {
+                failed -> PulseIcons.Error
+                done -> PulseIcons.Check
                 else -> tileIcon(action.icon, on)
             }
-            val mirror = directional && LocalLayoutDirection.current == LayoutDirection.Rtl
             Box(
                 Modifier
                     .size(40.dp)
@@ -351,7 +314,7 @@ private fun ActionTile(
             ) {
                 Icon(
                     icon, contentDescription = null, tint = glyph,
-                    modifier = Modifier.size(22.dp).graphicsLayer { if (mirror) scaleX = -1f },
+                    modifier = Modifier.size(22.dp),
                 )
             }
         }

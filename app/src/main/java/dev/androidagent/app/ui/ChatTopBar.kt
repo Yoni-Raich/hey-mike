@@ -39,19 +39,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Computer
-import androidx.compose.material.icons.outlined.PhoneAndroid
-import androidx.compose.material.icons.outlined.AccessibilityNew
-import androidx.compose.material.icons.outlined.AccountTree
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.EditNote
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.Menu
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -211,7 +198,7 @@ internal fun ChatTopBar(state: AgentUiState, actions: AgentUiActions, onOpenDraw
             AgentStatusButton(state) { showStatus = true }
             // A running chat keeps running beside the new one, so there is nothing to confirm.
             IconButton(onClick = actions.onNewChat) {
-                Icon(Icons.Outlined.EditNote, contentDescription = "New chat")
+                Icon(PulseIcons.NewChat, contentDescription = "New chat", tint = Color.Unspecified)
             }
         },
         colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
@@ -237,10 +224,10 @@ private fun RemotePlace(computer: String, folder: String?) {
         Modifier.semantics(mergeDescendants = true) { contentDescription = "Works on $where, and can also use this phone" },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Outlined.Computer, contentDescription = null, tint = muted, modifier = Modifier.size(14.dp))
+        Icon(PulseIcons.Laptop, contentDescription = null, tint = muted, modifier = Modifier.size(14.dp))
         Text(" $where", maxLines = 1, overflow = TextOverflow.Ellipsis, style = style, color = muted, modifier = Modifier.weight(1f, fill = false))
         Text("  ·  ", style = style, color = muted)
-        Icon(Icons.Outlined.PhoneAndroid, contentDescription = null, tint = muted, modifier = Modifier.size(14.dp))
+        Icon(PulseIcons.Phone, contentDescription = null, tint = muted, modifier = Modifier.size(14.dp))
         Text(" This phone", maxLines = 1, style = style, color = muted)
     }
 }
@@ -274,7 +261,7 @@ private fun PanelButton(state: AgentUiState, onOpenDrawer: () -> Unit) {
     }
     IconButton(onClick = onOpenDrawer, modifier = Modifier.semantics { contentDescription = spoken }) {
         Box {
-            Icon(Icons.Outlined.Menu, contentDescription = null, modifier = Modifier.size(22.dp))
+            Icon(PulseIcons.Menu, contentDescription = null, modifier = Modifier.size(22.dp), tint = Color.Unspecified)
             if (ruleAlert) {
                 // A ring in the bar's own background, so the dot never merges
                 // into the glyph at this size.
@@ -352,7 +339,7 @@ internal fun StatusContent(state: AgentUiState, actions: AgentUiActions, onDismi
             Box(Modifier.weight(1f))
             if (usage) IconButton(onClick = actions.onRefreshUsage, enabled = !state.isRefreshingAccount) {
                 if (state.isRefreshingAccount) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                else Icon(Icons.Outlined.Refresh, "Refresh " + providerName(state.activeEngine),
+                else Icon(PulseIcons.Refresh, "Refresh " + providerName(state.activeEngine),
                     Modifier.size(20.dp), tint = StatusMuted)
             }
         }
@@ -406,7 +393,7 @@ private fun ControlPanel(state: AgentUiState, actions: AgentUiActions, onDismiss
     StatusLabel("Phone control")
     Column {
         BackendRow(
-            icon = Icons.Outlined.AccessibilityNew,
+            icon = PulseIcons.Accessibility,
             title = "Accessibility",
             note = a11yNote(state.a11yStatus),
             on = state.a11yStatus.connected,
@@ -415,7 +402,7 @@ private fun ControlPanel(state: AgentUiState, actions: AgentUiActions, onDismiss
             onFix = if (state.a11yStatus.blockedByRestrictedSetting) actions.onOpenAppInfo else actions.onOpenAccessibilitySettings,
         )
         BackendRow(
-            icon = Icons.Outlined.Terminal,
+            icon = PulseIcons.Terminal,
             title = "Wireless ADB",
             note = adbNote(state.adbStatus),
             on = state.adbStatus.phase == ConnectionPhase.CONNECTED,
@@ -436,9 +423,9 @@ private fun ControlPanel(state: AgentUiState, actions: AgentUiActions, onDismiss
     HorizontalDivider(color = RingTrack)
     Column {
         // The composer shows the ones at work; those that ended are found from here.
-        if (state.childAgents.isNotEmpty()) LinkRow(Icons.Outlined.AccountTree, "Subagents") { onDismiss(); actions.onOpenSubagents(null) }
-        LinkRow(Icons.Outlined.Folder, "Workspace files") { onDismiss(); actions.onOpenWorkspaceFiles() }
-        LinkRow(Icons.Outlined.Settings, "Settings") { onDismiss(); actions.onOpenSettings() }
+        if (state.childAgents.isNotEmpty()) LinkRow(PulseIcons.Subagents, "Subagents") { onDismiss(); actions.onOpenSubagents(null) }
+        LinkRow(PulseIcons.Files, "Workspace files") { onDismiss(); actions.onOpenWorkspaceFiles() }
+        LinkRow(PulseIcons.Settings, "Settings") { onDismiss(); actions.onOpenSettings() }
     }
 }
 
@@ -472,7 +459,7 @@ private fun BackendRow(
             Text(note, style = MikeType.caption, color = StatusMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         when {
-            on -> Icon(Icons.Outlined.Check, contentDescription = "$title is on", tint = ReadyTeal)
+            on -> Icon(PulseIcons.Check, contentDescription = "$title is on", tint = ReadyTeal)
             busy -> CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
             else -> Surface(onClick = onFix, shape = MikeShapes.bubble, color = MikeColors.text) {
                 Text(
@@ -494,8 +481,8 @@ private fun LinkRow(icon: ImageVector, text: String, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = MikeColors.text2)
+        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = Color.Unspecified)
         Text(text, Modifier.weight(1f), style = MikeType.bodyLg, color = BackendTileInk)
-        Icon(Icons.Outlined.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp), tint = MikeColors.text3)
+        Icon(PulseIcons.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp), tint = MikeColors.text3)
     }
 }

@@ -42,14 +42,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Autorenew
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.HourglassTop
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.KeyboardArrowUp
-import androidx.compose.material.icons.outlined.SwapHoriz
-import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -176,9 +168,9 @@ internal fun LimitCard(stop: LimitStop, limits: ChatLimits, actions: AgentUiActi
                     ) {
                         Icon(
                             when {
-                                switching -> Icons.Outlined.SwapHoriz
-                                waiting -> Icons.Outlined.Timer
-                                else -> Icons.Outlined.HourglassTop
+                                switching -> PulseIcons.SwapHoriz
+                                waiting -> PulseIcons.Timer
+                                else -> PulseIcons.Hourglass
                             },
                             contentDescription = null,
                             tint = accent,
@@ -207,7 +199,7 @@ internal fun LimitCard(stop: LimitStop, limits: ChatLimits, actions: AgentUiActi
                     }
                     if (!switching) {
                         IconButton(onClick = actions.onDismissLimit, modifier = Modifier.size(36.dp)) {
-                            Icon(Icons.Outlined.Close, contentDescription = "Dismiss", tint = LimitMuted, modifier = Modifier.size(18.dp))
+                            Icon(PulseIcons.Close, contentDescription = "Dismiss", tint = LimitMuted, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -224,7 +216,7 @@ internal fun LimitCard(stop: LimitStop, limits: ChatLimits, actions: AgentUiActi
                         if (passed) FilledTonalButton(onClick = actions.onContinueNow, modifier = Modifier.fillMaxWidth()) {
                             Text(LimitWords.CONTINUE_NOW)
                         } else FilledTonalButton(onClick = actions.onContinueAtReset, modifier = Modifier.fillMaxWidth()) {
-                            Icon(Icons.Outlined.Timer, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(PulseIcons.Timer, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(resetsAt?.let { "Continue at ${resetClock(it + 60_000, now)}" } ?: "Continue when it resets")
                         }
@@ -241,7 +233,7 @@ internal fun LimitCard(stop: LimitStop, limits: ChatLimits, actions: AgentUiActi
                         if (!waiting && !passed) TextButton(onClick = actions.onContinueNow) { Text(LimitWords.TRY_NOW) }
                         Spacer(Modifier.weight(1f))
                         TextButton(onClick = actions.onOpenLimitPlan) {
-                            Icon(Icons.Outlined.Autorenew, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(PulseIcons.Autorenew, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(LimitWords.openPlan(limits.plan.active))
                         }
@@ -317,7 +309,7 @@ internal fun LimitChip(limits: ChatLimits, onClick: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Icon(if (waitingUntil != null) Icons.Outlined.Timer else Icons.Outlined.Autorenew, contentDescription = null, modifier = Modifier.size(16.dp), tint = teal)
+            Icon(if (waitingUntil != null) PulseIcons.Timer else PulseIcons.Autorenew, contentDescription = null, modifier = Modifier.size(16.dp), tint = teal)
             Text(waitingUntil?.let { resetClock(it, now) } ?: "Auto", style = MikeType.caption, fontWeight = FontWeight.Medium, color = teal, maxLines = 1)
         }
     }
@@ -388,7 +380,7 @@ internal fun LimitPlanSheet(limits: ChatLimits, onSave: (LimitPlan) -> Unit, onD
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Icon(Icons.Outlined.Timer, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(20.dp))
+                    Icon(PulseIcons.Timer, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(20.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(LimitWords.WAIT, style = MikeType.body, fontWeight = FontWeight.Medium)
                         Text(
@@ -466,8 +458,8 @@ private fun PlanRow(
             )
         }
         if (order != null) {
-            ReorderButton(Icons.Outlined.KeyboardArrowUp, "Move ${option.title()} up", canRaise, onRaise)
-            ReorderButton(Icons.Outlined.KeyboardArrowDown, "Move ${option.title()} down", canLower, onLower)
+            ReorderButton(PulseIcons.ExpandLess, "Move ${option.title()} up", canRaise, onRaise)
+            ReorderButton(PulseIcons.ExpandMore, "Move ${option.title()} down", canLower, onLower)
         }
     }
 }

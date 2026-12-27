@@ -24,9 +24,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -187,7 +184,7 @@ private fun OtherAccounts(
                             else -> MikeColors.text
                         }, style = MikeType.bodyLg.copy(fontFeatureSettings = "tnum"))
                 }
-                Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                Icon(if (open) PulseIcons.ExpandLess else PulseIcons.ExpandMore,
                     contentDescription = null, modifier = Modifier.padding(start = 8.dp).size(20.dp), tint = MikeColors.text2)
             }
             if (open) UsageDetails(row, state, actions, now)

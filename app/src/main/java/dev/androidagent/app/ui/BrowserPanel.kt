@@ -38,14 +38,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.DesktopWindows
-import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.LockOpen
-import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -138,7 +130,7 @@ internal fun BrowserPageCard(page: BrowserPageState, onOpen: () -> Unit, modifie
             .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
     ) {
         Row(Modifier.padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.Language, null, Modifier.size(20.dp), tint = if (page.userControlled) UserInk else AgentInk)
+            Icon(PulseIcons.Globe, null, Modifier.size(20.dp), tint = if (page.userControlled) UserInk else AgentInk)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(page.title ?: site, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -190,12 +182,12 @@ internal fun BrowserPanel(
             .windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
         Row(Modifier.fillMaxWidth().background(PanelBar).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back to the chat") }
+            IconButton(onClick = onBack) { Icon(PulseIcons.ArrowBack, contentDescription = "Back to the chat") }
             Column(Modifier.weight(1f)) {
                 Text(page.title ?: "Mike's browser", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        if (page.secure) Icons.Outlined.Lock else Icons.Outlined.LockOpen, null,
+                        if (page.secure) PulseIcons.Lock else PulseIcons.LockOpen, null,
                         Modifier.size(12.dp), tint = if (page.secure) MaterialTheme.colorScheme.onSurfaceVariant else NotSecure,
                     )
                     Spacer(Modifier.width(4.dp))
@@ -209,11 +201,11 @@ internal fun BrowserPanel(
             // The icon shows the site the tap asks for.
             IconButton(onClick = { onToggleLayout(pageKey) }) {
                 Icon(
-                    if (page.desktop) Icons.Outlined.PhoneAndroid else Icons.Outlined.DesktopWindows,
+                    if (page.desktop) PulseIcons.Phone else PulseIcons.Laptop,
                     contentDescription = if (page.desktop) "Show the mobile site" else "Show the desktop site",
                 )
             }
-            IconButton(onClick = { confirmClose = true }) { Icon(Icons.Outlined.Close, contentDescription = "Close the page") }
+            IconButton(onClick = { confirmClose = true }) { Icon(PulseIcons.Close, contentDescription = "Close the page") }
         }
         Row(
             Modifier

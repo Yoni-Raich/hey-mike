@@ -48,10 +48,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.MicOff
-import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -458,7 +454,7 @@ private fun VoiceMuteButton(muted: Boolean, enabled: Boolean, onClick: () -> Uni
         border = BorderStroke(1.dp, if (muted) MutedFill else ControlOutline),
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Icon(if (muted) Icons.Outlined.MicOff else Icons.Outlined.Mic, contentDescription = null)
+            Icon(if (muted) PulseIcons.MicOff else PulseIcons.Mic, contentDescription = null)
         }
     }
 }
@@ -480,7 +476,7 @@ private fun EndVoiceButton(enabled: Boolean, onClick: () -> Unit, modifier: Modi
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Outlined.Stop, contentDescription = null, modifier = Modifier.size(20.dp))
+            Icon(PulseIcons.Stop, contentDescription = null, modifier = Modifier.size(20.dp))
             Text("End voice", style = MikeType.bodyLg, fontWeight = FontWeight.SemiBold)
         }
     }

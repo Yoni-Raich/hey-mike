@@ -35,8 +35,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -63,7 +61,6 @@ import dev.androidagent.core.SetupState
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlinx.coroutines.delay
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.semantics.heading
 import dev.androidagent.app.ui.theme.MikeType
@@ -170,7 +167,7 @@ internal fun PageHeader(title: String, back: String, onBack: () -> Unit, actions
         Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = back) }
+        IconButton(onClick = onBack) { Icon(PulseIcons.ArrowBack, contentDescription = back) }
         Text(title, Modifier.weight(1f).padding(start = 4.dp).semantics { heading() }, style = MikeType.titleLg)
         actions()
     }
@@ -203,7 +200,7 @@ fun SettingsHubRow(
             icon,
             contentDescription = null,
             modifier = Modifier.size(20.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = Color.Unspecified,
         )
         Column(Modifier.weight(1f)) {
             Text(title, fontWeight = FontWeight.Medium)
@@ -243,7 +240,7 @@ fun SettingsHubRow(
             )
         }
         Icon(
-            Icons.Outlined.ChevronRight,
+            PulseIcons.ChevronRight,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )

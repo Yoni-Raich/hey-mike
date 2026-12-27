@@ -48,10 +48,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -280,7 +276,7 @@ private fun ColumnScope.SignInStep(state: AgentUiState, actions: AgentUiActions)
             )
             OnboardingCard {
                 Row(verticalAlignment = Alignment.Top) {
-                    Icon(Icons.Outlined.Lock, contentDescription = null, tint = Teal, modifier = Modifier.padding(end = 12.dp))
+                    Icon(PulseIcons.Lock, contentDescription = null, tint = Teal, modifier = Modifier.padding(end = 12.dp))
                     Text("I never see your password. The sign-in is kept on this phone only.", color = Body)
                 }
             }
@@ -348,7 +344,7 @@ private fun ColumnScope.ScreenAccessStep(state: AgentUiState, actions: AgentUiAc
                 NumberedLine(3, "Press back. I'll notice by myself.")
             }
             Row(verticalAlignment = Alignment.Top) {
-                Icon(Icons.Outlined.Shield, contentDescription = null, tint = Teal, modifier = Modifier.padding(end = 12.dp))
+                Icon(PulseIcons.Shield, contentDescription = null, tint = Teal, modifier = Modifier.padding(end = 12.dp))
                 Text(
                     "I only act during a task you started, a card shows what I'm doing, and Stop is always on screen. " +
                         "While a task runs, what's on the screen is sent to the AI you chose.",
@@ -460,7 +456,7 @@ private fun HandoverRow(offer: HandoverOffer, onClick: () -> Unit) {
                 Text(note, style = MaterialTheme.typography.bodyMedium, color = Muted)
             }
             if (offer.done) {
-                Icon(Icons.Outlined.CheckCircle, contentDescription = "Done", tint = Teal)
+                Icon(PulseIcons.CheckCircle, contentDescription = "Done", tint = Teal)
             } else {
                 TextButton(onClick = onClick, enabled = offer.available) { Text(button, color = if (offer.available) ActionBlueInk else Muted) }
             }

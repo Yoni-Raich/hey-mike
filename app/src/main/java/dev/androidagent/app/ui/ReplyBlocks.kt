@@ -32,9 +32,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -179,7 +176,7 @@ internal fun CodeBlock(code: ReplyBlock.Code, onLongPress: (() -> Unit)? = null)
                     modifier = Modifier.size(48.dp).semantics { if (copied) stateDescription = "Copied" },
                 ) {
                     Icon(
-                        if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy, contentDescription = "Copy code",
+                        if (copied) PulseIcons.Check else PulseIcons.Copy, contentDescription = "Copy code",
                         modifier = Modifier.size(18.dp), tint = if (copied) MikeColors.done else MikeColors.text2,
                     )
                 }

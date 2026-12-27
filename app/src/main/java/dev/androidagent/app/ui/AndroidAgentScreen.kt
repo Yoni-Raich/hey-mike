@@ -60,35 +60,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.AttachFile
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.Computer
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.PhoneAndroid
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.outlined.EditNote
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.HourglassTop
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.Menu
-import androidx.compose.material.icons.outlined.MoreHoriz
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.TimerOff
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -550,7 +521,7 @@ internal fun SessionRow(
                 }
                 if (onComputer) {
                     Icon(
-                        Icons.Outlined.Computer,
+                        PulseIcons.Laptop,
                         contentDescription = "Runs on a computer",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(end = 10.dp).size(18.dp),
@@ -575,7 +546,7 @@ internal fun SessionRow(
                         }
                     }
                 }
-                if (pinned) Icon(Icons.Outlined.PushPin, "Pinned", Modifier.padding(start = 8.dp).size(14.dp), tint = MikeColors.text3)
+                if (pinned) Icon(PulseIcons.Pin, "Pinned", Modifier.padding(start = 8.dp).size(14.dp), tint = MikeColors.text3)
                 ChatRowEnd(state, time)
             }
         }
@@ -584,13 +555,13 @@ internal fun SessionRow(
                 onTogglePin?.let { toggle ->
                     DropdownMenuItem(
                         text = { Text(if (pinned) "Unpin" else "Pin") },
-                        leadingIcon = { Icon(Icons.Outlined.PushPin, contentDescription = null) },
+                        leadingIcon = { Icon(PulseIcons.Pin, contentDescription = null) },
                         onClick = { menuOpen = false; toggle() },
                     )
                 }
                 DropdownMenuItem(
                     text = { Text("Rename") },
-                    leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
+                    leadingIcon = { Icon(PulseIcons.Edit, contentDescription = null) },
                     onClick = {
                         menuOpen = false
                         renameText = session.title
@@ -599,7 +570,7 @@ internal fun SessionRow(
                 )
                 DropdownMenuItem(
                     text = { Text("Copy chat ID") },
-                    leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
+                    leadingIcon = { Icon(PulseIcons.Copy, contentDescription = null) },
                     onClick = {
                         menuOpen = false
                         // Labelled, so a chat it is pasted into knows to read it with session_agents.
@@ -608,7 +579,7 @@ internal fun SessionRow(
                 )
                 DropdownMenuItem(
                     text = { Text("Delete") },
-                    leadingIcon = { Icon(Icons.Outlined.DeleteOutline, contentDescription = null) },
+                    leadingIcon = { Icon(PulseIcons.Delete, contentDescription = null) },
                     onClick = {
                         menuOpen = false
                         deleteOpen = true
@@ -928,7 +899,7 @@ internal fun AgentChatContent(
                     AssistChip(
                         onClick = { actions.onSend(SUGGEST_WORKFLOWS_PROMPT, emptyList()) },
                         label = { Text("Suggest workflows") },
-                        leadingIcon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null) },
+                        leadingIcon = { Icon(PulseIcons.Sparkle, contentDescription = null) },
                     )
                 }
             }
@@ -966,7 +937,7 @@ internal fun AgentChatContent(
             containerColor = MaterialTheme.colorScheme.surfaceVariant,
             contentColor = MaterialTheme.colorScheme.onSurface,
         ) {
-            Icon(Icons.Outlined.ExpandMore, contentDescription = "Jump to latest")
+            Icon(PulseIcons.ExpandMore, contentDescription = "Jump to latest")
         }
     }
     }
@@ -1053,7 +1024,7 @@ internal fun ClaudeSessionStrip(
             CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = muted)
         } else {
             Icon(
-                if (notice != null) Icons.Outlined.ErrorOutline else Icons.Outlined.Computer,
+                if (notice != null) PulseIcons.Error else PulseIcons.Laptop,
                 contentDescription = null,
                 tint = if (notice != null) MaterialTheme.colorScheme.error else muted,
                 modifier = Modifier.size(16.dp),
@@ -1074,10 +1045,10 @@ internal fun ClaudeSessionStrip(
             modifier = Modifier.weight(1f).padding(vertical = 6.dp),
         )
         IconButton(onClick = onRefresh, enabled = enabled) {
-            Icon(Icons.Outlined.Refresh, contentDescription = "Refresh history", modifier = Modifier.size(20.dp))
+            Icon(PulseIcons.History, contentDescription = "Refresh history", tint = Color.Unspecified, modifier = Modifier.size(20.dp))
         }
         IconButton(onClick = onOpenDesktop, enabled = enabled && canOpenDesktop) {
-            Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = "Open in Claude Desktop", modifier = Modifier.size(20.dp))
+            Icon(PulseIcons.OpenInNew, contentDescription = "Open in Claude Desktop", modifier = Modifier.size(20.dp))
         }
     }
 }
@@ -1105,7 +1076,7 @@ private fun PcBusyBanner(
     ) {
         Column(Modifier.padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (problem != null) Icons.Outlined.ErrorOutline else Icons.Outlined.Computer, contentDescription = null, modifier = Modifier.size(20.dp))
+                Icon(if (problem != null) PulseIcons.Error else PulseIcons.Laptop, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(12.dp))
                 Text(
                     when {
@@ -1333,7 +1304,7 @@ internal fun MessageBubble(
                 if (recording == null && message.text.isBlank() && message.attachmentPaths.isNotEmpty() && (onEdit ?: onContinue) != null) {
                     MessageActions(message.id, "", showCopyAction = false, onEdit.takeIf { user }, onContinue) { open ->
                         IconButton(onClick = open) {
-                            Icon(Icons.Outlined.MoreHoriz, contentDescription = "Message actions", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Icon(PulseIcons.MoreHoriz, contentDescription = "Message actions", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -1344,7 +1315,7 @@ internal fun MessageBubble(
                             AssistChip(
                                 onClick = {},
                                 label = { Text(path.substringAfterLast('/').substringAfterLast('\\'), maxLines = 1) },
-                                leadingIcon = { Icon(Icons.Outlined.AttachFile, contentDescription = null) },
+                                leadingIcon = { Icon(PulseIcons.Attach, contentDescription = null) },
                             )
                         }
                     }
@@ -1396,7 +1367,7 @@ private fun ExpiredPanelReceipt(title: String, note: String) {
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Icon(
-                    Icons.Outlined.TimerOff,
+                    PulseIcons.TimerOff,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1491,9 +1462,9 @@ private fun ActivityDetail(title: String, detail: String, failed: Boolean = fals
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.clickable(enabled = detail.isNotBlank()) { expanded = !expanded }.padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (failed) Icon(Icons.Outlined.ErrorOutline, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
+            if (failed) Icon(PulseIcons.Error, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
             Text(title, color = if (failed) MaterialTheme.colorScheme.error else MikeColors.text3, style = MikeType.caption)
-            if (detail.isNotBlank()) Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+            if (detail.isNotBlank()) Icon(if (expanded) PulseIcons.ExpandLess else PulseIcons.ExpandMore,
                 if (expanded) "Hide activity details" else "Show activity details", Modifier.size(14.dp), tint = MikeColors.text3)
         }
         if (expanded && detail.isNotBlank()) SelectionContainer {
@@ -1535,7 +1506,7 @@ private fun ErrorBanner(message: String, onRetry: () -> Unit, onDismiss: () -> U
     ) {
         Column(Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (shown.limit) Icons.Outlined.HourglassTop else Icons.Outlined.ErrorOutline, null,
+                Icon(if (shown.limit) PulseIcons.Hourglass else PulseIcons.Error, null,
                     tint = if (shown.limit) MikeColors.needs else MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
                 // The weight is on a plain column: a selection container drops it, and the close button was pushed out.
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1545,7 +1516,7 @@ private fun ErrorBanner(message: String, onRetry: () -> Unit, onDismiss: () -> U
                     if (next != null) Text(next, style = MikeType.caption, color = muted)
                 }
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Outlined.Close, "Dismiss error", tint = muted, modifier = Modifier.size(18.dp))
+                    Icon(PulseIcons.Close, "Dismiss error", tint = muted, modifier = Modifier.size(18.dp))
                 }
             }
             if (shown.canPrepare || detail != null) Row(Modifier.padding(start = 20.dp)) {
@@ -1580,7 +1551,7 @@ private fun UpdateBanner(
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Download, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(20.dp))
+                Icon(PulseIcons.Download, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
                     "Update available: v${info.latestVersionName}",
@@ -1590,7 +1561,7 @@ private fun UpdateBanner(
                     modifier = Modifier.weight(1f),
                 )
                 IconButton(onClick = onDismiss, modifier = Modifier.size(40.dp)) {
-                    Icon(Icons.Outlined.Close, contentDescription = "Dismiss update", tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(16.dp))
+                    Icon(PulseIcons.Close, contentDescription = "Dismiss update", tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(16.dp))
                 }
             }
             if (info.releaseNotes.isNotBlank()) {

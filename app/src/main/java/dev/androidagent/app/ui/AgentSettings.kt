@@ -49,28 +49,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Assistant
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.Key
-import androidx.compose.material.icons.automirrored.outlined.Login
-import androidx.compose.material.icons.automirrored.outlined.Logout
-import androidx.compose.material.icons.outlined.MicNone
-import androidx.compose.material.icons.outlined.NotificationsNone
-import androidx.compose.material.icons.outlined.PictureInPictureAlt
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.outlined.Update
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -224,7 +202,7 @@ private fun SettingsHub(state: AgentUiState, onOpen: (SettingsRoute) -> Unit) {
         HubRow(SettingsRoute.AUTOMATIONS, state.automations.summary, onOpen)
         val context = androidx.compose.ui.platform.LocalContext.current
         SettingsHubRow(
-            icon = Icons.Outlined.PictureInPictureAlt,
+            icon = PulseIcons.FloatingWindow,
             title = "Saved panels",
             summary = "Cards and widgets Mike made",
             onClick = { context.startActivity(dev.androidagent.app.panels.SavedPanelsActivity.intent(context, null)) },
@@ -292,7 +270,7 @@ private fun ReadyLine(rows: List<SetupRow>, onOpen: (SettingsRoute) -> Unit) {
     ) {
         AgentOrb(modifier = Modifier.size(40.dp), phase = RunPhase.IDLE, idleColor = lead)
         Text(line, style = MikeType.body, modifier = Modifier.weight(1f).padding(start = 14.dp))
-        if (first != null) Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = MikeColors.text2)
+        if (first != null) Icon(PulseIcons.ChevronRight, contentDescription = null, tint = MikeColors.text2)
     }
 }
 
@@ -410,7 +388,7 @@ private fun ColumnScope.PrivacySettings(state: AgentUiState, actions: AgentUiAct
     ConsentStatements.forEach { (title, body) ->
         Row(verticalAlignment = Alignment.Top) {
             Icon(
-                Icons.Outlined.Check,
+                PulseIcons.Check,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.secondary,
                 modifier = Modifier.padding(end = 10.dp, top = 2.dp).size(18.dp),
@@ -593,7 +571,7 @@ internal fun ColumnScope.RuntimeSettings(state: AgentUiState, actions: AgentUiAc
         Button(onClick = actions.onPrepareRuntime, enabled = !state.isPreparingRuntime, modifier = Modifier.fillMaxWidth()) {
             LoadingButtonContent(
                 loading = state.isPreparingRuntime,
-                icon = Icons.Outlined.PlayArrow,
+                icon = PulseIcons.Play,
                 label = "Prepare the engine",
                 loadingLabel = "Preparing…",
                 spinnerColor = MaterialTheme.colorScheme.onPrimary,
@@ -651,7 +629,7 @@ private fun ColumnScope.UsageWindowSettings(windows: UsageWindowsUi, actions: Ag
                 "Turn on \"Alarms & reminders\" for Hey Mike to start it on the minute.",
         )
         OutlinedButton(onClick = actions.onOpenExactAlarmSettings, modifier = Modifier.fillMaxWidth()) {
-            LoadingButtonContent(loading = false, icon = Icons.Outlined.Schedule, label = "Allow exact alarms")
+            LoadingButtonContent(loading = false, icon = PulseIcons.Schedule, label = "Allow exact alarms")
         }
     }
     OutlinedButton(
@@ -661,7 +639,7 @@ private fun ColumnScope.UsageWindowSettings(windows: UsageWindowsUi, actions: Ag
     ) {
         LoadingButtonContent(
             loading = windows.busy,
-            icon = Icons.Outlined.PlayArrow,
+            icon = PulseIcons.Play,
             label = "Start idle windows now",
             loadingLabel = "Starting…",
         )
@@ -685,7 +663,7 @@ private fun ColumnScope.CodexAccountSettings(state: AgentUiState, actions: Agent
     account?.loginUrl?.let {
         Explanation("Browser login is waiting for completion.")
         OutlinedButton(onClick = { uriHandler.openUri(it) }, modifier = Modifier.fillMaxWidth()) {
-            LoadingButtonContent(loading = false, icon = Icons.Outlined.Key, label = "Open official login")
+            LoadingButtonContent(loading = false, icon = PulseIcons.Key, label = "Open official login")
         }
     }
     account?.userCode?.takeIf { it.isNotBlank() }?.let { code ->
@@ -712,13 +690,13 @@ private fun ColumnScope.CodexAccountSettings(state: AgentUiState, actions: Agent
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
         if (account?.signedIn == true) {
             OutlinedButton(onClick = actions.onLogout, modifier = Modifier.weight(1f)) {
-                LoadingButtonContent(loading = false, icon = Icons.AutoMirrored.Outlined.Logout, label = "Log out")
+                LoadingButtonContent(loading = false, icon = PulseIcons.Logout, label = "Log out")
             }
         } else {
             Button(onClick = actions.onLogin, modifier = Modifier.weight(1f)) {
                 LoadingButtonContent(
                     loading = false,
-                    icon = Icons.AutoMirrored.Outlined.Login,
+                    icon = PulseIcons.Login,
                     label = "Log in",
                     spinnerColor = MaterialTheme.colorScheme.onPrimary,
                 )
@@ -731,7 +709,7 @@ private fun ColumnScope.CodexAccountSettings(state: AgentUiState, actions: Agent
         ) {
             LoadingButtonContent(
                 loading = state.isRefreshingAccount,
-                icon = Icons.Outlined.Refresh,
+                icon = PulseIcons.Refresh,
                 label = "Refresh",
                 loadingLabel = "Refreshing…",
             )
@@ -766,13 +744,13 @@ private fun ColumnScope.ScreenControlSettings(state: AgentUiState, actions: Agen
             color = MaterialTheme.colorScheme.error,
         )
         TextButton(onClick = actions.onOpenAppInfo, modifier = Modifier.fillMaxWidth()) {
-            LoadingButtonContent(loading = false, icon = Icons.Outlined.Settings, label = "Open App info")
+            LoadingButtonContent(loading = false, icon = PulseIcons.Settings, label = "Open App info")
         }
     }
     Button(onClick = actions.onOpenAccessibilitySettings, modifier = Modifier.fillMaxWidth()) {
         LoadingButtonContent(
             loading = false,
-            icon = Icons.Outlined.Visibility,
+            icon = PulseIcons.Visibility,
             label = "Open accessibility settings",
             spinnerColor = MaterialTheme.colorScheme.onPrimary,
         )
@@ -842,7 +820,7 @@ private fun ColumnScope.RuleAccess(state: AgentUiState, actions: AgentUiActions)
     Button(onClick = actions.onOpenNotificationAccess, modifier = Modifier.fillMaxWidth()) {
         LoadingButtonContent(
             loading = false,
-            icon = Icons.Outlined.NotificationsNone,
+            icon = PulseIcons.Notifications,
             label = if (automations.notificationAccess) "Review notification access" else "Allow notification access",
             spinnerColor = MaterialTheme.colorScheme.onPrimary,
         )
@@ -866,7 +844,7 @@ private fun ColumnScope.RuleAccess(state: AgentUiState, actions: AgentUiActions)
         Button(onClick = actions.onOpenExactAlarmSettings, modifier = Modifier.fillMaxWidth()) {
             LoadingButtonContent(
                 loading = false,
-                icon = Icons.Outlined.Schedule,
+                icon = PulseIcons.Schedule,
                 label = "Allow exact alarms",
                 spinnerColor = MaterialTheme.colorScheme.onPrimary,
             )
@@ -896,7 +874,7 @@ private fun ColumnScope.AssistantSettings(state: AgentUiState, actions: AgentUiA
     Button(onClick = actions.onOpenAssistantSettings, modifier = Modifier.fillMaxWidth()) {
         LoadingButtonContent(
             loading = false,
-            icon = Icons.Outlined.Assistant,
+            icon = PulseIcons.Assistant,
             label = "Open assistant settings",
             spinnerColor = MaterialTheme.colorScheme.onPrimary,
         )
@@ -913,7 +891,7 @@ private fun ColumnScope.FloatingControlSettings(state: AgentUiState, actions: Ag
     Button(onClick = actions.onOpenOverlayPermission, modifier = Modifier.fillMaxWidth()) {
         LoadingButtonContent(
             loading = false,
-            icon = Icons.Outlined.PictureInPictureAlt,
+            icon = PulseIcons.FloatingWindow,
             label = if (state.permissions.overlay) "Review overlay permission" else "Allow display over other apps",
             spinnerColor = MaterialTheme.colorScheme.onPrimary,
         )
@@ -955,7 +933,7 @@ private fun ColumnScope.WirelessAdbSettings(state: AgentUiState, actions: AgentU
         Button(onClick = actions.onTurnOnWireless, modifier = Modifier.fillMaxWidth()) {
             LoadingButtonContent(
                 loading = false,
-                icon = Icons.Outlined.Wifi,
+                icon = PulseIcons.Wifi,
                 label = "Turn on Wireless debugging",
                 spinnerColor = MaterialTheme.colorScheme.onPrimary,
             )
@@ -969,7 +947,7 @@ private fun ColumnScope.WirelessAdbSettings(state: AgentUiState, actions: AgentU
         Button(onClick = { confirmMike = true }, enabled = canHandOff, modifier = Modifier.fillMaxWidth()) {
             LoadingButtonContent(
                 loading = false,
-                icon = Icons.Outlined.Wifi,
+                icon = PulseIcons.Wifi,
                 label = "Let Mike set it up",
                 spinnerColor = MaterialTheme.colorScheme.onPrimary,
             )
@@ -1006,7 +984,7 @@ private fun ColumnScope.WirelessAdbSettings(state: AgentUiState, actions: AgentU
     Button(onClick = actions.onCapturePairing, modifier = Modifier.fillMaxWidth()) {
         LoadingButtonContent(
             loading = state.isPairing,
-            icon = Icons.Outlined.Wifi,
+            icon = PulseIcons.Wifi,
             label = "Open pairing dialog and connect",
             loadingLabel = "Pairing…",
             spinnerColor = MaterialTheme.colorScheme.onPrimary,
@@ -1021,7 +999,7 @@ private fun ColumnScope.WirelessAdbSettings(state: AgentUiState, actions: AgentU
         },
     )
     TextButton(onClick = actions.onOpenWirelessSettings, modifier = Modifier.fillMaxWidth()) {
-        LoadingButtonContent(loading = false, icon = Icons.Outlined.Settings, label = "Open wireless debugging settings")
+        LoadingButtonContent(loading = false, icon = PulseIcons.Settings, label = "Open wireless debugging settings")
     }
     OutlinedTextField(
         value = pairCode,
@@ -1048,7 +1026,7 @@ private fun ColumnScope.WirelessAdbSettings(state: AgentUiState, actions: AgentU
     ) {
         LoadingButtonContent(
             loading = state.isPairing,
-            icon = Icons.Outlined.Key,
+            icon = PulseIcons.Key,
             label = "Pair with the typed code",
             loadingLabel = "Pairing…",
         )
@@ -1061,14 +1039,14 @@ private fun ColumnScope.WirelessAdbSettings(state: AgentUiState, actions: AgentU
             enabled = state.adbStatus.phase == ConnectionPhase.CONNECTED,
             modifier = Modifier.weight(1f),
         ) {
-            LoadingButtonContent(loading = false, icon = Icons.Outlined.Close, label = "Disconnect")
+            LoadingButtonContent(loading = false, icon = PulseIcons.Close, label = "Disconnect")
         }
         TextButton(
             onClick = actions.onForgetPairing,
             enabled = state.adbStatus.phase != ConnectionPhase.PAIRING && state.adbStatus.phase != ConnectionPhase.CONNECTING,
             modifier = Modifier.weight(1f),
         ) {
-            LoadingButtonContent(loading = false, icon = Icons.Outlined.DeleteOutline, label = "Forget pairing")
+            LoadingButtonContent(loading = false, icon = PulseIcons.Delete, label = "Forget pairing")
         }
     }
 
@@ -1097,7 +1075,7 @@ private fun ColumnScope.WirelessAdbSettings(state: AgentUiState, actions: AgentU
             ) {
                 LoadingButtonContent(
                     loading = state.isDiscoveringAdb,
-                    icon = Icons.Outlined.Refresh,
+                    icon = PulseIcons.Refresh,
                     label = "Discover",
                     loadingLabel = "Looking…",
                 )
@@ -1109,7 +1087,7 @@ private fun ColumnScope.WirelessAdbSettings(state: AgentUiState, actions: AgentU
             ) {
                 LoadingButtonContent(
                     loading = state.isConnecting,
-                    icon = Icons.Outlined.Wifi,
+                    icon = PulseIcons.Wifi,
                     label = "Connect",
                     loadingLabel = "Connecting…",
                     spinnerColor = MaterialTheme.colorScheme.onPrimary,
@@ -1123,7 +1101,7 @@ private fun ColumnScope.WirelessAdbSettings(state: AgentUiState, actions: AgentU
             state.discoveredEndpoints.forEach { endpoint ->
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        if (endpoint.pairing) Icons.Outlined.Key else Icons.Outlined.Wifi,
+                        if (endpoint.pairing) PulseIcons.Key else PulseIcons.Wifi,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
                     )
@@ -1152,7 +1130,7 @@ private fun ColumnScope.NotificationSettings(state: AgentUiState, actions: Agent
     Button(onClick = actions.onOpenNotificationSettings, modifier = Modifier.fillMaxWidth()) {
         LoadingButtonContent(
             loading = false,
-            icon = Icons.Outlined.NotificationsNone,
+            icon = PulseIcons.Notifications,
             label = if (state.permissions.notifications) "Review notification settings" else "Allow notifications",
             spinnerColor = MaterialTheme.colorScheme.onPrimary,
         )
@@ -1169,7 +1147,7 @@ private fun ColumnScope.InstallUpdatesSettings(state: AgentUiState, actions: Age
     Button(onClick = actions.onOpenInstallPermission, modifier = Modifier.fillMaxWidth()) {
         LoadingButtonContent(
             loading = false,
-            icon = Icons.Outlined.Download,
+            icon = PulseIcons.Download,
             label = if (state.permissions.installUnknownApps) "Review install permission" else "Allow installing updates",
             spinnerColor = MaterialTheme.colorScheme.onPrimary,
         )
@@ -1187,7 +1165,7 @@ private fun ColumnScope.MicrophoneSettings(state: AgentUiState, actions: AgentUi
     Button(onClick = actions.onOpenAppInfo, modifier = Modifier.fillMaxWidth()) {
         LoadingButtonContent(
             loading = false,
-            icon = Icons.Outlined.MicNone,
+            icon = PulseIcons.Mic,
             label = if (state.permissions.microphone) "Review app permissions" else "Open app permissions",
             spinnerColor = MaterialTheme.colorScheme.onPrimary,
         )
@@ -1201,7 +1179,7 @@ private fun ColumnScope.ModelSettings(state: AgentUiState, actions: AgentUiActio
     var expanded by remember { mutableStateOf(false) }
     if (state.isLoadingModels) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LoadingButtonContent(loading = true, icon = Icons.Outlined.Tune, label = "Loading models…")
+            LoadingButtonContent(loading = true, icon = PulseIcons.Tune, label = "Loading models…")
         }
     } else if (state.availableModels.isEmpty()) {
         Explanation("Models are unavailable until the engine connects.")
@@ -1213,13 +1191,13 @@ private fun ColumnScope.ModelSettings(state: AgentUiState, actions: AgentUiActio
                     modifier = Modifier.weight(1f),
                     textAlign = TextAlign.Start,
                 )
-                Icon(Icons.Outlined.ExpandMore, contentDescription = "Choose model")
+                Icon(PulseIcons.ExpandMore, contentDescription = "Choose model")
             }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 state.availableModels.forEach { model ->
                     DropdownMenuItem(
                         text = { Text(claudeModelName(state, model) ?: model) },
-                        trailingIcon = if (model == state.selectedModel) ({ Icon(Icons.Outlined.Check, contentDescription = null) }) else null,
+                        trailingIcon = if (model == state.selectedModel) ({ Icon(PulseIcons.Check, contentDescription = null) }) else null,
                         onClick = {
                             expanded = false
                             actions.onModelSelected(model)
@@ -1273,7 +1251,7 @@ private fun ColumnScope.UsageSettings(state: AgentUiState, actions: AgentUiActio
     ) {
         LoadingButtonContent(
             loading = state.isRefreshingAccount,
-            icon = Icons.Outlined.Refresh,
+            icon = PulseIcons.Refresh,
             label = "Refresh usage",
             loadingLabel = "Refreshing…",
         )
@@ -1321,7 +1299,7 @@ private fun ColumnScope.UpdateSettings(state: AgentUiState, actions: AgentUiActi
     ) {
         LoadingButtonContent(
             loading = state.updateStatus is UpdateStatus.Checking,
-            icon = Icons.Outlined.Refresh,
+            icon = PulseIcons.Refresh,
             label = "Check for updates",
             loadingLabel = "Checking…",
         )

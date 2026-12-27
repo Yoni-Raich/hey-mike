@@ -44,11 +44,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.CloudDownload
-import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -265,7 +260,7 @@ private fun RemoteTilePlaceholder(ref: RemoteMediaRef, state: RemoteMediaState, 
                     }
                 }
                 else -> Icon(
-                    if (ref.isVideo) Icons.Filled.PlayArrow else Icons.Outlined.CloudDownload,
+                    if (ref.isVideo) PulseIcons.Play else PulseIcons.CloudDownload,
                     contentDescription = null, tint = Color.White, modifier = Modifier.size(40.dp),
                 )
             }
@@ -314,8 +309,8 @@ private fun SaveButton(ref: RemoteMediaRef, loader: RemoteMediaLoader, modifier:
         Box(Modifier.size(36.dp).background(Color.Black.copy(alpha = 0.6f), CircleShape), contentAlignment = Alignment.Center) {
             when (phase) {
                 1 -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
-                2 -> Icon(Icons.Outlined.Check, contentDescription = "Saved", tint = Color.White, modifier = Modifier.size(20.dp))
-                else -> Icon(Icons.Outlined.Download, contentDescription = "Save to phone", tint = Color.White, modifier = Modifier.size(20.dp))
+                2 -> Icon(PulseIcons.Check, contentDescription = "Saved", tint = Color.White, modifier = Modifier.size(20.dp))
+                else -> Icon(PulseIcons.Download, contentDescription = "Save to phone", tint = Color.White, modifier = Modifier.size(20.dp))
             }
         }
     }
@@ -364,7 +359,7 @@ private fun VideoTile(path: String, modifier: Modifier, scale: ContentScale) {
             CircularProgressIndicator()
         } else {
             Box(Modifier.size(56.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(34.dp))
+                Icon(PulseIcons.Play, contentDescription = null, tint = Color.White, modifier = Modifier.size(34.dp))
             }
         }
         shown?.durationMs?.let { millis ->

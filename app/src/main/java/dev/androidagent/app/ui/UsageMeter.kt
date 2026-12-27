@@ -36,8 +36,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -170,7 +168,7 @@ fun UsageMeter(
                 TextButton(onClick = { onRefresh() }, enabled = !refreshing) {
                     LoadingButtonContent(
                         loading = refreshing,
-                        icon = Icons.Outlined.Refresh,
+                        icon = PulseIcons.Refresh,
                         label = "Refresh usage",
                         loadingLabel = "Refreshing…",
                     )

@@ -10,13 +10,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.CallSplit
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -87,7 +80,7 @@ internal fun MessageActions(
                 modifier = Modifier.semantics { stateDescription = if (copied) "Copied" else "Copy response" },
             ) {
                 Icon(
-                    if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                    if (copied) PulseIcons.Check else PulseIcons.Copy,
                     contentDescription = "Copy response",
                     modifier = Modifier.size(18.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -95,7 +88,7 @@ internal fun MessageActions(
             }
             onContinue?.let {
                 IconButton(onClick = it) {
-                    Icon(Icons.AutoMirrored.Outlined.CallSplit, contentDescription = ChatWords.CONTINUE_FROM,
+                    Icon(PulseIcons.CallSplit, contentDescription = ChatWords.CONTINUE_FROM,
                         modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -111,10 +104,10 @@ internal fun MessageMenu(onCopy: (() -> Unit)?, onSelect: (() -> Unit)?, onEdit:
     fun item(label: String, icon: ImageVector, onClick: (() -> Unit)?) {
         if (onClick != null) DropdownMenuItem(text = { Text(label) }, leadingIcon = { Icon(icon, contentDescription = null) }, onClick = onClick)
     }
-    item("Copy", Icons.Outlined.ContentCopy, onCopy)
-    item("Select text", Icons.Outlined.SelectAll, onSelect)
-    item(ChatWords.EDIT_EARLIER, Icons.Outlined.Edit, onEdit)
-    item(ChatWords.CONTINUE_FROM, Icons.AutoMirrored.Outlined.CallSplit, onContinue)
+    item("Copy", PulseIcons.Copy, onCopy)
+    item("Select text", PulseIcons.SelectAll, onSelect)
+    item(ChatWords.EDIT_EARLIER, PulseIcons.Edit, onEdit)
+    item(ChatWords.CONTINUE_FROM, PulseIcons.CallSplit, onContinue)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -131,12 +124,12 @@ private fun SelectMessageText(text: String, onDismiss: () -> Unit) {
                     title = { Text("Select text") },
                     navigationIcon = {
                         IconButton(onClick = onDismiss) {
-                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Close text selection")
+                            Icon(PulseIcons.ArrowBack, contentDescription = "Close text selection")
                         }
                     },
                     actions = {
                         IconButton(onClick = { clipboard.setText(AnnotatedString(text)) }) {
-                            Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy all")
+                            Icon(PulseIcons.Copy, contentDescription = "Copy all")
                         }
                     },
                 )

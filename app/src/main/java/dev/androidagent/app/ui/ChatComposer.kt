@@ -66,29 +66,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.AttachFile
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Checklist
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.DriveFileRenameOutline
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.LockOpen
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.PhotoCamera
-import androidx.compose.material.icons.outlined.UploadFile
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -648,13 +630,13 @@ private fun EditingEarlier(onCancel: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp), tint = MikeColors.text2)
+        Icon(PulseIcons.Edit, contentDescription = null, modifier = Modifier.size(18.dp), tint = MikeColors.text2)
         Column(Modifier.weight(1f)) {
             Text(ChatWords.EDITING, style = MikeType.body, color = MikeColors.text)
             Text(ChatWords.EDITING_NOTE, style = MikeType.caption, color = MikeColors.text2)
         }
         IconButton(onClick = onCancel) {
-            Icon(Icons.Outlined.Close, ChatWords.CANCEL_EDITING, Modifier.size(18.dp), tint = MikeColors.text2)
+            Icon(PulseIcons.Close, ChatWords.CANCEL_EDITING, Modifier.size(18.dp), tint = MikeColors.text2)
         }
     }
 }
@@ -761,13 +743,16 @@ private fun ComposerButton(
             ) { shown ->
                 Icon(
                     imageVector = when (shown) {
-                        ComposerAction.VOICE -> Icons.Default.GraphicEq
-                        ComposerAction.STOP -> Icons.Default.Stop
-                        ComposerAction.SEND, ComposerAction.STEER -> Icons.Default.ArrowUpward
-                        ComposerAction.QUEUE -> Icons.AutoMirrored.Outlined.PlaylistAdd
+                        ComposerAction.VOICE -> PulseIcons.Voice
+                        ComposerAction.STOP -> PulseIcons.Stop
+                        ComposerAction.SEND, ComposerAction.STEER -> if (outlined) PulseIcons.Send else PulseIcons.SendOnLight
+                        ComposerAction.QUEUE -> PulseIcons.PlaylistAdd
                     },
                     contentDescription = null,
-                    tint = ink,
+                    tint = when {
+                        !enabled || shown == ComposerAction.STOP || shown == ComposerAction.QUEUE -> ink
+                        else -> Color.Unspecified
+                    },
                     modifier = if (shown == ComposerAction.STOP) Modifier.size(20.dp) else Modifier,
                 )
             }
@@ -944,7 +929,7 @@ private fun QueuedTurnRow(position: Int, turn: dev.androidagent.core.QueuedTurn,
             }
         }
         IconButton(onClick = onCancel, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Outlined.Close, contentDescription = "Cancel task", modifier = Modifier.size(18.dp), tint = MutedInk)
+            Icon(PulseIcons.Close, contentDescription = "Cancel task", modifier = Modifier.size(18.dp), tint = MutedInk)
         }
     }
 }
@@ -1191,7 +1176,7 @@ private fun SearchField(value: String, onValueChange: (String) -> Unit, modifier
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp), tint = MutedInk)
+            Icon(PulseIcons.Search, contentDescription = null, modifier = Modifier.size(18.dp), tint = MutedInk)
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
@@ -1226,7 +1211,7 @@ private fun SkillsChip(enabled: Boolean, onClick: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             // Amber in this row means Full access; Skills at rest stays neutral.
-            Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp), tint = if (enabled) ChipInk else MikeColors.text3)
+            Icon(PulseIcons.Sparkle, contentDescription = null, modifier = Modifier.size(16.dp), tint = if (enabled) ChipInk else MikeColors.text3)
             Text("Skills", style = MikeType.caption, fontWeight = FontWeight.Medium, color = ink, maxLines = 1)
         }
     }
@@ -1247,9 +1232,9 @@ private fun PlanChip(onClick: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Icon(Icons.Outlined.Checklist, contentDescription = null, modifier = Modifier.size(16.dp), tint = teal)
+            Icon(PulseIcons.Checklist, contentDescription = null, modifier = Modifier.size(16.dp), tint = teal)
             Text("Plan", style = MikeType.caption, fontWeight = FontWeight.Medium, color = teal, maxLines = 1)
-            Icon(Icons.Outlined.Close, contentDescription = null, modifier = Modifier.size(12.dp), tint = teal)
+            Icon(PulseIcons.Close, contentDescription = null, modifier = Modifier.size(12.dp), tint = teal)
         }
     }
 }
@@ -1257,12 +1242,12 @@ private fun PlanChip(onClick: () -> Unit) {
 @Composable
 private fun SkillChip(skill: AgentSkill, onRemove: () -> Unit) {
     val brand = skill.brand()
-    TokenChip(skill.label, brand, brand.copy(alpha = 0.12f), Icons.Outlined.AutoAwesome, "Remove ${skill.label}", onRemove)
+    TokenChip(skill.label, brand, brand.copy(alpha = 0.12f), PulseIcons.Sparkle, "Remove ${skill.label}", onRemove)
 }
 
 @Composable
 private fun RenameChip(onCancel: () -> Unit) {
-    TokenChip("Rename chat", TileInk, AttachmentFill, Icons.Outlined.DriveFileRenameOutline, "Cancel rename", onCancel)
+    TokenChip("Rename chat", TileInk, AttachmentFill, PulseIcons.Rename, "Cancel rename", onCancel)
 }
 
 @Composable
@@ -1284,7 +1269,7 @@ private fun TokenChip(label: String, ink: Color, fill: Color, icon: ImageVector,
                 modifier = Modifier.widthIn(max = 200.dp),
             )
             IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Outlined.Close, removeLabel, Modifier.size(14.dp), tint = ink)
+                Icon(PulseIcons.Close, removeLabel, Modifier.size(14.dp), tint = ink)
             }
         }
     }
@@ -1322,7 +1307,8 @@ internal fun CommandNote(text: String) {
 private fun AttachMenu(enabled: Boolean, onPhoto: () -> Unit, onCamera: () -> Unit, onFile: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     IconButton(onClick = { open = true }, enabled = enabled) {
-        Icon(Icons.Outlined.Add, "Add a photo, video or file")
+        Icon(PulseIcons.Add, "Add a photo, video or file",
+            tint = if (enabled) Color.Unspecified else LocalContentColor.current)
     }
     if (!open) return
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -1342,12 +1328,21 @@ private fun AttachMenu(enabled: Boolean, onPhoto: () -> Unit, onCamera: () -> Un
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                AttachTile("Camera", Icons.Outlined.PhotoCamera, Modifier.weight(1f)) { open = false; onCamera() }
-                AttachTile("Media", Icons.Outlined.Image, Modifier.weight(1f)) { open = false; onPhoto() }
-                AttachTile("Files", Icons.Outlined.UploadFile, Modifier.weight(1f)) { open = false; onFile() }
-            }
+            AttachmentChoices(
+                onCamera = { open = false; onCamera() },
+                onPhoto = { open = false; onPhoto() },
+                onFile = { open = false; onFile() },
+            )
         }
+    }
+}
+
+@Composable
+internal fun AttachmentChoices(onCamera: () -> Unit, onPhoto: () -> Unit, onFile: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        AttachTile("Camera", PulseIcons.Camera, Modifier.weight(1f), onCamera)
+        AttachTile("Media", PulseIcons.Media, Modifier.weight(1f), onPhoto)
+        AttachTile("Files", PulseIcons.Files, Modifier.weight(1f), onFile)
     }
 }
 
@@ -1366,7 +1361,7 @@ private fun AttachTile(label: String, icon: androidx.compose.ui.graphics.vector.
             verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
         ) {
             Box(Modifier.size(60.dp).background(OptionFill, CircleShape), contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = null, modifier = Modifier.size(26.dp), tint = ChipInk)
+                Icon(icon, contentDescription = null, modifier = Modifier.size(26.dp), tint = Color.Unspecified)
             }
             Text(label, style = MikeType.bodyLg, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
         }
@@ -1381,7 +1376,7 @@ private fun AttachmentChip(name: String, onRemove: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(Icons.Outlined.AttachFile, contentDescription = null, modifier = Modifier.size(16.dp), tint = ChipInk)
+            Icon(PulseIcons.Attach, contentDescription = null, modifier = Modifier.size(16.dp), tint = ChipInk)
             Text(
                 name,
                 style = MikeType.body,
@@ -1391,7 +1386,7 @@ private fun AttachmentChip(name: String, onRemove: () -> Unit) {
                 modifier = Modifier.widthIn(max = 180.dp),
             )
             IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Outlined.Close, "Remove $name", Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(PulseIcons.Close, "Remove $name", Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -1417,14 +1412,14 @@ private fun PermissionChip(fullAccess: Boolean, enabled: Boolean, onClick: () ->
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Icon(
-                if (fullAccess) Icons.Outlined.LockOpen else Icons.Outlined.Lock,
+                if (fullAccess) PulseIcons.LockOpen else PulseIcons.Lock,
                 contentDescription = null, modifier = Modifier.size(14.dp), tint = ink,
             )
             Text(
                 if (fullAccess) "Full access" else "Ask",
                 style = MikeType.caption, fontWeight = FontWeight.Medium, color = ink, maxLines = 1,
             )
-            Icon(Icons.Outlined.ExpandMore, contentDescription = null, modifier = Modifier.size(16.dp), tint = ink)
+            Icon(PulseIcons.ExpandMore, contentDescription = null, modifier = Modifier.size(16.dp), tint = ink)
         }
     }
 }
@@ -1468,7 +1463,7 @@ private fun ModelChip(state: AgentUiState, enabled: Boolean, next: Boolean = fal
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.widthIn(max = 220.dp),
             )
-            Icon(Icons.Outlined.ExpandMore, contentDescription = null, modifier = Modifier.size(16.dp), tint = ink)
+            Icon(PulseIcons.ExpandMore, contentDescription = null, modifier = Modifier.size(16.dp), tint = ink)
         }
     }
 }

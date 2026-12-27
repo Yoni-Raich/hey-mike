@@ -39,12 +39,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.CreateNewFolder
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -119,7 +113,7 @@ internal fun WhereMikeWorks(state: AgentUiState, binding: dev.androidagent.remot
                 if (!open) {
                     // One row: where this chat is going. The rest is one tap away.
                     val expand: @Composable () -> Unit = {
-                        Icon(Icons.Outlined.ExpandMore, contentDescription = "Show all places", Modifier.size(24.dp), tint = PlaceMuted)
+                        Icon(PulseIcons.ExpandMore, contentDescription = "Show all places", Modifier.size(24.dp), tint = PlaceMuted)
                     }
                     if (binding == null) {
                         PlaceRow(
@@ -129,7 +123,7 @@ internal fun WhereMikeWorks(state: AgentUiState, binding: dev.androidagent.remot
                             choice = false,
                             trailing = expand,
                             onClick = { open = true },
-                        ) { ink -> Icon(Icons.Outlined.PhoneAndroid, contentDescription = null, Modifier.size(18.dp), tint = ink) }
+                        ) { ink -> Icon(PulseIcons.Phone, contentDescription = null, Modifier.size(18.dp), tint = ink) }
                     } else {
                         val computer = labels[binding.computerId].orEmpty()
                         val known = recent.firstOrNull { it.computerId == binding.computerId && PcChats.pathKey(it.path) == PcChats.pathKey(binding.cwd) }
@@ -150,7 +144,7 @@ internal fun WhereMikeWorks(state: AgentUiState, binding: dev.androidagent.remot
                         selected = binding == null,
                         choice = true,
                         onClick = { actions.onMoveNewChat(null, null); open = false },
-                    ) { ink -> Icon(Icons.Outlined.PhoneAndroid, contentDescription = null, Modifier.size(18.dp), tint = ink) }
+                    ) { ink -> Icon(PulseIcons.Phone, contentDescription = null, Modifier.size(18.dp), tint = ink) }
                     recent.forEach { project ->
                         HorizontalDivider(color = PlaceLine)
                         val computer = labels[project.computerId].orEmpty()
@@ -171,21 +165,21 @@ internal fun WhereMikeWorks(state: AgentUiState, binding: dev.androidagent.remot
                         choice = false,
                         accent = true,
                         onClick = { open = false; actions.onNewProject(target) },
-                    ) { ink -> Icon(Icons.Outlined.CreateNewFolder, contentDescription = null, Modifier.size(18.dp), tint = ink) }
+                    ) { ink -> Icon(PulseIcons.NewFolder, contentDescription = null, Modifier.size(18.dp), tint = ink) }
                     HorizontalDivider(color = PlaceLine)
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable { open = false },
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center,
                     ) {
-                        Icon(Icons.Outlined.ExpandLess, contentDescription = "Show fewer places", Modifier.size(24.dp), tint = PlaceMuted)
+                        Icon(PulseIcons.ExpandLess, contentDescription = "Show fewer places", Modifier.size(24.dp), tint = PlaceMuted)
                     }
                 }
             }
         }
         if (open) {
             Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.PhoneAndroid, contentDescription = null, Modifier.size(14.dp), tint = PlaceMuted)
+                Icon(PulseIcons.Phone, contentDescription = null, Modifier.size(14.dp), tint = PlaceMuted)
                 Spacer(Modifier.width(8.dp))
                 Text("On a computer, Mike can still use this phone.", style = MikeType.caption, color = PlaceMuted)
             }
@@ -236,7 +230,7 @@ private fun PlaceRow(
                 Text(subtitle, style = MikeType.caption, color = PlaceMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (trailing != null) trailing()
-            else if (selected) Icon(Icons.Outlined.Check, contentDescription = "Selected", Modifier.size(22.dp), tint = PlaceTeal)
+            else if (selected) Icon(PulseIcons.Check, contentDescription = "Selected", Modifier.size(22.dp), tint = PlaceTeal)
         }
     }
 }

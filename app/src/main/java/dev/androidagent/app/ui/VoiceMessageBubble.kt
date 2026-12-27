@@ -28,9 +28,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -94,7 +91,7 @@ internal fun VoiceMessagePlayer(path: String, onLongPress: () -> Unit, modifier:
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             VoiceRoundButton(
-                if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                if (playing) PulseIcons.Pause else PulseIcons.Play,
                 when {
                     !file.there -> "This recording is not on this phone"
                     playing -> "Pause voice message"

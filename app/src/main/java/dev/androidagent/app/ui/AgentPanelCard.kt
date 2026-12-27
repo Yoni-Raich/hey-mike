@@ -58,20 +58,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Error
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Computer
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -140,17 +126,17 @@ private fun Tone.color(): Color = when (this) {
 }
 
 private fun Tone.icon(): ImageVector = when (this) {
-    Tone.NEUTRAL -> Icons.Outlined.Info
-    Tone.GOOD -> Icons.Outlined.CheckCircle
-    Tone.WARN -> Icons.Outlined.WarningAmber
-    Tone.BAD -> Icons.Outlined.ErrorOutline
+    Tone.NEUTRAL -> PulseIcons.Info
+    Tone.GOOD -> PulseIcons.CheckCircle
+    Tone.WARN -> PulseIcons.Warning
+    Tone.BAD -> PulseIcons.Error
 }
 
 private fun Tone.filledIcon(): ImageVector = when (this) {
-    Tone.NEUTRAL -> Icons.Filled.Info
-    Tone.GOOD -> Icons.Filled.CheckCircle
-    Tone.WARN -> Icons.Filled.Warning
-    Tone.BAD -> Icons.Filled.Error
+    Tone.NEUTRAL -> PulseIcons.InfoSolid
+    Tone.GOOD -> PulseIcons.CheckCircleSolid
+    Tone.WARN -> PulseIcons.WarningSolid
+    Tone.BAD -> PulseIcons.ErrorSolid
 }
 
 /** "A", "A and B", "A, B and C", "A, B and 2 more". */
@@ -307,7 +293,7 @@ private fun PanelHeader(title: String, live: Boolean, onClose: () -> Unit) {
             )
         }
         IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Outlined.Close, contentDescription = "Close without answering", tint = scheme.onSurfaceVariant)
+            Icon(PulseIcons.Close, contentDescription = "Close without answering", tint = scheme.onSurfaceVariant)
         }
     }
 }
@@ -457,7 +443,7 @@ private fun PanelField(block: PanelBlock.Field, value: String, last: Boolean, on
 private fun RevealButton(reveal: Boolean, onToggle: () -> Unit) {
     IconButton(onClick = onToggle, modifier = Modifier.size(48.dp)) {
         Icon(
-            if (reveal) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+            if (reveal) PulseIcons.VisibilityOff else PulseIcons.Visibility,
             contentDescription = if (reveal) "Hide" else "Show",
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -517,7 +503,7 @@ private fun PanelChoice(block: PanelBlock.Choice, value: String, motion: Boolean
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (picked) {
-                        Icon(Icons.Outlined.Check, contentDescription = null, tint = scheme.onSecondaryContainer, modifier = Modifier.size(18.dp))
+                        Icon(PulseIcons.Check, contentDescription = null, tint = scheme.onSecondaryContainer, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                     }
                     Text(
@@ -631,7 +617,7 @@ private fun PanelSlider(
 @Composable
 private fun PanelControlBlock(control: PanelControl, state: AgentUiState, actions: AgentUiActions) {
     val scheme = MaterialTheme.colorScheme
-    val heading = panelSettingsTitle(control) ?: ("Add a computer" to Icons.Outlined.Computer)
+    val heading = panelSettingsTitle(control) ?: ("Add a computer" to PulseIcons.Laptop)
     Column(
         Modifier
             .fillMaxWidth()
@@ -672,7 +658,7 @@ private fun ColumnScope.AddComputerForm(state: AgentUiState, actions: AgentUiAct
             Modifier.fillMaxWidth().clip(MikeShapes.large).background(scheme.secondary.copy(alpha = 0.12f)).padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = scheme.secondary, modifier = Modifier.size(20.dp))
+            Icon(PulseIcons.CheckCircle, contentDescription = null, tint = scheme.secondary, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(10.dp))
             Text("$name is saved. Tap Done so Mike can connect.", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
         }

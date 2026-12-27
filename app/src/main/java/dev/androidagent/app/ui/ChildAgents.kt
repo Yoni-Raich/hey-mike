@@ -9,12 +9,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.GraphicEq
-import androidx.compose.material.icons.outlined.KeyboardArrowUp
-import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -257,7 +251,7 @@ internal fun ChildAgentLine(child: ChildAgentItem, actions: AgentUiActions, modi
             Box(Modifier.weight(1f)) { Text(child.title, style = MikeType.body, color = MikeColors.text2, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             Text(listOfNotNull(child.label, time).joinToString(" · "), style = MikeType.caption,
                 color = if (quiet) MikeColors.text3 else color, maxLines = 1)
-            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(18.dp), tint = MikeColors.text3)
+            Icon(PulseIcons.ChevronRight, null, Modifier.size(18.dp), tint = MikeColors.text3)
         }
     }
 }
@@ -282,7 +276,7 @@ internal fun ParentChatBanner(state: AgentUiState, actions: AgentUiActions) {
         modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Open parent chat: ${parent.title}" }) {
         Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(Icons.AutoMirrored.Outlined.ArrowBack, null, tint = MikeColors.accent, modifier = Modifier.size(18.dp))
+            Icon(PulseIcons.ArrowBack, null, tint = MikeColors.accent, modifier = Modifier.size(18.dp))
             Text("From ${parent.title}", style = MaterialTheme.typography.labelMedium, color = MikeColors.text,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -294,12 +288,12 @@ internal fun VoiceChatBanner(state: AgentUiState, actions: AgentUiActions) {
     val title = state.sessions.firstOrNull { it.id == state.voiceSessionId }?.title ?: "Mike"
     Surface(color = MikeColors.doneBg, modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(start = 16.dp, end = 8.dp).heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.GraphicEq, null, tint = MikeColors.accent)
+            Icon(PulseIcons.Voice, null, tint = MikeColors.accent)
             Text("Voice · $title", Modifier.weight(1f).padding(horizontal = 10.dp), style = MaterialTheme.typography.labelMedium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             TextButton(onClick = actions.onReturnToVoice) { Text("Return") }
             IconButton(onClick = { state.voiceSessionId?.let(actions.onStopSession) }) {
-                Icon(Icons.Outlined.Stop, "End voice and stop its subagents")
+                Icon(PulseIcons.Stop, "End voice and stop its subagents")
             }
         }
     }
@@ -331,7 +325,7 @@ internal fun RunningSubagents(live: List<ChildAgentItem>, onOpen: () -> Unit) {
             Box(Modifier.weight(1f)) { Text(title, style = MikeType.body, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             Text(listOfNotNull(stands, time).joinToString(" · "), style = MikeType.caption,
                 color = if (needs) MikeColors.needs else MikeColors.text2, maxLines = 1)
-            Icon(Icons.Outlined.KeyboardArrowUp, null, Modifier.size(20.dp), tint = MikeColors.text2)
+            Icon(PulseIcons.ExpandLess, null, Modifier.size(20.dp), tint = MikeColors.text2)
         }
     }
 }

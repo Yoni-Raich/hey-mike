@@ -28,11 +28,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AccountCircle
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -93,7 +88,7 @@ fun AccountSwitcher(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Icon(
-                    if (live) Icons.Outlined.CheckCircle else Icons.Outlined.AccountCircle,
+                    if (live) PulseIcons.CheckCircle else PulseIcons.Account,
                     contentDescription = null,
                     tint = if (live) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(22.dp),
@@ -122,7 +117,7 @@ fun AccountSwitcher(
                     CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 } else if (allowRemove && !current) {
                     IconButton(onClick = { actions.onRemoveAccount(account.id) }, enabled = !busy) {
-                        Icon(Icons.Outlined.Close, contentDescription = "Remove ${account.label} from this phone")
+                        Icon(PulseIcons.Close, contentDescription = "Remove ${account.label} from this phone")
                     }
                 }
             }
@@ -130,7 +125,7 @@ fun AccountSwitcher(
         OutlinedButton(onClick = actions.onAddAccount, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
             LoadingButtonContent(
                 loading = state.isSwitchingAccount,
-                icon = Icons.Outlined.PersonAdd,
+                icon = PulseIcons.PersonAdd,
                 label = "Add another account",
                 loadingLabel = "Switching…",
             )
