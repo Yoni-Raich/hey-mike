@@ -10,6 +10,14 @@
   chat carries the device it was started on (`homeNodeId` is always this node's).
 - The time stays on the title's line. Centred at the row's end, as in the sketch, it took too
   much of the second line.
+- Checked: `:desktop:test` (827) and `:desktop-app:test` (348) passed; `:desktop-app:releaseMsi`
+  gave `hey-mike-desktop-1.0.0-rc.9-panel.1.msi`, code 1364, unsigned, SHA-256
+  `3f9baa8dc953ceecfbff36b5f880cedeee397767f9f17185bcaa4dae549f6b53`. `Mike.exe --self-check`
+  from that MSI (extracted, not installed): exit 0. A scripted run in a real window
+  with fake engines, and the list pictures in dark, light and narrow.
+- Code 1364 is used by this test MSI: the next desktop build needs 1365 or more.
+- **Not checked: a real paired phone in the rail; installing or upgrading with this MSI; real
+  engines. The full gate of AGENTS.md was not run (Android is unchanged).**
 
 ## 2026-12-27 - Build 1363: live voice in every chat, and Gemini Live
 
