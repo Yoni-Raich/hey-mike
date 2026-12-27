@@ -104,6 +104,21 @@ class ChatStops(
         queue.enqueue(turn)
     }
 
+    /**
+     * Run [turn] now when its chat is idle, beside the held ones as [send]
+     * does, or else as a turn of its own behind that chat's run: it never
+     * steers. [seenStops] as in [enqueue].
+     */
+    suspend fun sendAsTurn(turn: QueuedTurn, seenStops: Long = stopsOf(turn.sessionId)) {
+        queue.awaitLoaded()
+        val chat = turn.sessionId
+        if (seenStops == stopsOf(chat)) {
+            dropIfOver(chat)
+            if (queue.holds.value[chat] != null && runs.phaseOf(chat) == null && runs.start(turn)) return
+        }
+        enqueue(turn, seenStops)
+    }
+
     /** Resume the queue of [open] when it is held; with nothing held there, that of every other chat. */
     fun resume(open: String?) {
         val held = queue.holds.value.keys

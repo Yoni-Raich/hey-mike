@@ -153,8 +153,9 @@ object ChatHandoff {
         }
     }
 
+    /** The files of a message, but not the recording its text was written down from: that says the same. */
     private fun attachments(message: ChatMessage): String =
-        if (message.attachmentPaths.isEmpty()) "" else message.attachmentPaths.joinToString(prefix = " [attached: ", postfix = "]", transform = { RemoteMediaRef.parse(it)?.name ?: it })
+        message.attachmentPaths.filterNot(VoiceNotes::isRecording).ifEmpty { return "" }.joinToString(prefix = " [attached: ", postfix = "]", transform = { RemoteMediaRef.parse(it)?.name ?: it })
 
     private fun clip(text: String, max: Int): String = if (text.length <= max) text else text.take(max) + "…"
 }

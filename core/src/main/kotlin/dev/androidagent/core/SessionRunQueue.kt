@@ -73,6 +73,8 @@ data class QueuedTurn(
     val spokenSince: Long? = null,
     /** App-supplied child context must never masquerade as the user's words or answer a gate. */
     val agentContext: Boolean = false,
+    /** The recording [prompt] was written down from. The chat shows it; the engine gets only the words. */
+    val recording: String? = null,
     /** A follow-up must stay behind the interrupted task across retries and restarts. */
     val afterLimit: Boolean = false,
     /** Recovery work loses permission after Stop or a restart; it must not be replayed. */
@@ -269,7 +271,8 @@ class SessionRunQueue(
 
     /**
      * Replace the text of a waiting turn. Its id, place, model, effort,
-     * engine, skill and plan mode stay; the shown text is the new text.
+     * engine, skill and plan mode stay; the shown text is the new text, and a
+     * recording that says something else goes.
      * False when it is gone or has started. Throws [IllegalStateException]
      * ("Type a message to queue."), as [enqueue] does, when [prompt] is blank
      * and the turn carries no images; the turn is then left unchanged.
@@ -280,7 +283,7 @@ class SessionRunQueue(
             val at = pending.value.indexOfFirst { it.id == id }
             if (at < 0) return@withLock false
             check(prompt.isNotBlank() || pending.value[at].imagePaths.isNotEmpty()) { "Type a message to queue." }
-            save(pending.value.toMutableList().apply { this[at] = this[at].copy(prompt = prompt, displayPrompt = null) })
+            save(pending.value.toMutableList().apply { this[at] = this[at].copy(prompt = prompt, displayPrompt = null, recording = null) })
             true
         }
     }
