@@ -46,6 +46,15 @@ class AgentCoordinatorTest {
         assertEquals(enriched, rig.engine.prompts.single())
         rig.close()
     }
+    @Test fun theChatKeepsARecordingAndTheEngineGetsOnlyItsWords() = runTest {
+        val rig = Rig(this)
+        val path = "/chat/voice-0f8fad5b-d9cb-469f-a165-70867728950e.m4a"
+        rig.coordinator.send(QueuedTurn(sessionId = "one", prompt = "open Chrome", recording = path))
+        runCurrent()
+        assertEquals(listOf(path), rig.store.messages.first { it.role == "user" }.attachmentPaths)
+        assertEquals("open Chrome", rig.engine.prompts.single())
+        rig.close()
+    }
     @Test fun stopRevokesBeforeWaitingForEngineAndBlocksAnActionWaitingForOverlay() = runTest {
         val rig = Rig(this)
         rig.overlay.waitForShow = CompletableDeferred()

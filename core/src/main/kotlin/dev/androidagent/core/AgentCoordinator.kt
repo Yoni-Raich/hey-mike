@@ -266,7 +266,7 @@ class AgentCoordinator(
 
     private fun sendTurn(turn: QueuedTurn, steerIfRunning: Boolean) = sendRequest(turn.sessionId, turn.prompt,
         turn.imagePaths.map(::File), turn.model, turn.effort, turn.skill, turn.planMode, turn.engine, turn.displayPrompt,
-        turn.agentContext, steerIfRunning && turn.replaces == null, turn.replaces, turn.spokenSince)
+        turn.agentContext, steerIfRunning && turn.replaces == null, turn.replaces, turn.spokenSince, turn.recording)
 
     /**
      * Start a run, or, with [steerIfRunning], steer this chat's run. True when
@@ -276,7 +276,7 @@ class AgentCoordinator(
     private fun sendRequest(
         sessionId: String, prompt: String, images: List<File>, model: String?, reasoningEffort: String?,
         skill: AgentSkill?, planMode: Boolean, engineKind: EngineKind?, displayPrompt: String?, agentContext: Boolean = false,
-        steerIfRunning: Boolean = true, replaces: String? = null, spokenSince: Long? = null,
+        steerIfRunning: Boolean = true, replaces: String? = null, spokenSince: Long? = null, recording: String? = null,
     ): Boolean {
         if (prompt.isBlank() && images.isEmpty()) return true
         synchronized(lifecycleLock) {
@@ -310,7 +310,7 @@ class AgentCoordinator(
             unsaved = null
             runWorkspace = null
             screenSticky = false
-            runJob = scope.launch { run(token, runCompletion, sessionId, prompt, images, model, reasoningEffort, skill, planMode, engineKind, displayPrompt, agentContext, replaces, spokenSince) }
+            runJob = scope.launch { run(token, runCompletion, sessionId, prompt, images, model, reasoningEffort, skill, planMode, engineKind, displayPrompt, agentContext, replaces, spokenSince, recording) }
             return true
         }
     }
@@ -567,6 +567,7 @@ class AgentCoordinator(
         agentContext: Boolean,
         replaces: String?,
         spokenSince: Long?,
+        recording: String?,
     ) {
         try {
             traceFailureReported.set(false)
@@ -581,7 +582,8 @@ class AgentCoordinator(
                 ensureCurrent(token)
             }
             if (engineKind != null && before.engine != engineKind) sessions.setEngine(sessionId, engineKind)
-            val sent = message(sessionId, if (agentContext) "note" else "user", displayPrompt ?: prompt, attachments = images.map { it.absolutePath })
+            val sent = message(sessionId, if (agentContext) "note" else "user", displayPrompt ?: prompt,
+                attachments = images.map { it.absolutePath } + listOfNotNull(recording))
             // After the engine is set, so the chat goes on from a point that engine knows.
             // What was said in a call is in the chat already, in the user's own words.
             if (spokenSince == null) { if (replaces == null) sessions.append(sent) else sessions.replaceFrom(replaces, sent) }
@@ -595,6 +597,7 @@ class AgentCoordinator(
                 put("attachments", buildJsonArray { images.forEach { add(it.absolutePath) } })
                 put("fullAccess", full)
                 if (spokenSince != null) put("source", "voice")
+                recording?.let { put("source", "voice_message"); put("recording", it) }
                 replaces?.let { put("replaces", it) }
             })
             if (!agentContext && spokenSince == null) chatTitles.seed(sessionId, displayPrompt ?: prompt)
