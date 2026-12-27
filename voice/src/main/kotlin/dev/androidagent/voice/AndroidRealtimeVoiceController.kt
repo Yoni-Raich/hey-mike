@@ -602,6 +602,8 @@ class AndroidRealtimeVoiceController(
         checkAutomationOutput()
         if (playbackHeld()) return
         if (chunk.data.isEmpty()) return
+        // Sound is received much faster than it plays, so Mike speaks until the last of it, quiet parts too.
+        state.value.threadId?.let(::heardCodex)
         onAudioLevel(VoiceLevelSource.OUTPUT, VoiceLevelMeter.level(chunk.data))
         val channels = chunk.numChannels.coerceIn(1, 2)
         val format = chunk.sampleRate to channels

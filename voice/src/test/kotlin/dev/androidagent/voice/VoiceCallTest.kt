@@ -135,12 +135,14 @@ class VoiceCallTest {
     @Test fun speakingOverTheVoiceDropsWhatWasNotHeardYet() = runBlocking {
         val played = java.util.concurrent.CopyOnWriteArrayList<Byte>()
         val (voice, service) = overWebSocket(played)
-        service.voiceEvents.emit(sound(1, 8_000))
+        service.voiceEvents.emit(sound(0, 8_000)) // A long quiet part: only what plays says that Mike speaks.
         until { played.isNotEmpty() }
+        delay(500)
+        assertEquals("still speaking long after the last sound arrived", VoicePhase.SPEAKING, voice.state.value.phase)
         service.voiceEvents.emit(VoiceEvent.Interrupted("t"))
         service.voiceEvents.emit(sound(2, 40))
         until { 2.toByte() in played }
-        assertTrue("${played.size} pieces of the old answer", played.count { it == 1.toByte() } < 150)
+        assertTrue("${played.size} pieces of the old answer", played.count { it == 0.toByte() } < 150)
         assertTrue(voice.state.value.active)
         service.voiceEvents.emit(VoiceEvent.Connection("t", false))
         until { voice.state.value.message == "Reconnecting" }

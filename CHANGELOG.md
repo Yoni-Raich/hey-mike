@@ -8,7 +8,7 @@
   (with the ChatGPT sign-in) or Gemini Live. Ending the call leaves the work running; Stop on
   the work leaves the call open. You can answer an approval by voice, in your own words.
 - Gemini Live can be the voice for calls, with your own Google API key: Settings >
-  Microphone > Voice for calls. The key is tried before it is saved and is encrypted on the
+  Permissions > Hear you > Voice for calls. The key is tried before it is saved and is encrypted on the
   phone. During a call Google gets your voice, the chat's messages and what Mike remembers
   about you. With a free key Google may use them to improve its products; with a paid key
   it charges for each call. ChatGPT's voice stays the default.

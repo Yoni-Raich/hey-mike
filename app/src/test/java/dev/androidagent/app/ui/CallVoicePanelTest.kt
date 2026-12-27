@@ -30,6 +30,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -48,7 +49,10 @@ class CallVoicePanelTest {
     /** One test: Compose's main dispatcher stays with the first test of a class. */
     @Test fun theVoiceForCallsIsReadAndChosen() {
         everyStateCanBeRead()
-        geminiWithNoKeyAsksForOneAndChangesNothing()
+        geminiWithNoKeyAsksForOneAndChangesNothing("dialog", 1f)
+        RuntimeEnvironment.setQualifiers("+h480dp")
+        geminiWithNoKeyAsksForOneAndChangesNothing("dialog-large-text", 1.5f)
+        RuntimeEnvironment.setQualifiers("+h911dp")
         aSavedKeyIsUsedWithOneTap()
     }
 
@@ -60,13 +64,14 @@ class CallVoicePanelTest {
         assertEquals(1, texts.count { it.startsWith("The saved Gemini key can no longer be read") })
     }
 
-    private fun geminiWithNoKeyAsksForOneAndChangesNothing() = shown("empty", { panel(GeminiVoiceStatus.EMPTY) }) { root ->
+    private fun geminiWithNoKeyAsksForOneAndChangesNothing(name: String, font: Float) = shown("empty", { panel(GeminiVoiceStatus.EMPTY) }, font) { root ->
         tap(root, "Gemini Live")
         val dialog = ShadowDialog.getLatestDialog()
         assertNotNull("the key dialog", dialog)
         val window = checkNotNull(dialog.window).decorView
         assertTrue(window.nodes().texts().any { it.startsWith("During a call, Google gets your voice") })
-        draw("dialog", window)
+        assertTrue("the text can scroll", window.nodes().any { it.config.getOrNull(SemanticsActions.ScrollBy) != null })
+        draw(name, window)
         assertTrue(chosen.isEmpty())
     }
 
@@ -75,10 +80,11 @@ class CallVoicePanelTest {
         assertEquals(listOf(true), chosen)
     }
 
-    private fun shown(name: String, content: @Composable () -> Unit, check: (View) -> Unit) {
+    private fun shown(name: String, content: @Composable () -> Unit, font: Float = 1f, check: (View) -> Unit) {
         Robolectric.buildActivity(ComponentActivity::class.java).use { controller ->
             ShadowChoreographer.setPaused(true)
             ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+            RuntimeEnvironment.setFontScale(font)
             val activity = controller.setup().get()
             activity.setContent {
                 AndroidAgentTheme { Surface { Column(Modifier.padding(16.dp), Arrangement.spacedBy(24.dp)) { content() } } }
