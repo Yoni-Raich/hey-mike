@@ -273,4 +273,16 @@ class AccountUsageBookTest {
         assertEquals(EngineKind.ANTIGRAVITY, server.engine)
         assertEquals(0f, server.window?.fraction ?: -1f, 0.001f)
     }
+
+    @Test fun allProviderWindowsAndUnknownReadingsAreKept() {
+        val limits = listOf(UsageLimit("Daily", 40.0), UsageLimit("Weekly", 65.0))
+        val rows = AccountUsageOverview.rows(AccountVaultState(), emptyMap(), nowMillis,
+            ClaudeAccountUsage("me", UsageReading(limits, nowMillis)),
+            listOf(AntigravityAccountUsage("pc", "Pc", null)))
+        assertEquals(2, rows.size)
+        assertEquals(2, rows.first().windows.size)
+        assertEquals(nowMillis, rows.first().readAtMillis)
+        assertNull(rows.last().window)
+        assertNull(rows.last().readAtMillis)
+    }
 }

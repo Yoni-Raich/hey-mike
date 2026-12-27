@@ -111,6 +111,8 @@ data class DevicePermissions(
  * engine references so the root app can map its own flows into this state.
  */
 data class AgentUiState(
+    val usageRequested: Boolean = false,
+    val usageOverview: List<dev.androidagent.core.AccountUsageRow> = emptyList(),
     val incomingShares: List<IncomingShare> = emptyList(),
     val parkedFiles: Map<String, List<PendingAttachment>> = emptyMap(),
     val importing: Map<String, Int> = emptyMap(),
@@ -394,6 +396,8 @@ data class UsageWindowsUi(
 data class UsageWindowRow(val name: String, val engine: dev.androidagent.core.EngineKind, val line: String, val failing: Boolean)
 
 data class AgentUiActions(
+    val onReadOverview: () -> Unit = {},
+    val onDismissUsage: () -> Unit = {},
     val onShareTarget: (String?) -> Unit = {},
     val onDismissShare: () -> Unit = {},
     val onDrawerChanged: (Boolean) -> Unit = {},

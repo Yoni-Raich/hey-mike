@@ -85,7 +85,7 @@ import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.MoreHoriz
-import androidx.compose.material.icons.outlined.PictureInPictureAlt
+import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.TimerOff
@@ -351,7 +351,8 @@ fun AndroidAgentScreen(
                             val notice = state.pcSyncProblems[id].takeIf { id !in state.pcBusyChats }
                             // Its buttons do nothing during a run, so a card that waits for the person gets its room.
                             val waits = state.runState.pendingApproval != null || state.runState.pendingQuestion != null
-                            if ((!waits || notice != null) && binding?.engine == EngineKind.CLAUDE && binding.threadId != null &&
+                            if ((notice != null || id in state.pcSyncing || id in state.pcDesktopOpening) &&
+                                (!waits || notice != null) && binding?.engine == EngineKind.CLAUDE && binding.threadId != null &&
                                 state.sessions.firstOrNull { it.id == id }?.engine == EngineKind.CLAUDE) {
                                 ClaudeSessionStrip(
                                     computer = state.computers.firstOrNull { it.id == binding.computerId }?.label ?: "the computer",
@@ -1030,7 +1031,7 @@ private fun EmptyChatCard(state: AgentUiState, actions: AgentUiActions) {
  * sending gets [PcBusyBanner] instead.
  */
 @Composable
-private fun ClaudeSessionStrip(
+internal fun ClaudeSessionStrip(
     computer: String,
     syncing: Boolean,
     opening: Boolean,
@@ -1485,16 +1486,12 @@ internal fun ApprovalCard(
 private fun ActivityDetail(title: String, detail: String, failed: Boolean = false, key: Any = title) {
     var expanded by rememberSaveable(key) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(if (failed) Icons.Outlined.ErrorOutline else Icons.Outlined.PictureInPictureAlt, null,
-                Modifier.size(18.dp), tint = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(title, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium)
-            // Tinted like its title: left at the default it is the brightest thing in the row.
-            if (detail.isNotBlank()) Icon(Icons.Outlined.ExpandMore,
-                if (expanded) "Hide activity details" else "Show activity details", Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.clickable(enabled = detail.isNotBlank()) { expanded = !expanded }.padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (failed) Icon(Icons.Outlined.ErrorOutline, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
+            Text(title, color = if (failed) MaterialTheme.colorScheme.error else MikeColors.text3, style = MikeType.caption)
+            if (detail.isNotBlank()) Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                if (expanded) "Hide activity details" else "Show activity details", Modifier.size(14.dp), tint = MikeColors.text3)
         }
         if (expanded && detail.isNotBlank()) SelectionContainer {
             Text(detail, style = MaterialTheme.typography.bodySmall,

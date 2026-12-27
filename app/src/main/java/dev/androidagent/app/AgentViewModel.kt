@@ -562,6 +562,16 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private var overviewRead: Job? = null
+
+    fun readOverview() {
+        overviewRead?.cancel()
+        overviewRead = task {
+            val rows = withContext(Dispatchers.IO) { dev.androidagent.app.widget.UsageWidget.rows(graph) }
+            mutable.update { it.copy(usageOverview = rows) }
+        }
+    }
+
     private fun refreshWidget() = dev.androidagent.app.widget.UsageWidget.refresh(getApplication())
     private fun updateTitle() {
         mutable.update { state ->
@@ -1941,6 +1951,9 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                 val live = vault.activeId ?: return@runCatching
                 graph.usageBook.record(live, limits, vault.accounts.map { it.id }, resetCredits)
                 accounts.showResetCredits()
+                if (mutable.value.usageOverview.isNotEmpty()) {
+                    withContext(Dispatchers.Main) { readOverview() }
+                }
                 dev.androidagent.app.widget.UsageWidget.refresh(getApplication())
                 if (limits.isNotEmpty()) graph.usageWindows.rearm()
             }

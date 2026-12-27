@@ -91,7 +91,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.androidagent.a11y.A11yStatus
-import dev.androidagent.core.AccountUsageOverview
 import dev.androidagent.core.AdbStatus
 import dev.androidagent.core.ConnectionPhase
 import dev.androidagent.core.EngineKind
@@ -217,7 +216,10 @@ internal fun ChatTopBar(state: AgentUiState, actions: AgentUiActions, onOpenDraw
         },
         colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
     )
-    if (showStatus) StatusSheet(state, actions) { showStatus = false }
+    if (showStatus || state.usageRequested) StatusSheet(state, actions) {
+        showStatus = false
+        actions.onDismissUsage()
+    }
 }
 
 /**
@@ -333,13 +335,15 @@ private fun AgentStatusButton(state: AgentUiState, onClick: () -> Unit) {
 private fun StatusSheet(state: AgentUiState, actions: AgentUiActions, onDismiss: () -> Unit) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val control = phoneControl(state.a11yStatus.connected, state.adbStatus.phase, state.runs.isNotEmpty())
-    val windows = remember(state.usageLimits) { UsageSummary.windows(state.usageLimits, System.currentTimeMillis() / 1000L) }
     val dot = when (control.state) {
         ControlState.WORKING -> WorkingBlue
         ControlState.READY -> ReadyTeal
         ControlState.BLOCKED -> BlockedAmber
     }
     val adbFix = adbFix(state.adbStatus)
+    androidx.compose.runtime.LaunchedEffect(state.savedAccounts, state.usageLimits, state.isRefreshingAccount, state.usageReadAtMillis) {
+        actions.onReadOverview()
+    }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = StatusSheetFill) {
         // Scrolls: with banked resets listed, the Settings row at the end was
         // cut in half and could not be reached.
@@ -348,6 +352,26 @@ private fun StatusSheet(state: AgentUiState, actions: AgentUiActions, onDismiss:
                 .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            StatusLabel("Usage left")
+            if (state.savedAccounts.accounts.isNotEmpty()) AccountSwitcher(state, actions, showUsage = true)
+            UsageBanners(state)
+            TextButton(onClick = actions.onRefreshUsage, enabled = !state.isRefreshingAccount) {
+                LoadingButtonContent(loading = state.isRefreshingAccount, icon = Icons.Outlined.Refresh,
+                    label = "Refresh " + providerName(state.activeEngine), loadingLabel = "Refreshing…")
+            }
+            HorizontalDivider(color = RingTrack)
+            state.activeSessionId?.let { id ->
+                val binding = state.remoteBindings[id]
+                if (binding?.engine == EngineKind.CLAUDE && binding.threadId != null && state.activeEngine == EngineKind.CLAUDE) {
+                    ClaudeSessionStrip(
+                        computer = state.computers.firstOrNull { it.id == binding.computerId }?.label ?: "the computer",
+                        syncing = id in state.pcSyncing, opening = id in state.pcDesktopOpening, notice = state.pcSyncProblems[id],
+                        enabled = !state.runState.active && id !in state.pcSyncing && id !in state.pcDesktopOpening,
+                        canOpenDesktop = id !in state.pcBusyChats,
+                        onRefresh = { actions.onSyncPcChat(id) }, onOpenDesktop = { actions.onOpenClaudeDesktop(id) },
+                    )
+                }
+            }
             Row(
                 Modifier.padding(vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
                 verticalAlignment = Alignment.CenterVertically,
@@ -385,48 +409,6 @@ private fun StatusSheet(state: AgentUiState, actions: AgentUiActions, onDismiss:
                         else -> ({ onDismiss(); actions.onOpenSettings() })
                     },
                 )
-            }
-            // The open chat's own account: Codex, Claude, or the computer's Antigravity.
-            val computerLabel = state.activeSessionId?.let(state.remoteBindings::get)?.computerId
-                ?.let { id -> state.computers.firstOrNull { it.id == id }?.label }
-            val usageTitle = if (state.activeEngine == EngineKind.ANTIGRAVITY && !computerLabel.isNullOrBlank()) {
-                "Usage · Antigravity · $computerLabel"
-            } else {
-                "Usage · ${providerName(state.activeEngine)}"
-            }
-            StatusLabel(usageTitle)
-            if (windows.isEmpty()) {
-                Text(
-                    when (state.activeEngine) {
-                        EngineKind.CLAUDE -> "Claude shares its 5-hour and weekly limits after your first message."
-                        EngineKind.ANTIGRAVITY -> "Antigravity quota is not available for this computer yet. Tap Refresh usage to check."
-                        EngineKind.CODEX -> "Account quota is not available for this account yet."
-                    },
-                    style = MikeType.body,
-                    color = StatusMuted,
-                )
-            }
-            windows.forEach { window -> UsageWindowRow(window) }
-            when (state.activeEngine) {
-                EngineKind.CODEX -> ResetCreditsRows(state.savedAccounts.activeId?.let(state.resetCredits::get))
-                EngineKind.ANTIGRAVITY -> ResetCreditsRows(state.antigravityResetCredits)
-                else -> Unit
-            }
-            // Claude and Antigravity limits can be a saved reading: say how old it is.
-            val readAt = state.usageReadAtMillis ?: state.claude.usageReadAtMillis.takeIf { state.activeEngine == EngineKind.CLAUDE }
-            if (state.activeEngine in setOf(EngineKind.CLAUDE, EngineKind.ANTIGRAVITY) && windows.isNotEmpty() && readAt != null) {
-                Text(
-                    AccountUsageOverview.readText(readAt, System.currentTimeMillis()),
-                    style = MikeType.caption,
-                    color = StatusMuted,
-                )
-            }
-            TextButton(onClick = actions.onRefreshUsage, enabled = !state.isRefreshingAccount) {
-                LoadingButtonContent(loading = state.isRefreshingAccount, icon = Icons.Outlined.Refresh, label = "Refresh usage", loadingLabel = "Refreshing…")
-            }
-            if (state.savedAccounts.accounts.isNotEmpty() && state.activeEngine == EngineKind.CODEX) {
-                StatusLabel("Account")
-                AccountSwitcher(state, actions)
             }
             HorizontalDivider(color = RingTrack)
             Column {

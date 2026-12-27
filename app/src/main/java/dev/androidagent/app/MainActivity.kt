@@ -209,6 +209,10 @@ class MainActivity : ComponentActivity() {
         intent ?: return
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         when (intent.action) {
+            dev.androidagent.app.widget.UsageWidget.OPEN_USAGE -> model.editUi {
+                it.copy(usageRequested = true, isSettingsOpen = false, isDrawerOpen = false, isWorkspaceOpen = false,
+                    isComputersOpen = false, isAutomationsOpen = false, subagents = null, browserOpenFor = null)
+            }
             dev.androidagent.app.entry.EntryActions.ACTION_NEW_CHAT -> {
                 model.editUi { it.copy(isSettingsOpen = false, isDrawerOpen = false, isWorkspaceOpen = false, isComputersOpen = false, isAutomationsOpen = false, subagents = null) }
                 model.newChat()
@@ -360,6 +364,8 @@ class MainActivity : ComponentActivity() {
         onOpenFolderChat = { id, path -> model.openFolderChat(id, path) },
         onNewChat = { model.newChat() },
         onSelectSession = model::select,
+        onReadOverview = model::readOverview,
+        onDismissUsage = { model.editUi { it.copy(usageRequested = false) } },
         onShareTarget = model::chooseShareTarget,
         onDismissShare = model::dismissShare,
         onAttach = { filePicker.launch(arrayOf("*/*")) },

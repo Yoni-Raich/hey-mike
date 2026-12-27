@@ -63,6 +63,7 @@ fun AccountSwitcher(
     actions: AgentUiActions,
     modifier: Modifier = Modifier,
     allowRemove: Boolean = false,
+    showUsage: Boolean = false,
 ) {
     val saved = state.savedAccounts
     val blocked = when {
@@ -104,7 +105,7 @@ fun AccountSwitcher(
                 )
                 Column(Modifier.weight(1f)) {
                     Text(
-                        account.label,
+                        if (showUsage) "Codex · " + account.label else account.label,
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = if (live) FontWeight.SemiBold else FontWeight.Normal,
                         maxLines = 1,
@@ -120,6 +121,10 @@ fun AccountSwitcher(
                     val details = listOfNotNull(hint, resets).joinToString(" · ")
                     if (details.isNotEmpty()) {
                         Text(details, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (showUsage) {
+                        val row = state.usageOverview.find { it.accountId == account.id }
+                        UsageBreakdown(row, if (live && state.activeEngine == dev.androidagent.core.EngineKind.CODEX) state.usageLimits else emptyList())
                     }
                 }
                 if (live && state.isSwitchingAccount) {

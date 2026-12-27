@@ -219,6 +219,14 @@ encoding has a separate per-turn memory budget. Images that do not fit go
 through the file path flow, as do videos. Remote batches get unique folders
 and disambiguate names after sanitizing, including case-only collisions.
 
+The Android usage widget and status sheet read the same account overview.
+Tap the banner to open all rows. The launcher gets as many horizontal bars
+as fit, with an overflow count. Each bar shows remaining quota in the most
+constrained window. The sheet lists all windows and timestamps. Inactive
+Codex accounts, Claude and known Antigravity hosts use saved readings.
+Opening the overview never changes the active login. Refresh applies to
+the selected provider. A missing reading is distinct from zero remaining.
+
 Keep reduced motion support. The composer places attachments, input and send
 on one row and keeps actions for the active turn below it.
 
