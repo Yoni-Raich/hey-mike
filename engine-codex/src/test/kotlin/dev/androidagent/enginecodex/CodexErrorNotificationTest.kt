@@ -52,7 +52,9 @@ class CodexErrorNotificationTest {
     @Test fun aUsageLimitSaysSoInTheFailureAndTheFinishedTurn() = runBlocking {
         withServer { server, _, events ->
             server.send("error", """{"threadId":"t","turnId":"u","willRetry":false,"error":{"message":"You've hit your usage limit.","codexErrorInfo":"usageLimitExceeded"}}""")
-            assertNotNull((events.next() as EngineEvent.Failure).limitReached)
+            val stopped = events.next() as EngineEvent.Failure
+            assertNotNull(stopped.limitReached)
+            assertEquals("You've hit your usage limit.", stopped.message)
             server.send("turn/completed", """{"threadId":"t","turn":{"id":"u","status":"failed","error":{"message":"limit","codexErrorInfo":{"usageLimitExceeded":{}}}}}""")
             assertNotNull((events.next() as EngineEvent.TurnFinished).limitReached)
             server.send("turn/completed", """{"threadId":"t","turn":{"id":"v","status":"failed","error":{"message":"down","codexErrorInfo":"internalServerError"}}}""")

@@ -1128,6 +1128,10 @@ class CodexEngine(
         val code = error["code"]?.jsonPrimitive?.longOrNull
         val pieces = mutableListOf<String>()
         val message = error.string("message").takeIf { it.isNotBlank() }
+        // Codex's own sentence says it all here: which limit, and often when it resets.
+        if (message != null && usageLimitOf(error) != null && UsageLimitText.recognize(message) != null) {
+            return SecretRedactor.redact(message).trim()
+        }
         if (message != null) pieces.add(message)
         // Only details carried by this error belong to this failure. Process
         // stderr can describe another thread or an earlier account refresh.
