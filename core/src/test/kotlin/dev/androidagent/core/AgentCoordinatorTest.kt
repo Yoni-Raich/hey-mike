@@ -286,7 +286,7 @@ class AgentCoordinatorTest {
         rig.close()
     }
 
-    @Test fun screenReadShowsControlsBeforeCaptureAndKeepsThemForTheNextAction() = runTest {
+    @Test fun screenControlsCoverEachActionButHideWhileThinkingWithoutGivingUpThePhone() = runTest {
         val rig = Rig(this)
         rig.coordinator.send("one", "Read and tap")
         runCurrent()
@@ -296,12 +296,17 @@ class AgentCoordinatorTest {
         runCurrent()
         assertEquals(1, rig.overlay.shown)
         assertTrue(rig.overlay.captureWasAttached)
+        assertFalse(rig.overlay.visible)
+        assertFalse(rig.tools.revoked)
         assertTrue(rig.overlay.states.any { it.phase == OverlayPhase.CONTROLLING && it.detail == "read ui" })
         rig.engine.emit(EngineEvent.ToolCall("tap", "tap", buildJsonObject {}, "thread", "turn"))
         runCurrent()
         assertTrue(rig.overlay.states.any { it.phase == OverlayPhase.CONTROLLING && it.detail == "tap" })
         assertEquals(listOf("read_ui", "tap"), rig.tools.names)
         assertTrue(rig.tools.controlWasVisible)
+        assertEquals(2, rig.overlay.shown)
+        assertFalse(rig.overlay.visible)
+        assertFalse(rig.tools.revoked)
         rig.close()
     }
 

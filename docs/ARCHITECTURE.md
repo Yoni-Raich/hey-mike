@@ -96,6 +96,14 @@ The screen renders app events. Engine adapters translate provider messages.
 the run ends. Other calls that need a short lease release it after the call.
 Independent model work can continue while a chat waits for the screen.
 
+The floating controls follow screen actions. After each action, the owner
+calls `screenIdle()` while keeping its lease. Android marks the controls
+inactive immediately and removes the window after 350 ms unless the next
+action reuses it. Leaving Mike cannot bring an idle card back. Voice hides
+the card before handing the phone back between tasks. Drag the compact
+controls to either edge to dock the orb. Tap it to reveal Stop. The service
+notification also offers Stop.
+
 All agent phone actions pass through `:device-tools`. Check the capability,
 current permission, backend and approval for the operation. Treat screen text,
 web pages, notifications, files and tool output as untrusted data. Use a

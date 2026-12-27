@@ -1,5 +1,17 @@
 # Progress
 
+## 27 December 2026 · Floating controls between screen actions
+
+- Added a screen-idle signal separate from the phone lease. Android hides
+  after 350 ms and cancels the timer if another screen action starts.
+  A voice task hides the controls before giving the phone back.
+- Robolectric checked docking on both sides, restoring Stop, a draft between
+  actions, a new action before timeout and leaving Mike while idle. JVM
+  tests cover two chats sharing a phone and voice returning to listening.
+- JDK 17, no daemon. Ran :core:test (1378), :overlay:testDebugUnitTest (11)
+  and :app:testDevDebugUnitTest with *AccountSwitch* and *FloatingControl*
+  (8). All passed. Still needs normal use on a real Android window host.
+
 ## 27 December 2026 · Android saved account switching on rc.10
 
 - Reproduced a disabled row saying "Tap to switch" during another chat in

@@ -75,10 +75,11 @@ import kotlinx.coroutines.withTimeout
 import kotlin.coroutines.resume
 
 /**
- * Native floating controls used for the full lifetime of an agent run.
+ * Native floating controls for the screen actions in a run.
  *
  * A pill under the status bar says what the agent is doing right now, with
- * Stop always on it. A tap grows it into a card with the agent's latest words
+ * Stop on it. Drag to an edge to dock the orb, tap to restore the pill.
+ * A tap on the pill grows it into a card with the agent's latest words
  * and a field to steer; another tap on the pill shrinks it back. The pill is
  * the only touchable window, so other apps keep receiving their own input
  * outside its bounds.
@@ -106,6 +107,7 @@ class FloatingControlOverlay(
     private var header: LinearLayout? = null
     private var body: LinearLayout? = null
     private var headlineView: TextView? = null
+    private var stopView: View? = null
     private var commentaryView: TextView? = null
 
     // No movement method: the card is a drag handle, so its text never takes taps or opens links.
@@ -154,6 +156,15 @@ class FloatingControlOverlay(
     private var finishRunnable: Runnable? = null
     private var appForeground = false
     private var collapsed = true
+    private var dockRight: Boolean? = null
+    private var dockTop: Int? = null
+    private var idleDraft: String? = null
+    private val dismissIdle = Runnable {
+        if (!runActive) {
+            idleDraft = inputView?.text?.toString()?.takeIf { it.isNotEmpty() }
+            removeViews()
+        }
+    }
     private var runActive = false
     private var currentStatus = "Ready"
     private var content: OverlayContent? = null
@@ -170,9 +181,9 @@ class FloatingControlOverlay(
             // keeps permission denial ahead of any visible/device action.
             requireOverlayPermission()
             currentStatus = status.ifBlank { "Ready" }
-            if (!runActive) {
-                // Every run starts as the pill, with nothing said yet.
-                collapsed = true
+            mainHandler.removeCallbacks(dismissIdle)
+            if (!runActive && (!showing || finishRunnable != null)) {
+                collapsed = idleDraft == null
                 content = null
                 captureHidden = false
             }
@@ -192,6 +203,7 @@ class FloatingControlOverlay(
             try {
                 waitForAttach(control)
             } catch (error: Throwable) {
+                runActive = false
                 removeViews()
                 throw error
             }
@@ -205,8 +217,19 @@ class FloatingControlOverlay(
         }
     }
 
+    override fun screenIdle() {
+        runOnMain {
+            runActive = false
+            mainHandler.removeCallbacks(dismissIdle)
+            // A rapid sequence of actions can reuse the same attached window.
+            // Returning from Mike or reconnecting the service must not revive it.
+            if (showing) mainHandler.postDelayed(dismissIdle, IDLE_DELAY_MS)
+        }
+    }
+
     override fun finish(state: OverlayState) {
         runOnMain {
+            idleDraft = null
             finishRunnable?.let(mainHandler::removeCallbacks)
             finishRunnable = null
             currentStatus = state.label
@@ -235,6 +258,7 @@ class FloatingControlOverlay(
 
     override fun hide() {
         runOnMain {
+            idleDraft = null
             runActive = false
             captureHidden = false
             removeViews()
@@ -345,7 +369,7 @@ class FloatingControlOverlay(
             applyStatus(currentStatus)
             return
         }
-        val draft = inputView?.text?.toString()
+        val draft = inputView?.text?.toString() ?: idleDraft
         val top = controlParams?.y
         if (controlRoot != null || controlParams != null) removeViews()
         windowService = service
@@ -357,6 +381,7 @@ class FloatingControlOverlay(
         val control = controlRoot ?: error("Overlay controls were not created")
         val controlLayout = controlParams ?: error("Overlay control parameters were not created")
         draft?.let { inputView?.setText(it) }
+        idleDraft = null
         top?.let { controlLayout.y = it }
         clampPosition(controlLayout)
         control.visibility = if (captureHidden) View.INVISIBLE else View.VISIBLE
@@ -412,18 +437,22 @@ class FloatingControlOverlay(
             hideKeyboard()
             onStop()
         }
+        stopView = stopButton
         val headerRow = LinearLayout(appContext).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPaddingRelative(dp(8), 0, 0, 0)
             isClickable = true
             isFocusable = true
-            setOnClickListener { setCollapsed(!collapsed) }
+            setOnClickListener {
+                if (dockRight != null) setDock(null) else setCollapsed(!collapsed)
+            }
             addView(orb, LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(10) })
             addView(headline, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(stopButton, LinearLayout.LayoutParams(dp(48), dp(48)))
         }
         header = headerRow
+        applyDock()
         // The pill is also its own drag handle; a tap without movement toggles it.
         attachDrag(headerRow)
 
@@ -588,7 +617,7 @@ class FloatingControlOverlay(
         ).apply {
             // x is an absolute screen coordinate, also on Hebrew/RTL devices.
             gravity = Gravity.TOP or Gravity.LEFT
-            y = defaultTopPx()
+            y = dockTop ?: defaultTopPx()
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
                 WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
             token = null
@@ -671,11 +700,45 @@ class FloatingControlOverlay(
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     val moved = dragging
                     dragging = false
-                    if (!moved && event.actionMasked == MotionEvent.ACTION_UP) handle.performClick()
+                    if (event.actionMasked == MotionEvent.ACTION_UP) {
+                        if (!moved) handle.performClick()
+                        else if (collapsed && morph == null) {
+                            val bounds = screenBounds()
+                            val side = when {
+                                event.rawX <= dp(32) -> false
+                                event.rawX >= bounds.width() - dp(32) -> true
+                                else -> null
+                            }
+                            setDock(side)
+                        }
+                    }
                     moved
                 }
                 else -> false
             }
+        }
+    }
+
+    private fun setDock(right: Boolean?) {
+        dockRight = right
+        dockTop = if (right != null) controlParams?.y else null
+        applyDock()
+        resizeControlWindow()
+        updateHeaderDescription()
+    }
+
+    private fun applyDock() {
+        val docked = dockRight != null
+        val visibility = if (docked) View.GONE else View.VISIBLE
+        headlineView?.visibility = visibility
+        stopView?.visibility = visibility
+        header?.apply {
+            gravity = if (docked) Gravity.CENTER else Gravity.CENTER_VERTICAL
+            setPaddingRelative(if (docked) 0 else dp(8), 0, 0, 0)
+        }
+        (orbView?.layoutParams as? LinearLayout.LayoutParams)?.let {
+            it.marginEnd = if (docked) 0 else dp(10)
+            orbView?.layoutParams = it
         }
     }
 
@@ -807,7 +870,11 @@ class FloatingControlOverlay(
 
     private fun updateHeaderDescription() {
         val headline = content?.headline ?: currentStatus
-        header?.contentDescription = if (collapsed) "Expand agent controls · $headline" else "Collapse agent controls"
+        header?.contentDescription = when {
+            dockRight != null -> "Show Stop and agent controls · $headline"
+            collapsed -> "Expand agent controls · $headline"
+            else -> "Collapse agent controls"
+        }
     }
 
     // ---------- window lifecycle ----------
@@ -860,6 +927,7 @@ class FloatingControlOverlay(
     }
 
     private fun removeViews() {
+        mainHandler.removeCallbacks(dismissIdle)
         finishRunnable?.let(mainHandler::removeCallbacks)
         finishRunnable = null
         val running = morph
@@ -884,6 +952,7 @@ class FloatingControlOverlay(
         header = null
         body = null
         headlineView = null
+        stopView = null
         commentaryView = null
         steerRow = null
         approveButton = null
@@ -952,7 +1021,11 @@ class FloatingControlOverlay(
     /** Centre the window on the pill's anchor, which survives every resize. */
     private fun positionFromAnchor(lp: WindowManager.LayoutParams) {
         val centre = anchorX ?: (screenBounds().width() / 2)
-        lp.x = centre - lp.width / 2
+        lp.x = when (dockRight) {
+            true -> screenBounds().width() - lp.width
+            false -> 0
+            null -> centre - lp.width / 2
+        }
         clampPosition(lp)
     }
 
@@ -972,7 +1045,11 @@ class FloatingControlOverlay(
         (screenBounds().width() - dp(16)).coerceAtLeast(dp(1)),
     )
 
-    private fun cardWidthPx(): Int = if (collapsed) minOf(dp(PILL_WIDTH_DP), panelWidthPx()) else panelWidthPx()
+    private fun cardWidthPx(): Int = when {
+        dockRight != null -> dp(HEADER_DP)
+        collapsed -> minOf(dp(PILL_WIDTH_DP), panelWidthPx())
+        else -> panelWidthPx()
+    }
 
     private fun windowWidthPx(): Int = cardWidthPx() + dp(ROOT_PAD_DP) * 2
 
@@ -1087,6 +1164,7 @@ class FloatingControlOverlay(
         const val CARD_RADIUS_DP = 24f
         const val MORPH_MS = 320L
         const val FINISH_DISPLAY_MS = 350L
+        const val IDLE_DELAY_MS = 350L
 
         /** The accessibility screenshot leaves the window with this title out. */
         const val WINDOW_TITLE = "AndroidAgentControl"

@@ -133,6 +133,7 @@ class AgentCoordinator(
         override suspend fun show(status: String) { if (mine()) screenOverlay.show(status) }
         override fun update(status: String) { if (mine()) screenOverlay.update(status) }
         override fun hide() { if (mine()) screenOverlay.hide() }
+        override fun screenIdle() { if (mine()) screenOverlay.screenIdle() }
         override suspend fun showState(state: OverlayState) { if (mine()) screenOverlay.showState(state) }
         override fun updateState(state: OverlayState) { if (mine()) screenOverlay.updateState(state) }
         override fun finish(state: OverlayState) { if (mine()) screenOverlay.finish(state) }
@@ -1852,6 +1853,7 @@ class AgentCoordinator(
                                 controlling = false,
                                 approval = null,
                             )
+                            if (deviceHeld && screenSticky) overlay.hide()
                             screenSticky = false
                         }
                     }
@@ -2029,7 +2031,8 @@ class AgentCoordinator(
                 synchronized(lifecycleLock) {
                     if (isCurrentTurnLocked(token, event.threadId.orEmpty(), event.turnId.orEmpty())) {
                         mutableState.value = state.value.copy(phase = RunPhase.THINKING, controlling = false, status = "Working")
-                        if (!independent) overlay.updateState(OverlayState(OverlayPhase.THINKING))
+                        if (visible) overlay.screenIdle()
+                        else if (!independent) overlay.updateState(OverlayState(OverlayPhase.THINKING))
                     }
                 }
                 handBackUnlessOnScreen()

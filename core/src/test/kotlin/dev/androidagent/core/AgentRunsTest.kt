@@ -309,6 +309,7 @@ class AgentRunsTest {
         runCurrent()
         assertEquals(listOf("read", "child-tap"), rig.engine.answered)
         assertEquals("Listening", rig.runs.stateOf("one")!!.status)
+        assertFalse(rig.overlay.visible)
         assertTrue(rig.runs.stateOf("one")!!.active)
         rig.close()
     }
@@ -841,6 +842,8 @@ class AgentRunsTest {
 
     @Test fun aChatThatOnlyThinksLeavesTheOtherChatsCardAlone() = runTest {
         val rig = Rig(this)
+        val tap = CompletableDeferred<Unit>()
+        rig.tools.actionGate = tap
         rig.runs.send("one", "Tap something")
         rig.runs.send("two", "Just answer")
         runCurrent()
@@ -853,6 +856,10 @@ class AgentRunsTest {
         runCurrent()
         assertTrue(rig.overlay.visible)
         assertTrue(rig.overlay.finished.isEmpty())
+        tap.complete(Unit)
+        runCurrent()
+        assertFalse(rig.overlay.visible)
+        assertFalse(rig.tools.revoked)
         rig.close()
     }
 
@@ -1331,6 +1338,7 @@ class AgentRunsTest {
     }
 
     private class Tools : DeviceToolGateway {
+        var actionGate: CompletableDeferred<Unit>? = null
         override val definitions = listOf("tap", "read_ui", "contacts").map { ToolDefinition(it, "test", buildJsonObject {}) }
         var revoked = true
         var executions = 0
@@ -1341,6 +1349,7 @@ class AgentRunsTest {
         override suspend fun invoke(name: String, arguments: JsonObject): ToolResult {
             check(!revoked)
             executions++
+            actionGate?.await()
             return ToolResult("Done")
         }
         override suspend fun cancel() = Unit
