@@ -1,5 +1,49 @@
 # Progress
 
+## 27 December 2026 · Current account banner in local Android 1.0.0-rc.16 (1371)
+
+- rc.15 was installed (1370). Its compact table hid time to reset.
+  Keep the current chat's bars and countdowns open. Expand one other
+  account at a time without switching logins. Update the countdowns
+  once per minute from provider timestamps.
+- JDK 17 with ANDROID_HOME set, offline, no daemon. Gradle
+  :app:testDevDebugUnitTest :app:assembleDevDebug :app:lintDevDebug
+  passed. All 226 app tests passed. Lint report unchanged at 0 errors
+  and 95 warnings. Reviewed both native Compose fixture renders with
+  five sample accounts. git diff --check passed.
+- aapt confirmed dev.androidagent.app.dev 1371 / 1.0.0-rc.16, zipalign
+  and apksigner (v2 debug) passed. SHA-256
+  0e64a304c7998c256c2c7988265fa9050722a971f1da101a9d5126b09f0a6060.
+  copy_file completed (355,994,757 byte artifact, wire bytes unknown).
+  Installation and a live account check remain unverified.
+
+## 27 December 2026 · Local Android dev build 1.0.0-rc.15 (1370)
+
+- Ran the rc.13 Gradle command set on JDK 17, offline, no daemon. Passed.
+  Reports total 2,561 passed and 7 skipped, including unchanged results.
+  All 224 app tests passed, including a switch between account snapshots.
+  Lint reported 0 errors and 95 warnings. git diff --check passed.
+- aapt verified dev.androidagent.app.dev 1370 / 1.0.0-rc.15. zipalign
+  and apksigner (v2 debug) passed. SHA-256
+  d1126f207e68ee19560daba6cca65bccfc514cdaf5e15a885ed8d7ddf69df19d.
+  copy_file completed, 355,979,913 bytes in the artifact. Network
+  bytes were not measured. Still needs a phone pass on rc.15.
+
+## 27 December 2026 · Compact usage sheet
+
+- The owner found the expanded rows and controls hard to scan on rc.13.
+  Compare 5-hour and weekly balances in one row per account. Open one
+  row at a time for model groups, reset times and the reading age.
+  A row tap never changes the login. Account switching has a separate
+  button with the same run and voice checks as Settings. Add and remove
+  stay in Settings. Phone controls have their own tab.
+- On JDK 17, :app:compileDevDebugKotlin and :app:testDevDebugUnitTest
+  filtered to UsageSheetTest, AccountSwitcherTest and UsageBannerTest
+  passed. Reviewed native Compose renders with five sample rows on a
+  411 by 911 dp test device at 420 dpi. The collapsed table fit in under
+  half the height. The test also opened a host, changed rows and selected
+  the Controls tab. These are test fixtures, not live accounts.
+
 ## 27 December 2026 · Local Android dev build 1.0.0-rc.14 (1369)
 
 - Built and checked dev.androidagent.app.dev version 1369 / 1.0.0-rc.14
