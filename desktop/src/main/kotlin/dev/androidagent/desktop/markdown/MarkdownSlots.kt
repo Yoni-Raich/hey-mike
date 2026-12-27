@@ -45,7 +45,6 @@ import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.shape.RoundedCornerShape
 import dev.androidagent.desktop.components.focusRing
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -93,6 +92,7 @@ import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeColors
 import dev.androidagent.desktop.theme.MikeDimens
 import dev.androidagent.desktop.theme.MikeFonts
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeMotion
 import dev.androidagent.desktop.theme.MikeType
@@ -441,7 +441,7 @@ private fun TaskBox(done: Boolean, state: String) {
             .border(MikeDimens.border, if (done) colors.accent else colors.lineStrong, shape),
         contentAlignment = Alignment.Center,
     ) {
-        if (done) Icon(MikeIcons.check, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(MikeDimens.iconChip))
+        if (done) MikeIcon(MikeIcons.check, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(MikeDimens.iconChip))
     }
 }
 

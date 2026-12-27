@@ -191,6 +191,10 @@ See [chat frame checks](TESTING.md#android-chat-frame-checks).
 
 ## Windows interface
 
+Icons are the phone's Pulse set. `:pulse-icons` holds each drawing as paths and
+dots with two color roles, ink and accent, and knows no UI toolkit. `MikeIcon`
+draws it in the desktop theme's colors. See the [icon review](ICON_REVIEW.md).
+
 Codex device sign-in shows the code and the OpenAI device page in setup
 and Settings. The phone QR contains the fixed public page URL only. The
 user enters the code and chooses an account in the browser. This gives

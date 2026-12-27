@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -43,6 +42,7 @@ import dev.androidagent.desktop.components.QuietButton
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeDimens
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.node.CancelQueued
 import dev.androidagent.node.QueueHoldReason
@@ -75,7 +75,7 @@ internal fun HeldBannerView(items: List<QueuedItem>, dock: DockScope) {
     }
     DockCard(DockTags.held, CardTone.HELD) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8)) {
-            Icon(MikeIcons.queue, contentDescription = null, tint = colors.needs, modifier = Modifier.size(MikeDimens.iconRow))
+            MikeIcon(MikeIcons.queue, contentDescription = null, tint = colors.needs, modifier = Modifier.size(MikeDimens.iconRow))
             Text(if (asking) words.clearQuestion(n) else sentence, style = cardHeading, color = colors.text,
                 modifier = Modifier.testTag(if (asking) DockTags.clearQuestion else DockTags.heldText))
         }

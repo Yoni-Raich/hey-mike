@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -33,7 +32,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -45,6 +43,7 @@ import dev.androidagent.desktop.testing.picture
 import dev.androidagent.desktop.testing.renderToPng
 import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.desktop.testing.uiTest
+import dev.androidagent.pulse.PulseIcon
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -147,12 +146,12 @@ class MikeThemeTest {
 
     @Test
     fun `a mirrored icon flips in a right-to-left layout and a fixed one does not`() {
-        fun draw(icon: ImageVector, direction: LayoutDirection) = picture(
+        fun draw(icon: PulseIcon, direction: LayoutDirection) = picture(
             renderToPng(24, 24) {
                 MikeTheme(ThemeMode.LIGHT) {
                     CompositionLocalProvider(LocalLayoutDirection provides direction) {
                         Box(Modifier.fillMaxSize().background(Color.White)) {
-                            Icon(icon, contentDescription = null, tint = Color.Black, modifier = Modifier.size(24.dp))
+                            MikeIcon(icon, contentDescription = null, tint = Color.Black, modifier = Modifier.size(24.dp))
                         }
                     }
                 }

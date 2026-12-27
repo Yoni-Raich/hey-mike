@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -45,6 +44,7 @@ import dev.androidagent.desktop.text.Formats
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeDimens
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.node.FileRef
@@ -121,7 +121,7 @@ private fun StagedChip(file: FileRef, formats: Formats, paneIndex: Int, onRemove
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8),
     ) {
-        Icon(MikeIcons.file, contentDescription = null, tint = colors.text2, modifier = Modifier.size(MikeDimens.iconRow))
+        MikeIcon(MikeIcons.file, contentDescription = null, tint = colors.text2, modifier = Modifier.size(MikeDimens.iconRow))
         Text(
             Bidi.auto(Bidi.middle(file.name, CHIP_NAME_MAX)), style = MikeType.labelSm.copy(fontWeight = MikeType.body.fontWeight),
             color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),

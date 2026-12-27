@@ -35,7 +35,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -57,6 +56,7 @@ import dev.androidagent.desktop.app.PaneModel
 import dev.androidagent.desktop.composer.startEdit
 import dev.androidagent.desktop.composer.whyNoEdit
 import dev.androidagent.desktop.side.sideScreen
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.node.ChatState
 import dev.androidagent.node.ContinueInNewChat
 import dev.androidagent.node.IntentResult
@@ -154,7 +154,7 @@ private fun SteeredTag(modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(MikeDimens.space4),
     ) {
-        Icon(MikeIcons.steer, contentDescription = null, tint = colors.working, modifier = Modifier.size(MikeDimens.iconChip))
+        MikeIcon(MikeIcons.steer, contentDescription = null, tint = colors.working, modifier = Modifier.size(MikeDimens.iconChip))
         Text(LocalStrings.current.messages.steered, style = MikeType.keyCap, color = colors.working)
     }
 }
@@ -182,7 +182,7 @@ private fun Reply(message: ChatMessageView, kind: MessageKind, env: AppEnvironme
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(MikeDimens.space4),
             ) {
-                Icon(MikeIcons.stop, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconChip))
+                MikeIcon(MikeIcons.stop, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconChip))
                 Text(LocalStrings.current.messages.interrupted, style = MikeType.caption, color = colors.text3)
             }
         }
@@ -194,7 +194,7 @@ private fun Reply(message: ChatMessageView, kind: MessageKind, env: AppEnvironme
 private fun FailedMessage(message: ChatMessageView, highlights: Highlights, engine: String?) {
     val colors = LocalMikeColors.current
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8)) {
-        Icon(
+        MikeIcon(
             MikeIcons.warning, contentDescription = null, tint = colors.failed,
             modifier = Modifier.padding(top = MikeDimens.space2).size(MikeDimens.iconRow),
         )
@@ -219,7 +219,7 @@ private fun ExpiredLine(message: ChatMessageView) {
     val strings = LocalStrings.current.messages
     val after = if (message.state == MessageState.EXPIRED_AFTER_TAPS) strings.expiredAfterTaps else strings.expired
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8)) {
-        Icon(MikeIcons.clock, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconRow))
+        MikeIcon(MikeIcons.clock, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconRow))
         Text("${Bidi.auto(message.text)} · $after", style = MikeType.caption, color = colors.text3)
     }
 }
@@ -228,9 +228,9 @@ private fun ExpiredLine(message: ChatMessageView) {
 @Composable
 private fun RoleLine(message: ChatMessageView, highlights: Highlights) {
     val colors = LocalMikeColors.current
-    val icon = if (message.role == MessageRole.SUBAGENT) MikeIcons.engines else MikeIcons.computer
+    val icon = if (message.role == MessageRole.SUBAGENT) MikeIcons.subagents else MikeIcons.computer
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8)) {
-        Icon(icon, contentDescription = null, tint = colors.text3, modifier = Modifier.padding(top = MikeDimens.space2).size(MikeDimens.iconRow))
+        MikeIcon(icon, contentDescription = null, tint = colors.text3, modifier = Modifier.padding(top = MikeDimens.space2).size(MikeDimens.iconRow))
         Column(Modifier.weight(1f)) {
             roleName(message.role)?.let { Text(it, style = MikeType.caption, color = colors.text3) }
             Paragraph(message.text, highlights, MikeType.body, colors.text2)

@@ -35,7 +35,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -76,6 +75,7 @@ import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalReducedMotion
 import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeDimens
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.node.ChatSummary
@@ -302,7 +302,7 @@ private fun NewChatCard(ui: AppState, actions: ListActions) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8 + MikeDimens.space2),
     ) {
-        Icon(MikeIcons.compose, contentDescription = null, tint = colors.sidebar, modifier = Modifier.size(MikeDimens.iconButton))
+        MikeIcon(MikeIcons.compose, contentDescription = null, tint = colors.sidebar, onFill = true, modifier = Modifier.size(MikeDimens.iconButton))
         Text(label, Modifier.weight(1f), style = MikeType.listTitle.copy(fontWeight = FontWeight.SemiBold), color = colors.sidebar, maxLines = 1)
         KeyCap(keys(ui, Command.NEW_CHAT), inButton = true, color = colors.sidebar)
     }
@@ -346,7 +346,7 @@ private fun SearchButton(ui: AppState) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8),
     ) {
-        Icon(MikeIcons.search, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconRow))
+        MikeIcon(MikeIcons.search, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconRow))
         Text(
             Bidi.auto(label),
             modifier = Modifier.weight(1f),

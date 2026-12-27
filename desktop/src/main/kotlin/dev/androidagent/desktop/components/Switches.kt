@@ -38,7 +38,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -55,6 +54,7 @@ import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalReducedMotion
 import dev.androidagent.desktop.theme.MikeColors
 import dev.androidagent.desktop.theme.MikeDimens
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeMotion
 import dev.androidagent.desktop.theme.MikeType
@@ -133,7 +133,7 @@ fun Checkbox(
                 .border(MikeDimens.radioBorder, if (checked) colors.accent else colors.lineStrong, boxShape),
             contentAlignment = Alignment.Center,
         ) {
-            if (checked) Icon(MikeIcons.check, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(MikeDimens.menuCheck))
+            if (checked) MikeIcon(MikeIcons.check, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(MikeDimens.menuCheck))
         }
         Label(text, MikeType.body, colors.text)
     }

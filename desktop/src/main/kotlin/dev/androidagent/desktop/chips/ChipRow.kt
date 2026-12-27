@@ -32,14 +32,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -55,6 +53,7 @@ import dev.androidagent.desktop.components.overlayAnchor
 import dev.androidagent.desktop.components.washColor
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.MikeDimens
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.desktop.text.CoreStrings
@@ -65,6 +64,7 @@ import dev.androidagent.node.ModelView
 import dev.androidagent.node.PermissionLevel
 import dev.androidagent.node.SkillView
 import dev.androidagent.node.TokenUsageView
+import dev.androidagent.pulse.PulseIcon
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -85,7 +85,7 @@ fun contextLevel(percent: Int): ContextLevel = when {
 }
 
 /** How the permission chip looks for [level]: full access in the caution colour with its own icon; a level this build does not know, neutral. */
-data class PermissionLook(val tone: ChipTone, val icon: ImageVector)
+data class PermissionLook(val tone: ChipTone, val icon: PulseIcon)
 
 fun permissionLook(level: PermissionLevel): PermissionLook = when (level) {
     PermissionLevel.FULL -> PermissionLook(ChipTone.FULL, MikeIcons.warning)
@@ -272,7 +272,7 @@ private fun SkillChip(label: String, paneIndex: Int, onRemove: () -> Unit, strin
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(MikeDimens.space4),
     ) {
-        Icon(MikeIcons.thought, contentDescription = null, tint = colors.accent, modifier = Modifier.size(MikeDimens.iconChip))
+        MikeIcon(MikeIcons.thought, contentDescription = null, tint = colors.accent, modifier = Modifier.size(MikeDimens.iconChip))
         Label(label, MikeType.labelSm, colors.accent)
         val round = MikeDimens.radiusFull
         Row(
@@ -285,7 +285,7 @@ private fun SkillChip(label: String, paneIndex: Int, onRemove: () -> Unit, strin
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
-            Icon(MikeIcons.close, contentDescription = null, tint = colors.accent, modifier = Modifier.size(MikeDimens.iconChip))
+            MikeIcon(MikeIcons.close, contentDescription = null, tint = colors.accent, modifier = Modifier.size(MikeDimens.iconChip))
         }
     }
 }

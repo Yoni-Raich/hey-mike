@@ -37,7 +37,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -72,6 +71,7 @@ import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeDimens
 import dev.androidagent.desktop.theme.MikeFonts
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.node.CancelSignIn
@@ -152,7 +152,7 @@ private fun EngineCard(
             .padding(MikeDimens.space16),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8)) {
-            Icon(if (kind == Engine.CODEX) MikeIcons.terminal else MikeIcons.engines, contentDescription = null, tint = colors.text2, modifier = Modifier.size(MikeDimens.iconButton))
+            MikeIcon(if (kind == Engine.CODEX) MikeIcons.terminal else MikeIcons.engines, contentDescription = null, tint = colors.text2, modifier = Modifier.size(MikeDimens.iconButton))
             Text(name, Modifier.semantics { heading() }, style = MikeType.title, color = colors.text)
             Spacer(Modifier.weight(1f))
             StatusTag(status.first, status.second, FirstRunTags.status(kind))
@@ -397,7 +397,7 @@ private fun SignedInLine(engine: EngineState, signIn: SignIn.SignedIn, strings: 
     val colors = LocalMikeColors.current
     val kind = engine.kind
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MikeDimens.gapIconText)) {
-        Icon(MikeIcons.check, contentDescription = null, tint = colors.done, modifier = Modifier.size(MikeDimens.iconRow))
+        MikeIcon(MikeIcons.check, contentDescription = null, tint = colors.done, modifier = Modifier.size(MikeDimens.iconRow))
         Text(
             if (engine.ready) strings.firstRun.readySignedIn(engineName(kind, strings)) else strings.firstRun.signedIn,
             Modifier.testTag(FirstRunTags.signedIn(kind)),
@@ -499,7 +499,7 @@ private fun Caption(text: String, tag: String, color: Color, modifier: Modifier 
 private fun Problem(message: String, tag: String, modifier: Modifier) {
     val colors = LocalMikeColors.current
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8), verticalAlignment = Alignment.Top) {
-        Icon(MikeIcons.warning, contentDescription = null, tint = colors.failed, modifier = Modifier.padding(top = MikeDimens.space2).size(MikeDimens.iconRow))
+        MikeIcon(MikeIcons.warning, contentDescription = null, tint = colors.failed, modifier = Modifier.padding(top = MikeDimens.space2).size(MikeDimens.iconRow))
         // The node's English sentence reads left to right, and sits beside its icon at the window's start (task C4).
         val start = if (LocalLayoutDirection.current == LayoutDirection.Rtl) TextAlign.Right else TextAlign.Left
         Text(message, Modifier.weight(1f).testTag(tag), style = MikeType.body.copy(textDirection = NodeText, textAlign = start), color = colors.text)

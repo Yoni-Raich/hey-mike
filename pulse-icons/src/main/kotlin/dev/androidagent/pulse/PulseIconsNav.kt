@@ -18,7 +18,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-package dev.androidagent.app.ui
+package dev.androidagent.pulse
 
 internal fun pulseArrowBack() = pulse("ArrowBack", autoMirror = true) {
     line("M11 5L4 12L11 19M5 12H14", width = 2.0f)

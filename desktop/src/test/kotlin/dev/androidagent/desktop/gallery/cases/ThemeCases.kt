@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -47,6 +46,7 @@ import dev.androidagent.desktop.gallery.ScreenCase
 import dev.androidagent.desktop.text.Bidi
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.MikeColors
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
 
@@ -151,7 +151,7 @@ private fun CaseScope.Icons() {
                 row.forEach { (name, icon) ->
                     val mirrored = icon in MikeIcons.mirrored
                     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(icon, contentDescription = null, tint = if (mirrored) colors.accent else colors.text, modifier = Modifier.size(24.dp))
+                        MikeIcon(icon, contentDescription = null, tint = colors.text, modifier = Modifier.size(24.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(
                             Bidi.ltr(if (mirrored) "$name (mirrored)" else name),

@@ -35,7 +35,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -50,7 +49,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -64,8 +62,10 @@ import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalReducedMotion
 import dev.androidagent.desktop.theme.MikeColors
 import dev.androidagent.desktop.theme.MikeDimens
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.desktop.theme.MikeMotion
 import dev.androidagent.desktop.theme.MikeType
+import dev.androidagent.pulse.PulseIcon
 
 /**
  * One choice of [Tabs] or a [SegmentedControl]: its [text] (plain; the component isolates it in
@@ -74,7 +74,7 @@ import dev.androidagent.desktop.theme.MikeType
  * tooltip on hover and on keyboard focus, and says it as its state description (DESIGN §5.2:
  * Steer shown disabled "with the reason in its tooltip").
  */
-class Choice(val text: String, val icon: ImageVector? = null, val enabled: Boolean = true, val reason: String? = null) {
+class Choice(val text: String, val icon: PulseIcon? = null, val enabled: Boolean = true, val reason: String? = null) {
     internal val reachable: Boolean get() = enabled || reason != null
 }
 
@@ -214,7 +214,7 @@ fun SegmentedControl(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(MikeDimens.space4),
             ) {
-                if (choice.icon != null) Icon(choice.icon, contentDescription = null, tint = ink, modifier = Modifier.size(MikeDimens.iconRow))
+                if (choice.icon != null) MikeIcon(choice.icon, contentDescription = null, tint = ink, onFill = on && choice.enabled, modifier = Modifier.size(MikeDimens.iconRow))
                 Label(choice.text, MikeType.labelSm, ink)
             }
         }

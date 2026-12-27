@@ -37,7 +37,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -49,7 +48,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -73,7 +71,9 @@ import androidx.compose.ui.unit.Dp
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.MikeColors
 import dev.androidagent.desktop.theme.MikeDimens
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.desktop.theme.MikeType
+import dev.androidagent.pulse.PulseIcon
 import dev.androidagent.uilogic.containsRtl
 
 /**
@@ -206,8 +206,8 @@ fun MikeTextField(
 
 /** An icon of 16 in `text-3` for a field's [MikeTextField] `leading` or `trailing` slot (search). */
 @Composable
-fun FieldIcon(icon: ImageVector) {
-    Icon(icon, contentDescription = null, tint = LocalMikeColors.current.text3, modifier = Modifier.size(MikeDimens.iconRow))
+fun FieldIcon(icon: PulseIcon) {
+    MikeIcon(icon, contentDescription = null, tint = LocalMikeColors.current.text3, modifier = Modifier.size(MikeDimens.iconRow))
 }
 
 /**

@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -35,6 +34,7 @@ import dev.androidagent.desktop.components.DangerButton
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeDimens
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
 
@@ -52,7 +52,7 @@ internal fun PrivacyPage(ctx: SettingsContext) {
         Text(s.agreement, style = MikeType.listTitle, color = colors.text)
         for (statement in s.consentStatements) {
             Row(horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8), verticalAlignment = Alignment.Top) {
-                Icon(MikeIcons.check, contentDescription = null, tint = colors.accent, modifier = Modifier.padding(top = MikeDimens.space2).size(MikeDimens.iconRow))
+                MikeIcon(MikeIcons.check, contentDescription = null, tint = colors.accent, modifier = Modifier.padding(top = MikeDimens.space2).size(MikeDimens.iconRow))
                 Text(statement, style = MikeType.body, color = colors.text2)
             }
         }

@@ -11,6 +11,6 @@ include(":app", ":core", ":a11y", ":engine-codex", ":engine-claude", ":runtime",
 include(":store-jvm", ":store-testkit")
 include(":runtime-desktop")
 include(":desktop")
-include(":text-rules")
+include(":text-rules", ":pulse-icons")
 include(":node", ":node-conformance")
 include(":desktop-app")

@@ -33,13 +33,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import dev.androidagent.desktop.components.contentDirection
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.uilogic.containsRtl
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -284,7 +284,7 @@ internal fun SlashMenu(chat: ChatState, pane: PaneModel, client: NodeClient, ui:
                                 checkAt = CheckAt.NONE,
                                 enabled = block == null,
                                 reason = block,
-                                leading = { Icon(MikeIcons.thought, contentDescription = null, tint = colors.accent, modifier = Modifier.size(MikeDimens.iconRow)) },
+                                leading = { MikeIcon(MikeIcons.thought, contentDescription = null, tint = colors.accent, modifier = Modifier.size(MikeDimens.iconRow)) },
                             )
                         }
                         is SlashItem.Command -> {
@@ -301,7 +301,7 @@ internal fun SlashMenu(chat: ChatState, pane: PaneModel, client: NodeClient, ui:
                                 checkAt = CheckAt.NONE,
                                 enabled = block == null,
                                 reason = block,
-                                leading = { Icon(MikeIcons.terminal, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconRow)) },
+                                leading = { MikeIcon(MikeIcons.terminal, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconRow)) },
                                 trailing = hint?.let { { Label(Bidi.ltr(it), MikeType.caption, colors.text3) } },
                             )
                         }

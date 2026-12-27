@@ -40,7 +40,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -55,7 +54,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -76,8 +74,10 @@ import androidx.compose.ui.unit.Dp
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.MikeColors
 import dev.androidagent.desktop.theme.MikeDimens
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
+import dev.androidagent.pulse.PulseIcon
 import java.util.Locale
 
 /** One entry of a [Menu]: an item, a divider or a section header. */
@@ -103,7 +103,7 @@ class MenuItem(
     val text: String,
     val onClick: () -> Unit,
     val key: String? = null,
-    val icon: ImageVector? = null,
+    val icon: PulseIcon? = null,
     val enabled: Boolean = true,
     val danger: Boolean = false,
     val checked: Boolean? = null,
@@ -248,8 +248,8 @@ private fun MenuRow(item: MenuItem, leadingSlot: Boolean, requester: FocusReques
         if (leadingSlot) {
             Box(Modifier.size(MikeDimens.iconRow), contentAlignment = Alignment.Center) {
                 when {
-                    item.checked == true -> Icon(MikeIcons.check, null, tint = ink, modifier = Modifier.size(MikeDimens.menuCheck))
-                    item.checked == null && item.icon != null -> Icon(item.icon, null, tint = ink, modifier = Modifier.size(MikeDimens.iconRow))
+                    item.checked == true -> MikeIcon(MikeIcons.check, null, tint = ink, modifier = Modifier.size(MikeDimens.menuCheck))
+                    item.checked == null && item.icon != null -> MikeIcon(item.icon, null, tint = ink, modifier = Modifier.size(MikeDimens.iconRow))
                 }
             }
         }

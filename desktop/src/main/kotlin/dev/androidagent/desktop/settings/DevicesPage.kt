@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,6 +53,7 @@ import dev.androidagent.desktop.components.SecondaryButton
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeDimens
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.node.IntentResult
@@ -79,7 +79,7 @@ internal fun DevicesPage(ctx: SettingsContext) {
     val name = ctx.node.settings.nodeName
     SettingCard {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MikeDimens.space12)) {
-            Icon(MikeIcons.computer, contentDescription = null, tint = colors.text2, modifier = Modifier.size(MikeDimens.iconButton))
+            MikeIcon(MikeIcons.computer, contentDescription = null, tint = colors.text2, modifier = Modifier.size(MikeDimens.iconButton))
             Column(Modifier.weight(1f)) {
                 Text(s.thisComputer, style = MikeType.listTitle, color = colors.text)
                 Text(s.nodeNameLabel, style = MikeType.note, color = colors.text3)
@@ -163,7 +163,7 @@ private fun PairedDeviceCard(paired: PairedNode, ctx: SettingsContext) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(MikeDimens.space12),
         ) {
-            Icon(icon, contentDescription = null, tint = colors.text2, modifier = Modifier.size(MikeDimens.iconButton))
+            MikeIcon(icon, contentDescription = null, tint = colors.text2, modifier = Modifier.size(MikeDimens.iconButton))
             Column(Modifier.weight(1f)) {
                 Label(paired.name, MikeType.listTitle, colors.text)
                 Label(kind, MikeType.caption, colors.text3)

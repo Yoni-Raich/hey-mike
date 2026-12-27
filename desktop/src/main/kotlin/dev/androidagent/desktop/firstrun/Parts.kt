@@ -44,7 +44,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -53,7 +52,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -74,8 +72,10 @@ import dev.androidagent.desktop.components.washColor
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeDimens
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
+import dev.androidagent.pulse.PulseIcon
 
 // Sizes of mockup 11 that the theme has no token for ("Wanted in shared code" of task B10).
 
@@ -211,7 +211,7 @@ internal fun TickRow(checked: Boolean, onCheckedChange: (Boolean) -> Unit, text:
                 .border(MikeDimens.radioBorder, if (checked) colors.accent else colors.lineStrong, box),
             contentAlignment = Alignment.Center,
         ) {
-            if (checked) Icon(MikeIcons.check, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(MikeDimens.menuCheck))
+            if (checked) MikeIcon(MikeIcons.check, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(MikeDimens.menuCheck))
         }
         Text(text, Modifier.weight(1f), style = MikeType.body, color = colors.text)
     }
@@ -257,7 +257,7 @@ internal data class CardAction(
     val label: String,
     val tag: String,
     val run: () -> Unit,
-    val icon: ImageVector? = null,
+    val icon: PulseIcon? = null,
     val kind: ActionKind = ActionKind.SECONDARY,
     val enabled: Boolean = true,
 )

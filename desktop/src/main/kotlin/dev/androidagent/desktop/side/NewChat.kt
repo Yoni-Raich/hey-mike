@@ -38,7 +38,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -112,6 +111,7 @@ import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeColors
 import dev.androidagent.desktop.theme.MikeDimens
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.node.ChatFolder
@@ -522,7 +522,7 @@ private fun PlaceRow(
     ) {
         if (place == Place.Choose) {
             Box(Modifier.size(MikeDimens.radio), contentAlignment = Alignment.Center) {
-                Icon(MikeIcons.folder, contentDescription = null, tint = colors.text2, modifier = Modifier.size(MikeDimens.iconRow))
+                MikeIcon(MikeIcons.folder, contentDescription = null, tint = colors.text2, modifier = Modifier.size(MikeDimens.iconRow))
             }
         } else {
             Radio(selected, colors)
@@ -676,7 +676,7 @@ fun BlankChatPane(summary: ChatSummary, chat: ChatState?, client: NodeClient, ui
                 Modifier.size(MikeDimens.space40).background(colors.surface, MikeDimens.radiusFull),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(if (folder == null) MikeIcons.newChat else MikeIcons.folder, contentDescription = null, tint = colors.text2, modifier = Modifier.size(MikeDimens.iconButton))
+                MikeIcon(if (folder == null) MikeIcons.newChat else MikeIcons.folder, contentDescription = null, tint = colors.text2, modifier = Modifier.size(MikeDimens.iconButton))
             }
             Spacer(Modifier.height(MikeDimens.space12))
             Text(strings.side.newChatNotStarted, style = MikeType.title, color = colors.text, textAlign = TextAlign.Center)

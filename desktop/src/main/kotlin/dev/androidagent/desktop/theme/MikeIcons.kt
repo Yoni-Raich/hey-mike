@@ -20,156 +20,106 @@
 
 package dev.androidagent.desktop.theme
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.ArrowForward
-import androidx.compose.material.icons.automirrored.outlined.CallSplit
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
-import androidx.compose.material.icons.automirrored.outlined.ViewSidebar
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.ArrowUpward
-import androidx.compose.material.icons.outlined.AttachFile
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.BarChart
-import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.outlined.Build
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.ContentPaste
-import androidx.compose.material.icons.outlined.Create
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.DesktopWindows
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.EditNote
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.Hub
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Keyboard
-import androidx.compose.material.icons.outlined.Layers
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Menu
-import androidx.compose.material.icons.outlined.MoreHoriz
-import androidx.compose.material.icons.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.Psychology
-import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.Smartphone
-import androidx.compose.material.icons.outlined.Stop
-import androidx.compose.material.icons.outlined.Terminal
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.outlined.WarningAmber
-import androidx.compose.ui.graphics.vector.ImageVector
+import dev.androidagent.pulse.Pulse
+import dev.androidagent.pulse.PulseIcon
 
 /**
- * Every icon the design draws (DESIGN §10.5, the mockups), from Material Icons Extended
- * (ruling 8). Directional icons are the AutoMirrored ones: they flip in a right-to-left layout
- * by themselves (DESIGN §5.10). Sizes: `MikeDimens.iconButton`, `iconRow`, `iconChip`.
+ * Every icon the design draws (DESIGN §10.5, the mockups), from the Pulse set the phone uses too
+ * (`:pulse-icons`). Draw them with [MikeIcon]. Directional icons flip in a right-to-left layout by
+ * themselves (DESIGN §5.10). Sizes: `MikeDimens.iconButton`, `iconRow`, `iconChip`.
  */
 object MikeIcons {
     // Directional: these flip in a right-to-left layout.
-    val back: ImageVector = Icons.AutoMirrored.Outlined.ArrowBack
-    val forward: ImageVector = Icons.AutoMirrored.Outlined.ArrowForward
-    val chevronStart: ImageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft
-    val chevronEnd: ImageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight
+    val back: PulseIcon = Pulse.ArrowBack
+    val forward: PulseIcon = Pulse.ArrowForward
+    val chevronStart: PulseIcon = Pulse.ChevronLeft
+    val chevronEnd: PulseIcon = Pulse.ChevronRight
 
     /** The side area, and "send to the side". */
-    val sideArea: ImageVector = Icons.AutoMirrored.Outlined.ViewSidebar
+    val sideArea: PulseIcon = Pulse.SideArea
 
     /** Queue: list-plus, on the primary button and the queue segment. */
-    val queue: ImageVector = Icons.AutoMirrored.Outlined.PlaylistAdd
+    val queue: PulseIcon = Pulse.PlaylistAdd
 
     // Not directional: these never flip.
     /** Stop: the square. */
-    val stop: ImageVector = Icons.Outlined.Stop
+    val stop: PulseIcon = Pulse.Stop
 
     /** Steer: the bolt. */
-    val steer: ImageVector = Icons.Outlined.Bolt
+    val steer: PulseIcon = Pulse.Bolt
 
     /** Send: the arrow up. */
-    val send: ImageVector = Icons.Outlined.ArrowUpward
-    val clock: ImageVector = Icons.Outlined.Schedule
-    val check: ImageVector = Icons.Outlined.Check
-    val close: ImageVector = Icons.Outlined.Close
-    val add: ImageVector = Icons.Outlined.Add
-    val more: ImageVector = Icons.Outlined.MoreHoriz
-    val expand: ImageVector = Icons.Outlined.ExpandMore
-    val collapse: ImageVector = Icons.Outlined.ExpandLess
-    val search: ImageVector = Icons.Outlined.Search
-    val newChat: ImageVector = Icons.Outlined.Create
+    val send: PulseIcon = Pulse.Send
+    val clock: PulseIcon = Pulse.Schedule
+    val check: PulseIcon = Pulse.Check
+    val close: PulseIcon = Pulse.Close
+    val add: PulseIcon = Pulse.Add
+    val more: PulseIcon = Pulse.MoreHoriz
+    val expand: PulseIcon = Pulse.ExpandMore
+    val collapse: PulseIcon = Pulse.ExpandLess
+    val search: PulseIcon = Pulse.Search
+    val newChat: PulseIcon = Pulse.NewChat
     /** The New chat card and the rail's All, as on the phone. */
-    val compose: ImageVector = Icons.Outlined.EditNote
-    val everything: ImageVector = Icons.Outlined.Layers
-    val menu: ImageVector = Icons.Outlined.Menu
-    val folder: ImageVector = Icons.Outlined.Folder
-    val file: ImageVector = Icons.Outlined.Description
-    val attach: ImageVector = Icons.Outlined.AttachFile
-    val pin: ImageVector = Icons.Outlined.PushPin
-    val edit: ImageVector = Icons.Outlined.Edit
+    val compose: PulseIcon = Pulse.NewChat
+    val everything: PulseIcon = Pulse.Layers
+    val menu: PulseIcon = Pulse.Menu
+    val folder: PulseIcon = Pulse.Files
+    val file: PulseIcon = Pulse.TextFile
+    val attach: PulseIcon = Pulse.Attach
+    val pin: PulseIcon = Pulse.Pin
+    val edit: PulseIcon = Pulse.Edit
     /** A chat that goes on in a new one. */
-    val fork: ImageVector = Icons.AutoMirrored.Outlined.CallSplit
-    val delete: ImageVector = Icons.Outlined.Delete
-    val copy: ImageVector = Icons.Outlined.ContentCopy
-    val paste: ImageVector = Icons.Outlined.ContentPaste
+    val fork: PulseIcon = Pulse.CallSplit
+    val delete: PulseIcon = Pulse.Delete
+    val copy: PulseIcon = Pulse.Copy
+    val paste: PulseIcon = Pulse.Paste
     /** Not mirrored: the mockups draw it the same way in both directions. */
-    @Suppress("DEPRECATION") // Material deprecates it for the mirrored twin, which flips.
-    val openExternal: ImageVector = Icons.Outlined.OpenInNew
-    val refresh: ImageVector = Icons.Outlined.Refresh
-    val download: ImageVector = Icons.Outlined.Download
+    val openExternal: PulseIcon = Pulse.OpenInNew.copy(autoMirror = false)
+    val refresh: PulseIcon = Pulse.Refresh
+    val download: PulseIcon = Pulse.Download
 
     /** The permission chip (Ask first, Full access). */
-    val permission: ImageVector = Icons.Outlined.Shield
+    val permission: PulseIcon = Pulse.Shield
 
     // Activity steps (DESIGN §4.2: thought, terminal, file, tool, web).
-    val thought: ImageVector = Icons.Outlined.AutoAwesome
-    val terminal: ImageVector = Icons.Outlined.Terminal
-    val tool: ImageVector = Icons.Outlined.Build
-    val web: ImageVector = Icons.Outlined.Public
+    val thought: PulseIcon = Pulse.Sparkle
+    val terminal: PulseIcon = Pulse.Terminal
+    val tool: PulseIcon = Pulse.Wrench
+    val web: PulseIcon = Pulse.Globe
 
     /** A failed step. */
-    val warning: ImageVector = Icons.Outlined.WarningAmber
+    val warning: PulseIcon = Pulse.Warning
 
     // Settings pages and places.
-    val settings: ImageVector = Icons.Outlined.Settings
-    val engines: ImageVector = Icons.Outlined.Hub
-    val account: ImageVector = Icons.Outlined.Person
-    val memory: ImageVector = Icons.Outlined.Psychology
-    val usage: ImageVector = Icons.Outlined.BarChart
-    val keyboard: ImageVector = Icons.Outlined.Keyboard
-    val computer: ImageVector = Icons.Outlined.DesktopWindows
-    val phone: ImageVector = Icons.Outlined.Smartphone
-    val privacy: ImageVector = Icons.Outlined.Lock
-    val advanced: ImageVector = Icons.Outlined.Tune
-    val info: ImageVector = Icons.Outlined.Info
+    val settings: PulseIcon = Pulse.Settings
+    val engines: PulseIcon = Pulse.Hub
+    val subagents: PulseIcon = Pulse.Subagents
+    val account: PulseIcon = Pulse.Account
+    val memory: PulseIcon = Pulse.Brain
+    val usage: PulseIcon = Pulse.Usage
+    val keyboard: PulseIcon = Pulse.Keyboard
+    val computer: PulseIcon = Pulse.Laptop
+    val phone: PulseIcon = Pulse.Phone
+    val privacy: PulseIcon = Pulse.Lock
+    val advanced: PulseIcon = Pulse.Tune
+    val info: PulseIcon = Pulse.Info
 
     /** Every icon by its name here, for tests and the icon picture. */
-    val all: Map<String, ImageVector> = linkedMapOf(
+    val all: Map<String, PulseIcon> = linkedMapOf(
         "back" to back, "forward" to forward, "chevronStart" to chevronStart, "chevronEnd" to chevronEnd,
         "sideArea" to sideArea, "queue" to queue,
         "stop" to stop, "steer" to steer, "send" to send, "clock" to clock, "check" to check,
         "close" to close, "add" to add, "more" to more, "expand" to expand, "collapse" to collapse,
         "search" to search, "newChat" to newChat, "compose" to compose, "everything" to everything, "menu" to menu, "folder" to folder, "file" to file,
-        "attach" to attach, "pin" to pin, "edit" to edit, "fork" to fork, "delete" to delete, "copy" to copy,
+        "attach" to attach, "pin" to pin, "edit" to edit, "fork" to fork, "delete" to delete, "copy" to copy, "paste" to paste,
         "openExternal" to openExternal, "refresh" to refresh, "download" to download,
         "permission" to permission, "thought" to thought, "terminal" to terminal, "tool" to tool,
-        "web" to web, "warning" to warning, "settings" to settings, "engines" to engines,
+        "web" to web, "warning" to warning, "settings" to settings, "engines" to engines, "subagents" to subagents,
         "account" to account, "memory" to memory, "usage" to usage, "keyboard" to keyboard,
         "computer" to computer, "phone" to phone, "privacy" to privacy, "advanced" to advanced,
         "info" to info,
     )
 
     /** The icons that flip in a right-to-left layout. */
-    val mirrored: Set<ImageVector> = setOf(back, forward, chevronStart, chevronEnd, sideArea, queue, fork)
+    val mirrored: Set<PulseIcon> = setOf(back, forward, chevronStart, chevronEnd, sideArea, queue, fork)
 }

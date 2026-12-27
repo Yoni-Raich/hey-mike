@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -39,6 +38,7 @@ import dev.androidagent.desktop.components.PrimaryButton
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeDimens
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.node.CheckStop
@@ -60,7 +60,7 @@ internal fun StopCardView(dock: DockScope) {
     val force = remember(chat.run) { Sender(dock.client) }
     DockCard(DockTags.stopCard, CardTone.PLAIN) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8)) {
-            Icon(MikeIcons.warning, contentDescription = null, tint = colors.needs, modifier = Modifier.size(MikeDimens.iconRow))
+            MikeIcon(MikeIcons.warning, contentDescription = null, tint = colors.needs, modifier = Modifier.size(MikeDimens.iconRow))
             Text(strings.core.stopNotConfirmed, style = cardHeading, color = colors.text)
         }
         Text(strings.dock.stopNotConfirmedBody, style = MikeType.body, color = colors.text2, modifier = Modifier.testTag(DockTags.stopText))

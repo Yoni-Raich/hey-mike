@@ -39,7 +39,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -52,7 +51,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
@@ -65,8 +63,10 @@ import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalReducedMotion
 import dev.androidagent.desktop.theme.MikeColors
 import dev.androidagent.desktop.theme.MikeDimens
+import dev.androidagent.desktop.theme.MikeIcon
 import dev.androidagent.desktop.theme.MikeMotion
 import dev.androidagent.desktop.theme.MikeType
+import dev.androidagent.pulse.PulseIcon
 
 // Buttons of the mockup CSS `.btn` (32 high, radius 8, padding 12, 13/18 Medium; `small`: 28,
 // padding 10, 12.5) and `.ib` / `.round`. Every button:
@@ -89,7 +89,7 @@ fun PrimaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     key: String? = null,
-    icon: ImageVector? = null,
+    icon: PulseIcon? = null,
     small: Boolean = false,
     reason: String? = null,
     interactionSource: MutableInteractionSource? = null,
@@ -104,7 +104,7 @@ fun SecondaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     key: String? = null,
-    icon: ImageVector? = null,
+    icon: PulseIcon? = null,
     small: Boolean = false,
     reason: String? = null,
     interactionSource: MutableInteractionSource? = null,
@@ -119,7 +119,7 @@ fun QuietButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     key: String? = null,
-    icon: ImageVector? = null,
+    icon: PulseIcon? = null,
     small: Boolean = false,
     reason: String? = null,
     interactionSource: MutableInteractionSource? = null,
@@ -133,7 +133,7 @@ fun DangerButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     key: String? = null,
-    icon: ImageVector? = null,
+    icon: PulseIcon? = null,
     small: Boolean = false,
     reason: String? = null,
     interactionSource: MutableInteractionSource? = null,
@@ -147,7 +147,7 @@ fun DangerButton(
  */
 @Composable
 fun IconButton(
-    icon: ImageVector,
+    icon: PulseIcon,
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -180,7 +180,7 @@ fun IconButton(
             .background(wash, shape),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(if (size >= MikeDimens.button) MikeDimens.iconButton else MikeDimens.iconRow))
+        MikeIcon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(if (size >= MikeDimens.button) MikeDimens.iconButton else MikeDimens.iconRow))
     }
 }
 
@@ -199,7 +199,7 @@ enum class RoundButtonStyle {
  */
 @Composable
 fun RoundButton(
-    icon: ImageVector,
+    icon: PulseIcon,
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -233,7 +233,7 @@ fun RoundButton(
             .then(if (style == RoundButtonStyle.OUTLINED && enabled) Modifier.border(MikeDimens.border, colors.lineStrong, shape) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(MikeDimens.iconButton))
+        MikeIcon(icon, contentDescription = null, tint = ink, onFill = enabled && style == RoundButtonStyle.PRIMARY, modifier = Modifier.size(MikeDimens.iconButton))
     }
 }
 
@@ -247,7 +247,7 @@ private fun ButtonBase(
     modifier: Modifier,
     enabled: Boolean,
     key: String?,
-    icon: ImageVector?,
+    icon: PulseIcon?,
     small: Boolean,
     reason: String?,
     interactionSource: MutableInteractionSource?,
@@ -285,7 +285,7 @@ private fun ButtonBase(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(MikeDimens.gapIconText),
     ) {
-        if (icon != null) Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(MikeDimens.iconRow))
+        if (icon != null) MikeIcon(icon, contentDescription = null, tint = ink, onFill = enabled && kind == ButtonKind.PRIMARY, modifier = Modifier.size(MikeDimens.iconRow))
         // A button's words are never part of a selection of the text around it (a reply, a card).
         DisableSelection {
             Label(text, if (small) MikeType.labelSm else MikeType.label, ink)
