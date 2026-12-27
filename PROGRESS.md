@@ -1,5 +1,18 @@
 # Progress
 
+## 2026-12-27 - Build 1362: an answer that was lost after a background command
+
+- `1.0.0-rc.8`, version code 1362. A chat's earlier task had left a command running on the
+  computer. When the chat went on, Claude Code first sent an empty result about that command,
+  and Mike took it as the end of the new message: "The run ended without a final reply". The
+  engine now keeps such a notice apart from the message's own result (`a17d8674`); a test with
+  the recorded order of events failed on the old code.
+- The full gate of AGENTS.md passed (7 min 58 s, 1321 tasks; the Python checks;
+  `Mike.exe --self-check`; `git diff --check`). Signed with v3 and the debug key; certificate,
+  permissions and native files are the same as 1361. SHA-256
+  `b2f4bb257dd3936e7d6a4fa2bc2852d8007df3a97b2c1ff357ccec8d92dbe423`.
+- Not installed: the next build carries it together with the work on live voice.
+
 ## 2026-12-27 - Build 1361: phone tools after a restart, an error that closes, and two automation checks
 
 - `1.0.0-rc.7`, version code 1361, on `build/1.0-with-send-motion`: the relay answer for a
