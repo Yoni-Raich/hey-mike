@@ -1,5 +1,13 @@
 # Progress
 
+## 27 December 2026 · Local Android dev build 1.0.0-rc.14 (1369)
+
+- Built and checked dev.androidagent.app.dev version 1369 / 1.0.0-rc.14
+  using aapt, zipalign -c 4 and apksigner (v2 debug signature).
+  SHA-256 199ef485d88855bd97e1bf4cb34b656e3bf15411af7c8b88257b432f6c5e31f2.
+  copy_file completed. The chat copy has 355,945,837 bytes. Network
+  bytes were not measured. Still needs installation and launcher check.
+
 ## 27 December 2026 · Short labels on the usage widget
 
 - Use the provider name and exact duration in days, hours or minutes.
