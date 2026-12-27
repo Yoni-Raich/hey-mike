@@ -1,5 +1,32 @@
 # Progress
 
+## 2026-12-27 - Build 1361: phone tools after a restart, an error that closes, and two automation checks
+
+- `1.0.0-rc.7`, version code 1361, on `build/1.0-with-send-motion`: the relay answer for a
+  phone that is away (next entry), Codex's own sentence at the usage limit, a workflow step
+  in a rule with an unknown field is refused, and so is saving a workflow that calls a tool
+  it cannot use.
+- The first gate run failed: `ToolSchemaAuditTest` found that the new `parameters` field did
+  not say that its names are open. Fixed in `c71b2f98`; the gate then ran again from the start.
+- On the phone with 1360: a rule run by name handed its word to a workflow and the outcome
+  said "Every action ran". Before that, the same rule stopped at a tool a workflow cannot
+  call, and its outcome said so. The written file was not looked at: it is in Mike's private
+  folder for rules, which no tool of a chat reads.
+- The owner could not close an error over a chat (a usage limit from a voice start). The
+  selection container around the text lost its weight, so the text took the whole width and
+  the close button was laid out 0 dp wide, for every error; a 240 dp cap cut the card's
+  bottom. `ChatDockTest` failed on the old code for that reason and passes on the new card
+  (limit with and without a time, long text, 1.5 font). Pictures: Robolectric, not a phone.
+- The owner saw "Codex connection ended: read interrupted by close() on another thread" in a
+  Claude chat. `CodexEngine.close()` ends the process before it takes the lock, so the reader
+  could report Mike's own close as a lost connection. A new test failed on the old code and
+  passes now. A connection lost with nothing running is no longer shown either.
+- The full gate of AGENTS.md passed on `8fdea611` (one parallel Gradle build, 7 min 21 s; the
+  Python checks; `Mike.exe --self-check`; `git diff --check`). The APK is aligned to 16 KB and
+  signed with v3 and the debug key; certificate, permissions and native files are the same as
+  1360. SHA-256 `1020d4576318f7a76cd61193c3525ead79b03a58ec07c0e358d4efb3c6b51540`.
+- Not done yet: the install, and a look at the new card on the phone.
+
 ## 2026-12-27 - A task on a computer no longer waits for a phone that is gone
 
 - Cause of the hang found at the install of 1360: the Windows relay keeps the engine alive
