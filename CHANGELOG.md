@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Mike Desktop no longer starts with "Mike cannot tell whether Claude can run this chat" and
+  "Sign in to send" when Claude Code is signed in on the computer.
 - New icons, drawn for Mike: plain lines with small accent dots. The phone and Mike Desktop
   use the same set, so a sign looks the same on both.
 - Voice messages. Hold the voice button to record and release it to send. Slide up while you

@@ -203,14 +203,16 @@ internal class EngineIntents(private val core: NodeCore) {
         core.scope.launch {
             try {
                 platform.engines.getValue(kind).prepare()
-                states.refresh(kind)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 core.requests.notice("Mike could not prepare ${kind.label}. Try again.", intentId = intent.id)
+                return@launch
             } finally {
                 states.endPreparing(kind)
             }
+            // Only now: while the engine is marked as being prepared, its sign-in is not read.
+            states.refresh(kind)
         }
         return accepted(intent)
     }
