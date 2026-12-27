@@ -1,5 +1,12 @@
 # Progress
 
+## 27 December 2026 · Local Android dev build 1.0.0-rc.12 (1367)
+
+- Verified dev.androidagent.app.dev, version 1367 / 1.0.0-rc.12 with aapt,
+  zipalign -c 4 and the v2 debug signature with apksigner.
+  SHA-256 5b2f2d2ad5eff745b82d5e034daefba2b41dd32d219af275036a89ab8da2d9ba.
+  The first transfer timed out. This build check does not cover installation.
+
 ## 27 December 2026 · Keep the floating window between screen actions
 
 - The owner saw flashing on rc.11. In a phone test on that build, the
