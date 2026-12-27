@@ -1,5 +1,29 @@
 # Progress
 
+## 2026-12-27 - Build 1363: live voice in every chat, and Gemini Live
+
+- `1.0.0-rc.9`, version code 1363. A review of the whole live voice path (`3d78f939`): the
+  chat's context goes in with the opening, connecting waits about a second for network
+  addresses instead of up to 15, a refusal is shown in its own words, a lost network says
+  "Reconnecting", and a phone call holds the call.
+- A chat on Claude or Antigravity keeps its own engine in a call: the voice only listens and
+  passes work on (`1990ebff`). Gemini Live is a second voice, with the user's own key
+  (`96c8ec16`). ChatGPT's voice stays the default.
+- `1990ebff` had a fault that its focused tests did not reach: an engine error without a
+  thread ended the router's whole event stream. The full `:remote:test` run found it
+  (`7ba3dc0b`). It was never in an installed build.
+- The first gate run failed on `ChatDockTest` only: two Compose tests in one process, and the
+  second got no frames. The tests now finish their frames (`finishComposeFrames`). App code
+  did not change, and the gate ran again.
+- The full gate of AGENTS.md then passed (Gradle, the Python checks, `Mike.exe --self-check`,
+  `git diff --check`). Signed with v3 and the debug key; certificate, permissions and native
+  files are the same as 1362. SHA-256
+  `e78a07dc9831072c46dba5b34badb4543c985f17baa8941a491ff47aef6bf117`.
+- Checked against Google: only an invalid key and a missing key, and both are refused as the
+  code expects. Sessions with a valid key are scripted (13 WebSocket tests).
+- **Not checked: any call on a phone with this build, by ear or not; a call with a valid
+  Gemini key; echo on the loudspeaker; a change from Wi-Fi to mobile data.**
+
 ## 2026-12-27 - Build 1362: an answer that was lost after a background command
 
 - `1.0.0-rc.8`, version code 1362. A chat's earlier task had left a command running on the

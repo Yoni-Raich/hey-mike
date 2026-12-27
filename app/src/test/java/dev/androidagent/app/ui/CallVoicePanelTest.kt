@@ -46,7 +46,6 @@ class CallVoicePanelTest {
 
     @Composable private fun panel(status: GeminiVoiceStatus) = CallVoicePanel(status, { chosen += it }, {}, {})
 
-    /** One test: Compose's main dispatcher stays with the first test of a class. */
     @Test fun theVoiceForCallsIsReadAndChosen() {
         everyStateCanBeRead()
         geminiWithNoKeyAsksForOneAndChangesNothing("dialog", 1f)
@@ -94,6 +93,7 @@ class CallVoicePanelTest {
             draw(name, root)
             check(root)
         }
+        finishComposeFrames()
     }
 
     private fun frames() = repeat(30) { shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(16)) }

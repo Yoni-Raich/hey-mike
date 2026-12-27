@@ -92,6 +92,7 @@ class SendMotionTest {
             while (!done && steps++ < 1000) looper.idleFor(Duration.ofMillis(16))
             assertTrue("$name: Chat did not finish", done)
         }
+        finishComposeFrames()
         println("$name first=$shownAfterFrames ends=${ends.distinct()}")
         assertTrue("$name: Bubble shown after $shownAfterFrames frames", shownAfterFrames in 0..4)
         assertTrue("$name: Moved back down: $ends", ends.zipWithNext().all { (a, b) -> b <= a + 1 })

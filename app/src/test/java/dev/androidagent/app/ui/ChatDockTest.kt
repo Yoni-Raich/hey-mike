@@ -234,6 +234,7 @@ class ChatDockTest {
             }.flatten().toList()
             check(Screen(nodes, density, root.height - maxOf(keyboard, 24) * density))
         }
+        finishComposeFrames()
     }
 
     private fun View.find(test: (View) -> Boolean): View? = if (test(this)) this
