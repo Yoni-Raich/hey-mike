@@ -18,6 +18,8 @@
   reached, the chat shows Codex's own sentence without the technical part.
 - An error over the chat is a small card that can always be closed. Its close button had
   no width, so it was never on screen. A usage limit says only that, and when it resets.
+  "Codex connection ended" no longer appears when Mike itself closed the connection, or
+  when nothing was running.
 - A question from Mike no longer pushes the text field behind the keyboard. Questions
   and approvals have one calmer card, and its buttons stay in view.
 - Subagents at work are a line on top of the text field, only while there are any. They

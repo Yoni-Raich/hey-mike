@@ -348,7 +348,8 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                     if (event.limits != null || event.resetCredits != null) recordUsage(event.limits.orEmpty(), event.resetCredits)
                 }
                 EngineEvent.SkillsChanged -> runCatching { loadSlashCatalog(forceReload = false) }
-                is EngineEvent.Failure -> if (!graph.coordinator.anyActive) error(event.message)
+                // A connection lost with nothing running asks nothing of the user: the next message opens it again.
+                is EngineEvent.Failure -> if (!graph.coordinator.anyActive && !event.uncertain) error(event.message)
                 else -> Unit
             }
         } }

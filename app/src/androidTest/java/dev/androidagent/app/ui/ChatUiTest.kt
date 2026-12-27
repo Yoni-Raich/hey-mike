@@ -324,17 +324,12 @@ class ChatUiTest {
         val details = "[HTTP] Connection failed. Check the saved computer and try again.\n" +
             "The connection timed out while loading this chat.\nDiagnostic trace: fixture only.\nMore detail for support."
         compose.setContent { AndroidAgentScreen(fixture.copy(errorMessage = details), AgentUiActions()) }
+        compose.onNodeWithContentDescription("Dismiss error").assertIsDisplayed()
+        compose.onNodeWithText(details).assertDoesNotExist()
+        compose.onNodeWithText("Details").performClick()
         compose.onNodeWithText(details).assertIsDisplayed()
-        fun lineCount(): Int {
-            val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
-            compose.onNodeWithText(details).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layouts) }
-            return layouts.single().lineCount
-        }
-        assertEquals(2, lineCount())
-        compose.onNodeWithText("More").performClick()
-        org.junit.Assert.assertTrue(lineCount() > 2)
-        compose.onNodeWithText("Less").performClick()
-        assertEquals(2, lineCount())
+        compose.onNodeWithText("Hide details").performClick()
+        compose.onNodeWithText(details).assertDoesNotExist()
         screenshot("chat-error-collapsed")
     }
     @Test fun anErrorShowsInALongChat() {

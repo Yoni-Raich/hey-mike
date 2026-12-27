@@ -166,6 +166,8 @@ class CodexEngine(
     @Volatile private var voiceThreadId: String? = null
     @Volatile private var voiceClosedSignal: CompletableDeferred<Unit>? = null
     @Volatile private var process: Process? = null
+    /** The process [close] is ending: its reader fails because Mike closed it, which is not a lost connection. */
+    @Volatile private var closing: Process? = null
     private var writer: BufferedWriter? = null
     private var readerJob: Job? = null
     @Volatile private var initialized = false
@@ -195,7 +197,7 @@ class CodexEngine(
                     }
                 }
             } catch (error: Exception) {
-                if (isActive && error !is CancellationException) {
+                if (isActive && closing !== started && error !is CancellationException) {
                     failure = if (error is kotlinx.serialization.SerializationException) {
                         "Codex connection ended: an incomplete or invalid JSON message was received. Task outcome is unknown."
                     } else SecretRedactor.redact("Codex connection ended: ${error.message}").take(500)
@@ -847,9 +849,10 @@ class CodexEngine(
 
     override suspend fun close() {
         // Wake a blocked relay writer before waiting for an in-flight connect.
-        withContext(Dispatchers.IO) { process?.destroy() }
+        withContext(Dispatchers.IO) { process?.also { closing = it }?.destroy() }
         connectLock.withLock {
             closeConnectionLocked()
+            closing = null
             externalAuth = null
             lastExternalAuth = null
             externalRefresh = null
