@@ -160,7 +160,7 @@ class FloatingControlOverlay(
     private var dockTop: Int? = null
     private var idleDraft: String? = null
     private val dismissIdle = Runnable {
-        if (!runActive) {
+        if (!runActive && showing && finishRunnable == null) {
             idleDraft = inputView?.text?.toString()?.takeIf { it.isNotEmpty() }
             removeViews()
         }
@@ -221,10 +221,18 @@ class FloatingControlOverlay(
         runOnMain {
             runActive = false
             mainHandler.removeCallbacks(dismissIdle)
-            // A rapid sequence of actions can reuse the same attached window.
-            // Returning from Mike or reconnecting the service must not revive it.
-            if (showing) mainHandler.postDelayed(dismissIdle, IDLE_DELAY_MS)
+            // One model round trip can take seconds. Reuse this window during
+            // the gap, without claiming the previous action is still running.
+            if (showing) {
+                currentStatus = "Working"
+                applyStatus(currentStatus)
+                mainHandler.postDelayed(dismissIdle, IDLE_DELAY_MS)
+            }
         }
+    }
+
+    override fun endScreenSequence() {
+        runOnMain { dismissIdle.run() }
     }
 
     override fun finish(state: OverlayState) {
@@ -1164,7 +1172,7 @@ class FloatingControlOverlay(
         const val CARD_RADIUS_DP = 24f
         const val MORPH_MS = 320L
         const val FINISH_DISPLAY_MS = 350L
-        const val IDLE_DELAY_MS = 350L
+        const val IDLE_DELAY_MS = 8_000L
 
         /** The accessibility screenshot leaves the window with this title out. */
         const val WINDOW_TITLE = "AndroidAgentControl"

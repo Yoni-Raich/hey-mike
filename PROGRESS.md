@@ -1,5 +1,19 @@
 # Progress
 
+## 27 December 2026 · Keep the floating window between screen actions
+
+- The owner saw flashing on rc.11. In a phone test on that build, the
+  controls appeared over Calculator, docked, restored and disappeared
+  between calls. A new Robolectric check failed on rc.11 after a four
+  second gap. It now checks the same window across four and six seconds,
+  timer cancellation during a new action, immediate dismissal on other
+  work and eventual dismissal after eight seconds.
+- JDK 17, offline, no daemon. Passed :core:test (1378),
+  :overlay:testDebugUnitTest (11), :app:testDevDebugUnitTest filtered to
+  *AccountSwitch* and *FloatingControl* (8), :core:animalsnifferMain,
+  :app:lintDevDebug (0 errors, 94 warnings) and :app:assembleDevDebug.
+  Still needs a real sequence on rc.12, especially for slower replies.
+
 ## 27 December 2026 · Local Android dev build 1.0.0-rc.11 (1366)
 
 - Based on 93cdd4ae. Ran the tests below with :core:animalsnifferMain,

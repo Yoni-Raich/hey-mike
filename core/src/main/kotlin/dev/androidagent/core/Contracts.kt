@@ -882,8 +882,10 @@ interface ControlOverlay {
     suspend fun show(status: String)
     fun update(status: String)
     fun hide()
-    /** Screen work ended. Keep the run and its lease, but dismiss the controls. */
+    /** One action ended. The host may keep its controls briefly for the next action. */
     fun screenIdle() { hide() }
+    /** The run moved to other work. End any grace period without interrupting an active action. */
+    fun endScreenSequence() {}
     /** Show one explicit lifecycle state. Implementations may reuse an existing card. */
     suspend fun showState(state: OverlayState) { show(state.label) }
     /** Update the lifecycle state without changing which window owns the card. */

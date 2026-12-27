@@ -134,6 +134,7 @@ class AgentCoordinator(
         override fun update(status: String) { if (mine()) screenOverlay.update(status) }
         override fun hide() { if (mine()) screenOverlay.hide() }
         override fun screenIdle() { if (mine()) screenOverlay.screenIdle() }
+        override fun endScreenSequence() { if (mine()) screenOverlay.endScreenSequence() }
         override suspend fun showState(state: OverlayState) { if (mine()) screenOverlay.showState(state) }
         override fun updateState(state: OverlayState) { if (mine()) screenOverlay.updateState(state) }
         override fun finish(state: OverlayState) { if (mine()) screenOverlay.finish(state) }
@@ -1745,6 +1746,7 @@ class AgentCoordinator(
                     appendAssistant(event.text, event.itemId)
                 }
                 lastMessageWasFinal = event.phase == "final_answer"
+                if (lastMessageWasFinal) endScreenSequence()
                 flushAssistantSegment(clear = false)
             }
             is EngineEvent.GeneratedImage -> if (matches(event)) {
@@ -1931,6 +1933,7 @@ class AgentCoordinator(
             if (!isCurrentTurn(token, event.threadId.orEmpty(), event.turnId.orEmpty())) return@launch
             // The chat's own tools leave the phone alone, so they do not wait for it.
             if (event.name in ChatTools.NAMES) {
+                endScreenSequence()
                 serveChatTool(token, sessionId, event, receivedAt, call)
                 return@launch
             }
@@ -1956,7 +1959,7 @@ class AgentCoordinator(
             val visible = usesScreen(event.name, event.arguments)
             if (visible) {
                 synchronized(lifecycleLock) { if (deviceHeld) screenSticky = true }
-            }
+            } else endScreenSequence()
             val capture = tools.hidesOverlayDuringCapture(event.name)
             // act_and_observe wraps the real action, so report that
             // instead: callers care that a tap is happening, not
@@ -2699,6 +2702,10 @@ class AgentCoordinator(
             }
         }
         if (released) share.lease.release(this)
+    }
+
+    private fun endScreenSequence() = synchronized(lifecycleLock) {
+        if (deviceHeld && screenSticky) overlay.endScreenSequence()
     }
 
     private fun usesScreen(name: String, arguments: JsonObject): Boolean =

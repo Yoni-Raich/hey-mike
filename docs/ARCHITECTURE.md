@@ -97,9 +97,11 @@ the run ends. Other calls that need a short lease release it after the call.
 Independent model work can continue while a chat waits for the screen.
 
 The floating controls follow screen actions. After each action, the owner
-calls `screenIdle()` while keeping its lease. Android marks the controls
-inactive immediately and removes the window after 350 ms unless the next
-action reuses it. Leaving Mike cannot bring an idle card back. Voice hides
+calls `screenIdle()` while keeping its lease. Android lets an attached
+window stay for up to eight seconds while the model decides what to do.
+The next screen action cancels that timer. Switching to a background or
+chat tool, completing a final answer or ending the turn dismisses idle
+controls right away. Leaving Mike cannot bring an idle card back. Voice hides
 the card before handing the phone back between tasks. Drag the compact
 controls to either edge to dock the orb. Tap it to reveal Stop. The service
 notification also offers Stop.

@@ -728,6 +728,11 @@ class AgentCoordinatorTest {
         assertEquals(1, rig.overlay.shown)
         assertTrue(rig.tools.controlWasVisible)
         assertFalse(rig.tools.revoked) // Keep control across screen work.
+        assertEquals(0, rig.overlay.sequenceEnds)
+        rig.engine.emit(EngineEvent.ToolCall("again", "contacts", buildJsonObject { put("operation", "search") }, "thread", "turn"))
+        runCurrent()
+        assertEquals(1, rig.overlay.sequenceEnds)
+        assertFalse(rig.tools.revoked)
         rig.close()
     }
 
@@ -1947,6 +1952,8 @@ class AgentCoordinatorTest {
         override suspend fun cancel() = Unit
     }
     private class FakeOverlay : ControlOverlay {
+        var sequenceEnds = 0
+        override fun endScreenSequence() { sequenceEnds++ }
         var waitForShow: CompletableDeferred<Unit>? = null
         var shown = 0
         var visible = false
