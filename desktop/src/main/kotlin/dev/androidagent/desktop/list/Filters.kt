@@ -20,70 +20,20 @@
 
 package dev.androidagent.desktop.list
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import dev.androidagent.desktop.app.AppState
-import dev.androidagent.desktop.app.Surface
-import dev.androidagent.desktop.components.Chip
-import dev.androidagent.desktop.components.ChipStyle
 import dev.androidagent.desktop.components.MenuEntry
 import dev.androidagent.desktop.components.MenuItem
-import dev.androidagent.desktop.components.overlayAnchor
 import dev.androidagent.desktop.text.Bidi
 import dev.androidagent.desktop.text.MikeStrings
 import dev.androidagent.desktop.theme.LocalMikeColors
 import dev.androidagent.desktop.theme.LocalStrings
 import dev.androidagent.desktop.theme.MikeDimens
-import dev.androidagent.desktop.theme.MikeIcons
 import dev.androidagent.desktop.theme.MikeType
 import dev.androidagent.node.ChatSummary
-
-/**
- * The filter chips under the search button (DESIGN §4.1, mockup 04): `All`, `Projects ▾` (or the
- * chosen folder's name), `Pinned`; 28 high, 6 apart. The chip that is on has the `selected`
- * fill. A second click on the chip that is on goes back to All.
- */
-@Composable
-internal fun FilterChips(ui: AppState, modifier: Modifier = Modifier) {
-    val strings = LocalStrings.current
-    val view = ui.listView
-    val filter = view.filter
-    Row(
-        modifier.padding(start = MikeDimens.space12, end = MikeDimens.space12, bottom = MikeDimens.space4),
-        horizontalArrangement = Arrangement.spacedBy(MikeDimens.space4 + MikeDimens.space2),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Chip(
-            strings.list.all,
-            onClick = { view.filter = ListFilter.All },
-            modifier = Modifier.testTag(ListTags.filterAll),
-            selected = filter == ListFilter.All,
-            style = ChipStyle.FILTER,
-        )
-        val project = filter as? ListFilter.Project
-        Chip(
-            project?.let { projectName(it, strings) } ?: strings.list.projects,
-            onClick = { ui.open(Surface.ProjectsMenu) },
-            modifier = Modifier.overlayAnchor(ListTags.filterProjects),
-            selected = project != null || ui.surface == Surface.ProjectsMenu,
-            trailing = MikeIcons.expand,
-            style = ChipStyle.FILTER,
-        )
-        Chip(
-            strings.core.pinned,
-            onClick = { view.filter = if (filter == ListFilter.Pinned) ListFilter.All else ListFilter.Pinned },
-            modifier = Modifier.testTag(ListTags.filterPinned),
-            selected = filter == ListFilter.Pinned,
-            style = ChipStyle.FILTER,
-        )
-    }
-}
 
 /** `2 more need you in other filters`, in the `needs` colour, when the filter hides chats that need the user. */
 @Composable
@@ -128,11 +78,11 @@ internal fun projectsMenuItems(chats: List<ChatSummary>, filter: ListFilter, str
     return items + generalItem
 }
 
-/** The chip's words for a project filter: the folder's name, or `General chats`. */
-private fun projectName(filter: ListFilter.Project, strings: MikeStrings): String {
+/** The heading's words for a project filter: the folder's name, or `General chats`. */
+internal fun projectName(filter: ListFilter.Project, strings: MikeStrings): String {
     val path = filter.path ?: return strings.list.generalChats
     // The last part of the path: the folder's name, even when its chats are gone.
-    return Bidi.middle(path.trimEnd('\\', '/').substringAfterLast('\\').substringAfterLast('/'), PROJECT_CHIP_CHARS)
+    return Bidi.middle(path.trimEnd('\\', '/').substringAfterLast('\\').substringAfterLast('/'), PROJECT_NAME_CHARS)
 }
 
-private const val PROJECT_CHIP_CHARS = 24
+private const val PROJECT_NAME_CHARS = 24

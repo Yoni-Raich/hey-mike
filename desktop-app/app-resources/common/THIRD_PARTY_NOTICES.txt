@@ -114,6 +114,10 @@ JetBrains Mono NL 2.304 (font)
   Licence: SIL Open Font License 1.1, text [C]
   Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
 
+Noto Serif 2.015 (font)
+  Licence: SIL Open Font License 1.1, text [C]
+  Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic)
+
 The Java runtime
   A runtime image of the Java Development Kit that built this package, in the
   folder "runtime" beside Mike.exe; its version is in runtime\release.

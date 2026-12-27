@@ -3,6 +3,7 @@ package dev.androidagent.desktop.gallery.cases
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -21,10 +22,13 @@ import dev.androidagent.desktop.list.ChatList
 import dev.androidagent.desktop.list.ListActions
 import dev.androidagent.desktop.list.ListFilter
 import dev.androidagent.desktop.list.ListSurfaces
+import dev.androidagent.desktop.list.Rail
 import dev.androidagent.desktop.list.listView
 import dev.androidagent.desktop.testing.Arranged
 import dev.androidagent.desktop.testing.appCase
 import dev.androidagent.desktop.theme.LocalMikeColors
+import dev.androidagent.node.NodeKind
+import dev.androidagent.node.PairedNode
 import dev.androidagent.node.DeleteChat
 import dev.androidagent.node.IntentResult
 import dev.androidagent.node.testkit.SampleIds
@@ -34,11 +38,11 @@ import java.nio.file.Files
 
 /**
  * The pictures of the chat list (task B1, states L01 to L31, L35, L37), against mockup 04 (A to
- * D), 01 and 03. A case that shows the list alone draws [ChatList] at 288 wide (240 in the narrow
+ * D), 01 and 03. A case that shows the list alone draws [ChatList] at 320 wide (as wide in the narrow
  * picture) on the sidebar colour, with its menus in the overlay layer.
  */
 object ListCases : CaseList {
-    private val tall = Frame.Part(DpSize(288.dp, 1640.dp), DpSize(240.dp, 1640.dp))
+    private val tall = Frame.Part(DpSize(320.dp, 1640.dp), DpSize(320.dp, 1640.dp))
     private val half = Frame.Part(DpSize(420.dp, 900.dp), DpSize(320.dp, 900.dp))
     private val narrow = Frame.SizedWindow(DpSize(800.dp, 900.dp))
 
@@ -47,7 +51,10 @@ object ListCases : CaseList {
     private fun Arranged.list() {
         val state by client.state.collectAsState()
         Box(Modifier.fillMaxSize().background(LocalMikeColors.current.sidebar)) {
-            ChatList(state, client, ui, env)
+            Row(Modifier.fillMaxSize()) {
+                Rail(state, ui, env)
+                ChatList(state, client, ui, env, Modifier.weight(1f))
+            }
         }
         ListSurfaces(state, client, ui, env)
     }
@@ -56,7 +63,7 @@ object ListCases : CaseList {
         appCase(
             "list/grouped", listOf("L01", "L03", "L27"),
             listOf(
-                "Mockup 01 / 04-A: the list docked at 288 beside the open chat; header (orb amber, Mike, new chat, ⋯), the search button with Ctrl K, the chips All · Projects ▾ · Pinned.",
+                "Mockup 01 / 04-A: the list docked at 320 beside the open chat; the rail (All on, Pinned, Projects, This PC, Add, Settings at its foot), Everything with the count and ⋯, the search button with Ctrl K, the New chat card.",
                 "Sections Needs you (amber, 12) · Working (blue, 4) · Pinned (the reading list, pinned here) · Today; each chat once.",
                 "The open chat's row (Plan the vegetable beds) has the selected fill.",
             ),
@@ -83,13 +90,13 @@ object ListCases : CaseList {
                 "Hebrew and mixed titles read in their own direction and align with the layout's start.",
             ),
             node = SampleNodes::edgeCases,
-            frame = Frame.Part(DpSize(288.dp, 2600.dp), DpSize(240.dp, 2600.dp)),
+            frame = Frame.Part(DpSize(320.dp, 2600.dp), DpSize(320.dp, 2600.dp)),
             content = { list() },
         ),
         appCase(
             "list/filters", listOf("L05"),
             listOf(
-                "The Projects chip is on and shows garden-planner; under the chips in amber: 11 more need you in other filters.",
+                "The rail's Projects is on and the heading reads garden-planner; under the New chat card in amber: 11 more need you in other filters.",
                 "Only that folder's chats are listed (the build-scripts approval).",
             ),
             frame = half,
@@ -98,7 +105,7 @@ object ListCases : CaseList {
         ),
         appCase(
             "list/projects-menu", listOf("L05"),
-            listOf("The projects menu under its chip: old-site, recipe-box, garden-planner with counts, then General chats; none checked under All."),
+            listOf("The projects menu at its rail button: old-site, recipe-box, garden-planner with counts, then General chats; none checked under All."),
             frame = half,
             arrange = { ui.open(Surface.ProjectsMenu) },
             content = { list() },
@@ -185,7 +192,7 @@ object ListCases : CaseList {
         ),
         appCase(
             "list/empty", listOf("L31"),
-            listOf("Mockup 04-D: no chips; No chats yet with a note. The drawer also offers New chat and Open folder."),
+            listOf("Mockup 04-D: No chats yet with a note. The drawer also offers New chat and Open folder."),
             node = SampleNodes::empty,
             frame = half,
             content = { list() },
@@ -207,8 +214,16 @@ object ListCases : CaseList {
             },
         ),
         appCase(
+            "list/rail-devices", listOf("L01", "G07"),
+            listOf("The rail with two paired nodes: Pixel (a phone, a `done` dot) and Lab server (not reachable, a grey dot), then Add; a long name ends in …."),
+            arrange = {
+                node.setState { it.copy(nodes = listOf(PairedNode("p1", "Pixel", NodeKind.PHONE, true), PairedNode("s1", "Lab server", NodeKind.SERVER, false))) }
+                ui.openChat(SampleIds.WORKING)
+            },
+        ),
+        appCase(
             "list/drawer", listOf("L01"),
-            listOf("Narrow window: the list as a 320 drawer over the pane, same header, chips and sections; rows fit without clipping."),
+            listOf("Narrow window: the list as a 320 drawer over the pane, same rail, heading and sections; rows fit without clipping."),
             frame = narrow,
             arrange = {
                 ui.openChat(SampleIds.WORKING)

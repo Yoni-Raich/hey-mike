@@ -153,11 +153,11 @@ class AppStateTest {
 
     @Test
     fun `the pane layout comes from the preferences and goes back to them`() {
-        val state = AppState(UiPrefs(openPanes = listOf("a", "a", "b", "c", "d"), focusedPane = 7, listWidth = 300))
+        val state = AppState(UiPrefs(openPanes = listOf("a", "a", "b", "c", "d"), focusedPane = 7, listWidth = 330))
         assertEquals(listOf("a", "b", "c"), state.chats())
         assertEquals(2, state.focusedPane)
         val prefs = state.toPrefs()
         assertEquals(listOf("a", "b", "c"), prefs.openPanes)
-        assertEquals(300, prefs.listWidth)
+        assertEquals(330, prefs.listWidth)
     }
 }

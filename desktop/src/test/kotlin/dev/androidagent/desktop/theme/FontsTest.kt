@@ -56,10 +56,10 @@ class FontsTest {
             "${typeface!!.familyName} ${typeface.fontStyle.weight}"
         }
         assertEquals(
-            listOf("Heebo 400", "Heebo 500", "Heebo 600", "JetBrains Mono NL 400", "JetBrains Mono NL 500"),
+            listOf("Heebo 400", "Heebo 500", "Heebo 600", "JetBrains Mono NL 400", "JetBrains Mono NL 500", "Noto Serif 500"),
             families,
         )
-        for (name in listOf("OFL-Heebo.txt", "OFL-JetBrainsMono.txt", "SOURCES.txt")) {
+        for (name in listOf("OFL-Heebo.txt", "OFL-JetBrainsMono.txt", "OFL-NotoSerif.txt", "SOURCES.txt")) {
             assertNotNull("missing $name", javaClass.classLoader.getResource("fonts/$name"))
         }
     }

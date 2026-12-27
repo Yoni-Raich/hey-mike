@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -48,13 +47,16 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import dev.androidagent.desktop.app.AppState
 import dev.androidagent.desktop.app.Command
 import dev.androidagent.desktop.app.NodeClient
@@ -64,7 +66,6 @@ import dev.androidagent.desktop.components.KeyCap
 import dev.androidagent.desktop.components.PrimaryButton
 import dev.androidagent.desktop.components.ScrollArea
 import dev.androidagent.desktop.components.SecondaryButton
-import dev.androidagent.desktop.components.SectionHeader
 import dev.androidagent.desktop.components.focusRing
 import dev.androidagent.desktop.components.overlayAnchor
 import dev.androidagent.desktop.env.AppEnvironment
@@ -88,10 +89,10 @@ import java.time.ZoneOffset
  */
 
 /**
- * The chat list (DESIGN §4.1, mockup 04): the header (orb, `Mike`, New chat, the list menu), the
- * search button that opens the palette, the filter chips with `2 more need you in other
- * filters`, and the sections of [sections] with their rows ([ChatRow]); or, with no chat at all,
- * the empty list. The shell gives it the list region, docked or in the drawer, above
+ * The chat list (DESIGN §4.1), drawn as the phone's side panel: the heading (what is shown, how
+ * many, the list menu), the search button that opens the palette, the New chat card, `2 more need
+ * you in other filters`, and the sections of [sections] with their rows ([ChatRow]); or, with no
+ * chat at all, the empty list. The filter is chosen in the [Rail] beside it. The shell gives it the list region, docked or in the drawer, above
  * [dev.androidagent.desktop.status.ListFooter]. Root tag [ListTags.chatList].
  *
  * The row under the pointer or with the focus is held in its place ([holdInPlace]); the others
@@ -103,8 +104,9 @@ fun ChatList(node: NodeState, client: NodeClient, ui: AppState, env: AppEnvironm
     val colors = LocalMikeColors.current
     val actions = remember(client, ui, env) { ListActions(client, ui, env) }
     Column(modifier.fillMaxSize().testTag(ListTags.chatList)) {
-        ListHeader(node, ui, actions)
+        ListHeader(node, ui)
         SearchButton(ui)
+        NewChatCard(ui, actions)
         if (node.chats.isEmpty()) {
             EmptyList(ui, actions, Modifier.weight(1f))
             return@Column
@@ -120,7 +122,6 @@ fun ChatList(node: NodeState, client: NodeClient, ui: AppState, env: AppEnvironm
         val order = shown.rowIds()
         val reduced = LocalReducedMotion.current
 
-        FilterChips(ui)
         MoreNeedYou(needsOutside(node.chats, view.filter))
         ScrollArea(Modifier.weight(1f).fillMaxWidth()) {
             Column(Modifier.fillMaxWidth().padding(start = MikeDimens.space8, end = MikeDimens.space8, bottom = MikeDimens.space8)) {
@@ -128,11 +129,11 @@ fun ChatList(node: NodeState, client: NodeClient, ui: AppState, env: AppEnvironm
                 for (item in listItems(shown)) {
                     key(item.key) {
                         when (item) {
-                            is ListItem.Header -> SectionHeader(
+                            is ListItem.Header -> ListHeading(
                                 sectionTitle(item.section.key, strings),
                                 Modifier
                                     .testTag(ListTags.section(item.section.key.id))
-                                    .padding(top = MikeDimens.space8 + MikeDimens.space2, start = MikeDimens.space8, end = MikeDimens.space8),
+                                    .padding(top = MikeDimens.space16, bottom = MikeDimens.space4, start = MikeDimens.space8, end = MikeDimens.space8),
                                 color = when (item.section.key) {
                                     SectionKey.NeedsYou -> colors.needs
                                     SectionKey.Working -> colors.working
@@ -159,7 +160,7 @@ fun ChatList(node: NodeState, client: NodeClient, ui: AppState, env: AppEnvironm
 /**
  * The list's surfaces, drawn through the overlay layer: the row menu ([Surface.RowMenu]) beside
  * its row, the list menu ([Surface.ListMenu]) under its button, and the projects menu
- * ([Surface.ProjectsMenu]: one entry per folder with its count, and `General chats`) under its chip. The shell calls it whenever any surface is open; it draws
+ * ([Surface.ProjectsMenu]: one entry per folder with its count, and `General chats`) beside its rail button. The shell calls it whenever any surface is open; it draws
  * only its own.
  */
 @Composable
@@ -235,38 +236,89 @@ private fun rememberNow(env: AppEnvironment, ticking: Boolean, newest: Long?): S
     return now
 }
 
-/** The header (52): the orb tinted by the most urgent chat, `Mike`, New chat, and the list menu button. */
+/** The heading: what the list shows, in the phone's serif, the number of chats under it, and the list menu button. */
 @Composable
-private fun ListHeader(node: NodeState, ui: AppState, actions: ListActions) {
+private fun ListHeader(node: NodeState, ui: AppState) {
     val colors = LocalMikeColors.current
     val strings = LocalStrings.current
-    val tone = when {
-        node.chats.any { it.needsYou } -> colors.needs
-        node.chats.any { it.inProgress } -> colors.working
-        else -> colors.accent
-    }
+    val s = strings.list
+    val filter = ui.listView.filter
+    val count = remember(node.chats, filter) { node.chats.count { it.parentChatId == null && filter.accepts(it) } }
     Row(
-        Modifier.fillMaxWidth().height(MikeDimens.listHeader).padding(start = MikeDimens.space12, end = MikeDimens.space8),
+        Modifier.fillMaxWidth().padding(start = MikeDimens.space16, end = MikeDimens.space8, top = MikeDimens.space12, bottom = MikeDimens.space12),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8 + MikeDimens.space2),
     ) {
-        ListOrb(MikeDimens.space40, tone)
-        Text(strings.core.appName, style = MikeType.titleLg, color = colors.text, maxLines = 1)
-        Spacer(Modifier.weight(1f))
-        IconButton(
-            MikeIcons.newChat,
-            label = strings.core.newChat,
-            onClick = actions::newChat,
-            modifier = Modifier.testTag(ListTags.newChat),
-            key = keys(ui, Command.NEW_CHAT),
-        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                when (filter) {
+                    ListFilter.All -> s.everything
+                    ListFilter.Pinned -> strings.core.pinned
+                    is ListFilter.Project -> Bidi.auto(projectName(filter, strings))
+                },
+                modifier = Modifier.testTag(ListTags.heading).semantics { heading() },
+                style = MikeType.listHeading,
+                color = colors.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                if (filter == ListFilter.Pinned) s.pinnedChats(count) else s.chats(count),
+                modifier = Modifier.testTag(ListTags.summary),
+                style = MikeType.caption,
+                color = colors.text3,
+                maxLines = 1,
+            )
+        }
         IconButton(
             MikeIcons.more,
-            label = strings.list.listMenu,
+            label = s.listMenu,
             onClick = { ui.open(Surface.ListMenu) },
             modifier = Modifier.overlayAnchor(ListTags.listMenuButton),
             selected = ui.surface == Surface.ListMenu,
         )
+    }
+}
+
+/** The New chat card (42), filled with `primary` as on the phone, with its key. */
+@Composable
+private fun NewChatCard(ui: AppState, actions: ListActions) {
+    val colors = LocalMikeColors.current
+    val label = LocalStrings.current.core.newChat
+    val shape = RoundedCornerShape(CARD_RADIUS)
+    val source = remember { MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    Row(
+        Modifier
+            .padding(start = MikeDimens.space8, end = MikeDimens.space8, bottom = MikeDimens.space4)
+            .fillMaxWidth()
+            .height(MikeDimens.newChatCard)
+            .focusRing(shape)
+            .hoverable(source)
+            .clickable(source, indication = null, role = Role.Button, onClick = actions::newChat)
+            .semantics { contentDescription = label }
+            .testTag(ListTags.newChat)
+            .background(if (hovered) colors.primary.copy(alpha = HOVER_ALPHA) else colors.primary, shape)
+            .padding(horizontal = MikeDimens.space12),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8 + MikeDimens.space2),
+    ) {
+        Icon(MikeIcons.compose, contentDescription = null, tint = colors.sidebar, modifier = Modifier.size(MikeDimens.iconButton))
+        Text(label, Modifier.weight(1f), style = MikeType.listTitle.copy(fontWeight = FontWeight.SemiBold), color = colors.sidebar, maxLines = 1)
+        KeyCap(keys(ui, Command.NEW_CHAT), inButton = true, color = colors.sidebar)
+    }
+}
+
+/** A section's heading as the phone draws it: small upper-case mono letters, and the count of a section that has one. */
+@Composable
+private fun ListHeading(text: String, modifier: Modifier, color: Color?, count: Int?) {
+    val ink = color ?: LocalMikeColors.current.text3
+    Row(
+        modifier.semantics(mergeDescendants = true) { heading() },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(MikeDimens.gapIconText),
+    ) {
+        Text(Bidi.auto(MikeType.overlineText(text)), Modifier.weight(1f, fill = false), style = MikeType.listSection, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (count != null) Text(count.toString(), style = MikeType.listSection, color = ink)
     }
 }
 
@@ -275,12 +327,12 @@ private fun ListHeader(node: NodeState, ui: AppState, actions: ListActions) {
 private fun SearchButton(ui: AppState) {
     val colors = LocalMikeColors.current
     val label = LocalStrings.current.list.searchChatsAndActions
-    val shape = RoundedCornerShape(MikeDimens.searchButtonRadius)
+    val shape = RoundedCornerShape(MikeDimens.radius12)
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
     Row(
         Modifier
-            .padding(start = MikeDimens.space12, end = MikeDimens.space12, bottom = MikeDimens.space8 + MikeDimens.space2)
+            .padding(start = MikeDimens.space8, end = MikeDimens.space8, bottom = MikeDimens.space8)
             .fillMaxWidth()
             .height(MikeDimens.searchButton)
             .focusRing(shape)
@@ -289,7 +341,7 @@ private fun SearchButton(ui: AppState) {
             .semantics { contentDescription = label }
             .testTag(ListTags.search)
             .background(colors.tint, shape)
-            .background(if (hovered) colors.tint else androidx.compose.ui.graphics.Color.Transparent, shape)
+            .background(if (hovered) colors.tint else Color.Transparent, shape)
             .padding(start = MikeDimens.fieldPadding, end = MikeDimens.space8),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(MikeDimens.space8),
@@ -350,5 +402,7 @@ private fun EmptyList(ui: AppState, actions: ListActions, modifier: Modifier) {
 /** The chord of [command] as a key cap shows it (`Ctrl K`), from the user's keys. */
 private fun keys(ui: AppState, command: Command): String = ui.keyMap.chord(command).label
 
+private val CARD_RADIUS = 13.dp
+private const val HOVER_ALPHA = 0.9f
 private const val TICK = 1_000L
 private const val IDLE_TICK = 60_000L

@@ -1,5 +1,16 @@
 # Progress
 
+## 2026-12-27 - Trial `exp/desktop-panel`: the phone's side panel on Windows
+
+- The user chose sketch B: a rail (All, Pinned, Projects, devices, Add, Settings) inside the
+  chat list, a serif heading with the count, a New chat card and rows with a round badge.
+- The rail and the list together are 320 wide at least (288 before, without a rail). Two panes
+  now need a window of 1280; before, 1248 was enough. A saved narrower list grows to 320.
+- The device buttons show the connection and open the Devices page. They do not filter: no
+  chat carries the device it was started on (`homeNodeId` is always this node's).
+- The time stays on the title's line. Centred at the row's end, as in the sketch, it took too
+  much of the second line.
+
 ## 2026-12-27 - Build 1363: live voice in every chat, and Gemini Live
 
 - `1.0.0-rc.9`, version code 1363. A review of the whole live voice path (`3d78f939`): the

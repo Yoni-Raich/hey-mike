@@ -57,7 +57,7 @@ import dev.androidagent.node.testkit.SampleNodes
  * the part cases draw headers alone, stacked, at a pane's width.
  */
 object PaneCases : CaseList {
-    /** A pane's width beside the list (1440 − 288), and a narrow pane. */
+    /** A pane's width beside the list (1440 − 320), and a narrow pane. */
     private fun stack(count: Int, extra: Int = 0) = Frame.Part(
         DpSize(1152.dp, (count * 56 + extra).dp),
         DpSize(480.dp, (count * 56 + extra).dp),

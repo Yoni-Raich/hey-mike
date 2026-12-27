@@ -79,6 +79,7 @@ import dev.androidagent.desktop.dock.Dock
 import dev.androidagent.desktop.env.AppEnvironment
 import dev.androidagent.desktop.env.UiPrefs
 import dev.androidagent.desktop.list.ChatList
+import dev.androidagent.desktop.list.Rail
 import dev.androidagent.desktop.list.ListSurfaces
 import dev.androidagent.desktop.messages.MessageList
 import dev.androidagent.desktop.overlays.Dialogs
@@ -234,12 +235,12 @@ internal fun Shell(
     }
 }
 
-/** The list region: [ChatList] above [ListFooter], on the sidebar colour. */
+/** The list region: the [Rail], then [ChatList] above [ListFooter] on the sidebar colour. */
 @Composable
 private fun ListRegion(node: NodeState, client: NodeClient, ui: AppState, env: AppEnvironment, regions: RegionFocus, modifier: Modifier) {
     val colors = LocalMikeColors.current
     val label = LocalStrings.current.shell.chatList
-    Column(
+    Row(
         modifier
             .overlayAnchor(ShellTags.list)
             .semantics { contentDescription = label }
@@ -249,8 +250,11 @@ private fun ListRegion(node: NodeState, client: NodeClient, ui: AppState, env: A
             .focusable()
             .background(colors.sidebar),
     ) {
-        ChatList(node, client, ui, env, Modifier.weight(1f))
-        ListFooter(node, client, ui, env)
+        Rail(node, ui, env)
+        Column(Modifier.weight(1f).fillMaxHeight()) {
+            ChatList(node, client, ui, env, Modifier.weight(1f))
+            ListFooter(node, client, ui, env)
+        }
     }
 }
 

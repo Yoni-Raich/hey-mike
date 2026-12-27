@@ -46,9 +46,9 @@ class UiPrefsTest {
     @Test
     fun `a file with an unknown key, a missing key and the old language key loads`() {
         val file = file()
-        file.writeText("""{"language":"HEBREW","listWidth":300,"fromANewerVersion":{"a":[1,2]},"theme":"PURPLE"}""")
+        file.writeText("""{"language":"HEBREW","listWidth":340,"fromANewerVersion":{"a":[1,2]},"theme":"PURPLE"}""")
         val prefs = FileUiPrefsStore(file).load()
-        assertEquals(300, prefs.listWidth)
+        assertEquals(340, prefs.listWidth)
         assertEquals("an unknown value is the default", UiPrefs().theme, prefs.theme)
         assertEquals(UiPrefs().sideWidth, prefs.sideWidth)
         assertEquals(UiPrefs().enterSteers, prefs.enterSteers)
@@ -92,7 +92,7 @@ class UiPrefsTest {
     @Test
     fun `the folder may have spaces and Hebrew letters`() {
         val file = temp.root.resolve("Mike הגדרות").resolve("a folder").resolve("ui prefs.json")
-        val prefs = UiPrefs(openPanes = listOf("צ'אט"), listWidth = 260)
+        val prefs = UiPrefs(openPanes = listOf("צ'אט"), listWidth = 340)
         FileUiPrefsStore(file).save(prefs)
         assertTrue(file.exists())
         assertEquals(prefs, FileUiPrefsStore(file).load())
@@ -104,11 +104,18 @@ class UiPrefsTest {
         file.writeText("""{"zoom":9.0,"listWidth":5,"sideWidth":9999,"messageTextSize":40,"openPanes":["a","a","b","c","d"],"focusedPane":-3}""")
         val prefs = FileUiPrefsStore(file).load()
         assertEquals(2.0f, prefs.zoom)
-        assertEquals(240, prefs.listWidth)
+        assertEquals(320, prefs.listWidth)
         assertEquals(560, prefs.sideWidth)
         assertEquals(17, prefs.messageTextSize)
         assertEquals(listOf("a", "b", "c"), prefs.openPanes)
         assertEquals(0, prefs.focusedPane)
+    }
+
+    @Test
+    fun `the list width of a version without the rail grows to the new least width`() {
+        val file = file()
+        file.writeText("""{"listWidth":288}""")
+        assertEquals(320, FileUiPrefsStore(file).load().listWidth)
     }
 
     @Test
@@ -120,7 +127,7 @@ class UiPrefsTest {
         // A folder with a file in it cannot be replaced by a file: the rename fails.
         val blocked = temp.root.resolve("blocked.json").apply { mkdirs(); resolve("inside").writeText("x") }
         try {
-            FileUiPrefsStore(blocked).save(UiPrefs(listWidth = 260))
+            FileUiPrefsStore(blocked).save(UiPrefs(listWidth = 340))
             fail("the save should fail")
         } catch (_: IOException) {
         }

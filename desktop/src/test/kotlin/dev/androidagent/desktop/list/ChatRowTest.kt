@@ -286,6 +286,11 @@ class ChatRowTest {
     fun `C4 a long question in a line is cut at its own end before layout, and the helper count stays`() = appTest(
         { SampleNodes.busy() },
     ) {
+        // At the least width the question may keep only a word; the count after it is whole all the same.
+        val least = lineShown(SampleIds.HELPERS)
+        assertTrue("the helper count stays: $least", least.endsWith(MikeStrings.English.list.helpers(2)))
+        ui.list.width = 360
+        advance(0)
         val shown = lineShown(SampleIds.HELPERS)
         assertTrue("the question keeps its head: $shown", "Do you" in shown)
         assertTrue("the question is cut inside itself: $shown", "…" in shown && !shown.contains("abroad?"))

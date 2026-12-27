@@ -268,7 +268,7 @@ object SettingsCases : CaseList {
             "settings/about", listOf("G10"),
             frameLook + listOf(
                 "About: `Version`, `Mike 0.0.0-sample`, `Version 2.5.0 is available.` with a primary Download and Release notes,",
-                "then Third-party notices: the fonts (Heebo, JetBrains Mono, OFL 1.1) and the libraries with their licences, the file name left to right.",
+                "then Third-party notices: the fonts (Heebo, JetBrains Mono, Noto Serif, OFL 1.1) and the libraries with their licences, the file name left to right.",
             ),
             arrange = { page(SettingsSection.ABOUT) },
         ),

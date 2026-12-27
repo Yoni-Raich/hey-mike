@@ -38,7 +38,22 @@ interface ListStrings {
     val all: String
     val projects: String
 
-    /** Under the filter chips: needy chats the filter hides (DESIGN §4.1). */
+    /** The heading over every chat, and the count under a heading. */
+    val everything: String
+    fun chats(n: Int): String
+    fun pinnedChats(n: Int): String
+
+    // The rail's devices.
+    val thisPc: String
+    val phone: String
+    val add: String
+    val addDevice: String
+    val ready: String
+    val connected: String
+    val notConnected: String
+    val historyOnly: String
+
+    /** Under the search field: needy chats the filter hides (DESIGN §4.1). */
     fun moreNeedYou(n: Int): String
     val generalChats: String
 
@@ -92,6 +107,17 @@ object ListStringsEn : ListStrings {
 
     override val all = "All"
     override val projects = "Projects"
+    override val everything = "Everything"
+    override fun chats(n: Int) = if (n == 1) "1 chat" else "$n chats"
+    override fun pinnedChats(n: Int) = if (n == 1) "1 pinned chat" else "$n pinned chats"
+    override val thisPc = "This PC"
+    override val phone = "Phone"
+    override val add = "Add"
+    override val addDevice = "Add device"
+    override val ready = "Ready"
+    override val connected = "Connected"
+    override val notConnected = "Not connected"
+    override val historyOnly = "Chat history only"
     override fun moreNeedYou(n: Int) = if (n == 1) "1 more needs you in other filters" else "$n more need you in other filters"
     override val generalChats = "General chats"
 

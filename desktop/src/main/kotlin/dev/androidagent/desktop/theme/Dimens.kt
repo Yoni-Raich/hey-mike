@@ -66,17 +66,21 @@ object MikeDimens {
     // Window and list (§4.1; mockup).
     val titleBar = 32.dp
     val listHeader = 52.dp
+    /** The rail of places at the list's start edge; it is inside the list's width. */
+    val rail = 56.dp
     val searchButton = 36.dp
     val searchButtonRadius = 10.dp
+    val newChatCard = 42.dp
+    val placeBadge = 24.dp
     val filterChip = 28.dp
     val filterChipRadius = 14.dp
     val sectionHeader = 28.dp
-    val row = 56.dp
+    /** The least height of a row, and the unit of its slide. */
+    val row = 44.dp
     val rowRadius = 12.dp
     val rowInset = 8.dp
-    val rowPaddingTop = 8.dp
+    val rowPaddingVertical = 5.dp
     val rowPaddingInline = 8.dp
-    val rowPaddingBottom = 9.dp
     val listContentPadding = 12.dp
     val listFooter = 48.dp
     val folderChipMax = 120.dp

@@ -110,9 +110,10 @@ data class UiPrefs(
 
     companion object {
         const val MAX_PANES = 3
-        const val DEFAULT_LIST_WIDTH = 288
+        const val DEFAULT_LIST_WIDTH = 320
         const val DEFAULT_SIDE_WIDTH = 360
-        val LIST_WIDTHS = 240..400
+        /** The rail (56) is part of it; at 320 two panes still fit a window of 1280. */
+        val LIST_WIDTHS = 320..456
         val SIDE_WIDTHS = 300..560
     }
 }

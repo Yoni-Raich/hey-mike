@@ -82,7 +82,7 @@ object StatusCases : CaseList {
         }
     }
 
-    private fun footerFrame(count: Int, each: Int) = Frame.Part(DpSize(288.dp, (count * (each + 16)).dp), DpSize(240.dp, (count * (each + 16)).dp))
+    private fun footerFrame(count: Int, each: Int) = Frame.Part(DpSize(320.dp, (count * (each + 16)).dp), DpSize(320.dp, (count * (each + 16)).dp))
 
     override val all: List<ScreenCase> = listOf(
         appCase(
@@ -90,7 +90,7 @@ object StatusCases : CaseList {
             listOf(
                 "Mockup 04-A: under the list, the update pill (32 high, radius 10, accent text on done-bg, download icon): Update 2.5.0 available.",
                 "A line, then the account button: a 16 ring in accent filled to 18 % (the tightest window), Codex · personal 13/18 Medium, and 5 h · 18% left · week 58% in text-3.",
-                "The Settings gear at the end edge. Narrow: the drawer is open so the footer shows.",
+                "No Settings gear: it is at the foot of the rail. Narrow: the drawer is open so the footer shows.",
             ),
             arrange = { ui.drawerOpen = true },
         ),
@@ -98,7 +98,7 @@ object StatusCases : CaseList {
             "status/footer-forms", listOf("L32", "O01"),
             listOf(
                 "Four footers, top to bottom: two windows (5 h · 18% left · week 58%); one window only (5 h · 18% left, the weekly one not given, never shown as 0%);",
-                "no usage read: Usage not read yet with a refresh button before the gear, the ring an empty track;",
+                "no usage read: Usage not read yet with a refresh button, the ring an empty track;",
                 "Codex signed out: Signed out in needs amber, the ring an amber track, no usage, no account label.",
                 "No pill here (the node's update is IDLE).",
             ),

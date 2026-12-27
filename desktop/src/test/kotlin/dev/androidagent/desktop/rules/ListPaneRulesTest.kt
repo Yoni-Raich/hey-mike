@@ -221,15 +221,15 @@ class ListPaneRulesTest {
         data class Expect(val width: Int, val list: ListMode, val visible: List<Int>)
         val chats = listOf(SampleIds.WORKING, SampleIds.QUESTION, SampleIds.DONE)
         val table = listOf(
-            // Medium: the list stays docked, two panes get 480 each of the 991 left.
-            Expect(1279, ListMode.DOCKED, listOf(0, 1)),
+            // Medium: the list stays docked with its rail (320), and the 959 left hold one pane; two need a window of 1280.
+            Expect(1279, ListMode.DOCKED, listOf(0)),
             Expect(1100, ListMode.DOCKED, listOf(0)),
             Expect(899, ListMode.DRAWER, listOf(0)),
             Expect(640, ListMode.DRAWER, listOf(0)),
         )
         for (row in table) {
             for (panes in 1..3) {
-                val layout = ShellLayout.of(row.width.dp, panes, focusedPane = panes - 1, listVisible = true, listWidth = 288, sideOpen = true, sideWidth = 360)
+                val layout = ShellLayout.of(row.width.dp, panes, focusedPane = panes - 1, listVisible = true, listWidth = 320, sideOpen = true, sideWidth = 360)
                 assertEquals("${row.width} wide, $panes panes: the list", row.list, layout.listMode)
                 assertEquals("${row.width} wide, $panes panes: the side area is an overlay first", SideMode.OVERLAY, layout.sideMode)
                 val shown = minOf(panes, row.visible.size)
@@ -239,9 +239,9 @@ class ListPaneRulesTest {
             }
         }
         // The side area gives way before a pane does: 1600 wide holds two panes, but not two panes and the side area.
-        val docked = ShellLayout.of(1900.dp, 2, 1, true, 288, true, 360)
+        val docked = ShellLayout.of(1900.dp, 2, 1, true, 320, true, 360)
         assertEquals(SideMode.DOCKED, docked.sideMode)
-        val overlay = ShellLayout.of(1600.dp, 2, 1, true, 288, true, 360)
+        val overlay = ShellLayout.of(1600.dp, 2, 1, true, 320, true, 360)
         assertEquals(SideMode.OVERLAY, overlay.sideMode)
         assertEquals("both panes stay", listOf(0, 1), overlay.visiblePanes)
 

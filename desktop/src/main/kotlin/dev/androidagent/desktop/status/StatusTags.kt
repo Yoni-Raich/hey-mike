@@ -53,9 +53,6 @@ object StatusTags {
     /** The refresh button shown while no usage is read. */
     const val footerRefresh = "status:footerRefresh"
 
-    /** The Settings gear. */
-    const val footerSettings = "status:footerSettings"
-
     /** The update pill above the footer, in any phase that shows one. */
     const val updatePill = "status:updatePill"
 

@@ -60,6 +60,7 @@ internal class Notice(val name: String, val licence: String)
 internal val fontNotices = listOf(
     Notice("Heebo", "SIL Open Font License 1.1"),
     Notice("JetBrains Mono", "SIL Open Font License 1.1"),
+    Notice("Noto Serif", "SIL Open Font License 1.1"),
 )
 
 /** The libraries of `desktop/build.gradle.kts`. */
