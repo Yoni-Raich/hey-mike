@@ -1,5 +1,22 @@
 # Progress
 
+## 27 December 2026 · Current account banner in local Android 1.0.0-rc.16 (1371)
+
+- rc.15 was installed (1370). Its compact table hid time to reset.
+  Keep the current chat's bars and countdowns open. Expand one other
+  account at a time without switching logins. Update the countdowns
+  once per minute from provider timestamps.
+- JDK 17 with ANDROID_HOME set, offline, no daemon. Gradle
+  :app:testDevDebugUnitTest :app:assembleDevDebug :app:lintDevDebug
+  passed. All 226 app tests passed. Lint report unchanged at 0 errors
+  and 95 warnings. Reviewed both native Compose fixture renders with
+  five sample accounts. git diff --check passed.
+- aapt confirmed dev.androidagent.app.dev 1371 / 1.0.0-rc.16, zipalign
+  and apksigner (v2 debug) passed. SHA-256
+  0e64a304c7998c256c2c7988265fa9050722a971f1da101a9d5126b09f0a6060.
+  copy_file completed (355,994,757 byte artifact, wire bytes unknown).
+  Installation and a live account check remain unverified.
+
 ## 27 December 2026 · Local Android dev build 1.0.0-rc.15 (1370)
 
 - Ran the rc.13 Gradle command set on JDK 17, offline, no daemon. Passed.
