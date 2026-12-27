@@ -25,6 +25,8 @@ contrast on real launchers and RTL still need a phone pass.
 - Keep semantic monochrome tints on stateful, error, muted and tonal-tile
   controls; use `Color.Unspecified` on neutral dark surfaces so Pulse's ink
   and mint orb dots stay crisp.
+- Keep the mint dots on every Pulse icon. The user compared a clean set
+  without them side by side on 27 December 2026 and prefers the dotted one.
 
 ## Pulse catalog
 

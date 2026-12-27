@@ -14,6 +14,7 @@
   `Mike.exe --self-check` (exit 0). The APK is signed with the debug key (v3 only, for tests),
   with the same 42 permissions, 15 native files and certificate as 1365. SHA-256:
   `c166ec8ee3db51867be71ae42d3654f56ebc626c8e1ea8ddac631cb37d1ac53e`.
+- Installed on the user's phone as an update; the app reports 1373.
 - **Not checked on a phone: the motion under a finger, a heard voice message with a real
   account, and the Pulse icons on real screens.**
 
