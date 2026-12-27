@@ -1379,6 +1379,18 @@ class CodexEngine(
         }
 
         /**
+         * Takes the shell, the web, the user's apps and subagents from a thread. Some models keep the frame of a
+         * code tool whatever is asked; what is left inside it cannot run a command, and the read-only sandbox
+         * refuses a change to a file. Checked against the requests of the bundled Codex 0.177.3.
+         */
+        internal val NOTHING_TO_ACT_WITH: JsonObject = buildJsonObject {
+            listOf("shell_tool", "unified_exec", "view_image", "image_generation", "apps", "goals", "sleep_tool")
+                .forEach { put("features.$it", false) }
+            put("features.multi_agent_v2.disable_native_tools", true)
+            put("web_search", "disabled")
+        }
+
+        /**
          * A thread behind a call that another agent works for. Codex always answers a handoff with a turn on this
          * thread as well, so it is given nothing it could act with.
          */
@@ -1388,8 +1400,7 @@ class CodexEngine(
             put("sandbox", "read-only")
             put("developerInstructions", instructions)
             put("config", buildJsonObject {
-                listOf("shell_tool", "unified_exec", "view_image", "image_generation", "apps").forEach { put("features.$it", false) }
-                put("web_search", "disabled")
+                NOTHING_TO_ACT_WITH.forEach { (key, value) -> put(key, value) }
                 put("model_reasoning_effort", "low")
             })
             put("dynamicTools", JsonArray(emptyList()))

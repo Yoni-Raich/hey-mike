@@ -27,6 +27,7 @@ import dev.androidagent.enginecodex.ExternalChatgptTokens
 import dev.androidagent.runtime.AndroidRuntimeHost
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -35,7 +36,7 @@ import kotlinx.coroutines.withContext
  * Writes down a voice message, whichever engine its chat runs on: only the
  * phone's Codex account has a model that hears.
  *
- * It listens in one turn of its own, with no tools and no saved thread, in a
+ * It listens in one turn of its own, with nothing to act with and no saved thread, in a
  * Codex home of its own that holds a sign-in only while the turn runs.
  */
 class VoiceNoteTranscriber(
@@ -64,7 +65,8 @@ class VoiceNoteTranscriber(
                 ),
             )
         } finally {
-            withContext(Dispatchers.IO) { auth.delete() }
+            // Also after a cancel: the sign-in is here only while it is used.
+            withContext(NonCancellable + Dispatchers.IO) { auth.delete() }
         }
     }
 

@@ -934,7 +934,12 @@ class CodexEngineTest {
         assertEquals("read-only", params["sandbox"]!!.jsonPrimitive.content)
         assertEquals("never", params["approvalPolicy"]!!.jsonPrimitive.content)
         assertTrue(params["dynamicTools"]!!.jsonArray.isEmpty())
-        listOf("shell_tool", "unified_exec", "apps").forEach { assertEquals("false", params["config"]!!.jsonObject["features.$it"]!!.jsonPrimitive.content) }
+        // The one turn that writes down a voice message, or tidies the memory, may do as little.
+        listOf(params, CodexOneShotRunner.threadParams("/work", null, "Say OK")).map { it["config"]!!.jsonObject }.forEach { config ->
+            listOf("shell_tool", "unified_exec", "apps").forEach { assertEquals("false", config["features.$it"]!!.jsonPrimitive.content) }
+            assertEquals("true", config["features.multi_agent_v2.disable_native_tools"]!!.jsonPrimitive.content)
+            assertEquals("disabled", config["web_search"]!!.jsonPrimitive.content)
+        }
 
         fun item(json: String) = CodexEngine.parseHandoff(kotlinx.serialization.json.Json.parseToJsonElement(json).jsonObject)
         assertEquals(

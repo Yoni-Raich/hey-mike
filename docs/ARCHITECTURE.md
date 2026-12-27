@@ -393,8 +393,10 @@ no peer call. The shared contracts are in `:core` (`ConnectedNodes`,
   recording until its text is sent: it belongs to the chat it was recorded in, is kept on disk
   so a restart does not lose it, and goes out once, or into the queue like typed text.
   Every engine gets text only. The text comes from one Codex turn with a `localAudio` input
-  (`VoiceNoteTranscriber`): no tools, no saved thread, a Codex home of its own that holds a
-  sign-in only while the turn runs. It needs a model whose `inputModalities` list `audio`;
+  (`VoiceNoteTranscriber`): no saved thread, a Codex home of its own that holds a sign-in only
+  while the turn runs, and nothing to act with, because what is said is often a command
+  (`NOTHING_TO_ACT_WITH`: no shell, web, apps or subagents; read-only). A reply that is not
+  marked as a transcript is refused. It needs a model whose `inputModalities` list `audio`;
   Mike asks for no other service and never sends the recording to Claude or Antigravity.
   A recording that is still running is lost if Android ends the app.
 - **Gemini Live as the voice.** `GeminiLiveVoice` in `:voice` is a second

@@ -51,6 +51,7 @@ import dev.androidagent.runtime.ClaudeInstallPhase
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -224,7 +225,8 @@ class UserMemoryConsolidationKeeper(
                 refresh = { previous -> liveTokens(true, previous) },
             )
         } finally {
-            withContext(Dispatchers.IO) { auth.delete() }
+            // Also after a cancel: the sign-in is here only while it is used.
+            withContext(NonCancellable + Dispatchers.IO) { auth.delete() }
         }
     }
 

@@ -51,6 +51,7 @@ import dev.androidagent.runtime.AndroidRuntimeHost
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -185,11 +186,11 @@ class UsageWindowKeeper(
                     starter.start(liveTokens(false, null)) { previous -> liveTokens(true, previous) }
                 } else {
                     withContext(Dispatchers.IO) { vault.lend(id, auth) }
-                    try { starter.start() } finally { withContext(Dispatchers.IO) { vault.takeBack(id, auth) } }
+                    try { starter.start() } finally { withContext(NonCancellable + Dispatchers.IO) { vault.takeBack(id, auth) } }
                 }
             } finally {
-                // A copy of a sign-in never stays outside the vault.
-                withContext(Dispatchers.IO) { auth.delete() }
+                // A copy of a sign-in never stays outside the vault, also after a cancel.
+                withContext(NonCancellable + Dispatchers.IO) { auth.delete() }
             }
             if (reading.limits.isNotEmpty() || reading.resetCredits != null) withContext(Dispatchers.IO) {
                 usageBook.record(id, reading.limits, vault.state().accounts.map { it.id }, reading.resetCredits)

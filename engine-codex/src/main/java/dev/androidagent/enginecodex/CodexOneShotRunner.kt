@@ -50,7 +50,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Runs one ephemeral, read-only, tool-less Codex turn on a side [RuntimeHost]
+ * Runs one ephemeral, read-only Codex turn with nothing to act with on a side [RuntimeHost]
  * and returns the assistant's text reply.
  *
  * Used by background maintenance such as nightly user-memory consolidation, and
@@ -239,6 +239,7 @@ class CodexOneShotRunner(
             put("sandbox", "read-only")
             put("ephemeral", true)
             put("developerInstructions", instructions)
+            put("config", CodexEngine.NOTHING_TO_ACT_WITH)
             if (!model.isNullOrBlank()) put("model", model)
         }
 

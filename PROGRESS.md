@@ -10,6 +10,11 @@
 - Checked on the user's phone with the app's own Codex 0.177.3 binary, in an empty home
   without an account and against a local fake server: the same requests Mike sends are
   accepted, and the request for the model holds the m4a as `input_audio` (`audio/mp4`).
+- The same probe showed that the turn still had a shell, the web and subagents. They are now
+  switched off there and for the voice of a call (`NOTHING_TO_ACT_WITH`); the probe confirms
+  that shell and subagents are gone. An edit tool stays in some models; the turn is read-only.
+- Deleting a message while it was being written down left a copy of the sign-in in the app's
+  private side folder. The same cleanup in the usage-window and memory jobs is fixed too.
 - Checked by tests: delivery, order, Stop, retry, restart and a chat at its usage limit
   (`VoiceMessagesTest`, 15); the hold gesture and the recorder without Android; the whole chat
   screen under simulated touch, left to right and right to left (`VoiceMessageScreenTest`).
