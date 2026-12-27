@@ -353,8 +353,13 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { graph.engine.codexEvents.collect { event ->
             when (event) {
                 is EngineEvent.AccountChanged -> {
-                    mutable.update { it.copy(accountStatus = event.status, infoMessage = if (event.status.signedIn) "Signed in. You can start chatting." else null) }
-                    if (event.status.signedIn) { accounts.rememberAccount(event.status); loadModels(); runCatching { graph.engine.refreshUsage() } }
+                    // Keep consuming events while a switch holds the credential lock.
+                    task {
+                        if (accounts.readAndRemember(announce = true).signedIn) {
+                            loadModels()
+                            runCatching { graph.engine.refreshUsage() }
+                        }
+                    }
                 }
                 is EngineEvent.UsageChanged -> {
                     usageChanged(EngineKind.CODEX, event)
@@ -380,8 +385,10 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             graph.accountSwitched.collect {
                 engines = engines.withLimits(EngineKind.CODEX, emptyList())
-                runCatching { graph.engine.account() }.getOrNull()?.let { status -> mutable.update { it.copy(accountStatus = status) } }
-                accounts.refreshSavedAccounts()
+                graph.accountFiles.withLock {
+                    runCatching { graph.engine.account() }.getOrNull()?.let { status -> mutable.update { it.copy(accountStatus = status) } }
+                    accounts.refreshSavedAccounts()
+                }
                 runCatching { loadModels() }
                 project()
             }
@@ -1613,10 +1620,8 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         setupJob = task {
             mutable.update { it.copy(isPreparingRuntime = true, errorMessage = null) }
             try {
-                graph.runtime.prepare(); graph.engine.connect()
-                val account = graph.engine.account()
-                mutable.update { it.copy(accountStatus = account) }
-                accounts.rememberAccount(account)
+                graph.runtime.prepare()
+                accounts.readAndRemember()
                 loadModels()
                 loadSlashCatalog()
                 runCatching { graph.engine.refreshUsage() }
@@ -1624,19 +1629,24 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
     fun login() = task {
-        val status = graph.engine.login()
-        mutable.update { it.copy(accountStatus = status, isSettingsOpen = true, errorMessage = null) }
+        graph.accountFiles.withLock {
+            val status = graph.engine.login()
+            mutable.update { it.copy(accountStatus = status, isSettingsOpen = true, errorMessage = null) }
+        }
     }
     fun logout() = task {
-        check(!graph.coordinator.state.value.active && !graph.voice.state.value.active) { "Stop the current run or voice conversation before signing out." }
-        graph.engine.logout()
-        // Signing out ends this sign-in for good, so it leaves the saved list;
-        // the other saved accounts stay one tap away.
-        withContext(Dispatchers.IO) { graph.accounts.state().activeId?.let(graph.accounts::remove) }
-        accounts.refreshSavedAccounts()
-        engines = engines.withLimits(EngineKind.CODEX, emptyList())
-        mutable.update { it.copy(accountStatus = AccountStatus(false, "Sign in to Codex")) }
-        project()
+        check(!graph.accountChange.isLocked) { "Wait for the account change to finish before signing out." }
+        val requested = mutable.value.savedAccounts.activeId
+        graph.accountFiles.withLock {
+            check(!graph.coordinator.anyActive && !graph.voice.state.value.active) { "Stop the current run or voice conversation before signing out." }
+            check(withContext(Dispatchers.IO) { graph.accounts.state().activeId } == requested) { "Account changed. Check the current account before signing out." }
+            graph.engine.logout()
+            withContext(Dispatchers.IO) { requested?.let(graph.accounts::remove) }
+            accounts.refreshSavedAccounts()
+            engines = engines.withLimits(EngineKind.CODEX, emptyList())
+            mutable.update { it.copy(accountStatus = AccountStatus(false, "Sign in to Codex"), infoMessage = null) }
+            project()
+        }
     }
 
     // ---- Claude subscription ----------------------------------------------------

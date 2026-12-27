@@ -25,6 +25,10 @@ checks, download state, banner dismissal and installer handoff.
 `ChatSettings` stores model choices, pins, the last chat and onboarding
 in the existing Android UI preferences. `CodexAccounts` coordinates saved
 account changes with the queue and the shared credential lock.
+On Android, the account read and the copy into the saved slot share that
+lock. A delayed sign-in event triggers a fresh read. Manual and automatic
+switches both check the new sign-in and compare saved email addresses before
+reporting success. A failed check restores the prior selection.
 `ComputerConnections` handles connection setup, reconnects, thread list
 refresh and folder browsing. The view model still coordinates computer
 removal because it also affects queued turns and local chats.

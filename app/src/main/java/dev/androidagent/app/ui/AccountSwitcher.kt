@@ -65,10 +65,20 @@ fun AccountSwitcher(
     allowRemove: Boolean = false,
 ) {
     val saved = state.savedAccounts
-    val busy = state.isSwitchingAccount || state.runs.isNotEmpty() || state.voiceState.active
+    val blocked = when {
+        state.isSwitchingAccount -> "Switching…"
+        state.voiceState.active -> "End the voice call to switch accounts."
+        state.runs.isNotEmpty() -> "Wait for all chats to finish or stop them to switch accounts."
+        else -> null
+    }
+    val busy = blocked != null
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (blocked != null && !state.isSwitchingAccount) {
+            Text(blocked, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         saved.accounts.forEach { account ->
-            val live = account.id == saved.activeId
+            val current = account.id == saved.activeId
+            val live = current && state.accountStatus?.signedIn != false
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -76,7 +86,11 @@ fun AccountSwitcher(
                     .clickable(enabled = !live && !busy, role = Role.RadioButton) { actions.onSwitchAccount(account.id) }
                     .semantics {
                         selected = live
-                        contentDescription = if (live) "${account.label}, in use" else "Switch to ${account.label}"
+                        contentDescription = when {
+                            live -> "${account.label}, in use"
+                            busy -> "${account.label}, $blocked"
+                            else -> "Switch to ${account.label}"
+                        }
                     }
                     .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -97,15 +111,20 @@ fun AccountSwitcher(
                         overflow = TextOverflow.Ellipsis,
                     )
                     val resets = AccountUsageOverview.resetCreditsText(state.resetCredits[account.id], System.currentTimeMillis() / 1000L)
-                    Text(
-                        listOfNotNull(if (live) "In use" else "Tap to switch", resets).joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    val hint = when {
+                        live -> "In use"
+                        busy -> null
+                        current -> "Retry sign-in"
+                        else -> "Tap to switch"
+                    }
+                    val details = listOfNotNull(hint, resets).joinToString(" · ")
+                    if (details.isNotEmpty()) {
+                        Text(details, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
                 if (live && state.isSwitchingAccount) {
                     CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                } else if (allowRemove && !live) {
+                } else if (allowRemove && !current) {
                     IconButton(onClick = { actions.onRemoveAccount(account.id) }, enabled = !busy) {
                         Icon(Icons.Outlined.Close, contentDescription = "Remove ${account.label} from this phone")
                     }

@@ -1,5 +1,16 @@
 # Progress
 
+## 27 December 2026 · Android saved account switching on rc.10
+
+- Reproduced a disabled row saying "Tap to switch" during another chat in
+  Robolectric. The row now explains the block for chats and calls.
+- Serialized account capture with swaps and checked the identity returned
+  by Codex. Tested rollback with temporary files and fake account replies.
+- JDK 17, offline, no daemon, skipped prepareCodexRuntime for JVM tests.
+  AccountSwitcherTest and SavedAccountSwitchTest passed (7), as did
+  CodexAccountVaultTest and UsageLimitRecoveryTest (28). No real sign-ins,
+  device test or live reproduction of the reported intermittent failure.
+
 ## 2026-12-27 - Voice messages in the phone's chats
 
 - Hold the voice button to record, release to send, slide up to lock, slide to the side to

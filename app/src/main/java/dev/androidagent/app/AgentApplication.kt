@@ -965,15 +965,15 @@ suspend fun AgentGraph.switchCodexAccount(id: String, waitMillis: Long = 15 * 60
         try {
             accountFiles.withLock {
                 check(allowed()) { "Automatic account switch was stopped." }
+                check(!coordinator.anyActive && !voice.state.value.active) { "Another chat or voice call started." }
                 engine.close()
-                withContext(Dispatchers.IO) { accounts.activate(id) }
-                engine.account()
+                switchAndVerify(accounts, id, { engine.account() }, engine::close)
+                accountSwitched.tryEmit(id)
                 runCatching { engine.refreshUsage() }
             }
         } finally {
             accountChange.unlock()
-            accountSwitched.tryEmit(id)
-            if (!wasPaused) queue.resume()
+            if (!wasPaused) withContext(kotlinx.coroutines.NonCancellable) { queue.resume() }
         }
         return
     }
