@@ -1,23 +1,32 @@
 # Progress
 
-## 28 December 2026 · 1.0.0 release candidate (1400)
+## 28 December 2026 · Hey Mike 1.0.0 (1400)
 
-- Built from `219614f5`: dev `1fbe35d2` merged with main `600c264c`, plus the version and
-  changelog. The merge conflicts were in docs and version.properties only.
+- Built from main `296f33c1` (#199): dev `1fbe35d2` merged with main `600c264c`, plus the
+  version and changelog. The merge conflicts were in docs and version.properties only.
 - The full gate of AGENTS.md, :app:assembleProdRelease, :app:lintProdRelease and
-  :desktop-app:releaseMsi: BUILD SUCCESSFUL on the second run. The first run failed only in
-  :app:prepareCodexRuntime. The build storage wrapper on this PC redirects the pinned musl
-  licence to an empty cache, so it was downloaded, and the site answered 401. The copy in
-  the repository matches the pinned SHA-256 and was put in that cache. No source change.
-- 848 XML files, 6,379 test executions, no failures or errors, 42 skipped. The Python suites
-  and `workflow.py preflight --base main` passed.
+  :desktop-app:releaseMsi passed on that commit: 848 XML files, 6,379 test executions,
+  no failures or errors, 42 skipped. The Python suites passed too.
+- Earlier runs failed for reasons on this PC, with no source change. The build storage
+  wrapper sent the pinned musl licence to an empty cache and its site answered 401; the
+  repository copy matches the pinned SHA-256. Building three app variants at once ran the
+  Kotlin daemon out of memory; `-Pkotlin.daemon.jvmargs=-Xmx5g` with 8 workers passed.
 - `hey-mike-1.0.0.apk`: dev.androidagent.app, 1400 / 1.0.0, 16 KiB zipalign, v3 signature,
   Codex 0.177.3, the same test certificate as 0.18.0 (f65c3469...). Not a production key.
   SHA-256 `99eaa50a95c53766573d1e8975e700a91c7700caf7c692749d62da9a8ab12167`.
 - `hey-mike-desktop-1.0.0.msi`: unsigned, packaged Mike.exe --self-check passed (exit 0).
-  SHA-256 `ba47fc8bbe776da12700e70f9b145d236122ba9c82f6b52eeb5492fe15f53f99`.
-- **Not checked: this APK on a phone, the update from 0.18.0 with its data, and installing
-  this MSI.** The files to publish must be rebuilt from the final main commit.
+  SHA-256 `2bc3aa44059299d3531b45d4f3d437d6565f3bf03865fa7c957502cd6018260b`.
+- Phone (A059, Android 17): updated the regular app from 0.17.0. The installed base APK
+  matched the signed file, all 7 arm64 libraries were in nativeLibraryDir, and the chats and
+  a draft stayed. Mike Dev was not changed. A Codex task then used 10 phone actions
+  and answered with the battery level in the status bar (69%).
+- Right after the update Codex was signed out: "refresh token was already used". The user
+  had not used that app for a long time, and a new sign-in worked. This points to an old
+  sign-in. The log starts after the update, so it does not prove the cause.
+- Main CI (check, windows, workflow-policy) passed before tag v1.0.0 on that commit. The
+  public downloads match the hashes above and releases/latest returns v1.0.0 with its
+  Package line. The landing page is on GitHub Pages from the gh-pages branch.
+- **Not checked: the update from 0.18.0 with its data, and installing this MSI.**
 
 ## 28 December 2026 · Follow the active desktop on Android (1.0.0-beta.1379)
 
