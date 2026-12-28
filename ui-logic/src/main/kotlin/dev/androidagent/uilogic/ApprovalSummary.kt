@@ -46,8 +46,15 @@ data class ApprovalSummary(
     val sendRecipient: String? = null,
 )
 
+/** An approval that waits on a paired computer: its card there already says what it is about. */
+const val PAIRED_COMPUTER_APPROVAL = "mike/pairedComputerApproval"
+
 fun EngineEvent.Approval.summary(): ApprovalSummary {
     fun detail(key: String) = (details[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+    if (method == PAIRED_COMPUTER_APPROVAL) return ApprovalSummary(
+        headline = detail("title") ?: "Allow this on the computer?",
+        lines = listOfNotNull(detail("detail")?.let { "Details" to it }),
+    )
     if (method == "antigravity/request_permission") return ApprovalSummary(
         headline = "Allow Antigravity to use this computer tool?",
         lines = buildList {

@@ -75,6 +75,17 @@ data class NodeActiveWorkWire(
     val startedAtMs: Long,
 )
 
+/** One chat running on a device now, whoever started it. Sent only to a peer that may view the chats. */
+@Serializable
+data class NodeActiveChatWire(
+    val chatId: String,
+    /** A `ChatStatus` name. */
+    val status: String,
+    /** What the status is about: the tool, the command, the question. */
+    val detail: String? = null,
+    val startedAtMs: Long? = null,
+)
+
 /** Narrow versioned message set for `mike-node/1`. */
 @Serializable
 sealed interface NodeWireMessage {
@@ -164,6 +175,7 @@ sealed interface NodeWireMessage {
         val grantedToCaller: Set<NodeGrant> = emptySet(),
         val allowedProjects: Set<String> = emptySet(),
         val allowEngineWideAccess: Boolean = false,
+        val activeChats: List<NodeActiveChatWire> = emptyList(),
     ) : NodeWireMessage
 
     // ---- Live chats, runs, outcomes, stop & approvals ----
@@ -202,6 +214,9 @@ sealed interface NodeWireMessage {
         val queuedCount: Int = 0,
         val pendingApproval: NodePendingApprovalWire? = null,
         val gone: Boolean = false,
+        /** What the run does now, or the question it asks. */
+        val runDetail: String? = null,
+        val startedAtMs: Long? = null,
     ) : NodeWireMessage
 
     @Serializable
@@ -216,6 +231,8 @@ sealed interface NodeWireMessage {
         val appendedMessages: List<NodeChatMessageWire> = emptyList(),
         val queuedCount: Int = 0,
         val pendingApproval: NodePendingApprovalWire? = null,
+        val runDetail: String? = null,
+        val startedAtMs: Long? = null,
     ) : NodeWireMessage
 
     @Serializable
@@ -230,6 +247,10 @@ sealed interface NodeWireMessage {
         val model: String? = null,
         val projectPath: String? = null,
         val requiresWideAccess: Boolean = false,
+        /** A turn of its own after the run that goes now, instead of joining that run. */
+        val queue: Boolean = false,
+        /** A live reply belongs only to the run that was on screen. */
+        val expectedRunId: String? = null,
     ) : NodeWireMessage
 
     @Serializable

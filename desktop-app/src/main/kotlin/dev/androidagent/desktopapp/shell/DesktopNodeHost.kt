@@ -13,11 +13,13 @@ import dev.androidagent.core.BoundApproval
 import dev.androidagent.core.EngineKind
 import dev.androidagent.core.GrantDenialReason
 import dev.androidagent.core.LedgerRecordResult
+import dev.androidagent.core.NodeActiveChatWire
 import dev.androidagent.core.NodeActiveWorkWire
 import dev.androidagent.core.NodeChatMessageWire
 import dev.androidagent.core.NodeEngineSummary
 import dev.androidagent.core.NodeFramePriority
 import dev.androidagent.core.NodeGrant
+import dev.androidagent.core.NodePendingApprovalWire
 import dev.androidagent.core.NodeWireEnvelope
 import dev.androidagent.core.NodeWireMessage
 import dev.androidagent.core.PeerIdentity
@@ -25,15 +27,18 @@ import dev.androidagent.core.RequestLedger
 import dev.androidagent.core.RequestOutcomeState
 import dev.androidagent.node.AnswerApproval
 import dev.androidagent.node.ApprovalChoice
+import dev.androidagent.node.ChatMessageView
 import dev.androidagent.node.ChatState
 import dev.androidagent.node.ChatStatus
 import dev.androidagent.node.CreateChat
+import dev.androidagent.node.Delivery
 import dev.androidagent.node.Engine
 import dev.androidagent.node.IntentResult
 import dev.androidagent.node.MessageState
 import dev.androidagent.node.PermissionLevel
 import dev.androidagent.node.Query
 import dev.androidagent.node.QueryResult
+import dev.androidagent.node.QuestionCard
 import dev.androidagent.node.RunResult
 import dev.androidagent.node.SetPermission
 import dev.androidagent.node.StopChat
@@ -50,6 +55,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -80,6 +87,18 @@ class DesktopNodeHost(
     var onBeforeSubmitReply: ((NodeMuxSession, NodeWireMessage.SubmitAccepted) -> Unit)? = null,
 ) : AutoCloseable {
     private data class WatchKey(val peerDeviceId: String, val chatId: String)
+    private class Watch(val session: NodeMuxSession, val job: Job)
+
+    /** What a watcher sees of the run, apart from the chat's finished messages. */
+    private data class RunFrame(
+        val runId: String?,
+        val status: String,
+        val detail: String?,
+        val startedAt: Long?,
+        val streaming: String?,
+        val queued: Int,
+        val approval: NodePendingApprovalWire?,
+    )
     private data class ActiveRemoteRun(
         val chatId: String,
         val runId: String,
@@ -91,7 +110,7 @@ class DesktopNodeHost(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val submitLock = Mutex()
-    private val watches = ConcurrentHashMap<WatchKey, Job>()
+    private val watches = ConcurrentHashMap<WatchKey, Watch>()
     private val activeRunsByChat = ConcurrentHashMap<String, ActiveRemoteRun>()
     private val chatSeqs = ConcurrentHashMap<String, AtomicLong>()
     private val unsubscribeGrants = grantStore.addAccessChangeListener(::onAccessChanged)
@@ -125,6 +144,9 @@ class DesktopNodeHost(
             activeRuns = activeRuns,
             activeRemoteWork = activeRemote,
             engines = engines,
+            activeChats = state.chats.filter { it.inProgress || it.status in WAITING_FOR_USER }.take(MAX_ACTIVE_CHATS).map { chat ->
+                NodeActiveChatWire(chat.id, chat.status.name, chat.statusDetail?.take(DETAIL_CHARS), chat.statusSince)
+            },
         )
     }
 
@@ -142,9 +164,9 @@ class DesktopNodeHost(
     }
 
     fun onSessionClosed(peerDeviceId: String) {
-        val keys = watches.keys.filter { it.peerDeviceId == peerDeviceId }
-        for (key in keys) {
-            watches.remove(key)?.cancel()
+        // The phone may already watch again over a newer link: only what the closed one watched ends.
+        for ((key, watch) in watches) {
+            if (key.peerDeviceId == peerDeviceId && watch.session.isClosed && watches.remove(key, watch)) watch.job.cancel()
         }
     }
 
@@ -164,85 +186,59 @@ class DesktopNodeHost(
             return
         }
         val key = WatchKey(peerId, req.chatId)
-        watches.remove(key)?.cancel()
+        watches.remove(key)?.job?.cancel()
 
         val initial = node.chat(req.chatId).first { !it.loading || it.gone }
         val seqCounter = chatSeqs.computeIfAbsent(req.chatId) { AtomicLong(0L) }
-        val firstSeq = seqCounter.incrementAndGet()
-        val snapshot = toSnapshot(req.requestId, initial, firstSeq)
-        session.reply(envelope, snapshot)
+        var last = frameOf(initial)
+        session.reply(envelope, toSnapshot(req.requestId, initial, last, seqCounter.incrementAndGet()))
         if (initial.gone) return
 
-        val lastSentIds = ConcurrentHashMap<String, Pair<String, Long>>()
-        for (m in snapshot.messages) {
-            lastSentIds[m.id] = m.text to m.textRevision
-        }
-        var lastStreaming = snapshot.streamingText
-        var lastStatus = snapshot.runStatus
-        var lastQueued = snapshot.queuedCount
-        var lastApprovalId = snapshot.pendingApproval?.approvalId
+        // Every message of the chat, also those the snapshot had no room for: they are not news.
+        val lastSent = HashMap<String, String>()
+        for (m in initial.messages) if (m.state != MessageState.STREAMING) lastSent[m.id] = m.text
 
         val job = scope.launch {
-            try {
-                node.chat(req.chatId).collect { state ->
-                    if (session.isClosed) return@collect
-                    val recheck = grantStore.authorizeInboundOperation(peerId, req.hostDeviceId, NodeGrant.VIEW_CHATS)
-                    if (!recheck.allowed) {
-                        watches.remove(key)?.cancel()
-                        return@collect
-                    }
-                    if (state.loading) return@collect
-                    val wireMessages = state.toWireMessages()
-                    val changed = wireMessages.filter { msg ->
-                        val prev = lastSentIds[msg.id]
-                        prev == null || prev.first != msg.text || prev.second != msg.textRevision
-                    }
-                    val streaming = state.streamingTextOrNull()
-                    val status = state.summary?.status?.name ?: state.run.stage.name
-                    val queued = state.queued.size
-                    val pendingApproval = registerApprovalIfNeeded(state)
-
-                    if (
-                        changed.isNotEmpty() ||
-                        streaming != lastStreaming ||
-                        status != lastStatus ||
-                        queued != lastQueued ||
-                        pendingApproval?.approvalId != lastApprovalId
-                    ) {
-                        changed.forEach { lastSentIds[it.id] = it.text to it.textRevision }
-                        lastStreaming = streaming
-                        lastStatus = status
-                        lastQueued = queued
-                        lastApprovalId = pendingApproval?.approvalId
-
-                        val nextSeq = seqCounter.incrementAndGet()
-                        runCatching {
-                            session.send(
-                                NodeWireMessage.ChatDelta(
-                                    hostDeviceId = localIdentity().deviceId,
-                                    chatId = req.chatId,
-                                    runId = activeRunsByChat[req.chatId]?.runId,
-                                    runSeq = nextSeq,
-                                    runStatus = status,
-                                    streamingText = streaming,
-                                    appendedMessages = changed,
-                                    queuedCount = queued,
-                                    pendingApproval = pendingApproval,
-                                ),
-                                priority = NodeFramePriority.DATA,
-                            )
-                        }
-                    }
+            // The snapshot goes first: an update that overtakes it looks like a gap to the watcher.
+            delay(WATCH_INTERVAL_MS)
+            // A run changes with every word. Only the newest state is worth sending, a few times a second.
+            node.chat(req.chatId).conflate().collect { state ->
+                if (session.isClosed) throw CancellationException("The link closed")
+                if (!grantStore.authorizeInboundOperation(peerId, req.hostDeviceId, NodeGrant.VIEW_CHATS).allowed) {
+                    throw CancellationException("Access was revoked")
                 }
-            } catch (_: CancellationException) {
-                // Normal unwatch / revocation teardown.
+                if (state.loading) return@collect
+                val changed = state.messages.filter { it.state != MessageState.STREAMING && lastSent[it.id] != it.text }
+                val frame = frameOf(state)
+                if (changed.isEmpty() && frame == last) return@collect
+                changed.forEach { lastSent[it.id] = it.text }
+                last = frame
+                runCatching {
+                    session.send(
+                        NodeWireMessage.ChatDelta(
+                            hostDeviceId = localIdentity().deviceId,
+                            chatId = req.chatId,
+                            runId = frame.runId,
+                            runSeq = seqCounter.incrementAndGet(),
+                            runStatus = frame.status,
+                            streamingText = frame.streaming,
+                            appendedMessages = newestWithinFrame(changed),
+                            queuedCount = frame.queued,
+                            pendingApproval = frame.approval,
+                            runDetail = frame.detail,
+                            startedAtMs = frame.startedAt,
+                        ),
+                        priority = NodeFramePriority.DATA,
+                    )
+                }
+                delay(WATCH_INTERVAL_MS)
             }
         }
-        watches[key] = job
+        watches.put(key, Watch(session, job))?.job?.cancel()
     }
 
     private fun handleUnwatch(session: NodeMuxSession, req: NodeWireMessage.UnwatchChat) {
-        watches.remove(WatchKey(session.peerIdentity.deviceId, req.chatId))?.cancel()
+        watches.remove(WatchKey(session.peerIdentity.deviceId, req.chatId))?.job?.cancel()
     }
 
     private suspend fun handleSubmit(
@@ -286,7 +282,7 @@ class DesktopNodeHost(
             val existingChatFolder = req.chatId?.let { cid ->
                 node.state.value.chats.firstOrNull { it.id == cid }?.folder?.path
             }
-            val effectiveProject = req.projectPath ?: existingChatFolder
+            val effectiveProject = if (req.chatId != null) existingChatFolder else req.projectPath
             val decision = grantStore.authorizeInboundOperation(
                 peerDeviceId = peerId,
                 targetDeviceId = req.hostDeviceId,
@@ -302,6 +298,32 @@ class DesktopNodeHost(
                 )
                 return
             }
+
+            // A message to a chat that waits for a yes or no is that answer, and needs the same access.
+            val current = req.chatId?.let { cid -> node.chat(cid).first { !it.loading || it.gone } }
+            if (req.expectedRunId != null && (current == null || !current.run.active || req.expectedRunId != runIdOf(current))) {
+                session.reply(
+                    envelope,
+                    NodeWireMessage.ErrorFrame(req.requestId, "STALE_RUN", message = "The run changed. Check the chat before sending again."),
+                    NodeFramePriority.CONTROL,
+                )
+                return
+            }
+            if (current?.run?.approval != null) {
+                val mayAnswer = grantStore.authorizeInboundOperation(peerId, req.hostDeviceId, NodeGrant.ANSWER_APPROVALS)
+                if (!mayAnswer.allowed) {
+                    session.reply(
+                        envelope,
+                        NodeWireMessage.ErrorFrame(req.requestId, "DENIED", mayAnswer.reason, mayAnswer.detail),
+                        NodeFramePriority.CONTROL,
+                    )
+                    return
+                }
+            }
+            // The message joins (or waits for) a run that is already there. That run is not the peer's:
+            // taking its access away must not stop the work of the person at this computer.
+            val joins = current?.run?.active == true
+            val waitsForAnswer = current?.run?.let { it.approval != null || it.question != null || it.panel != null } == true
 
             // 3. Create project chat if needed (always enforcing ASK permission for remote runs).
             val requestedChatId = req.chatId
@@ -351,7 +373,7 @@ class DesktopNodeHost(
             }
 
             // 4. Record acceptance durably BEFORE dispatching to the engine.
-            val runId = "run-${UUID.randomUUID()}"
+            val runId = current?.takeIf { joins }?.let(::runIdOf) ?: "run-${UUID.randomUUID()}"
             when (
                 val recorded = ledger.recordHostAcceptance(
                     requestId = req.requestId,
@@ -396,17 +418,21 @@ class DesktopNodeHost(
                 summary = req.prompt.take(80),
                 startedAtMs = clock(),
             )
-            activeRunsByChat[targetChatId] = activeRun
+            if (!joins) activeRunsByChat[targetChatId] = activeRun
 
             // 5. Dispatch through LocalMikeNode so Desktop UI and Android UI observe the exact same run
             //    and competing sends serialize through the host's chat queue.
             val submitResult = node.perform(
-                Submit(id = req.requestId, chatId = targetChatId, text = req.prompt),
+                Submit(
+                    id = req.requestId, chatId = targetChatId, text = req.prompt,
+                    // A card or an idle chat takes no queued turn: the node decides then, as for any message.
+                    delivery = if (req.queue && joins && !waitsForAnswer) Delivery.QUEUE else Delivery.AUTO,
+                ),
                 Origin.Remote(peerId),
             )
             when (submitResult) {
                 is IntentResult.Accepted -> {
-                    trackRunCompletion(activeRun)
+                    if (!joins) trackRunCompletion(activeRun)
                     val accepted = NodeWireMessage.SubmitAccepted(
                         requestId = req.requestId,
                         hostDeviceId = localId,
@@ -521,7 +547,8 @@ class DesktopNodeHost(
     ) {
         val peerId = session.peerIdentity.deviceId
         val localId = localIdentity().deviceId
-        val decision = grantStore.authorizeInboundOperation(peerId, req.hostDeviceId, NodeGrant.START_RUNS)
+        val folder = node.state.value.chats.firstOrNull { it.id == req.chatId }?.folder?.path
+        val decision = grantStore.authorizeInboundOperation(peerId, req.hostDeviceId, NodeGrant.START_RUNS, projectPath = folder)
         if (!decision.allowed) {
             session.reply(
                 envelope,
@@ -531,7 +558,8 @@ class DesktopNodeHost(
             return
         }
         val active = activeRunsByChat[req.chatId]
-        if (active != null && active.runId != req.runId) {
+        val current = active?.runId ?: node.chat(req.chatId).first { !it.loading || it.gone }.let(::runIdOf)
+        if (req.runId.isBlank() || current != req.runId) {
             // Delayed Stop must NEVER cancel a newer run!
             session.reply(
                 envelope,
@@ -548,7 +576,7 @@ class DesktopNodeHost(
             )
             return
         }
-        approvals.cancelForRun(req.chatId, req.runId)
+        approvals.cancelForRun(req.chatId, current ?: req.runId)
         val result = node.perform(StopChat(req.requestId, req.chatId), Origin.Remote(peerId))
         val confirmed = result is IntentResult.Accepted
         if (confirmed && active != null) {
@@ -675,7 +703,7 @@ class DesktopNodeHost(
         val dropWatches = event.liveDisabled || event.unpaired || NodeGrant.VIEW_CHATS in event.revokedGrants
         if (dropWatches) {
             val keys = watches.keys.filter { peerId == null || it.peerDeviceId == peerId }
-            keys.forEach { watches.remove(it)?.cancel() }
+            keys.forEach { watches.remove(it)?.job?.cancel() }
         }
         val stopRuns = event.liveDisabled || event.unpaired ||
             NodeGrant.START_RUNS in event.revokedGrants ||
@@ -693,32 +721,50 @@ class DesktopNodeHost(
         }
     }
 
-    private fun toSnapshot(requestId: String, state: ChatState, seq: Long): NodeWireMessage.ChatSnapshot {
-        val localId = localIdentity().deviceId
+    /** The id a watcher knows the live run by: the peer's own for a run it started, else the run's. Null when idle. */
+    private fun runIdOf(state: ChatState): String? =
+        activeRunsByChat[state.chatId]?.runId ?: state.run.runId?.takeIf { state.run.active }
+
+    private fun frameOf(state: ChatState): RunFrame {
+        val active = state.run.active
+        return RunFrame(
+            runId = runIdOf(state),
+            status = state.summary?.status?.name ?: state.run.stage.name,
+            detail = state.run.question?.let(::questionText)
+                ?: (state.summary?.statusDetail ?: state.run.status).takeIf { active && it.isNotBlank() }?.take(DETAIL_CHARS),
+            startedAt = state.run.startedAt.takeIf { active },
+            streaming = state.messages.lastOrNull { it.state == MessageState.STREAMING }?.text?.let(::clipStart),
+            queued = state.queued.size,
+            approval = registerApprovalIfNeeded(state),
+        )
+    }
+
+    private fun toSnapshot(requestId: String, state: ChatState, frame: RunFrame, seq: Long): NodeWireMessage.ChatSnapshot {
         val summary = state.summary
-        val approval = registerApprovalIfNeeded(state)
         return NodeWireMessage.ChatSnapshot(
             requestId = requestId,
-            hostDeviceId = localId,
+            hostDeviceId = localIdentity().deviceId,
             chatId = state.chatId,
             title = summary?.title.orEmpty(),
             engine = (summary?.engine ?: state.selection.engine).toCoreKind(),
             projectPath = summary?.folder?.path,
-            runId = activeRunsByChat[state.chatId]?.runId,
-            runStatus = summary?.status?.name ?: state.run.stage.name,
+            runId = frame.runId,
+            runStatus = frame.status,
             runSeq = seq,
-            messages = state.toWireMessages(),
-            streamingText = state.streamingTextOrNull(),
-            queuedCount = state.queued.size,
-            pendingApproval = approval,
+            messages = newestWithinFrame(state.messages.filter { it.state != MessageState.STREAMING }),
+            streamingText = frame.streaming,
+            queuedCount = frame.queued,
+            pendingApproval = frame.approval,
             gone = state.gone,
+            runDetail = frame.detail,
+            startedAtMs = frame.startedAt,
         )
     }
 
-    private fun registerApprovalIfNeeded(state: ChatState): dev.androidagent.core.NodePendingApprovalWire? {
+    private fun registerApprovalIfNeeded(state: ChatState): NodePendingApprovalWire? {
         val card = state.run.approval ?: return null
         val local = localIdentity()
-        val runId = activeRunsByChat[state.chatId]?.runId ?: "local-run-${state.chatId}"
+        val runId = runIdOf(state) ?: "local-run-${state.chatId}"
         val actionHash = RequestLedger.payloadHash(card.id, card.title, card.summary, card.command, card.workingFolder)
         val bound = BoundApproval(
             approvalId = card.id,
@@ -736,20 +782,25 @@ class DesktopNodeHost(
         return bound.toWire()
     }
 
-    private fun ChatState.toWireMessages(): List<NodeChatMessageWire> =
-        messages.map { msg ->
-            NodeChatMessageWire(
-                id = msg.id,
-                role = msg.role,
-                text = msg.text,
-                createdAt = msg.createdAt,
-                textRevision = 0L,
-                streaming = msg.state == MessageState.STREAMING,
-            )
+    /** The newest of [messages] that fit one frame, in their order. Older ones reach the peer by chat sync. */
+    private fun newestWithinFrame(messages: List<ChatMessageView>): List<NodeChatMessageWire> {
+        var room = MESSAGES_BYTES
+        val kept = ArrayDeque<NodeChatMessageWire>()
+        for (msg in messages.asReversed()) {
+            val text = if (msg.text.length > MESSAGE_CHARS) msg.text.take(MESSAGE_CHARS) + "…" else msg.text
+            room -= text.encodeToByteArray().size + MESSAGE_OVERHEAD
+            if (room < 0) break
+            kept.addFirst(NodeChatMessageWire(id = msg.id, role = msg.role, text = text, createdAt = msg.createdAt))
         }
+        return kept
+    }
 
-    private fun ChatState.streamingTextOrNull(): String? =
-        messages.lastOrNull { it.state == MessageState.STREAMING }?.text
+    /** The question with its options by number: a reply that is only the number picks that option. */
+    private fun questionText(card: QuestionCard): String =
+        (listOf(card.question) + card.options.mapIndexed { i, option -> "${i + 1}. $option" }).joinToString("\n").take(QUESTION_CHARS)
+
+    private fun clipStart(text: String): String =
+        if (text.length > MESSAGE_CHARS) "…" + text.takeLast(MESSAGE_CHARS) else text
 
     /** Short lines naming the runs [peerDeviceId] started here and that still run, for Settings. */
     fun activeWorkFor(peerDeviceId: String): List<String> =
@@ -769,13 +820,24 @@ class DesktopNodeHost(
 
     override fun close() {
         unsubscribeGrants()
-        watches.values.forEach { it.cancel() }
+        watches.values.forEach { it.job.cancel() }
         watches.clear()
         scope.cancel()
     }
 
     companion object {
         const val APPROVAL_TTL_MS = 5 * 60 * 1000L
+        private const val WATCH_INTERVAL_MS = 200L
+        // A frame holds 1 MiB. Escaping can double a text, and the live text goes beside the messages.
+        private const val MESSAGES_BYTES = 256 * 1024
+        private const val MESSAGE_CHARS = 48_000
+        private const val MESSAGE_OVERHEAD = 200
+        private const val DETAIL_CHARS = 400
+        private const val QUESTION_CHARS = 4_000
+        private const val MAX_ACTIVE_CHATS = 100
+
+        /** The run is open and waits for the user: `inProgress` leaves these out. */
+        private val WAITING_FOR_USER = setOf(ChatStatus.NEEDS_APPROVAL, ChatStatus.NEEDS_ANSWER, ChatStatus.NEEDS_PANEL)
     }
 }
 

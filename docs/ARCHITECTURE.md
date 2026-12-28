@@ -396,11 +396,17 @@ no peer call. The shared contracts are in `:core` (`ConnectedNodes`,
    overwrite. Preview tunnels connect only to `127.0.0.1` on the host for
    a port bound to an approved run. The viewer listens only on loopback.
    Both answer only the link that opened them and have per-peer limits.
-6. **Status (December 2026).** Setup, the link, status and Settings are
-   wired into both apps. The setup dialogs offer only access the link
-   serves now; each new grant joins in the change that wires it. Remote chats, tools, files and preview are built
-   and tested at the protocol level, but no screen or engine uses them yet.
-   See `PROGRESS.md`.
+6. **Desktop runs on Android.** While Mike is in front, `PcLiveRuns` asks
+   for status every three seconds. The list of active chats requires both
+   Device status and Live chats. The open chat uses a separate watch with
+   Live chats. Windows sends a snapshot and then changes up to five times
+   a second. The phone draws the extra messages only until chat sync
+   brings their stored copies. Closing the chat ends the watch.
+   Start runs allows sending text, queueing and Stop in allowed projects.
+   Replies and Stop name the run on screen. A late request for a previous
+   run is refused. Approvals need their own grant. A disconnect removes
+   the live view. On reconnect the phone checks unconfirmed requests
+   without sending them again. Files and preview remain separate.
 
 ## Other feature boundaries
 

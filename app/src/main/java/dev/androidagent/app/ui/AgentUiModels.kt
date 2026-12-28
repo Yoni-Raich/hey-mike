@@ -133,6 +133,8 @@ data class AgentUiState(
     val discoveredEndpoints: List<AdbEndpoint> = emptyList(),
     /** The open chat's run. Other chats may be running beside it: see [runs]. */
     val runState: RunState = RunState(),
+    /** The open chat as a paired computer has it now, over the live link; null when there is none. */
+    val pcLive: dev.androidagent.remote.RemoteChatView? = null,
     /** Every chat running now, by chat. */
     val runs: Map<String, RunState> = emptyMap(),
     val childAgents: List<ChildAgentItem> = emptyList(),

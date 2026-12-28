@@ -10,6 +10,7 @@ package dev.androidagent.remote
 import dev.androidagent.core.snapshot
 import dev.androidagent.core.GrantDecision
 import dev.androidagent.core.GrantDenialReason
+import dev.androidagent.core.NodeActiveChatWire
 import dev.androidagent.core.NodeActiveWorkWire
 import dev.androidagent.core.NodeEngineSummary
 import dev.androidagent.core.NodeFramePriority
@@ -59,6 +60,8 @@ data class LocalNodeStatusSnapshot(
     val activeRuns: Int = 0,
     val activeRemoteWork: List<NodeActiveWorkWire> = emptyList(),
     val engines: List<NodeEngineSummary> = emptyList(),
+    /** The chats running now. A caller gets them only with [NodeGrant.VIEW_CHATS]. */
+    val activeChats: List<NodeActiveChatWire> = emptyList(),
 )
 
 /**
@@ -106,6 +109,12 @@ object NodeStatusResponder {
         }
         val snapshot = statusProvider()
         val record = grantStore.peer(session.peerIdentity.deviceId)
+        // Which chats run is part of the chats, not of the device's status.
+        val mayViewChats = grantStore.authorizeInboundOperation(
+            peerDeviceId = session.peerIdentity.deviceId,
+            targetDeviceId = request.targetDeviceId,
+            grant = NodeGrant.VIEW_CHATS,
+        ).allowed
         session.reply(
             envelope,
             NodeWireMessage.StatusResponse(
@@ -121,6 +130,7 @@ object NodeStatusResponder {
                 grantedToCaller = record?.grants.orEmpty(),
                 allowedProjects = record?.allowedProjects.orEmpty(),
                 allowEngineWideAccess = record?.allowEngineWideAccess ?: false,
+                activeChats = if (mayViewChats) snapshot.activeChats else emptyList(),
             ),
         )
     }

@@ -695,7 +695,7 @@ class AgentGraph(private val app: Application) {
             )
         },
         forgetSync = desktopChatSync::forget,
-        onMessage = phoneAccess::handle,
+        onMessage = { link, envelope -> phoneAccess.handle(link, envelope); pcRuns.onMessage(link, envelope) },
         onSessionClosed = phoneAccess::disconnected,
     )
 
@@ -711,6 +711,19 @@ class AgentGraph(private val app: Application) {
     )
     /** The chat the app shows, so a question for it is not also sent as a notification. */
     val openChat = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    /** What runs on the paired computers, live while Mike is in front. */
+    internal val pcRuns: PcLiveRuns = PcLiveRuns(
+        client = dev.androidagent.remote.RemoteNodeClient(
+            nodeGrants.localDeviceId,
+            dev.androidagent.core.RequestLedger(File(app.noBackupFilesDir, "node-requests.json")),
+            dev.androidagent.core.ChatHostBindingStore(File(app.noBackupFilesDir, "node-chats.json"), nodeGrants.localDeviceId),
+        ),
+        session = nodeLink::session,
+        links = nodeLink.states,
+        status = nodeLink::peerStatus,
+        openChat = openChat,
+        scope = scope,
+    )
     /** A question a chat asked while its card is not on screen goes to the notification shade. */
     val questions: QuestionNotifier
     /** Running chats, approvals and finished chats in the notification shade. */

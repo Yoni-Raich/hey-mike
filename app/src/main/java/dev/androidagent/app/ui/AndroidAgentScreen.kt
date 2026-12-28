@@ -727,8 +727,9 @@ internal fun AgentChatContent(
 
     val view = chatRunView(state)
     val rowCache = remember(state.activeSessionId) { ChatRowCache() }
-    val messages = remember(state.messages, state.outgoing, state.voiceNotes, state.activeSessionId) {
-        withVoiceNotes(withOutgoing(state.messages, state.outgoing, state.activeSessionId), state.voiceNotes, state.activeSessionId)
+    val live = remember(state.messages, state.pcLive, state.activeSessionId) { pcLiveMessages(state.messages, state.pcLive, state.activeSessionId) }
+    val messages = remember(state.messages, live, state.outgoing, state.voiceNotes, state.activeSessionId) {
+        withVoiceNotes(withOutgoing(state.messages + live, state.outgoing, state.activeSessionId), state.voiceNotes, state.activeSessionId)
     }
     val rows = remember(rowCache, messages, view.ownRun) { rowCache.project(messages, view) }
     // A stored message keeps the row its bubble got at the tap.
@@ -855,7 +856,7 @@ internal fun AgentChatContent(
                             val message = row.message
                             // Not before the chat has stored it.
                             val note = state.voiceNotes.firstOrNull { it.id == message.id }
-                            val placed = note == null && state.outgoing.none { it.pending && it.id == message.id }
+                            val placed = note == null && state.outgoing.none { it.pending && it.id == message.id } && live.none { it.id == message.id }
                             val bubble = @Composable {
                                 MessageBubble(message, row.copyText, row.showCopyAction, onlyEngine,
                                     onEdit = { actions.onEditMessage(message.sessionId, message.id) }.takeIf { placed },
@@ -875,7 +876,7 @@ internal fun AgentChatContent(
                     // drawn on after the run has ended.
                     RunStatusLine(
                         state.runState, Modifier.fillMaxWidth().animateItem(fadeOutSpec = null),
-                        writing = state.messages.lastOrNull()?.let { it.role.equals("assistant", true) && it.state.equals("streaming", true) && it.text.isNotBlank() } == true,
+                        writing = (live.lastOrNull() ?: state.messages.lastOrNull())?.let { it.role.equals("assistant", true) && it.state.equals("streaming", true) && it.text.isNotBlank() } == true,
                     )
                 }
             }

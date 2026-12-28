@@ -123,6 +123,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         graph, mutable, viewModelScope,
         turnOf = { id ->
             if (mutable.value.editing[id] != null) { error("Send or cancel the message you are editing first."); null }
+            else if (pcRunOf(id) != null) { error("This chat is running on ${pcRunOf(id)?.hostName}. Write to it, or record when it ends."); null }
             else draftTurn(id, "", emptyList())?.let {
                 QueuedTurn(sessionId = id, prompt = "", model = it.model, effort = it.effort, planMode = it.planMode, engine = it.engine)
             }
@@ -295,14 +296,18 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         // not this chat's "Working", and the drawer marks it instead.
         viewModelScope.launch {
             val agents = combine(graph.sessionAgents.tasks, graph.limitRecovery.stops, ::Pair)
-            combine(graph.coordinator.sessionStates, current, graph.computerTasks.state, agents, graph.sessions.sessions) { states, id, computers, (agents, limits), chats ->
+            val local = combine(graph.coordinator.sessionStates, current, graph.computerTasks.state, agents, graph.sessions.sessions) { states, id, computers, (agents, limits), chats ->
                 val cards = agents.map { ChildAgentItem.from(it, computers, chats, it.sessionId?.let(limits::get)) } +
                     computers.tasks.values.map { ChildAgentItem.from(it, computers) }
                 Triple(states, id, cards)
-            }.collect { (states, id, cards) ->
+            }
+            // A run of Mike Desktop in the same chat, seen over the live link, is this chat's run too.
+            combine(local, graph.pcRuns.runs, ::Pair).collect { (here, onPc) ->
+                val (states, id, cards) = here
                 val own = id?.let(graph.coordinator::sourceState) ?: RunState()
-                val shown = if (!own.active && id != null) graph.computerTasks.sourceState(id, states) else own
-                mutable.update { it.copy(runState = shown, runs = states.filterValues { run -> run.active }, childAgents = cards) }
+                val shown = if (!own.active && id != null) onPc[id]?.state ?: graph.computerTasks.sourceState(id, states) else own
+                val running = onPc.mapValues { it.value.state } + states.filterValues { run -> run.active }
+                mutable.update { it.copy(runState = shown, runs = running, childAgents = cards) }
             }
         }
         viewModelScope.launch { graph.agentOpenRequests.filterNotNull().collect { id ->
@@ -310,6 +315,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
             graph.agentOpenRequests.value = null
         } }
         viewModelScope.launch { current.collect { graph.openChat.value = it } }
+        viewModelScope.launch { graph.pcRuns.view.collect { view -> mutable.update { it.copy(pcLive = view) } } }
         viewModelScope.launch { graph.queue.turns.collect { turns -> mutable.update { it.copy(queuedTurns = turns) } } }
         viewModelScope.launch { graph.queue.holds.collect { holds -> mutable.update { it.copy(queueHolds = holds) } } }
         viewModelScope.launch {
@@ -970,6 +976,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         mutable.update { it.copy(voiceBrowsing = false) }
     }
     fun stopSession(id: String) {
+        pcRunOf(id)?.let { stopOnPc(it); return }
         graph.stops.stop(id)
         if (id == graph.voiceConversation.sessionId.value) stopVoice()
     }
@@ -1064,7 +1071,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
             id in state.compacting -> ChatWords.EDIT_WHILE_COMPACTING
             id in state.pcSyncing || id in state.pcDesktopOpening -> "Wait for the computer history to finish loading first."
             graph.voice.state.value.active && id == graph.voiceConversation.sessionId.value -> "End voice first."
-            graph.coordinator.phaseOf(id) != null -> ChatWords.EDIT_WHILE_WORKING
+            graph.coordinator.phaseOf(id) != null || pcRunOf(id) != null -> ChatWords.EDIT_WHILE_WORKING
             graph.queue.turns.value.any { it.sessionId == id } -> ChatWords.EDIT_WHILE_QUEUED
             graph.limitRecovery.stops.value[id]?.let { it.phase != dev.androidagent.core.LimitPhase.STOPPED } == true ->
                 ChatWords.EDIT_WHILE_LIMITED
@@ -1215,6 +1222,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         mutable.value.editing[id]?.let { sendEdited(id, it, text, attachments); return }
         // The composer is empty by now: whatever does not go out is put back in it.
         if (id in mutable.value.compacting) { restoreDraft(id, text); error("Wait for compaction to finish before sending a message."); return }
+        if (sentToPc(id, text, attachments)) return
         // A subagent's existing gate is also answerable in its source chat.
         if (attachments.isEmpty()) {
             if (answerRunGate(id, text)) return
@@ -1298,6 +1306,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun enqueue(text: String, attachments: List<PendingAttachment>) {
         val id = current.value ?: return
+        if (sentToPc(id, text, attachments, queue = true)) return
         val seenStops = graph.stops.stopsOf(id)
         val afterLimit = graph.waitsForLimit(id)
         val blocked = when {
@@ -1537,7 +1546,78 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
             // the microphone through toggleVoice keeps its separate meaning.
             (graph.voiceConversation.sessionId.value ?: current.value)?.let(graph.stops::stop)
             stopVoice()
-        } else current.value?.let(graph.stops::stop)
+        } else current.value?.let { id -> pcRunOf(id)?.let(::stopOnPc) ?: graph.stops.stop(id) }
+    }
+
+    /** The run of a paired computer in [id], unless this phone runs the chat itself. */
+    private fun pcRunOf(id: String): PcRun? = if (graph.coordinator.phaseOf(id) != null) null else graph.pcRuns.of(id)
+
+    private fun stopOnPc(run: PcRun) = task {
+        val answer = graph.pcRuns.stop(run)
+        if (!answer.confirmed) error("${run.hostName} did not confirm the stop. ${answer.detail}".trim())
+    }
+
+    /**
+     * Hand [text] to the computer that runs [id] now. A second run of the same chat on this phone would answer
+     * beside it. False when no computer runs the chat, and it is sent from here as always.
+     */
+    private fun sentToPc(id: String, text: String, attachments: List<PendingAttachment>, queue: Boolean = false): Boolean {
+        val run = pcRunOf(id) ?: return false
+        if (attachments.isNotEmpty()) {
+            restoreDraft(id, text)
+            error("This chat is running on ${run.hostName}, and files cannot join it from the phone. Send only text, or wait until it ends.")
+            return true
+        }
+        // An answer to a card is not a message of the chat, there or here.
+        val sent = if (run.state.waitingForUser) null else showSent(id, text)
+        fun back() { if (sent != null) takeBack(sent) else restoreDraft(id, text) }
+        task {
+            val seen = graph.pcRuns.view.value?.messages.orEmpty().mapTo(HashSet()) { it.id }
+            val answer = try {
+                graph.pcRuns.send(run, text, queue)
+            } catch (failure: Exception) {
+                back()
+                throw failure
+            }
+            when (answer) {
+                is dev.androidagent.remote.RemoteSubmitResult.Accepted -> {
+                    mutable.update { if (it.activeSessionId == id) it.copy(errorMessage = null) else it }
+                    if (sent == null) return@task
+                    if (queue || answer.queueId != null) {
+                        // It enters the chat only when its turn comes.
+                        dropSent(sent)
+                        mutable.update { it.copy(infoMessage = "Queued on ${run.hostName}. It runs after this turn.") }
+                        return@task
+                    }
+                    // The bubble stays until the chat shows the message itself.
+                    withTimeoutOrNull(PC_MESSAGE_MS) {
+                        graph.pcRuns.view.first { view -> view?.messages.orEmpty().any { it.id !in seen && it.role == "user" && it.text.trim() == text.trim() } }
+                    }
+                    if (mutable.value.outgoing.any { it.id == sent.id && it.pending }) dropSent(sent)
+                }
+                is dev.androidagent.remote.RemoteSubmitResult.Denied -> { back(); error("${run.hostName}: ${answer.message}") }
+                is dev.androidagent.remote.RemoteSubmitResult.Unconfirmed -> {
+                    back()
+                    error("${run.hostName} did not confirm your message. Check the chat before you send it again.")
+                }
+            }
+        }
+        return true
+    }
+
+    /** The approval card's buttons, of this phone's run or of a paired computer's. */
+    fun approve(requestId: String, allow: Boolean) {
+        if (requestId.startsWith(APPROVAL_PREFIX)) task { graph.pcRuns.approve(requestId, allow) }
+        else graph.coordinator.approve(requestId, allow)
+    }
+
+    fun answerQuestion(questionId: String, answer: String?) {
+        if (questionId.startsWith(APPROVAL_PREFIX)) {
+            val id = questionId.removePrefix(APPROVAL_PREFIX)
+            // The run may have ended, or the link dropped, while the card was on screen.
+            val words = answer ?: "Skip this question."
+            if (!sentToPc(id, words, emptyList())) { if (answer != null) restoreDraft(id, answer); error("This question is no longer waiting on the computer.") }
+        } else graph.coordinator.answerQuestion(questionId, answer)
     }
 
     /** Words for the open chat's run, which may not be the only one running. */
@@ -1554,6 +1634,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
 
     fun steer(text: String) {
         val id = current.value ?: return
+        if (sentToPc(id, text, emptyList())) return
         if (answerRunGate(id, text)) return
         // The source can be idle while its subagent works. A new instruction
         // needs a source turn (to inspect/cancel it), not a missing coordinator.
@@ -2432,6 +2513,9 @@ private const val OPEN_WAIT_MS = 5_000L
 private val STORED_NAME = Regex("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}-")
 /** A sent bubble waits for its stored message while its chat runs, and 2 s after. */
 private const val SENT_CHECK_MS = 250L
+
+/** How long a message given to a paired computer keeps its bubble while the computer's own copy is on the way. */
+private const val PC_MESSAGE_MS = 10_000L
 private const val SENT_IDLE_CHECKS = 8
 private const val CLAUDE_SIGN_IN = "Sign in to Claude"
 
