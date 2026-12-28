@@ -21,6 +21,12 @@
   8 skipped. Also passed: app DevDebug lint, DevRelease APK and DevDebugAndroidTest builds,
   core/remote/ui-logic animalsnifferMain, desktop-app releaseMsi and packaged self-check.
   Looked at the Projects, This PC and no-projects examples with sample data.
+- Updated the installed Windows app from 1376 to 1377. The MSI returned 0. The installed
+  Mike.exe --self-check passed and the window opened. All chats in the list were general.
+  Phone project names need Projects and pinned chats on the phone. The setting was not checked.
+  The real window has not been tested for paste, Copy, fork or switching list views.
+- The signed devRelease APK ending in -live.apk matches the certificate of 1373 and has
+  v3 signing. Copied to the phone. Wireless ADB disconnected at the install attempt.
 - **Not checked: the phone's screens on a real phone, and a run of a real engine.**
 
 ## 27 December 2026 · Mike Desktop reads Claude's sign-in after it finds it
