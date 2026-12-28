@@ -52,6 +52,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,6 +64,7 @@ import dev.androidagent.desktop.app.Surface
 import dev.androidagent.desktop.components.IconButton
 import dev.androidagent.desktop.components.KeyCap
 import dev.androidagent.desktop.components.PrimaryButton
+import dev.androidagent.desktop.components.QuietButton
 import dev.androidagent.desktop.components.ScrollArea
 import dev.androidagent.desktop.components.SecondaryButton
 import dev.androidagent.desktop.components.focusRing
@@ -114,8 +116,14 @@ fun ChatList(node: NodeState, client: NodeClient, ui: AppState, env: AppEnvironm
         val view = ui.listView
         val now by rememberNow(env, ticking = node.chats.any { it.inProgress }, newest = node.chats.maxOfOrNull { it.lastActivityAt })
         val formats = remember(env.zone) { Formats(env.zone) }
-        val drawn = sections(node.chats, now, env.zone, view.filter, ui.prefs.groupProjects(node.chats), ui.prefs.showHelpers, ui.list.expandedHelpers)
-        val lastPlaces = remember { arrayOf<Map<String, RowPlace>>(emptyMap()) }
+        val byProject = view.filter.byProject
+        val drawn = if (byProject) {
+            projectSections(node.chats, view.filter, view.closedProjects, view.openProjects, ui.prefs.showHelpers, ui.list.expandedHelpers)
+        } else {
+            sections(node.chats, now, env.zone, view.filter, ui.prefs.groupProjects(node.chats), ui.prefs.showHelpers, ui.list.expandedHelpers)
+        }
+        // Another view has other sections: no row is held at a place it had there.
+        val lastPlaces = remember(view.filter) { arrayOf<Map<String, RowPlace>>(emptyMap()) }
         val held = view.hovered ?: ui.list.focusedChatId
         val shown = if (held != null) holdInPlace(drawn, held, lastPlaces[0][held]) else drawn
         SideEffect { lastPlaces[0] = shown.places() }
@@ -125,10 +133,13 @@ fun ChatList(node: NodeState, client: NodeClient, ui: AppState, env: AppEnvironm
         MoreNeedYou(needsOutside(node.chats, view.filter))
         ScrollArea(Modifier.weight(1f).fillMaxWidth()) {
             Column(Modifier.fillMaxWidth().padding(start = MikeDimens.space8, end = MikeDimens.space8, bottom = MikeDimens.space8)) {
+                if (byProject && drawn.none { it.key is SectionKey.Folder }) NoProjects(view.filter, ui)
                 // One loop over headers and rows, each keyed, so a row that changes section keeps its state and slides.
-                for (item in listItems(shown)) {
+                for (item in listItems(shown, view.openProjects)) {
                     key(item.key) {
                         when (item) {
+                            is ListItem.Project -> ProjectHeader(item.section, sectionTitle(item.section.key, strings), view, actions)
+                            is ListItem.More -> ProjectMore(item.section, view)
                             is ListItem.Header -> ListHeading(
                                 sectionTitle(item.section.key, strings),
                                 Modifier
@@ -182,9 +193,12 @@ fun ListSurfaces(node: NodeState, client: NodeClient, ui: AppState, env: AppEnvi
  *
  * The time sections only cut this order, so any day gives it: it is worked out at the epoch.
  */
-fun listedChats(node: NodeState, ui: AppState): List<ChatSummary> =
-    sections(node.chats, 0L, ZoneOffset.UTC, ui.listView.filter, ui.prefs.groupProjects(node.chats), showHelpers = false)
-        .flatMap { section -> section.rows.map { it.chat } }
+fun listedChats(node: NodeState, ui: AppState): List<ChatSummary> {
+    val view = ui.listView
+    val drawn = if (view.filter.byProject) projectSections(node.chats, view.filter, view.closedProjects, view.openProjects)
+    else sections(node.chats, 0L, ZoneOffset.UTC, view.filter, ui.prefs.groupProjects(node.chats), showHelpers = false)
+    return drawn.flatMap { section -> section.rows.map { it.chat } }
+}
 
 /** One thing the list's column draws: a section's header or a row. */
 private sealed interface ListItem {
@@ -194,13 +208,29 @@ private sealed interface ListItem {
         override val key = "section:" + section.key.id
     }
 
+    /** A project's header in the projects view, and the button under its chats. */
+    class Project(val section: ListSection) : ListItem {
+        override val key = "project:" + section.key.id
+    }
+
+    class More(val section: ListSection) : ListItem {
+        override val key = "more:" + section.key.id
+    }
+
     class Row(val row: ListRow) : ListItem {
         override val key = "row:" + row.chat.id
     }
 }
 
-private fun listItems(sections: List<ListSection>): List<ListItem> =
-    sections.flatMap { section -> listOf(ListItem.Header(section)) + section.rows.map { ListItem.Row(it) } }
+private fun listItems(sections: List<ListSection>, open: Set<String> = emptySet()): List<ListItem> =
+    sections.flatMap { section ->
+        val rows = section.rows.map { ListItem.Row(it) }
+        when {
+            section.total == null -> listOf(ListItem.Header(section)) + rows
+            section.collapsed || section.total <= CHATS_PER_PROJECT || (section.key.id !in open && section.rows.count { it.depth == 0 } >= section.total) -> listOf(ListItem.Project(section)) + rows
+            else -> listOf(ListItem.Project(section)) + rows + ListItem.More(section)
+        }
+    }
 
 /** Needs you, Working and the project sections show their count (mockup 04); the time sections do not. */
 private val SectionKey.counted: Boolean
@@ -253,6 +283,8 @@ private fun ListHeader(node: NodeState, ui: AppState) {
                 when (filter) {
                     ListFilter.All -> s.everything
                     ListFilter.Pinned -> strings.core.pinned
+                    ListFilter.Projects -> s.projects
+                    ListFilter.ThisPc -> s.thisPc
                     is ListFilter.Project -> Bidi.auto(projectName(filter, strings))
                 },
                 modifier = Modifier.testTag(ListTags.heading).semantics { heading() },
@@ -319,6 +351,75 @@ private fun ListHeading(text: String, modifier: Modifier, color: Color?, count: 
     ) {
         Text(Bidi.auto(MikeType.overlineText(text)), Modifier.weight(1f, fill = false), style = MikeType.listSection, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (count != null) Text(count.toString(), style = MikeType.listSection, color = ink)
+    }
+}
+
+/** A project's header: a button that hides or shows its chats, with its count, and a new chat in its folder. */
+@Composable
+private fun ProjectHeader(section: ListSection, title: String, view: ListView, actions: ListActions) {
+    val colors = LocalMikeColors.current
+    val s = LocalStrings.current.list
+    val id = section.key.id
+    val shape = RoundedCornerShape(MikeDimens.radius12)
+    val source = remember { MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    Row(Modifier.fillMaxWidth().padding(top = MikeDimens.space8), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier
+                .weight(1f)
+                .height(MikeDimens.searchButton)
+                .focusRing(shape)
+                .hoverable(source)
+                .clickable(source, indication = null, role = Role.Button, onClickLabel = if (section.collapsed) s.openProject else s.closeProject) {
+                    view.closedProjects = if (section.collapsed) view.closedProjects - id else view.closedProjects + id
+                }
+                .semantics(mergeDescendants = true) { heading(); stateDescription = if (section.collapsed) s.openProject else s.closeProject }
+                .testTag(ListTags.projectToggle(id))
+                .background(if (hovered) colors.hover else Color.Transparent, shape)
+                .padding(horizontal = MikeDimens.space8),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(MikeDimens.gapIconText),
+        ) {
+            MikeIcon(if (section.collapsed) MikeIcons.chevronEnd else MikeIcons.expand, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconRow))
+            Text(Bidi.auto(title), Modifier.weight(1f, fill = false), style = MikeType.listTitle.copy(fontWeight = FontWeight.SemiBold), color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(section.count.toString(), style = MikeType.caption, color = colors.text3)
+        }
+        section.folder?.let { path ->
+            IconButton(MikeIcons.add, label = s.newChatIn(Bidi.auto(title)), onClick = { actions.newChatIn(path) }, modifier = Modifier.testTag(ListTags.projectNewChat(id)))
+        }
+    }
+}
+
+/** Under a project with more chats than it draws: `Show all 24`, then `Show fewer`. */
+@Composable
+private fun ProjectMore(section: ListSection, view: ListView) {
+    val s = LocalStrings.current.list
+    val id = section.key.id
+    val open = id in view.openProjects
+    QuietButton(
+        if (open) s.showFewer else s.showAll(section.count),
+        onClick = { view.openProjects = if (open) view.openProjects - id else view.openProjects + id },
+        modifier = Modifier.testTag(ListTags.projectMore(id)),
+    )
+}
+
+/** No chat has a project: what to do about it, above the general chats. */
+@Composable
+private fun NoProjects(filter: ListFilter, ui: AppState) {
+    val colors = LocalMikeColors.current
+    val strings = LocalStrings.current
+    val s = strings.list
+    val here = filter == ListFilter.ThisPc
+    Column(
+        Modifier.fillMaxWidth().testTag(ListTags.noProjects).padding(horizontal = MikeDimens.space8, vertical = MikeDimens.space12),
+        verticalArrangement = Arrangement.spacedBy(MikeDimens.space8),
+    ) {
+        Text(if (here) s.noPcProjects else s.noProjectsYet, style = MikeType.listTitle.copy(fontWeight = FontWeight.SemiBold), color = colors.text)
+        Text(if (here) s.noPcProjectsBody else s.noProjectsBody, style = MikeType.caption, color = colors.text2)
+        SecondaryButton(
+            strings.core.openFolder, onClick = { ui.offer(Command.NEW_CHAT_IN_FOLDER) },
+            modifier = Modifier.testTag(ListTags.noProjectsOpenFolder), icon = MikeIcons.folder, small = true,
+        )
     }
 }
 

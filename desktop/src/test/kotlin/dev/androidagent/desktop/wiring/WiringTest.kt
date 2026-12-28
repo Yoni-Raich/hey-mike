@@ -425,7 +425,10 @@ class WiringTest {
     }
 
     @Test
-    fun `B6 the projects chip opens the projects menu, a surface of its own`() = appTest(busy) {
+    fun `B6 the projects chip that is on opens the projects menu, a surface of its own`() = appTest(busy) {
+        compose.onNodeWithTag(ListTags.filterProjects).performClick()
+        advance(0)
+        assertEquals(null, ui.surface)
         compose.onNodeWithTag(ListTags.filterProjects).performClick()
         advance(0)
         assertEquals(Surface.ProjectsMenu, ui.surface)

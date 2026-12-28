@@ -21,17 +21,26 @@
 
 package dev.androidagent.desktop.app
 
+import dev.androidagent.desktop.composer.droppedPaths
+import dev.androidagent.desktop.env.ClipboardKind
 import dev.androidagent.desktop.env.Platform
 import dev.androidagent.desktop.env.isOpenableLink
 import java.awt.Component
 import java.awt.Desktop
+import java.awt.Image
 import java.awt.Toolkit
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.StringSelection
+import java.awt.datatransfer.Transferable
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.URI
+import javax.imageio.ImageIO
+import javax.swing.ImageIcon
 import javax.swing.JFileChooser
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.swing.Swing
 import kotlinx.coroutines.withContext
 
@@ -91,4 +100,60 @@ class AwtPlatform(private val parent: () -> Component? = { null }) : Platform {
         val clipboard = Toolkit.getDefaultToolkit().systemClipboard
         if (clipboard.isDataFlavorAvailable(DataFlavor.stringFlavor)) clipboard.getData(DataFlavor.stringFlavor) as? String else null
     }.getOrNull()
+
+    override fun clipboardKind(): ClipboardKind = runCatching {
+        val clipboard = Toolkit.getDefaultToolkit().systemClipboard
+        clipboardKindOf(clipboard::isDataFlavorAvailable)
+    }.getOrDefault(ClipboardKind.NONE)
+
+    override suspend fun clipboardFiles(): List<String> = withContext(Dispatchers.IO) {
+        fromClipboard { droppedPaths(it) }.orEmpty()
+    }
+
+    override suspend fun clipboardPicture(): ByteArray? = withContext(Dispatchers.IO) {
+        fromClipboard { contents ->
+            if (contents.isDataFlavorSupported(DataFlavor.imageFlavor)) contents.getTransferData(DataFlavor.imageFlavor) as? Image else null
+        }?.let(::pngOf)
+    }
+
+    /** Windows lets one program at a time open the clipboard, so a busy one is asked again a few times. */
+    private suspend fun <T> fromClipboard(read: (Transferable) -> T?): T? {
+        repeat(CLIPBOARD_TRIES) {
+            try {
+                return Toolkit.getDefaultToolkit().systemClipboard.getContents(null)?.let(read)
+            } catch (_: IllegalStateException) {
+                delay(CLIPBOARD_WAIT_MILLIS)
+            } catch (_: Exception) {
+                return null
+            }
+        }
+        return null
+    }
+
+    private companion object {
+        const val CLIPBOARD_TRIES = 5
+        const val CLIPBOARD_WAIT_MILLIS = 60L
+    }
 }
+
+/** The kind of a clipboard that offers what [has] says; the order is [ClipboardKind]'s. */
+internal fun clipboardKindOf(has: (DataFlavor) -> Boolean): ClipboardKind = when {
+    has(DataFlavor.javaFileListFlavor) -> ClipboardKind.FILES
+    has(DataFlavor.stringFlavor) -> ClipboardKind.TEXT
+    has(DataFlavor.imageFlavor) -> ClipboardKind.PICTURE
+    else -> ClipboardKind.NONE
+}
+
+/** [image] as PNG; null when it has no size or cannot be written. */
+internal fun pngOf(image: Image): ByteArray? = runCatching {
+    val picture = image as? BufferedImage ?: run {
+        // ImageIcon waits until the picture is loaded.
+        val loaded = ImageIcon(image)
+        BufferedImage(loaded.iconWidth, loaded.iconHeight, BufferedImage.TYPE_INT_ARGB).also { copy ->
+            val graphics = copy.createGraphics()
+            graphics.drawImage(loaded.image, 0, 0, null)
+            graphics.dispose()
+        }
+    }
+    ByteArrayOutputStream().use { out -> if (ImageIO.write(picture, "png", out)) out.toByteArray() else null }
+}.getOrNull()

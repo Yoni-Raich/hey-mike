@@ -25,11 +25,14 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import dev.androidagent.desktop.app.Screen
 import dev.androidagent.desktop.app.SettingsSection
 import dev.androidagent.desktop.app.Surface
 import dev.androidagent.desktop.testing.AppTest
 import dev.androidagent.desktop.testing.appTest
+import dev.androidagent.node.ChatState
+import dev.androidagent.node.ChatSummary
 import dev.androidagent.node.NodeKind
 import dev.androidagent.node.PairedNode
 import dev.androidagent.node.testkit.SampleNodes
@@ -70,8 +73,53 @@ class RailTest {
         click(ListTags.filterPinned)
         assertEquals(ListFilter.All, ui.listView.filter)
 
+        // Projects divides the list; the second click picks one project.
+        click(ListTags.filterProjects)
+        assertEquals(ListFilter.Projects, ui.listView.filter)
+        assertNull(ui.surface)
+        assertEquals("Projects", text(ListTags.heading))
+        assertEquals("${all.size} chats", text(ListTags.summary))
         click(ListTags.filterProjects)
         assertEquals(Surface.ProjectsMenu, ui.surface)
+    }
+
+    @Test
+    fun `This PC lists its projects with their chats, and opens no settings`() = appTest(busy) {
+        click(ListTags.railThisPc)
+        assertTrue(on(ListTags.railThisPc))
+        assertEquals(Screen.Main, ui.screen)
+        assertEquals("This PC", text(ListTags.heading))
+        val projects = projectSections(node.state.value.chats, ListFilter.ThisPc).filter { it.key is SectionKey.Folder }
+        assertTrue(projects.size > 1)
+        val first = projects.first()
+        fun shown(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        assertTrue(shown(ListTags.chatRow(first.rows.first().chat.id)))
+
+        click(ListTags.projectToggle(first.key.id))
+        assertTrue(!shown(ListTags.chatRow(first.rows.first().chat.id)) && shown(ListTags.projectToggle(first.key.id)))
+
+        click(ListTags.projectNewChat(first.key.id))
+        assertEquals(first.folder, sent().filterIsInstance<dev.androidagent.node.CreateChat>().single().folder)
+    }
+
+    @Test
+    fun `with no project the views say how to get one`() = appTest(busy) {
+        val sample = node.state.value.chats.first()
+        node.state.value.chats.forEach { node.removeChat(it.id) }
+        repeat(8) { i ->
+            node.setChat("quiet-$i") {
+                ChatState("quiet-$i", summary = ChatSummary("quiet-$i", "Quiet $i", sample.homeNodeId, sample.engine, createdAt = 0, lastActivityAt = SampleNodes.NOW - i))
+            }
+        }
+        advance(0)
+        click(ListTags.filterProjects)
+        assertTrue(compose.onAllNodesWithTag(ListTags.noProjects).fetchSemanticsNodes().isNotEmpty())
+        val general = projectSections(node.state.value.chats, ListFilter.Projects).single()
+        assertEquals(SectionKey.General, general.key)
+        assertEquals("The rest is one click away, not all drawn", CHATS_PER_PROJECT to 8, general.rows.size to general.count)
+        compose.onNodeWithTag(ListTags.projectMore("general")).performScrollTo()
+        click(ListTags.projectMore("general"))
+        assertEquals(setOf("general"), ui.listView.openProjects)
     }
 
     @Test

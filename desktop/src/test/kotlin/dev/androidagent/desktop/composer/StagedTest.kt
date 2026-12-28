@@ -36,7 +36,15 @@ import dev.androidagent.node.UnstageFile
 import dev.androidagent.node.testkit.SampleIds
 import dev.androidagent.node.testkit.SampleNodes
 import dev.androidagent.node.testkit.ScriptedNode
+import androidx.compose.ui.input.key.Key
+import dev.androidagent.desktop.app.clipboardKindOf
+import dev.androidagent.desktop.app.pngOf
+import dev.androidagent.desktop.env.ClipboardKind
+import java.awt.Image
+import java.awt.datatransfer.DataFlavor
+import java.awt.image.BufferedImage
 import java.io.File
+import javax.imageio.ImageIO
 import kotlinx.coroutines.CoroutineScope
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -97,6 +105,67 @@ class StagedTest {
         assertEquals("Before $small", text())
         assertEquals("still one file", 1, sent().count { it is StageFiles })
         assertTrue(sent().none { it is Submit })
+    }
+
+    @Test
+    fun `Ctrl+V attaches a copied picture as a png and leaves the text as it was`() = appTest(busy) {
+        val png = byteArrayOf(1, 2, 3)
+        platform.copiedPicture = png
+        open(SampleIds.IDLE)
+        type("Look: ")
+        press(Key.V, ctrl = true)
+        waitForStage(1)
+        val file = File(sent().filterIsInstance<StageFiles>().single().paths.single())
+        assertEquals("pasted-image.png", file.name)
+        assertTrue(file.canonicalPath.startsWith(env.tempDir.canonicalPath))
+        assertTrue(png.contentEquals(file.readBytes()))
+        assertEquals("Look: ", text())
+        press(Key.Insert, shift = true)
+        waitForStage(2)
+        assertEquals("two pictures are two files", 2, sent().filterIsInstance<StageFiles>().flatMap { it.paths }.distinct().size)
+    }
+
+    @Test
+    fun `Ctrl+V attaches copied files as they are, and text beside a picture is pasted as text`() = appTest(busy) {
+        platform.copiedFiles = listOf("C:\\pictures\\תמונה 1.png")
+        open(SampleIds.IDLE)
+        focusField()
+        press(Key.V, ctrl = true)
+        waitForStage(1)
+        assertEquals(platform.copiedFiles, lastSent<StageFiles>().paths)
+        // Word and Excel: the text is the field's own paste, nothing is attached.
+        platform.copiedFiles = emptyList()
+        platform.clipboard = "from Word"
+        platform.copiedPicture = byteArrayOf(1)
+        press(Key.V, ctrl = true)
+        advance(0)
+        assertEquals(1, sent().count { it is StageFiles })
+    }
+
+    @Test
+    fun `the clipboard's kinds are taken in order, and a picture becomes a real png`() {
+        fun kind(vararg has: DataFlavor) = clipboardKindOf { it in has }
+        assertEquals(ClipboardKind.FILES, kind(DataFlavor.javaFileListFlavor, DataFlavor.stringFlavor, DataFlavor.imageFlavor))
+        assertEquals(ClipboardKind.TEXT, kind(DataFlavor.stringFlavor, DataFlavor.imageFlavor))
+        assertEquals(ClipboardKind.PICTURE, kind(DataFlavor.imageFlavor))
+        assertEquals(ClipboardKind.NONE, kind())
+        val drawn = BufferedImage(3, 2, BufferedImage.TYPE_INT_RGB).also { it.setRGB(1, 1, 0xFF8800) }
+        // What Windows gives is not always a BufferedImage.
+        for (image in listOf(drawn, drawn.getScaledInstance(3, 2, Image.SCALE_REPLICATE))) {
+            val read = ImageIO.read(pngOf(image)!!.inputStream())
+            assertEquals(3 to 2, read.width to read.height)
+            assertEquals(0xFF8800, read.getRGB(1, 1) and 0xFFFFFF)
+        }
+    }
+
+    /** The picture is written off the UI thread. */
+    private fun AppTest.waitForStage(count: Int) {
+        val end = System.currentTimeMillis() + 5_000
+        while (sent().count { it is StageFiles } < count && System.currentTimeMillis() < end) {
+            Thread.sleep(10)
+            advance(0)
+        }
+        assertEquals(count, sent().count { it is StageFiles })
     }
 
     @Test

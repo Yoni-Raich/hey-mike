@@ -182,7 +182,7 @@ class MessageListTest {
     }
 
     @Test
-    fun `C4 the hover bar lies beside the reply's first line, not over its words`() {
+    fun `C4 the actions of an answer lie under its words`() {
         appTest(busy) {
             open(SampleIds.IDLE)
             val id = "${SampleIds.IDLE}-m2"
@@ -192,12 +192,35 @@ class MessageListTest {
                 hasText("Three short novels", substring = true) and hasAnyAncestor(hasTestTag(MessagesTags.row(id))),
                 useUnmergedTree = true,
             ).fetchSemanticsNodes().first()
-            val layout = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
-            node.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layout)
-            val inkRight = node.boundsInRoot.left + layout.first().getLineRight(0)
-            // The English reply starts at the left, so its bar sits at the right, past its words.
-            assertTrue("the bar ($bar) lies over the first line, which ends at $inkRight", bar.left >= inkRight)
+            assertTrue("the bar ($bar) lies over the words ($node)", bar.top >= node.boundsInRoot.bottom)
         }
+    }
+
+    @Test
+    fun `an answer written in pieces has one line of actions, about all of it, whichever piece is hovered`() = appTest(busy) {
+        node.setChat(SampleIds.IDLE) { chat ->
+            fun said(id: String, role: String, text: String) = ChatMessageView(id, role, text, SampleNodes.NOW)
+            chat.copy(messages = listOf(
+                said("u", MessageRole.USER, "Do it"), said("a", MessageRole.ASSISTANT, "First **piece**"),
+                said("t", MessageRole.TOOL, "Looked"), said("b", MessageRole.ASSISTANT, "Second piece"), said("c", MessageRole.ASSISTANT, "Third piece"),
+            ))
+        }
+        open(SampleIds.IDLE)
+        val before = compose.onNodeWithTag(MessagesTags.row("a")).fetchSemanticsNode().boundsInRoot
+        for (piece in listOf("a", "b", "c")) {
+            hover(piece)
+            assertEquals(listOf(false, false, true), listOf("a", "b", "c").map { exists(MessagesTags.actions(it)) })
+        }
+        assertEquals("nothing moves when it shows", before, compose.onNodeWithTag(MessagesTags.row("a")).fetchSemanticsNode().boundsInRoot)
+        compose.onNodeWithTag(MessagesTags.copy("c")).performClick()
+        advance(0)
+        assertEquals("First piece\n\nSecond piece\n\nThird piece", platform.copied.last())
+        compose.onNodeWithTag(MessagesTags.copyMarkdown("c")).performClick()
+        advance(0)
+        assertEquals("First **piece**\n\nSecond piece\n\nThird piece", platform.copied.last())
+        compose.onNodeWithTag(MessagesTags.continueFrom("c")).performClick()
+        advance(0)
+        assertEquals("c", sent().filterIsInstance<dev.androidagent.node.ContinueInNewChat>().last().messageId)
     }
 
     @Test

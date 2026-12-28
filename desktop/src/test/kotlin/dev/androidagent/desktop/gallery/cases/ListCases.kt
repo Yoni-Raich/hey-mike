@@ -104,6 +104,33 @@ object ListCases : CaseList {
             content = { list() },
         ),
         appCase(
+            "list/projects-view", listOf("L05"),
+            listOf(
+                "The rail's Projects is on and the heading reads Projects; each project has a header with an arrow, its count and a plus.",
+                "The chats that need the user or work are on top of their own project; General chats is the last group.",
+            ),
+            frame = half,
+            arrange = { ui.listView.filter = ListFilter.Projects },
+            content = { list() },
+        ),
+        appCase(
+            "list/this-pc", listOf("L05"),
+            listOf("The rail's This PC is on and the heading reads This PC; its projects with their chats, the first one closed to its header."),
+            frame = half,
+            arrange = {
+                ui.listView.filter = ListFilter.ThisPc
+                ui.listView.closedProjects = setOf(dev.androidagent.desktop.list.projectSections(SampleNodes.busy().state.value.chats, ListFilter.ThisPc).first().key.id)
+            },
+            content = { list() },
+        ),
+        appCase(
+            "list/no-projects", listOf("L05"),
+            listOf("Projects with no project at all: what to turn on on the phone, Open folder, then General chats."),
+            frame = half, node = { SampleNodes.busy().also { n -> n.state.value.chats.forEach { c -> n.setChat(c.id) { it.copy(summary = it.summary?.copy(folder = null)) } } } },
+            arrange = { ui.listView.filter = ListFilter.Projects },
+            content = { list() },
+        ),
+        appCase(
             "list/projects-menu", listOf("L05"),
             listOf("The projects menu at its rail button: old-site, recipe-box, garden-planner with counts, then General chats; none checked under All."),
             frame = half,

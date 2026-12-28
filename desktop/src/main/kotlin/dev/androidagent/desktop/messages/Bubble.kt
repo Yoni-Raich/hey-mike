@@ -289,28 +289,28 @@ internal fun hasActions(kind: MessageKind): Boolean =
     kind == MessageKind.USER || kind == MessageKind.REPLY || kind == MessageKind.INTERRUPTED
 
 /**
- * The hover actions of a message (DESIGN §4.2): `Copy` (plain text), `Copy as Markdown` and
- * `Quote in reply`, on a small raised bar at the message's top end. Quote puts the text, quoted,
+ * The hover actions of a message of the user, or of a whole answer whose last piece is [message]
+ * (DESIGN §4.2): `Copy` (plain text), `Copy as Markdown` and `Quote in reply`, all of [text], on a
+ * small [raised] bar or on the page itself. Quote puts the text, quoted,
  * at the end of the composer of [pane] and asks the composer for the focus; it never sends.
  * Then, as icons, `Edit and run again` on the user's own messages and `Continue in a new chat` on all.
  */
 @Composable
-internal fun HoverActions(message: ChatMessageView, chat: ChatState, pane: PaneModel, actions: AppActions, modifier: Modifier = Modifier) {
+internal fun HoverActions(message: ChatMessageView, text: String, chat: ChatState, pane: PaneModel, actions: AppActions, modifier: Modifier = Modifier, raised: Boolean = true) {
     val strings = LocalStrings.current
     Row(
         modifier
             .testTag(MessagesTags.actions(message.id))
-            .raisedSurface(RoundedCornerShape(MikeDimens.radius8))
-            .padding(MikeDimens.space2),
+            .then(if (raised) Modifier.raisedSurface(RoundedCornerShape(MikeDimens.radius8)).padding(MikeDimens.space2) else Modifier),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        QuietButton(strings.core.copy, onClick = { actions.copy(plainText(message.text)) }, small = true, icon = MikeIcons.copy, modifier = Modifier.testTag(MessagesTags.copy(message.id)))
-        QuietButton(strings.messages.copyAsMarkdown, onClick = { actions.copy(message.text) }, small = true, modifier = Modifier.testTag(MessagesTags.copyMarkdown(message.id)))
+        QuietButton(strings.core.copy, onClick = { actions.copy(plainText(text)) }, small = true, icon = MikeIcons.copy, modifier = Modifier.testTag(MessagesTags.copy(message.id)))
+        QuietButton(strings.messages.copyAsMarkdown, onClick = { actions.copy(text) }, small = true, modifier = Modifier.testTag(MessagesTags.copyMarkdown(message.id)))
         QuietButton(
             strings.messages.quoteInReply,
             onClick = {
-                val text = quoteInto(pane.composer.text, message.text)
-                pane.composer = TextFieldValue(text, TextRange(text.length))
+                val quoted = quoteInto(pane.composer.text, text)
+                pane.composer = TextFieldValue(quoted, TextRange(quoted.length))
                 pane.typed(actions.env.clock())
                 actions.state.offer(Command.FOCUS_COMPOSER)
             },

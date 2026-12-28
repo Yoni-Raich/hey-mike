@@ -43,6 +43,12 @@ sealed interface ListFilter {
     /** Pinned chats. */
     data object Pinned : ListFilter
 
+    /** Every chat under its project ([projectSections]). */
+    data object Projects : ListFilter
+
+    /** This computer's projects: the chats that work in a folder here, under it, and what runs here now. */
+    data object ThisPc : ListFilter
+
     /** The chats of the project folder at [path]; a null [path] is the general chats (no folder). */
     data class Project(val path: String?) : ListFilter
 
@@ -50,9 +56,15 @@ sealed interface ListFilter {
     fun accepts(chat: ChatSummary): Boolean = when (this) {
         All -> true
         Pinned -> chat.listPinned
+        Projects -> true
+        // A chat does not say which device it began on. Its folder is on this computer, and so is its run.
+        ThisPc -> chat.folder != null || chat.inProgress || (chat.needsYou && chat.phoneProjectId == null)
         is Project -> chat.listProjectKey == path
     }
 }
+
+/** The list is drawn project by project, each with its own header to close and open. */
+internal val ListFilter.byProject: Boolean get() = this == ListFilter.Projects || this == ListFilter.ThisPc
 
 /** What a section of the list is. Its words come from the strings; a folder's from the node. */
 sealed interface SectionKey {
@@ -78,10 +90,22 @@ sealed interface SectionKey {
 data class ListRow(val chat: ChatSummary, val depth: Int = 0)
 
 /** One section: its [key] and its [rows], helpers right after their parent. */
-data class ListSection(val key: SectionKey, val rows: List<ListRow>) {
+data class ListSection(
+    val key: SectionKey,
+    val rows: List<ListRow>,
+    /** Every top-level chat of a project, also the ones not drawn; null when all of them are in [rows]. */
+    val total: Int? = null,
+    /** The user closed this project: only its header is drawn. */
+    val collapsed: Boolean = false,
+    /** Where a new chat of this project works; null when it is no folder of this computer, or the folder is gone. */
+    val folder: String? = null,
+) {
     /** The number shown beside the header: top-level chats only, as the window title counts them. */
-    val count: Int get() = rows.count { it.depth == 0 }
+    val count: Int get() = total ?: rows.count { it.depth == 0 }
 }
+
+/** How many chats of a project are drawn before `Show all`, as on the phone. */
+const val CHATS_PER_PROJECT = 5
 
 /**
  * The sections of the list, in the design's order (DESIGN §4.1): Needs you (oldest request
@@ -153,6 +177,42 @@ fun sections(
 }
 
 /**
+ * The list project by project, as the phone draws a computer: one section per project, the one with the
+ * latest activity first, `General chats` last. A chat that needs the user or works stays in its project, on
+ * top of it, then the pinned ones, then the latest. A project shows its first [CHATS_PER_PROJECT] chats
+ * and every one that needs the user or works; all of them when its section id is in [open]; none when it is in [closed].
+ */
+fun projectSections(
+    chats: List<ChatSummary>,
+    filter: ListFilter,
+    closed: Set<String> = emptySet(),
+    open: Set<String> = emptySet(),
+    showHelpers: Boolean = false,
+    expanded: Set<String> = emptySet(),
+): List<ListSection> {
+    // Its order inside the special sections is the order the project keeps.
+    val ordered = sections(chats, 0L, java.time.ZoneOffset.UTC, filter, byProject = false, showHelpers, expanded).flatMap { it.rows }
+    val groups = mutableListOf<MutableList<ListRow>>()
+    for (row in ordered) if (row.depth == 0) groups += mutableListOf(row) else groups.last() += row
+    return groups.groupBy { it.first().chat.listProjectKey }
+        .map { (path, list) ->
+            val key = if (path == null) SectionKey.General else SectionKey.Folder(path, list.first().first().chat.listProjectName ?: path)
+            val shown = when (key.id) {
+                in closed -> emptyList()
+                in open -> list
+                else -> list.filterIndexed { i, rows -> i < CHATS_PER_PROJECT || rows.first().chat.let { it.needsYou || it.inProgress } }
+            }
+            val latest = list.maxOf { it.first().chat.lastActivityAt }
+            latest to ListSection(
+                key, shown.flatten(), total = list.size, collapsed = key.id in closed,
+                folder = list.firstNotNullOfOrNull { it.first().chat.folder?.takeIf { f -> !f.missing }?.path },
+            )
+        }
+        .sortedWith(compareBy<Pair<Long, ListSection>> { it.second.key == SectionKey.General }.thenByDescending { it.first }.thenBy { it.second.key.id })
+        .map { it.second }
+}
+
+/**
  * How many top-level chats need the user but are hidden by [filter]: the note under the chips,
  * `2 more need you in other filters` (DESIGN §4.1). 0 for [ListFilter.All].
  */
@@ -201,7 +261,7 @@ fun holdInPlace(sections: List<ListSection>, chatId: String, place: RowPlace?): 
         val at = result.indexOfFirst { sectionOrder(it.key) > order }.let { if (it < 0) result.size else it }
         result.add(at, ListSection(place.key, moving))
     }
-    return result.filter { it.rows.isNotEmpty() }
+    return result.filter { it.rows.isNotEmpty() || it.collapsed }
 }
 
 private fun sectionOrder(key: SectionKey): Int = when (key) {

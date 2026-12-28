@@ -85,9 +85,9 @@ import dev.androidagent.pulse.PulseIcon
  * The rail at the start edge of the chat list, the phone's side panel at the desktop's size: what
  * the list shows (`All`, `Pinned`, `Projects`), the devices, and Settings at its foot.
  *
- * The first three set the list's one filter ([ListFilter]). A device shows whether it is
- * connected and opens the Devices page; it does not filter, because a chat does not carry the
- * device it was started on (`ChatSummary.homeNodeId` is always this node's).
+ * The first three and this computer set the list's one filter ([ListFilter]). `Projects` and `This PC` draw it
+ * project by project. A paired device shows whether it is connected and opens the Devices page; it does not
+ * filter, because a chat does not carry the device it was started on (`ChatSummary.homeNodeId` is always this node's).
  */
 @Composable
 internal fun Rail(node: NodeState, ui: AppState, env: AppEnvironment, modifier: Modifier = Modifier) {
@@ -113,12 +113,16 @@ internal fun Rail(node: NodeState, ui: AppState, env: AppEnvironment, modifier: 
                 selected = view.filter == ListFilter.Pinned,
             )
             RailButton(
-                s.projects, MikeIcons.folder, { ui.open(Surface.ProjectsMenu) }, Modifier.overlayAnchor(ListTags.filterProjects),
-                selected = view.filter is ListFilter.Project,
+                s.projects, MikeIcons.folder,
+                // The second click picks one of them.
+                { if (view.filter == ListFilter.Projects) ui.open(Surface.ProjectsMenu) else view.filter = ListFilter.Projects },
+                Modifier.overlayAnchor(ListTags.filterProjects),
+                selected = view.filter == ListFilter.Projects || view.filter is ListFilter.Project,
             )
             Box(Modifier.size(DIVIDER, MikeDimens.border).background(colors.line))
             RailButton(
-                s.thisPc, MikeIcons.computer, devices, Modifier.testTag(ListTags.railThisPc),
+                s.thisPc, MikeIcons.computer, { view.filter = ListFilter.ThisPc }, Modifier.testTag(ListTags.railThisPc),
+                selected = view.filter == ListFilter.ThisPc,
                 state = if (node.chats.any { it.inProgress }) strings.core.working else s.ready,
                 dot = if (node.chats.any { it.inProgress }) colors.working else colors.done,
             )
