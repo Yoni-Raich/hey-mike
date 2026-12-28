@@ -543,6 +543,7 @@ class RealNodeAppTest {
                 compose.onNodeWithTag(ListTags.chatRow(chat), useUnmergedTree = true).performMouseInput { moveTo(center) }
                 settle()
             }
+            if (opener == ListTags.filterProjects) click(opener) // the first click divides the list
             click(opener)
             assertTrue("$opener opened $shown", exists(shown))
             isolates += isolatesOnScreen()

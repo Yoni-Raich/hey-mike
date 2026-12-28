@@ -27,9 +27,35 @@ data class SharedMessage(val chat: String, val title: String, val engine: String
 data class LibraryHint(val pinned: Boolean = false, val group: String = "", val name: String = "")
 
 @Serializable
-data class PhoneLibrary(val chats: Map<String, LibraryHint> = emptyMap()) {
+data class LibraryProject(val name: String, val pinned: Boolean = false, val onThisPc: Boolean = false)
+
+@Serializable
+data class LibraryThread(
+    val group: String, val title: String, val engine: String, val updatedAt: Long, val pinned: Boolean = false,
+)
+
+@Serializable
+data class PhoneLibrary(
+    val chats: Map<String, LibraryHint> = emptyMap(),
+    val projects: Map<String, LibraryProject> = emptyMap(),
+    val threads: Map<String, LibraryThread> = emptyMap(),
+    /** Opaque source for retaining this PC’s last list while SSH is starting. */
+    val source: String? = null,
+    val pending: Boolean = false,
+) {
     fun validate() {
-        require(chats.size <= 50_000)
+        source?.let { require(UUID.fromString(it).toString() == it) }
+        require(!pending || (source != null && threads.isEmpty()))
+        require(chats.size <= 50_000 && projects.size <= 10_000 && threads.size <= 10_000)
+        for ((id, project) in projects) {
+            require(UUID.fromString(id).toString() == id)
+            require(project.name.isNotBlank() && project.name.length <= 120 && project.name.none { it.isISOControl() || it == '/' || it == '\\' })
+        }
+        for ((id, thread) in threads) {
+            require(UUID.fromString(id).toString() == id && thread.group in projects)
+            require(thread.title.length <= 200 && thread.title.none { it.isISOControl() })
+            require(thread.engine in setOf("CODEX", "CLAUDE") && thread.updatedAt >= 0)
+        }
         for ((id, hint) in chats) {
             require(id.length == 36 && UUID.fromString(id).toString() == id)
             require(hint.group.isEmpty() == hint.name.isEmpty())
@@ -42,7 +68,11 @@ data class PhoneLibrary(val chats: Map<String, LibraryHint> = emptyMap()) {
 @Serializable
 data class SyncPage(val cursor: Long, val messages: List<SharedMessage>, val library: PhoneLibrary? = null,
                     /** Messages the user took out of a chat by going back to an earlier one. Never a whole chat. */
-                    val removed: List<String> = emptyList()) {
+                    val removed: List<String> = emptyList(),
+                    /** Desktop asks the phone to offer opening one listed conversation. Never an engine ID. */
+                    val openListed: String? = null,
+                    /** A foreground phone can show a confirmation prompt now. */
+                    val canOpen: Boolean = false) {
     /** There may be more after this page. */
     val full: Boolean get() = messages.size + removed.size >= ChatSyncStore.PAGE_SIZE
 
@@ -51,6 +81,7 @@ data class SyncPage(val cursor: Long, val messages: List<SharedMessage>, val lib
         messages.forEach { it.validate() }
         require(removed.all { it.length in 1..64 })
         library?.validate()
+        openListed?.let { require(UUID.fromString(it).toString() == it) }
     }
 }
 

@@ -104,11 +104,26 @@ internal fun DesktopSyncControls(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 12.dp)) {
                 Text("Projects and pinned chats", style = MaterialTheme.typography.bodyMedium)
-                Text("Show project names and pinned chats from this phone on this desktop. Folder paths stay private.",
+                Text("Show project names, pinned projects and pinned chats from this phone on this desktop. Folder paths stay private.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Switch(checked = peer.shareLibrary, enabled = !busy,
                 onCheckedChange = { enabled -> change { sync.setShareLibrary(peer.pin, enabled) } })
+        }
+        if (peer.shareLibrary && computer == null) {
+            Text("Choose a computer in Manage sync to include its saved projects and Codex and Claude chats.",
+                style = MaterialTheme.typography.bodySmall)
+        }
+        if (peer.shareLibrary && computer != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text("Include this computer’s library", style = MaterialTheme.typography.bodyMedium)
+                    Text("Share saved project names and Codex and Claude chat titles from ${computer.label}. Confirm on this phone before importing messages.",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(checked = peer.shareCatalog, enabled = !busy,
+                    onCheckedChange = { enabled -> change { sync.setShareCatalog(peer.pin, enabled) } })
+            }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 12.dp)) {

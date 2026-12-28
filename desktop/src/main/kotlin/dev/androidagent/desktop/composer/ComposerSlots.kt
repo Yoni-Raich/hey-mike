@@ -84,6 +84,7 @@ import dev.androidagent.desktop.components.Menu
 import dev.androidagent.desktop.components.MenuItem
 import dev.androidagent.desktop.components.overlayAnchor
 import dev.androidagent.desktop.env.AppEnvironment
+import dev.androidagent.desktop.env.ClipboardKind
 import dev.androidagent.desktop.pane.PaneActions
 import dev.androidagent.desktop.text.Bidi
 import dev.androidagent.desktop.text.Formats
@@ -109,8 +110,10 @@ import dev.androidagent.node.Submit
 import dev.androidagent.node.UnstageFile
 import dev.androidagent.uilogic.ChatWords
 import dev.androidagent.uilogic.intoDraft
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** How long the node's message of a refused send shows under the field (DESIGN §5.1). */
 const val REFUSAL_MILLIS = 6_000L
@@ -238,9 +241,29 @@ fun Composer(node: NodeState, chat: ChatState, pane: PaneModel, paneIndex: Int, 
         pane.typed(env.clock())
     }
 
+    /** Copied files and a copied picture are attached to the chat. False when the clipboard holds neither. */
+    fun pasteAttachment(): Boolean {
+        val kind = env.platform.clipboardKind()
+        if (kind != ClipboardKind.FILES && kind != ClipboardKind.PICTURE) return false
+        scope.launch {
+            val paths = if (kind == ClipboardKind.FILES) {
+                env.platform.clipboardFiles()
+            } else {
+                val picture = env.platform.clipboardPicture()
+                listOfNotNull(picture?.let { bytes ->
+                    withContext(Dispatchers.IO) { runCatching { writePasteFile(env.tempDir, env.newId(), PASTE_PICTURE_NAME, bytes) }.getOrNull() }
+                })
+            }
+            if (paths.isNotEmpty()) client.perform(StageFiles(env.newId(), pane.chatId, paths))
+        }
+        return true
+    }
+
     fun paste() {
-        val text = env.platform.clipboardText()?.takeIf { it.isNotEmpty() } ?: return
-        edit(pane.composer.inserting(text))
+        if (!pasteAttachment()) {
+            val text = env.platform.clipboardText()?.takeIf { it.isNotEmpty() } ?: return
+            edit(pane.composer.inserting(text))
+        }
         pane.focusComposer()
     }
 
@@ -300,6 +323,9 @@ fun Composer(node: NodeState, chat: ChatState, pane: PaneModel, paneIndex: Int, 
         // An emptied edit is not an empty composer: no shortcut takes its place.
         val empty = pane.composer.text.isEmpty() && pane.editing == null
         val enter = event.key == Key.Enter || event.key == Key.NumPadEnter
+        // Text is the field's own paste.
+        val pastes = event.key == Key.V && event.isCtrlPressed && !event.isShiftPressed || event.key == Key.Insert && event.isShiftPressed && !event.isCtrlPressed
+        if (pastes && !event.isAltPressed) return pasteAttachment()
         if (enter && event.isShiftPressed && !event.isCtrlPressed && !event.isAltPressed) {
             edit(pane.composer.inserting("\n"))
             return true

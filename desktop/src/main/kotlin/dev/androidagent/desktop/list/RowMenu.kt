@@ -132,7 +132,7 @@ internal fun ListMenus(node: NodeState, ui: AppState, actions: ListActions) {
         Surface.ProjectsMenu -> {
             val view = ui.listView
             Anchored(ListTags.filterProjects, ui::closeSurface) {
-                Menu(projectsMenuItems(node.chats, view.filter, strings) { view.filter = it }, ui::closeSurface, tag = ListTags.projectsMenu)
+                Menu(projectsMenuItems(node.chats, view.filter, strings, node.sharedProjects, node.recentFolders) { view.filter = it }, ui::closeSurface, tag = ListTags.projectsMenu)
             }
         }
         else -> Unit

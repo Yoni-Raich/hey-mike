@@ -3,6 +3,12 @@ package dev.androidagent.app
 import android.content.Context
 import dev.androidagent.core.ChatSyncStore
 import dev.androidagent.core.PhoneLibrary
+import dev.androidagent.core.LibraryProject
+import dev.androidagent.core.LibraryThread
+import dev.androidagent.core.ChatSession
+import dev.androidagent.remote.RemoteState
+import dev.androidagent.remote.ComputerConversation
+import dev.androidagent.uilogic.PcChatEntry
 import dev.androidagent.core.LibraryHint
 import dev.androidagent.core.SessionStore
 import dev.androidagent.remote.RemoteBinding
@@ -42,6 +48,7 @@ private data class DesktopPeer(
     val removals: Boolean = false,
     /** When a sync last succeeded, to about ten minutes: it is written with the cursors and rarely alone. */
     val syncedAt: Long = 0,
+    val shareCatalog: Boolean = false,
 )
 
 data class DesktopLinkRow(
@@ -50,6 +57,7 @@ data class DesktopLinkRow(
     val background: Boolean = true,
     val shareLibrary: Boolean = false,
     val health: SyncHealth = SyncHealth(),
+    val shareCatalog: Boolean = false,
 )
 
 /**
@@ -93,6 +101,8 @@ class DesktopChatSync internal constructor(
         readPins = { settings.pins }
     }
     private var readPins: () -> Set<String> = { emptySet() }
+    internal data class OpenRequest(val peer: String, val computer: String, val conversation: ComputerConversation)
+    internal val openRequest = MutableStateFlow<OpenRequest?>(null)
     private val lock = Mutex()
     // One owner for all transfers, including the interval while a cancelled socket unwinds.
     private val transfers = Mutex()
@@ -110,7 +120,7 @@ class DesktopChatSync internal constructor(
     private fun publish(peers: List<DesktopPeer>) {
         rows.value = peers.map {
             DesktopLinkRow(it.name, it.pin, statuses[it.pin] ?: "Connecting…", it.host, it.computerId, it.viaSsh, it.background, it.shareLibrary,
-                health[it.pin] ?: SyncHealth(it.syncedAt))
+                health[it.pin] ?: SyncHealth(it.syncedAt), it.shareCatalog)
         }
     }
 
@@ -122,6 +132,7 @@ class DesktopChatSync internal constructor(
     private fun save(peers: List<DesktopPeer>, restart: Boolean = true) {
         file.write(Json.encodeToString(peers).toByteArray())
         if (restart) {
+            openRequest.value = null
             statuses.clear()
             generation.update { it + 1 }
             plan(peers, leaving = !inFront)
@@ -135,7 +146,8 @@ class DesktopChatSync internal constructor(
             val saved = checkNotNull(remote?.store?.computer(computer.id))
             require(saved.hostKey == computer.hostKey && saved.hosts == computer.hosts && saved.user == computer.user)
         }
-        return copy(computerId = computer?.id, sshKey = computer?.hostKey, viaSsh = tunnel)
+        return copy(computerId = computer?.id, sshKey = computer?.hostKey, viaSsh = tunnel,
+            shareCatalog = shareCatalog && computerId == computer?.id && sshKey == computer?.hostKey)
     }
 
     private fun DesktopPeer.validComputer(): Boolean {
@@ -192,7 +204,16 @@ class DesktopChatSync internal constructor(
         lock.withLock {
             val saved = peers()
             val peer = saved.single { it.pin == pin }
-            save(saved.map { if (it == peer) it.copy(shareLibrary = enabled) else it })
+            save(saved.map { if (it == peer) it.copy(shareLibrary = enabled, shareCatalog = enabled && it.shareCatalog) else it })
+        }
+    }
+
+    suspend fun setShareCatalog(pin: String, enabled: Boolean) = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val saved = peers()
+            val peer = saved.single { it.pin == pin }
+            require(!enabled || (peer.shareLibrary && peer.computerId != null && peer.validComputer()))
+            save(saved.map { if (it == peer) it.copy(shareCatalog = enabled) else it })
         }
     }
 
@@ -289,10 +310,12 @@ class DesktopChatSync internal constructor(
                 // Avoid rebuilding the whole list for every eight messages during catch-up.
                 val now = System.nanoTime()
                 val cached = lastLibrary
+                val listed = if (peer.shareCatalog) remote?.threads?.value.orEmpty() else null
                 val layout = if (cached != null && now - lastScan < 2_000_000_000L) cached
-                else if (peer.shareLibrary) phoneLibrary(
-                    (store as? SessionStore)?.sessions?.value.orEmpty().map { it.id },
-                    remote?.store?.state?.value?.bindings.orEmpty(), readPins(), peer.pin,
+                else if (peer.shareLibrary) phoneCatalog(
+                    (store as? SessionStore)?.sessions?.value.orEmpty(),
+                    remote?.store?.state?.value ?: RemoteState(), readPins(), peer.pin,
+                    peer.computerId, listed,
                 ) else PhoneLibrary()
                 if (layout !== cached) lastScan = now
                 val (incoming, knows) = peer.connect { input, output, knows ->
@@ -302,7 +325,8 @@ class DesktopChatSync internal constructor(
                     output.writeUTF(peer.key)
                     output.writeLong(peer.received)
                     val update = layout.takeUnless { it == lastLibrary }
-                    ChatLink.send(output, outgoing.copy(library = update), knows.edits, knows.library, knows.removals)
+                    val page = outgoing.copy(library = update, canOpen = inFront && peer.shareCatalog && !layout.pending && openRequest.value == null)
+                    ChatLink.send(output, page, knows.edits, knows.library, knows.removals, knows.catalog)
                     ChatLink.receive(input) to knows
                 }
                 context.ensureActive()
@@ -310,6 +334,13 @@ class DesktopChatSync internal constructor(
                     val current = peers()
                     if (generation.value != revision || peer !in current || !peer.validComputer()) return
                     own { store.merge(incoming) }
+                    val computer = peer.computerId
+                    val token = incoming.openListed
+                    if (inFront && computer != null && peer.shareCatalog && knows.catalog && token != null && token in layout.threads) {
+                        remote?.threads?.value?.get(computer)?.firstOrNull { threadToken(peer.pin, computer, it) == token }?.let {
+                            openRequest.compareAndSet(null, OpenRequest(peer.name, computer, it))
+                        }
+                    }
                     lastLibrary = layout
                     // A legacy transfer could acknowledge a correction or a removal without applying it.
                     val replay = ((knows.edits && !peer.edits) || (knows.removals && !peer.removals)) && (peer.sent != 0L || peer.received != 0L)
@@ -347,6 +378,49 @@ class DesktopChatSync internal constructor(
 
 private const val KEEP_TIME_MS = 600_000L
 
+private fun groupToken(salt: String, computer: String, path: String) =
+    UUID.nameUUIDFromBytes(("$salt:$computer:" + PcChats.pathKey(path)).toByteArray()).toString()
+
+private fun threadToken(salt: String, computer: String, thread: ComputerConversation) =
+    UUID.nameUUIDFromBytes(("$salt:thread:$computer:" + thread.key).toByteArray()).toString()
+
+private fun String.displayLabel() = filterNot(Char::isISOControl).trim().take(120)
+
+internal fun phoneCatalog(
+    sessions: List<ChatSession>, state: RemoteState, pins: Set<String>, salt: String, computer: String?,
+    threads: Map<String, List<ComputerConversation>>?,
+): PhoneLibrary {
+    val started = sessions.filter { it.hasMessages }
+    val hints = phoneLibrary(started.map { it.id }, state.bindings, pins, salt)
+    val projects = linkedMapOf<String, LibraryProject>()
+    val native = linkedMapOf<String, LibraryThread>()
+    // Never reveal an unrelated computer's native history to this desktop.
+    val selected = if (computer == null) emptyMap() else mapOf(computer to threads?.get(computer).orEmpty())
+    val sections = PcChats.sections(state.computers, state.defaultComputerId, state.projects, state.bindings, started, selected)
+    val sharedGroups = hints.chats.values.mapTo(hashSetOf()) { it.group }
+    for (section in sections) for (project in section.projects) {
+        val group = groupToken(salt, project.computerId, project.path)
+        val here = computer == project.computerId
+        val pinned = project.key in pins
+        if (group !in sharedGroups && !pinned && !(here && threads != null)) continue
+        val name = project.name.displayLabel().replace('/', ' ').replace('\\', ' ').trim().ifEmpty { "Root" }
+        if (projects.size >= 10_000) break
+        projects[group] = LibraryProject(name, pinned, here)
+        if (!here || threads == null) continue
+        for (entry in project.chats) {
+            if (entry !is PcChatEntry.OnComputer || native.size >= 10_000) continue
+            val thread = entry.thread
+            if (thread.engine.name !in setOf("CLAUDE", "CODEX")) continue
+            native[threadToken(salt, project.computerId, thread)] = LibraryThread(
+                group, entry.title.filterNot(Char::isISOControl).trim().take(200), thread.engine.name,
+                thread.updatedAt.coerceAtLeast(0), "${project.computerId}:${entry.key}" in pins,
+            )
+        }
+    }
+    val source = if (computer != null && threads != null) UUID.nameUUIDFromBytes("$salt:pc:$computer".toByteArray()).toString() else null
+    return hints.copy(projects = projects, threads = native, source = source, pending = source != null && computer !in threads.orEmpty())
+}
+
 internal fun phoneLibrary(
     ids: List<String>, bindings: Map<String, RemoteBinding>, pins: Set<String>, salt: String,
 ): PhoneLibrary {
@@ -363,7 +437,7 @@ internal fun phoneLibrary(
                 groups.getOrPut(it.computerId to path) {
                     val name = it.cwd.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\')
                         .filterNot(Char::isISOControl).trim().take(120)
-                    val group = UUID.nameUUIDFromBytes((salt + ":" + it.computerId + ":" + path).toByteArray()).toString()
+                    val group = groupToken(salt, it.computerId, it.cwd)
                     group to name
                 }
             }

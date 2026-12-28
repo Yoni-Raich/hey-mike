@@ -40,6 +40,17 @@ interface ListStrings {
 
     /** The heading over every chat, and the count under a heading. */
     val everything: String
+
+    /** The projects view: a project's header and its foot, and what stands there with no project. */
+    val openProject: String
+    val closeProject: String
+    fun newChatIn(project: String): String
+    fun showAll(n: Int): String
+    val showFewer: String
+    val noProjectsYet: String
+    val noProjectsBody: String
+    val noPcProjects: String
+    val noPcProjectsBody: String
     fun chats(n: Int): String
     fun pinnedChats(n: Int): String
 
@@ -108,6 +119,15 @@ object ListStringsEn : ListStrings {
     override val all = "All"
     override val projects = "Projects"
     override val everything = "Everything"
+    override val openProject = "Show chats"
+    override val closeProject = "Hide chats"
+    override fun newChatIn(project: String) = "New chat in $project"
+    override fun showAll(n: Int) = "Show all $n"
+    override val showFewer = "Show fewer"
+    override val noProjectsYet = "No projects yet"
+    override val noProjectsBody = "To see your phone's projects here, turn on \"Projects and pinned chats\" for this PC in Mike on the phone. A chat you start in a folder gets its own project."
+    override val noPcProjects = "No projects on this PC yet"
+    override val noPcProjectsBody = "On your phone, link this desktop to its computer and enable Projects and pinned chats. Or start a chat here in a folder."
     override fun chats(n: Int) = if (n == 1) "1 chat" else "$n chats"
     override fun pinnedChats(n: Int) = if (n == 1) "1 pinned chat" else "$n pinned chats"
     override val thisPc = "This PC"

@@ -376,6 +376,7 @@ internal class ChatStates(private val core: NodeCore) {
         return NodeState(
             phase = NodePhase.READY,
             chats = withLibrary(chats, values[8] as dev.androidagent.core.PhoneLibrary),
+            sharedProjects = sharedProjects(values[8] as dev.androidagent.core.PhoneLibrary),
             queue = b.turns.mapNotNull { turn -> b.facts[turn.sessionId]?.let { item(turn, it) } },
             helpers = tasks.filter { it.key in b.facts }.values.flatten().sortedBy { it.createdAt }
                 .map { helperView(it, b.facts[it.sessionId]?.session, stops) },
@@ -465,14 +466,25 @@ internal class ChatStates(private val core: NodeCore) {
     }
 }
 
+internal fun sharedProjects(library: dev.androidagent.core.PhoneLibrary): List<dev.androidagent.node.SharedProject> {
+    val byGroup = library.threads.entries.groupBy { it.value.group }
+    return library.projects.map { (id, project) ->
+        dev.androidagent.node.SharedProject(id, project.name, project.pinned, project.onThisPc,
+            byGroup[id].orEmpty().map { (token, row) ->
+                dev.androidagent.node.SharedThread(token, row.title, row.engine, row.updatedAt, row.pinned)
+            })
+    }
+}
+
 internal fun withLibrary(chats: List<ChatSummary>, library: dev.androidagent.core.PhoneLibrary): List<ChatSummary> {
     if (library.chats.isEmpty()) return chats
     return chats.map { chat ->
         val hint = library.chats[chat.id] ?: return@map chat
         chat.copy(
             phonePinned = hint.pinned,
+            phoneProjectHere = library.projects[hint.group]?.onThisPc == true,
             phoneProjectId = hint.group.ifEmpty { null },
-            phoneProjectName = hint.name.ifEmpty { null },
+            phoneProjectName = library.projects[hint.group]?.name ?: hint.name.ifEmpty { null },
         )
     }
 }

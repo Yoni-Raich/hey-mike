@@ -221,6 +221,7 @@ interface InstanceGuard {
 interface RunningNode {
     val node: MikeNode
     val manageChatSync: (() -> Unit)? get() = null
+    val requestPhoneChat: ((String) -> Boolean)? get() = null
     val pairedPhone: kotlinx.coroutines.flow.StateFlow<Boolean>? get() = null
     val syncHealth: kotlinx.coroutines.flow.StateFlow<dev.androidagent.problems.SyncHealth>? get() = null
     /** The live link to the paired phone, or null where the node has none (tests, the fake engines). */
@@ -354,6 +355,7 @@ internal class ProductDeps(
             object : RunningNode {
                 override val node: MikeNode = desktop.node
                 override val manageChatSync = link::manage
+                override val requestPhoneChat = link::requestOpen
                 override val pairedPhone = link.paired
                 override val syncHealth = link.health
                 override val deviceLink = devices
@@ -468,6 +470,7 @@ class ProductSession internal constructor(
                 return
             }
             env.manageChatSync = running.manageChatSync
+            env.requestPhoneChat = running.requestPhoneChat
             env.pairedPhone = running.pairedPhone
             env.syncHealth = running.syncHealth
             running.deviceLink?.let { devices ->

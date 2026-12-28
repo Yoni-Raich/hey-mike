@@ -53,6 +53,18 @@ data class RemoteChatView(
     val stopUnconfirmed: Boolean = false,
     val outcomeUnknownRequestId: String? = null,
     val gone: Boolean = false,
+    /** What the host says the run is doing, in its own words. */
+    val runDetail: String? = null,
+    val startedAtMs: Long? = null,
+) {
+    /** A run is open in this chat on the host, also while it waits for the user. */
+    val active: Boolean get() = !gone && runStatus in ACTIVE_RUN_STATUSES
+}
+
+/** Statuses of an open run: the host's `ChatStatus` names, and the phases older hosts sent. */
+val ACTIVE_RUN_STATUSES: Set<String> = setOf(
+    "STARTING", "WORKING", "THINKING", "TOOL", "CONTROLLING", "STOPPING",
+    "WAITING_FOR_RESET", "NEEDS_APPROVAL", "NEEDS_ANSWER", "NEEDS_PANEL",
 )
 
 /** Outcome of submitting a remote turn over `mike-node/1`. Never falls back to SSH. */
@@ -170,10 +182,14 @@ class RemoteNodeClient(
         projectPath: String? = null,
         requiresWideAccess: Boolean = false,
         requestId: String = UUID.randomUUID().toString(),
+        queue: Boolean = false,
+        expectedRunId: String? = null,
     ): RemoteSubmitResult {
-        val payloadHash = RequestLedger.payloadHash(
+        val baseHash = RequestLedger.payloadHash(
             hostDeviceId, chatId, prompt, engine?.name, model, projectPath, requiresWideAccess.toString(),
         )
+        val payloadHash = if (expectedRunId == null && !queue) baseHash
+            else RequestLedger.payloadHash(baseHash, expectedRunId, queue.toString())
         when (val recorded = ledger.recordOutboundBeforeSend(requestId, payloadHash, localDeviceId, hostDeviceId, chatId)) {
             is LedgerRecordResult.Conflict -> {
                 return RemoteSubmitResult.Denied(
@@ -212,6 +228,8 @@ class RemoteNodeClient(
                     model = model,
                     projectPath = projectPath,
                     requiresWideAccess = requiresWideAccess,
+                    queue = queue,
+                    expectedRunId = expectedRunId,
                 ),
             )
         } catch (cancelled: CancellationException) {
@@ -354,6 +372,7 @@ class RemoteNodeClient(
                     if (reply.confirmed) {
                         mutableWatched.update { map ->
                             val current = map[chatId] ?: return@update map
+                            if (current.runId != runId || current.hostDeviceId != hostDeviceId) return@update map
                             map + (chatId to current.copy(stopUnconfirmed = false, runStatus = reply.state))
                         }
                     }
@@ -411,9 +430,11 @@ class RemoteNodeClient(
                 streamingText = snapshot.streamingText,
                 queuedCount = snapshot.queuedCount,
                 pendingApproval = snapshot.pendingApproval,
-                stopUnconfirmed = prev?.stopUnconfirmed == true && snapshot.runStatus in ACTIVE_STATUSES,
+                stopUnconfirmed = prev?.stopUnconfirmed == true && snapshot.runStatus in ACTIVE_RUN_STATUSES,
                 outcomeUnknownRequestId = prev?.outcomeUnknownRequestId,
                 gone = snapshot.gone,
+                runDetail = snapshot.runDetail,
+                startedAtMs = snapshot.startedAtMs,
             ))
         }.getValue(snapshot.chatId)
         mergeCompletedToSyncStore(view, snapshot.messages)
@@ -428,14 +449,17 @@ class RemoteNodeClient(
             // Unknown chat or a gap: ask the host for the whole chat. A duplicate or stale delta is ignored.
             refresh = existing == null || (existing.lastSeq > 0L && delta.runSeq > existing.lastSeq + 1L)
             updated = if (existing == null || refresh || delta.runSeq <= existing.lastSeq) null else existing.copy(
-                runId = delta.runId ?: existing.runId,
+                // A run that has no id yet is not the run before it: its Stop must not name the old one.
+                runId = delta.runId ?: existing.runId.takeIf { delta.runStatus !in ACTIVE_RUN_STATUSES },
                 runStatus = delta.runStatus,
                 lastSeq = delta.runSeq,
                 messages = mergeMessagesById(existing.messages, delta.appendedMessages),
                 streamingText = delta.streamingText,
                 queuedCount = delta.queuedCount,
                 pendingApproval = delta.pendingApproval,
-                stopUnconfirmed = existing.stopUnconfirmed && delta.runStatus in ACTIVE_STATUSES,
+                stopUnconfirmed = existing.stopUnconfirmed && delta.runStatus in ACTIVE_RUN_STATUSES,
+                runDetail = delta.runDetail,
+                startedAtMs = delta.startedAtMs,
             )
             updated?.let { map + (delta.chatId to it) } ?: map
         }
@@ -491,9 +515,5 @@ class RemoteNodeClient(
 
     override fun close() {
         scope.cancel()
-    }
-
-    private companion object {
-        val ACTIVE_STATUSES = setOf("STARTING", "WORKING", "THINKING", "TOOL", "CONTROLLING", "STOPPING", "NEEDS_APPROVAL")
     }
 }

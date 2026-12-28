@@ -210,6 +210,47 @@ fun messageRows(chat: ChatState): List<Row> {
     return rows
 }
 
+/**
+ * One whole answer: everything the agent wrote after one message of the user up to the next.
+ * An engine writes it in pieces, with steps between them; what is offered on it is about all of it.
+ */
+data class Answer(
+    /** The last piece: a new chat goes on from here, and the actions stand under it. */
+    val lastId: String,
+    /** The pieces as Markdown, a blank line between them. */
+    val text: String,
+    /** The keys of its rows, from its first piece to its last, the steps between them too. */
+    val rows: List<String>,
+)
+
+/** The answers in [rows], the oldest first; one that is still being written ([running]) is not among them. */
+fun answersOf(rows: List<Row>, running: Boolean): List<Answer> {
+    val answers = mutableListOf<Answer>()
+    var pieces = mutableListOf<ChatMessageView>()
+    var keys = mutableListOf<String>()
+    var end = 0
+    fun close() {
+        if (pieces.isNotEmpty()) answers += Answer(pieces.last().id, pieces.joinToString("\n\n") { it.text.trim() }, keys.take(end))
+        pieces = mutableListOf()
+        keys = mutableListOf()
+    }
+    for (row in rows) {
+        val said = row as? Row.Message
+        if (said?.kind == MessageKind.USER) {
+            close()
+            continue
+        }
+        val piece = said != null && (said.kind == MessageKind.REPLY || said.kind == MessageKind.INTERRUPTED) && said.message.text.isNotBlank()
+        if (piece || pieces.isNotEmpty()) keys += row.key
+        if (piece) {
+            pieces += said!!.message
+            end = keys.size
+        }
+    }
+    if (!running) close()
+    return answers
+}
+
 /** The kind of a message that is not a step: by role first, then by state. */
 fun kindOf(message: ChatMessageView): MessageKind {
     val state = message.state

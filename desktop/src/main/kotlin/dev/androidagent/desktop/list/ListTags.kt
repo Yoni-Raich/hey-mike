@@ -85,6 +85,13 @@ object ListTags {
     /** The header of the section [key] (see `SectionKey.id`). */
     fun section(key: String): String = "list:section:$key"
 
+    /** A project's header button, its new chat, its `Show all`; and the note that no chat has a project. */
+    fun projectToggle(key: String): String = "list:project:$key"
+    fun projectNewChat(key: String): String = "list:projectNew:$key"
+    fun projectMore(key: String): String = "list:projectMore:$key"
+    const val noProjects = "list:noProjects"
+    const val noProjectsOpenFolder = "list:noProjects:openFolder"
+
     /** The menus: the row menu, the list menu, the projects menu; items are `<menu>:item:<i>`. */
     const val rowMenu = "list:rowMenu"
     const val listMenu = "list:listMenu"

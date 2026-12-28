@@ -60,6 +60,19 @@ class RowsTest {
     }
 
     @Test
+    fun `an answer is all its pieces, with and without steps between them, and none while it is written`() {
+        val messages = arrayOf(user(1), reply(2), tool(3), reply(4), tool(5), user(6), reply(7), reply(8))
+        val rows = messageRows(chat(*messages))
+        val (first, second) = answersOf(rows, running = false)
+        assertEquals("m4", first.lastId)
+        assertEquals("the steps after the last piece are not in it", listOf("m2", "group:m3", "m4"), first.rows)
+        assertEquals(listOf(messages[1], messages[3]).joinToString("\n\n") { it.text }, first.text)
+        assertEquals("m8" to listOf("m7", "m8"), second.lastId to second.rows)
+        assertEquals("only the answer being written has to wait", listOf("m4"), answersOf(rows, running = true).map { it.lastId })
+        assertEquals(emptyList<Answer>(), answersOf(messageRows(chat(user(1), tool(2))), running = false))
+    }
+
+    @Test
     fun `while a message is edited, only the rows after it are leaving`() {
         val reversed = messageRows(chat(user(1), reply(2), user(3), tool(4), reply(5))).asReversed()
         fun leaving(id: String?) = reversed.take(editedRow(reversed, id).coerceAtLeast(0)).map { it.key }

@@ -21,6 +21,20 @@ import java.util.UUID
 class ChatSyncIntegrationTest {
     @get:Rule val tmp = TemporaryFolder()
 
+    @Test fun olderLibraryPeersOnlyGetChatHints() {
+        val id = UUID.randomUUID().toString()
+        val group = UUID.randomUUID().toString()
+        val hints = mapOf(id to LibraryHint(true, group, "Work"))
+        val snapshot = PhoneLibrary(hints, mapOf(group to dev.androidagent.core.LibraryProject("Work", true, true)),
+            source = UUID.randomUUID().toString(), pending = true)
+        val page = SyncPage(0, emptyList(), snapshot, openListed = id, canOpen = true)
+        val bytes = java.io.ByteArrayOutputStream()
+        val old = ChatLink.Knows.of(ChatLink.removalsProtocol)
+        ChatLink.send(java.io.DataOutputStream(bytes), page, old.edits, old.library, old.removals, old.catalog)
+        val received = ChatLink.receive(java.io.DataInputStream(bytes.toByteArray().inputStream()))
+        assertEquals(SyncPage(0, emptyList(), PhoneLibrary(hints)), received)
+    }
+
     @Test fun aRefusedPhoneLearnsWhyAndTheComputerRemembersItsOwnFailure() = runBlocking {
         val credentials = tmp.newFolder()
         val box = object : SecretBox {
@@ -156,13 +170,20 @@ class ChatSyncIntegrationTest {
                     ChatLink.send(output, upload, edits)
                     ChatLink.receive(input)
                 }
-            val layout = PhoneLibrary(mapOf(chat.id to LibraryHint(true, UUID.randomUUID().toString(), "Work")))
+            val group = UUID.randomUUID().toString()
+            val tokenId = UUID.randomUUID().toString()
+            val layout = PhoneLibrary(
+                mapOf(chat.id to LibraryHint(true, group, "Work")),
+                mapOf(group to dev.androidagent.core.LibraryProject("Work", true, true)),
+                mapOf(tokenId to dev.androidagent.core.LibraryThread(group, "Native", "CODEX", 200)),
+                source = UUID.randomUUID().toString(),
+            )
             var shown = PhoneLibrary()
-            fun share(value: PhoneLibrary) = ChatLink.connectLibrary(host, pin) { input, output, knows ->
-                assertEquals(ChatLink.Knows(edits = true, library = true, removals = true), knows)
+            fun share(value: PhoneLibrary, foreground: Boolean = true) = ChatLink.connectLibrary(host, pin) { input, output, knows ->
+                assertEquals(ChatLink.Knows(edits = true, library = true, removals = true, catalog = true), knows)
                 output.writeUTF("sync"); output.writeUTF(key); output.writeLong(0)
-                ChatLink.send(output, SyncPage(sent.cursor, emptyList(), value), knows.edits, knows.library)
-                assertNull(ChatLink.receive(input).library)
+                ChatLink.send(output, SyncPage(sent.cursor, emptyList(), value, canOpen = foreground), knows.edits, knows.library, catalog = knows.catalog)
+                ChatLink.receive(input).also { assertNull(it.library) }.openListed
             }
             ChatSyncServer(credentials, box, desktop, showLibrary = { shown = it }).use { server ->
                 val invite = server.invite(host).split(':')
@@ -181,13 +202,23 @@ class ChatSyncIntegrationTest {
                 assertEquals(listOf(message), desktop.messages(chat.id).first())
                 exchange(pin, key, 0, sent.copy(library = layout))
                 assertTrue(shown.chats.isEmpty())
-                share(layout)
+                assertNull(share(layout))
                 assertEquals(layout, shown)
+                assertTrue(!server.requestOpen("missing"))
+                assertTrue(server.requestOpen(tokenId))
+                assertNull(share(PhoneLibrary(source = layout.source, pending = true), foreground = false))
+                assertEquals(layout.threads, shown.threads)
+                assertTrue(shown.chats.isEmpty())
+                assertEquals(tokenId, share(layout))
+                assertNull(share(layout))
             }
             shown = PhoneLibrary()
             ChatSyncServer(credentials, box, desktop, showLibrary = { shown = it }).use {
                 assertEquals(layout, shown)
+                share(PhoneLibrary(source = UUID.randomUUID().toString(), pending = true))
+                assertTrue(shown.threads.isEmpty())
                 share(PhoneLibrary())
+                assertEquals(PhoneLibrary(), shown)
                 assertTrue(shown.chats.isEmpty())
                 val reply = message.copy(id = UUID.randomUUID().toString(), role = "assistant", text = "Same chat", createdAt = 200)
                 desktop.append(reply)

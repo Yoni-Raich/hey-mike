@@ -56,6 +56,9 @@ const val PASTE_FILE_BYTES = 32 * 1024
 /** The name of the file a large paste is written to. */
 const val PASTE_FILE_NAME = "pasted-text.txt"
 
+/** The name of the file a pasted picture is written to. */
+const val PASTE_PICTURE_NAME = "pasted-image.png"
+
 /** The longest file name a chip shows before it shortens it in the middle. */
 private const val CHIP_NAME_MAX = 28
 
@@ -80,11 +83,14 @@ fun isLargePaste(text: String): Boolean = text.length > PASTE_FILE_BYTES / 4 && 
  * Writes [text] as UTF-8 to [PASTE_FILE_NAME] in a new folder named [id] inside [tempDir], so two
  * pastes never share a file and the chip shows a plain name. Returns the file's absolute path.
  */
-fun writePasteFile(tempDir: File, id: String, text: String): String {
+fun writePasteFile(tempDir: File, id: String, text: String): String = writePasteFile(tempDir, id, PASTE_FILE_NAME, text.toByteArray(Charsets.UTF_8))
+
+/** The same for [bytes] in a file called [name]. */
+fun writePasteFile(tempDir: File, id: String, name: String, bytes: ByteArray): String {
     val folder = File(tempDir, id)
     folder.mkdirs()
-    val file = File(folder, PASTE_FILE_NAME)
-    file.writeText(text, Charsets.UTF_8)
+    val file = File(folder, name)
+    file.writeBytes(bytes)
     return file.absolutePath
 }
 

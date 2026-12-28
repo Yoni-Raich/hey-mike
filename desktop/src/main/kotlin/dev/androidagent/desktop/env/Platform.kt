@@ -55,7 +55,22 @@ interface Platform {
      * `+` menu, `Paste from clipboard` (DESIGN §4.2), reads it; added by task W.
      */
     fun clipboardText(): String? = null
+
+    /** What a paste would take from the clipboard. Cheap: it reads the kinds on offer, not the content. */
+    fun clipboardKind(): ClipboardKind = if (clipboardText().isNullOrEmpty()) ClipboardKind.NONE else ClipboardKind.TEXT
+
+    /** The absolute paths of the files copied in the file manager; empty when there are none. */
+    suspend fun clipboardFiles(): List<String> = emptyList()
+
+    /** The picture on the clipboard (a screenshot, an image copied in a browser) as PNG bytes, or null. */
+    suspend fun clipboardPicture(): ByteArray? = null
 }
+
+/**
+ * What is on the clipboard, as a paste sees it. Files come first. Then text: Word and Excel put a
+ * picture of the copied text beside it, and the text is what was meant.
+ */
+enum class ClipboardKind { NONE, TEXT, FILES, PICTURE }
 
 /**
  * Whether [url] may be opened: an absolute http or https URI with a host, and no white space or

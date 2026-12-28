@@ -1,5 +1,87 @@
 # Progress
 
+## 28 December 2026 · Follow the active desktop on Android (1.0.0-beta.1379)
+
+- Review of #198 found two ways a watch could become stale. The same synced
+  chat can be idle on one PC and running on another. Also a computer can
+  revoke Live chats while keeping its connection open.
+- Follow the computer reporting the active chat, ignore pushes from its old
+  watch and detach when the viewing grant is removed. Resume on a new grant.
+- Both new PcLiveRunsTest cases failed before the fix. All nine then passed
+  with in-memory sessions. Passed :app:testDevDebugUnitTest, :app:lintDevDebug,
+  :automations:testDebugUnitTest and :engine-codex:test (375 tests).
+- Windows CI job 161599783122 counted approval answers before the engine
+  received the winning decision. Wait for its completion message before
+  checking for exactly one answer. No change to the timeout or production
+  code. :desktop-app:test passed. PhoneHostAndSharedControlsTest also passed
+  ten times in one JUnit run (20 tests).
+- No installation of 1379. The device checks below are for 1378. Switching
+  between two real desktops and revoking access on one remain untested.
+
+## 28 December 2026 · Desktop projects and pins (1.0.0-beta.1378)
+
+- 1377 could only group shared chats with a project hint or a local folder. A whole
+  project pin, a saved empty project and a chat only known to an engine had no row.
+- The phone now builds the list from the same project sections as its drawer.
+  Projects and pinned chats shares the layout. Include this computer’s library adds
+  saved projects and Codex and Claude titles for one linked computer. Import needs
+  confirmation on the phone. The pin follows a conversation into Mike.
+- Windows lists recent folders, shared projects and conversations in Projects.
+  This PC uses the selected computer flag. Pinned shows projects and chats.
+  Local folder bindings and local pins stay independent.
+- Android passed :app:testDevDebugUnitTest, :app:lintDevDebug, :app:assembleDevRelease
+  and the core and remote animalsnifferMain checks. Verified dev.androidagent.app.dev
+  1378, zipalign, v3 and the dev certificate. This is a test key.
+- The first no-projects example still had two recent folders. Fixed the fixture.
+  The keyboard rule caught a missing focus ring on native chats. Added it.
+  Reviewed the list/shared-pc, shared-pins and no-projects examples with sample data.
+- Passed :checkModuleMap and tests for core, remote, node, node-contract,
+  node-conformance, desktop and desktop-app. With the app unit tests the XML
+  results show 3,612 passed and 8 skipped. The 840 desktop checks include the
+  keyboard rule. ChatSyncIntegrationTest covers older peers, a cold start, a
+  foreground request, restart, clearing a list and switching its source.
+- The old unpacked app was still 1377 after releaseMsi alone. Ran createDistributable
+  too. The 1378 app and a fresh extraction of the final MSI each passed --self-check.
+- Updated both devices from 1377 to 1378. Windows Installer returned 0. The installed
+  Mike.exe passed all eight self-checks and reopened with the existing history.
+  The phone reported dev 1378. The installed base APK matched the signed file by SHA-256.
+- On the first check of the installed pair, This PC and Pinned were empty even though
+  the phone could list PC projects. The switches in Computers are user controls.
+- After the user enabled sharing, counted the project headings from top to bottom
+  in This PC on the installed Windows app. The count matched the phone's project
+  count for that computer. The list included an empty project and both Claude
+  and Codex rows. Pinned showed both projects and chats. No private screenshots
+  were kept. This check did not import messages or verify each chat's contents.
+
+## 28 December 2026 · Desktop chat fixes, and a run on the PC live on the phone (1.0.0-beta.1377)
+
+- From use of 1376: no pasting of a picture, an answer cut into one block per line, `This PC`
+  opened the settings, `Projects` did not divide the list, and the phone did not show a run of
+  the computer.
+- Desktop: Ctrl+V stages a picture. The messages of one answer are one block, with one Copy
+  and one fork. `Projects` and `This PC` draw the list project by project.
+- `This PC` shows the chats with a folder on the computer and what runs there now. A chat does
+  not say which device it began on, so nothing else can be shown there.
+- Live control: the status names the active chats, a watcher gets the run as it goes (at most
+  one update per short interval), and a message can queue or join. The phone shows this in the
+  chat with Stop, and takes approvals and questions.
+- `LiveRunFromPhoneTest` runs it over the real link (TLS) with a scripted engine;
+  `PcLiveRunsTest` and `PcLiveMessagesTest` cover the phone's side.
+- A reply and Stop check the run ID before acting. The TLS test covers a late reply and Stop
+  after the next turn started, and a Stop with an empty ID.
+- Passed on Windows: `:checkModuleMap`, tests for core, remote, node, node-conformance,
+  desktop, desktop-app, app (DevDebug) and ui-logic. The XML totals are 3,684 passed,
+  8 skipped. Also passed: app DevDebug lint, DevRelease APK and DevDebugAndroidTest builds,
+  core/remote/ui-logic animalsnifferMain, desktop-app releaseMsi and packaged self-check.
+  Looked at the Projects, This PC and no-projects examples with sample data.
+- Updated the installed Windows app from 1376 to 1377. The MSI returned 0. The installed
+  Mike.exe --self-check passed and the window opened. All chats in the list were general.
+  Phone project names need Projects and pinned chats on the phone. The setting was not checked.
+  The real window has not been tested for paste, Copy, fork or switching list views.
+- The signed devRelease APK ending in -live.apk matches the certificate of 1373 and has
+  v3 signing. Copied to the phone. Wireless ADB disconnected at the install attempt.
+- **Not checked: the phone's screens on a real phone, and a run of a real engine.**
+
 ## 27 December 2026 · Mike Desktop reads Claude's sign-in after it finds it
 
 - Seen in the installed 1.0.0-beta.1375: a Claude chat said "Mike cannot tell whether Claude

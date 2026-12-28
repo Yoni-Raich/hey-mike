@@ -42,6 +42,17 @@ import java.nio.file.Files
  * picture) on the sidebar colour, with its menus in the overlay layer.
  */
 object ListCases : CaseList {
+    private fun sharedLibrary() = SampleNodes.empty().also { node ->
+        node.setState { it.copy(sharedProjects = listOf(
+            dev.androidagent.node.SharedProject("one", "garden-planner", pinned = true, onThisPc = true, threads = listOf(
+                dev.androidagent.node.SharedThread("first", "Plan the winter beds", "CODEX", 10, true),
+                dev.androidagent.node.SharedThread("second", "Update seed list", "CLAUDE", 9, false),
+            )),
+            dev.androidagent.node.SharedProject("two", "new-site", pinned = false, onThisPc = true),
+            dev.androidagent.node.SharedProject("three", "server", pinned = true, onThisPc = false),
+        )) }
+    }
+
     private val tall = Frame.Part(DpSize(320.dp, 1640.dp), DpSize(320.dp, 1640.dp))
     private val half = Frame.Part(DpSize(420.dp, 900.dp), DpSize(320.dp, 900.dp))
     private val narrow = Frame.SizedWindow(DpSize(800.dp, 900.dp))
@@ -101,6 +112,46 @@ object ListCases : CaseList {
             ),
             frame = half,
             arrange = { ui.listView.filter = ListFilter.Project(SampleNodes.busy().state.value.chats.first { it.id == SampleIds.APPROVAL }.folder!!.path) },
+            content = { list() },
+        ),
+        appCase(
+            "list/projects-view", listOf("L05"),
+            listOf(
+                "The rail's Projects is on and the heading reads Projects; each project has a header with an arrow, its count and a plus.",
+                "The chats that need the user or work are on top of their own project; General chats is the last group.",
+            ),
+            frame = half,
+            arrange = { ui.listView.filter = ListFilter.Projects },
+            content = { list() },
+        ),
+        appCase(
+            "list/this-pc", listOf("L05"),
+            listOf("The rail's This PC is on and the heading reads This PC; its projects with their chats, the first one closed to its header."),
+            frame = half,
+            arrange = {
+                ui.listView.filter = ListFilter.ThisPc
+                ui.listView.closedProjects = setOf(dev.androidagent.desktop.list.projectSections(SampleNodes.busy().state.value.chats, ListFilter.ThisPc).first().key.id)
+            },
+            content = { list() },
+        ),
+        appCase(
+            "list/shared-pc", listOf("L05"),
+            listOf("The PC shows an empty folder and a project with two native conversations. The server stays out."),
+            frame = half, node = ::sharedLibrary, arrange = { ui.listView.filter = ListFilter.ThisPc }, content = { list() },
+        ),
+        appCase(
+            "list/shared-pins", listOf("L05"),
+            listOf("Two pinned projects and one pinned Codex conversation, even before importing any Mike chats."),
+            frame = half, node = ::sharedLibrary, arrange = { ui.listView.filter = ListFilter.Pinned }, content = { list() },
+        ),
+        appCase(
+            "list/no-projects", listOf("L05"),
+            listOf("Projects with no project at all: what to turn on on the phone, Open folder, then General chats."),
+            frame = half, node = { SampleNodes.busy().also { n ->
+                n.setState { it.copy(recentFolders = emptyList()) }
+                n.state.value.chats.forEach { c -> n.setChat(c.id) { it.copy(summary = it.summary?.copy(folder = null)) } }
+            } },
+            arrange = { ui.listView.filter = ListFilter.Projects },
             content = { list() },
         ),
         appCase(

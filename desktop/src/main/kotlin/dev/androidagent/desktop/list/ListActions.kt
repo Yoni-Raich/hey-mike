@@ -32,6 +32,8 @@ import dev.androidagent.desktop.app.NodeClient
 import dev.androidagent.desktop.app.Surface
 import dev.androidagent.desktop.env.AppEnvironment
 import dev.androidagent.node.ChatSummary
+import dev.androidagent.node.CreateChat
+import dev.androidagent.node.IntentResult
 import dev.androidagent.node.MarkSeen
 import dev.androidagent.node.MarkUnread
 import dev.androidagent.node.PinChat
@@ -53,6 +55,10 @@ import java.util.WeakHashMap
 class ListView {
     /** The filter chip that is on. */
     var filter: ListFilter by mutableStateOf(ListFilter.All)
+
+    /** The projects the user closed, and those that show all their chats, by section id. */
+    var closedProjects: Set<String> by mutableStateOf(emptySet())
+    var openProjects: Set<String> by mutableStateOf(emptySet())
 
     /** The chat whose row is under the pointer, or null. The row's hover look and its buttons follow it. */
     var hovered: String? by mutableStateOf(null)
@@ -143,6 +149,11 @@ class ListActions(val client: NodeClient, val ui: AppState, val env: AppEnvironm
     fun markAllRead() = app.markAllRead()
 
     fun newChat() = app.newChat()
+
+    /** A new chat that works in the project folder at [path], opened at once. */
+    fun newChatIn(path: String) = client.perform(CreateChat(env.newId(), folder = path)) { result ->
+        (result as? IntentResult.Accepted)?.value?.let(::open)
+    }
 
     fun openRowMenu(chatId: String) = ui.open(Surface.RowMenu(chatId))
 

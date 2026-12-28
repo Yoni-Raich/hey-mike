@@ -61,6 +61,45 @@ class DesktopChatSyncTest {
         assertTrue(phoneLibrary(ids, emptyMap(), emptySet(), "peer").chats.isEmpty())
     }
 
+    @Test fun catalogKeepsEmptyProjectsPinsAndUnfollowedThreadsOnTheirOwnComputer() {
+        val chat = UUID.randomUUID().toString()
+        val other = UUID.randomUUID().toString()
+        val pc = RemoteComputer("pc", "PC", "localhost", user = "test")
+        val state = dev.androidagent.remote.RemoteState(
+            computers = listOf(pc, pc.copy(id = "server")),
+            bindings = mapOf(chat to RemoteBinding("pc", "C:\\Private\\Work", "already"),
+                other to RemoteBinding("server", "/private/Work")),
+            projects = listOf(dev.androidagent.remote.RemoteProject("pc", "C:\\Private\\Empty")),
+        )
+        val threads = listOf(
+            dev.androidagent.remote.ComputerConversation("already", "Duplicate", "C:\\Private\\Work", 7),
+            dev.androidagent.remote.ComputerConversation("native-id", "Open me", "c:/private/work/", 8, engine = dev.androidagent.core.EngineKind.CLAUDE),
+        )
+        val sessions = listOf(chat, other).map { dev.androidagent.core.ChatSession(it, "Test", 1, 1) }
+        val pins = setOf("project-pc-c:\\private\\empty", "pc:thread-CLAUDE:native-id", "pc:chat-$chat")
+        val view = phoneCatalog(sessions, state, pins, "salt", "pc", mapOf("pc" to threads, "server" to threads))
+        view.validate()
+        assertEquals(3, view.projects.size)
+        assertTrue(view.projects.values.single { it.name == "Empty" }.pinned)
+        assertTrue(view.projects.getValue(view.chats.getValue(chat).group).onThisPc)
+        assertFalse(view.projects.getValue(view.chats.getValue(other).group).onThisPc)
+        assertTrue(view.chats.getValue(chat).pinned)
+        assertTrue(view.threads.values.single().pinned)
+        assertEquals("Open me", view.threads.values.single().title)
+        assertFalse(view.toString().contains("Private", ignoreCase = true))
+        assertFalse(view.toString().contains("native-id"))
+        val cold = phoneCatalog(sessions, state, pins, "salt", "pc", emptyMap())
+        cold.validate()
+        assertTrue(cold.pending)
+        assertEquals(view.source, cold.source)
+        assertEquals(view.chats, cold.chats)
+        assertFalse(phoneCatalog(sessions, state, pins, "salt", "pc", mapOf("pc" to emptyList())).pending)
+        val disabled = phoneCatalog(sessions, state, emptySet(), "salt", "pc", null)
+        assertTrue(disabled.threads.isEmpty())
+        assertFalse(disabled.pending)
+        assertNull(disabled.source)
+    }
+
     @get:Rule val tmp = TemporaryFolder()
 
     private val box = object : SecretBox {

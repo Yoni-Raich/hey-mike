@@ -51,9 +51,27 @@ class ChatSyncServer(
         props.getProperty("library")?.let { Json.decodeFromString<PhoneLibrary>(it).also { value -> value.validate() } }
     }.getOrNull() ?: PhoneLibrary()
 
-    private fun updateLibrary(next: PhoneLibrary) {
+    private var requested: Pair<String, Long>? = null
+
+    @Synchronized fun requestOpen(key: String): Boolean {
+        if (!paired.value || key !in library.threads) return false
+        requested = key to (System.nanoTime() + TimeUnit.SECONDS.toNanos(60))
+        return true
+    }
+
+    private fun updateLibrary(snapshot: PhoneLibrary) {
+        // Do not blank the last list during a cold start. Pins and Mike chats can still change.
+        val next = if (snapshot.pending && snapshot.source == library.source) {
+            val projects = snapshot.projects.toMutableMap()
+            val kept = library.threads.filterValues { row ->
+                if (row.group !in projects && projects.size < 10_000) projects[row.group] = library.projects.getValue(row.group)
+                row.group in projects
+            }
+            snapshot.copy(projects = projects, threads = kept, pending = false)
+        } else snapshot.copy(pending = false)
         if (library == next) return
-        if (next.chats.isEmpty()) props.remove("library")
+        requested = requested?.takeIf { it.first in next.threads }
+        if (next == PhoneLibrary()) props.remove("library")
         else props.setProperty("library", Json.encodeToString(next))
         save()
         library = next
@@ -106,7 +124,7 @@ class ChatSyncServer(
         val tls = SSLContext.getInstance("TLSv1.3").apply { init(km.keyManagers, null, null) }
         val socket = tls.serverSocketFactory.createServerSocket(port, 8, InetAddress.getByName(host)) as SSLServerSocket
         socket.enabledProtocols = arrayOf("TLSv1.3")
-        socket.sslParameters = socket.sslParameters.apply { applicationProtocols = arrayOf(ChatLink.removalsProtocol, ChatLink.libraryProtocol, ChatLink.editsProtocol) }
+        socket.sslParameters = socket.sslParameters.apply { applicationProtocols = arrayOf(ChatLink.catalogProtocol, ChatLink.removalsProtocol, ChatLink.libraryProtocol, ChatLink.editsProtocol) }
         listener = socket
         kotlin.concurrent.thread(isDaemon = true, name = "Mike chat listener") {
             while (!socket.isClosed) {
@@ -185,6 +203,8 @@ class ChatSyncServer(
                 }
                 val knows = ChatLink.Knows.of(peer.applicationProtocol)
                 require(knows.library || uploaded.library == null)
+                require(uploaded.openListed == null)
+                require(knows.catalog || (!uploaded.canOpen && uploaded.library?.let { it == PhoneLibrary(it.chats) } != false))
                 require(knows.removals || uploaded.removed.isEmpty())
                 if (!authorized()) return refuse(peer, input, output, SyncProblem.REFUSED)
                 val page = try { runBlocking { store.merge(uploaded); store.page(since) } } catch (e: Exception) {
@@ -201,8 +221,14 @@ class ChatSyncServer(
                 }
                 // Old phones upload their own TaskDesk rows but reject non-UUIDs on receipt.
                 // Keep the original IDs in the store and advance even past an all-brief page.
-                ChatLink.send(output, page.copy(messages = page.messages.filterNot { it.isLegacyBrief() }),
-                    edits = knows.edits, removals = knows.removals)
+                val open = synchronized(this) {
+                    val ask = requested
+                    if (ask != null && System.nanoTime() < ask.second && !uploaded.canOpen) return@synchronized null
+                    requested = null
+                    ask?.first?.takeIf { authorized() && uploaded.canOpen && System.nanoTime() < ask.second && it in library.threads }
+                }
+                ChatLink.send(output, page.copy(messages = page.messages.filterNot { it.isLegacyBrief() }, openListed = open),
+                    edits = knows.edits, removals = knows.removals, catalog = knows.catalog)
                 confirmed = since
                 synced()
             }

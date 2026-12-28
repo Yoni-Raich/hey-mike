@@ -24,6 +24,7 @@ import dev.androidagent.desktop.env.AppControl
 import dev.androidagent.desktop.env.AppEnvironment
 import dev.androidagent.desktop.env.Notification
 import dev.androidagent.desktop.env.Notifier
+import dev.androidagent.desktop.env.ClipboardKind
 import dev.androidagent.desktop.env.Platform
 import dev.androidagent.desktop.env.SystemLook
 import dev.androidagent.desktop.env.UiPrefs
@@ -48,8 +49,22 @@ class FakePlatform(
     @Volatile var files: List<String> = emptyList(),
     /** What [clipboardText] gives. */
     @Volatile var clipboard: String? = null,
+    /** The files and the picture on the clipboard. */
+    @Volatile var copiedFiles: List<String> = emptyList(),
+    @Volatile var copiedPicture: ByteArray? = null,
 ) : Platform {
     override fun clipboardText(): String? = clipboard
+
+    override fun clipboardKind(): ClipboardKind = when {
+        copiedFiles.isNotEmpty() -> ClipboardKind.FILES
+        !clipboard.isNullOrEmpty() -> ClipboardKind.TEXT
+        copiedPicture != null -> ClipboardKind.PICTURE
+        else -> ClipboardKind.NONE
+    }
+
+    override suspend fun clipboardFiles(): List<String> = copiedFiles
+
+    override suspend fun clipboardPicture(): ByteArray? = copiedPicture
 
     val folderStarts = mutableListOf<String?>()
     val shown = mutableListOf<String>()

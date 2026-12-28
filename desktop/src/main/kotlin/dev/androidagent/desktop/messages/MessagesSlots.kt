@@ -39,6 +39,8 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -53,6 +55,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -150,6 +153,10 @@ fun MessageList(chat: ChatState, pane: PaneModel, paneIndex: Int, client: NodeCl
     val reduced = LocalReducedMotion.current
     val preset = LocalMessagesPreset.current
     val rows = remember(chat) { messageRows(chat) }
+    val answers = remember(rows, chat.run.active) { answersOf(rows, chat.run.active) }
+    val answerOf = remember(answers) { answers.flatMap { answer -> answer.rows.map { it to answer } }.toMap() }
+    // The row under the pointer or with the focus: every row of an answer shows the answer's one line of actions.
+    val touched = remember { TouchedRow() }
     // The list is laid out from the end: its first item is the newest row.
     val reversed = rows.asReversed()
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = preset?.scrolledTo ?: 0)
@@ -234,7 +241,7 @@ fun MessageList(chat: ChatState, pane: PaneModel, paneIndex: Int, client: NodeCl
     val latest by rememberUpdatedState(chat)
     LaunchedEffect(ui.offered) {
         ui.take(Command.COPY_LAST_REPLY, pane = paneIndex) ?: return@LaunchedEffect
-        val reply = latest.messages.lastOrNull { it.role == MessageRole.ASSISTANT && kindOf(it).let { k -> k == MessageKind.REPLY || k == MessageKind.INTERRUPTED } }
+        val reply = answersOf(messageRows(latest), running = false).lastOrNull()
         if (reply != null) actions.copy(plainText(reply.text))
     }
 
@@ -294,7 +301,7 @@ fun MessageList(chat: ChatState, pane: PaneModel, paneIndex: Int, client: NodeCl
                         }
                         // Above the first row is the list's own padding: its bar has that room.
                         val room = if (at == reversed.lastIndex) MikeDimens.space24 else gap
-                        RowFrame(row, gap, room, side, at < edited, chat, pane, actions, preset?.actionsFor) {
+                        RowFrame(row, answerOf[row.key], touched, gap, room, side, at < edited, chat, pane, actions, preset?.actionsFor) {
                             RowContent(row, chat, pane, client, ui, env, actions, matches, currentIndex)
                         }
                     }
@@ -318,6 +325,14 @@ private class Tracker {
     var ids: Set<String> = emptySet()
 }
 
+/** The keys of the row under the pointer and of the row with the focus. */
+private class TouchedRow {
+    var hovered by mutableStateOf<String?>(null)
+    var focused by mutableStateOf<String?>(null)
+
+    fun isIn(keys: List<String>): Boolean = hovered?.let { it in keys } == true || focused?.let { it in keys } == true
+}
+
 /** How much of a message its name for a screen reader holds. */
 private const val NAME_MAX = 500
 
@@ -329,21 +344,31 @@ internal fun editedRow(reversed: List<Row>, messageId: String?): Int =
     if (messageId == null) -1 else reversed.indexOfFirst { it is Row.Message && it.message.id == messageId }
 
 /**
- * One row in the readable column, [gap] below the one above it, with the hover actions of a
- * message on top of its neighbours while they show: when the pointer is over the row, when the
- * keyboard is inside it, or when a picture asks for them ([forced]). The bar may rise by [room].
+ * One row in the readable column, [gap] below the one above it. A message of the user has its hover
+ * actions beside it, on top of its neighbours, while the pointer is over the row, the keyboard is
+ * inside it, or a picture asks for them ([forced]); the bar may rise by [room]. An [answer] has one
+ * line of actions, under its last piece, that shows while any of its rows is [touched]. Its room is
+ * always there, so nothing moves when it shows.
  * A row that is [leaving] is dimmed: sending the edit removes it.
  */
 @Composable
 private fun RowFrame(
-    row: Row, gap: Dp, room: Dp, side: Dp, leaving: Boolean, chat: ChatState, pane: PaneModel, actions: AppActions, forced: String?,
+    row: Row, answer: Answer?, touched: TouchedRow, gap: Dp, room: Dp, side: Dp, leaving: Boolean, chat: ChatState, pane: PaneModel, actions: AppActions, forced: String?,
     content: @Composable () -> Unit,
 ) {
     val message = (row as? Row.Message)?.takeIf { hasActions(it.kind) }?.message
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
     var focused by remember { mutableStateOf(false) }
-    val shown = message != null && (hovered || focused || forced == message.id)
+    LaunchedEffect(hovered) { if (hovered) touched.hovered = row.key else if (touched.hovered == row.key) touched.hovered = null }
+    LaunchedEffect(focused) { if (focused) touched.focused = row.key else if (touched.focused == row.key) touched.focused = null }
+    DisposableEffect(row.key) {
+        onDispose {
+            if (touched.hovered == row.key) touched.hovered = null
+            if (touched.focused == row.key) touched.focused = null
+        }
+    }
+    val shown = message?.role == MessageRole.USER && (hovered || focused || forced == message.id)
     var bubble by remember { mutableIntStateOf(0) }
     val strings = LocalStrings.current.messages
     val name = remember(message, strings) { message?.let { strings.messageName(it.role == MessageRole.USER, plainText(it.text).take(NAME_MAX)) }.orEmpty() }
@@ -358,20 +383,24 @@ private fun RowFrame(
         contentAlignment = Alignment.TopCenter,
     ) {
         Box(Modifier.widthIn(max = MikeDimens.messageColumnMax).fillMaxWidth().padding(horizontal = side)) {
-            Box((if (leaving) Modifier.alpha(LEAVING_ALPHA) else Modifier).then(if (message != null) Modifier.fillMaxWidth().focusRing(RoundedCornerShape(MikeDimens.radius12)).semantics { contentDescription = name }.focusable() else Modifier.fillMaxWidth())) {
-                CompositionLocalProvider(LocalBubbleWidth provides { bubble = it }) { content() }
+            Column(Modifier.fillMaxWidth()) {
+                Box((if (leaving) Modifier.alpha(LEAVING_ALPHA) else Modifier).then(if (message != null) Modifier.fillMaxWidth().focusRing(RoundedCornerShape(MikeDimens.radius12)).semantics { contentDescription = name }.focusable() else Modifier.fillMaxWidth())) {
+                    CompositionLocalProvider(LocalBubbleWidth provides { bubble = it }) { content() }
+                }
+                if (message != null && answer?.lastId == message.id) {
+                    // At the side the answer's own first line starts from.
+                    val start = if (firstStrongIsRtl(answer.text)) AbsoluteAlignment.CenterRight else AbsoluteAlignment.CenterLeft
+                    Box(Modifier.fillMaxWidth().padding(top = MikeDimens.space4).heightIn(min = MikeDimens.buttonSmall)) {
+                        if (touched.isIn(answer.rows) || forced == message.id) {
+                            DisableSelection { HoverActions(message, answer.text, chat, pane, actions, Modifier.align(start), raised = false) }
+                        }
+                    }
+                }
             }
             if (shown) {
-                // Raised into this row's own gap, never over the message above it (task W, B5), at the end of the
-                // message's own direction: the side its first line does not start from, so it never lies over that
-                // line's words (a Hebrew reply keeps its bar at the left; task C4).
-                // A bubble has it beside it, before its first line; a bubble too wide for that has it at its own end.
-                val side = when {
-                    (row as? Row.Message)?.kind == MessageKind.USER -> Alignment.TopEnd
-                    firstStrongIsRtl(message.text) -> AbsoluteAlignment.TopLeft
-                    else -> AbsoluteAlignment.TopRight
-                }
-                HoverActions(message, chat, pane, actions, Modifier.align(side).then(if ((row as? Row.Message)?.kind == MessageKind.USER) Modifier.besideBubble({ bubble }, room) else Modifier.offset(y = -room)))
+                // Beside the bubble, before its first line; a bubble too wide for that has it at its own end,
+                // raised into this row's own gap, never over the message above it (task W, B5).
+                HoverActions(message!!, message.text, chat, pane, actions, Modifier.align(Alignment.TopEnd).besideBubble({ bubble }, room))
             }
         }
     }

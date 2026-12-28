@@ -41,6 +41,24 @@ class SectionsTest {
 
     private fun List<ListSection>.shape(): List<Pair<String, List<String>>> = map { s -> s.key.id to s.rows.map { it.chat.id } }
 
+    @Test fun pcShowsOnlyItsProjectsIncludingEmptyAndNativeOnlyOnes() {
+        val native = dev.androidagent.node.SharedThread("native", "Review", "CLAUDE", 9, true)
+        val first = dev.androidagent.node.SharedProject("one", "Work", pinned = true, onThisPc = true)
+        val projects = listOf(first, first.copy(id = "two", onThisPc = false),
+            first.copy(id = "three", name = "Empty"), first.copy(id = "four", threads = listOf(native)))
+        val row = chat("a").copy(phoneProjectId = "one", phoneProjectName = "Work", phoneProjectHere = true)
+        val remote = row.copy(id = "b", phoneProjectId = "two", phoneProjectHere = false)
+        val pc = projectSections(listOf(row, remote), ListFilter.ThisPc, shared = projects)
+        assertEquals(3, pc.size)
+        assertEquals(listOf("a"), pc.rowIds())
+        assertTrue(pc.all { it.pinnedProject && it.folder == null })
+        assertEquals(1, pc.count { it.count == 0 })
+        assertEquals(listOf(native), pc.flatMap { it.native })
+        val all = projectSections(listOf(row, remote), ListFilter.Projects, shared = projects)
+        assertEquals(4, all.size)
+        assertEquals(1, all.count { it.rows.any { item -> item.chat.id == "b" } })
+    }
+
     @Test fun phoneGroupsAndPinsAreVisibleWithoutBindingFolders() {
         val phone = chat("a").copy(phoneProjectId = "one", phoneProjectName = "Work")
         val pin = phone.copy(id = "b", phonePinned = true)
@@ -182,6 +200,36 @@ class SectionsTest {
         // The sample: one folder among the quiet chats (the missing one), then the general chats.
         val sample = sections(busy, now, zone, ListFilter.All, byProject = true, showHelpers = false)
         assertEquals(listOf("needsYou", "working", "folder:C:\\Users\\me\\projects\\old-site", "general"), sample.map { it.key.id })
+    }
+
+    @Test
+    fun `the projects view keeps every chat under its project`() {
+        val garden = ChatFolder("C:\\p\\garden", "garden")
+        val gone = ChatFolder("C:\\p\\gone", "gone", missing = true)
+        val chats = List(7) { chat("g$it", lastActivityAt = now - 10 - it, folder = garden) } + listOf(
+            chat("g-busy", lastActivityAt = now - 900, inProgress = true, folder = garden),
+            chat("g-pin", lastActivityAt = now - 800, pinned = true, folder = garden),
+            chat("gone1", lastActivityAt = now - 5, folder = gone),
+            chat("talk", lastActivityAt = now),
+        )
+        val all = projectSections(chats, ListFilter.Projects)
+        assertEquals(
+            listOf(
+                "folder:C:\\p\\gone" to listOf("gone1"),
+                "folder:C:\\p\\garden" to listOf("g-busy", "g-pin", "g0", "g1", "g2"),
+                "general" to listOf("talk"),
+            ),
+            all.shape(),
+        )
+        assertEquals(listOf(1, 9, 1), all.map { it.count })
+        assertEquals("No new chat in a folder that is gone", listOf(null, garden.path, null), all.map { it.folder })
+
+        val open = projectSections(chats, ListFilter.Projects, open = setOf("folder:C:\\p\\garden"))
+        assertEquals(9, open[1].rows.size)
+        val closed = projectSections(chats, ListFilter.Projects, closed = setOf("folder:C:\\p\\garden"))
+        assertTrue(closed[1].rows.isEmpty() && closed[1].collapsed && closed[1].count == 9)
+        // This PC leaves out a chat with no folder that does not run here.
+        assertEquals(listOf("folder:C:\\p\\gone", "folder:C:\\p\\garden"), projectSections(chats, ListFilter.ThisPc).map { it.key.id })
     }
 
     @Test
