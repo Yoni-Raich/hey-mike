@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.0.0 — 2026-12-28
+
 - Mike Desktop shows pinned projects and chats from your phone. In Computers,
   turn on **Projects and pinned chats** for the paired desktop. Link it to a
   saved computer and turn on **Include this computer’s library** to see saved
@@ -88,6 +90,65 @@
   SmartScreen may say it protected your PC; choose "More info", then "Run
   anyway", and compare the file with its `.sha256`. Screen readers work through
   NVDA or JAWS, not Narrator. The phone app does not change.
+
+## 0.18.0 — 2026-11-30
+
+- **Antigravity on computers:** run Antigravity in computer project chats over
+  SSH with warm ACP sessions, Mike phone tools via MCP, model selection from
+  the computer, and per-computer Antigravity quota tracking.
+- **Interactive panels (`show_ui`):** Mike can render native panels in chat
+  with live tool actions and sliders, and save mini-app panels as a floating
+  card, notification, or home screen widget with allowlisted controls.
+- **Deep device control:** manage notifications, SMS, calls, and system
+  controls directly on-device, plus Share-to-Mike, Quick Settings tile,
+  shortcuts, SAF folder access, and place triggers.
+- **Cross-engine user memory:** one phone-owned personal memory profile shared
+  across phone Codex, phone Claude, remote computers, and Voice, with instant
+  `user_memory` updates, rolling backups, Settings editor, and optional nightly
+  consolidation.
+- **Usage and banked reset credits:** see banked Codex and Antigravity
+  rate-limit reset credits with expiry dates in the usage panel, account
+  switcher, Settings, and home screen widget.
+- **Chat, browser, and sessions:** upload files in the built-in browser, read
+  other Mike chats by title or ID, steer or queue messages while a chat is
+  running, pick the model for your next message, configure per-chat approval
+  policies and notifications, and manage read-only account connections in
+  regular Mike.
+- **Reliability and engines:** safer SSH computer recovery, visible and
+  stoppable Claude background cycles, native history handoff when switching
+  between Codex and Claude, explicit run-state gates, and bundled Codex updated
+  to **0.172.0**.
+
+## 0.17.0 — 2026-11-06
+
+- Added Mike Connect host support and preview developer kit for supported
+  Android apps.
+- Added conversation context meter with details and Compact, long-context
+  setting for Claude chats, separate Pinned Projects and Pinned Chats tabs,
+  and improved chat copy/full-screen text selection.
+- Added account usage-limit recovery, desktop browser view, improved SSH
+  recovery/approvals, and personal-profile notification filtering.
+
+## 0.16.0 — 2026-10-18
+
+- Mike can browse websites in its own browser, read page controls, fill forms,
+  and show you the page when you need to sign in or take over.
+- Pin chats and projects, then find them in the Pinned tab.
+- Unpinning a chat removes it from Pinned at once, without a refresh.
+- Start child chats, follow their live progress, and control them from voice.
+- Continue local Claude Code conversations on your computer, refresh their
+  history, and open them in Claude Desktop on Windows.
+- Computer chats recover more safely from dropped SSH connections and keep
+  the same conversation without replaying an uncertain task.
+- Sign in to a computer's Claude from the phone. Claude model menus refresh
+  when the installed runtime changes.
+- Updated bundled Codex to 0.163.0 and the Claude baseline to 2.1.302.
+  Settings show engine versions; computers can stage verified runtime updates.
+  Phone Codex updates still arrive through a Mike app update.
+- Improved floating controls, assistant startup, screen handoff, Bluetooth
+  audio, and error handling during active chats.
+
+## Earlier development notes
 
 - The updater checks the release package before offering it and checks the APK
   package, version code and signing certificate before installation.
