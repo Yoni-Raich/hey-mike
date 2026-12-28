@@ -1,5 +1,28 @@
 # Progress
 
+## 28 December 2026 · Desktop chat fixes, and a run on the PC live on the phone (1.0.0-beta.1377)
+
+- From use of 1376: no pasting of a picture, an answer cut into one block per line, `This PC`
+  opened the settings, `Projects` did not divide the list, and the phone did not show a run of
+  the computer.
+- Desktop: Ctrl+V stages a picture. The messages of one answer are one block, with one Copy
+  and one fork. `Projects` and `This PC` draw the list project by project.
+- `This PC` shows the chats with a folder on the computer and what runs there now. A chat does
+  not say which device it began on, so nothing else can be shown there.
+- Live control: the status names the active chats, a watcher gets the run as it goes (at most
+  one update per short interval), and a message can queue or join. The phone shows this in the
+  chat with Stop, and takes approvals and questions.
+- `LiveRunFromPhoneTest` runs it over the real link (TLS) with a scripted engine;
+  `PcLiveRunsTest` and `PcLiveMessagesTest` cover the phone's side.
+- A reply and Stop check the run ID before acting. The TLS test covers a late reply and Stop
+  after the next turn started, and a Stop with an empty ID.
+- Passed on Windows: `:checkModuleMap`, tests for core, remote, node, node-conformance,
+  desktop, desktop-app, app (DevDebug) and ui-logic. The XML totals are 3,684 passed,
+  8 skipped. Also passed: app DevDebug lint, DevRelease APK and DevDebugAndroidTest builds,
+  core/remote/ui-logic animalsnifferMain, desktop-app releaseMsi and packaged self-check.
+  Looked at the Projects, This PC and no-projects examples with sample data.
+- **Not checked: the phone's screens on a real phone, and a run of a real engine.**
+
 ## 27 December 2026 · Mike Desktop reads Claude's sign-in after it finds it
 
 - Seen in the installed 1.0.0-beta.1375: a Claude chat said "Mike cannot tell whether Claude
