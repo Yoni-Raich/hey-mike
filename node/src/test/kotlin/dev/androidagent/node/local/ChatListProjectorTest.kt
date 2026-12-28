@@ -56,6 +56,10 @@ class ChatListProjectorTest {
         assertTrue(projected.last().pinned)
         assertEquals(8L, projected.last().pinOrder)
         assertSame(base, withLibrary(base, dev.androidagent.core.PhoneLibrary()))
+        val library = hints.copy(projects = mapOf("one" to dev.androidagent.core.LibraryProject("WORK", true, true)))
+        val grouped = withLibrary(base, library).first()
+        assertEquals(sharedProjects(library).single().name, grouped.phoneProjectName)
+        assertTrue(grouped.phoneProjectHere)
     }
 
     private fun chats(vararg facts: ChatFacts): Map<String, ChatFacts> = facts.associateBy { it.session.id }

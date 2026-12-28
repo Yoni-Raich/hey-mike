@@ -33,13 +33,16 @@ object ChatLink {
     /** Also says which messages were taken out of a chat. It holds everything of the two above. */
     const val removalsProtocol = "mike-chat-removals/1"
 
+    const val catalogProtocol = "mike-chat-projects/1"
+
     /** What the peer at the other end understands, from the protocol the two agreed on. */
-    data class Knows(val edits: Boolean, val library: Boolean, val removals: Boolean) {
+    data class Knows(val edits: Boolean, val library: Boolean, val removals: Boolean, val catalog: Boolean = false) {
         companion object {
             fun of(agreed: String?): Knows {
-                val removals = agreed == removalsProtocol
+                val catalog = agreed == catalogProtocol
+                val removals = catalog || agreed == removalsProtocol
                 val library = removals || agreed == libraryProtocol
-                return Knows(library || agreed == editsProtocol, library, removals)
+                return Knows(library || agreed == editsProtocol, library, removals, catalog)
             }
         }
     }
@@ -49,11 +52,17 @@ object ChatLink {
     fun pin(certificate: X509Certificate): String = encode(MessageDigest.getInstance("SHA-256").digest(certificate.publicKey.encoded))
     private fun encode(bytes: ByteArray) = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
     fun validToken(value: String) = value.matches(Regex("[A-Za-z0-9_-]{43}"))
-    fun send(output: DataOutputStream, page: SyncPage, edits: Boolean = false, library: Boolean = false, removals: Boolean = false) {
+    fun send(output: DataOutputStream, page: SyncPage, edits: Boolean = false, library: Boolean = false, removals: Boolean = false, catalog: Boolean = false) {
         // Old peers use strict JSON. Default fields are omitted by the encoder.
         val wire = page.copy(
             messages = if (edits) page.messages else page.messages.map { it.copy(textRevision = 0) },
-            library = if (library) page.library else null,
+            library = when {
+                !library -> null
+                catalog -> page.library
+                else -> page.library?.let { dev.androidagent.core.PhoneLibrary(it.chats) }
+            },
+            openListed = page.openListed.takeIf { catalog },
+            canOpen = catalog && page.canOpen,
             removed = if (removals) page.removed else emptyList(),
         )
         val bytes = Json.encodeToString(wire).toByteArray(Charsets.UTF_8)
@@ -128,7 +137,7 @@ object ChatLink {
             val tls = context.socketFactory.createSocket(raw, host, endpointPort, true) as SSLSocket
             try {
                 tls.enabledProtocols = arrayOf("TLSv1.3")
-                if (alpn != null) tls.sslParameters = tls.sslParameters.apply { applicationProtocols = if (alpn == libraryProtocol) arrayOf(removalsProtocol, libraryProtocol, editsProtocol) else arrayOf(alpn) }
+                if (alpn != null) tls.sslParameters = tls.sslParameters.apply { applicationProtocols = if (alpn == libraryProtocol) arrayOf(catalogProtocol, removalsProtocol, libraryProtocol, editsProtocol) else arrayOf(alpn) }
                 tls.startHandshake()
                 return tls
             } catch (failure: Throwable) {

@@ -55,19 +55,18 @@ internal fun MoreNeedYou(count: Int, modifier: Modifier = Modifier) {
  * first, with its count; then `General chats` with its count. The entry of the filter that is
  * on is checked. Counts are of top-level chats.
  */
-internal fun projectsMenuItems(chats: List<ChatSummary>, filter: ListFilter, strings: MikeStrings, choose: (ListFilter) -> Unit): List<MenuEntry> {
-    val top = chats.filter { it.parentChatId == null }.sortedByDescending { it.lastActivityAt }
-    val folders = top.filter { it.listProjectKey != null }.groupBy { it.listProjectKey!! }
-    val items = folders.map { (path, list) ->
-        val project = ListFilter.Project(path)
-        MenuItem(
-            list.first().listProjectName!!,
-            onClick = { choose(project) },
-            checked = filter == project,
-            note = list.size.toString(),
-        )
+internal fun projectsMenuItems(chats: List<ChatSummary>, filter: ListFilter, strings: MikeStrings,
+    shared: List<dev.androidagent.node.SharedProject> = emptyList(),
+    recent: List<dev.androidagent.node.RecentFolder> = emptyList(),
+    choose: (ListFilter) -> Unit,
+): List<MenuEntry> {
+    val sections = projectSections(chats, ListFilter.Projects, shared = shared, recent = recent)
+    val items = sections.mapNotNull { section ->
+        val folder = section.key as? SectionKey.Folder ?: return@mapNotNull null
+        val project = ListFilter.Project(folder.path)
+        MenuItem(folder.name, onClick = { choose(project) }, checked = filter == project, note = section.count.toString())
     }
-    val general = top.count { it.listProjectKey == null }
+    val general = sections.firstOrNull { it.key == SectionKey.General }?.count ?: 0
     val generalItem = MenuItem(
         strings.list.generalChats,
         onClick = { choose(ListFilter.Project(null)) },

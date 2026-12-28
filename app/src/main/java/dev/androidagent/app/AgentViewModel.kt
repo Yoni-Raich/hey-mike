@@ -827,6 +827,13 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         try {
             withContext(Dispatchers.IO) { graph.computers.bind(session.id, RemoteBinding(id, thread.cwd, threadId, importedFromPc = true, engine = engine)) }
             graph.sessions.setThread(session.id, threadId)
+            // The native row disappears once Mike follows the conversation. Keep its pin on the chat.
+            val oldPin = "$id:thread-${thread.key}"
+            if (oldPin in settings.pins) {
+                val pins = settings.pins - oldPin + "$id:chat-${session.id}"
+                settings.pins = pins
+                mutable.update { it.copy(pins = pins) }
+            }
             graph.sessions.rename(session.id, thread.title.ifBlank { folderName(thread.cwd) })
             current.value = session.id
             try {

@@ -103,9 +103,27 @@ class RailTest {
     }
 
     @Test
+    fun `a native pin requests the phone without opening a made up local chat`() = appTest(busy) {
+        val thread = dev.androidagent.node.SharedThread("t1", "Before import", "CODEX", 50, true)
+        val folder = dev.androidagent.node.SharedProject("p1", "Imported", true, true, listOf(thread))
+        node.setState { it.copy(sharedProjects = listOf(folder)) }
+        var requested: String? = null
+        env.requestPhoneChat = { requested = it; true }
+        advance(0)
+        click(ListTags.filterPinned)
+        click("phone-thread:t1")
+        assertEquals("t1", requested)
+        click("phone-project:p1")
+        assertEquals(ListFilter.Project(folder.listKey), ui.listView.filter)
+        assertEquals(1, compose.onAllNodesWithTag("phone-thread:t1").fetchSemanticsNodes().size)
+    }
+
+    @Test
     fun `with no project the views say how to get one`() = appTest(busy) {
         val sample = node.state.value.chats.first()
         node.state.value.chats.forEach { node.removeChat(it.id) }
+        // The busy fixture has recent folders even after all its chats are gone.
+        node.setState { it.copy(recentFolders = emptyList()) }
         repeat(8) { i ->
             node.setChat("quiet-$i") {
                 ChatState("quiet-$i", summary = ChatSummary("quiet-$i", "Quiet $i", sample.homeNodeId, sample.engine, createdAt = 0, lastActivityAt = SampleNodes.NOW - i))

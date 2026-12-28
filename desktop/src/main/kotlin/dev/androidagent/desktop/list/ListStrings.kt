@@ -127,7 +127,7 @@ object ListStringsEn : ListStrings {
     override val noProjectsYet = "No projects yet"
     override val noProjectsBody = "To see your phone's projects here, turn on \"Projects and pinned chats\" for this PC in Mike on the phone. A chat you start in a folder gets its own project."
     override val noPcProjects = "No projects on this PC yet"
-    override val noPcProjectsBody = "Start a chat in a folder on this PC and it appears here, under its project."
+    override val noPcProjectsBody = "On your phone, link this desktop to its computer and enable Projects and pinned chats. Or start a chat here in a folder."
     override fun chats(n: Int) = if (n == 1) "1 chat" else "$n chats"
     override fun pinnedChats(n: Int) = if (n == 1) "1 pinned chat" else "$n pinned chats"
     override val thisPc = "This PC"

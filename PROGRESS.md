@@ -1,5 +1,32 @@
 # Progress
 
+## 28 December 2026 · Desktop projects and pins (1.0.0-beta.1378)
+
+- 1377 could only group shared chats with a project hint or a local folder. A whole
+  project pin, a saved empty project and a chat only known to an engine had no row.
+- The phone now builds the list from the same project sections as its drawer.
+  Projects and pinned chats shares the layout. Include this computer’s library adds
+  saved projects and Codex and Claude titles for one linked computer. Import needs
+  confirmation on the phone. The pin follows a conversation into Mike.
+- Windows lists recent folders, shared projects and conversations in Projects.
+  This PC uses the selected computer flag. Pinned shows projects and chats.
+  Local folder bindings and local pins stay independent.
+- Android passed :app:testDevDebugUnitTest, :app:lintDevDebug, :app:assembleDevRelease
+  and the core and remote animalsnifferMain checks. Verified dev.androidagent.app.dev
+  1378, zipalign, v3 and the dev certificate. This is a test key.
+- The first no-projects example still had two recent folders. Fixed the fixture.
+  The keyboard rule caught a missing focus ring on native chats. Added it.
+  Reviewed the list/shared-pc, shared-pins and no-projects examples with sample data.
+- Passed :checkModuleMap and tests for core, remote, node, node-contract,
+  node-conformance, desktop and desktop-app. With the app unit tests the XML
+  results show 3,612 passed and 8 skipped. The 840 desktop checks include the
+  keyboard rule. ChatSyncIntegrationTest covers older peers, a cold start, a
+  foreground request, restart, clearing a list and switching its source.
+- The old unpacked app was still 1377 after releaseMsi alone. Ran createDistributable
+  too. The 1378 app and a fresh extraction of the final MSI each passed --self-check.
+- No 1378 installation or test with personal data. The phone later reported 1377
+  installed after the earlier wireless ADB disconnect.
+
 ## 28 December 2026 · Desktop chat fixes, and a run on the PC live on the phone (1.0.0-beta.1377)
 
 - From use of 1376: no pasting of a picture, an answer cut into one block per line, `This PC`

@@ -141,6 +141,25 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by model.ui.collectAsStateWithLifecycle()
             val access by model.graph.phoneAccess.prompt.collectAsStateWithLifecycle()
+            val catalogPrompt = model.graph.desktopChatSync.openRequest
+            val asked by catalogPrompt.collectAsStateWithLifecycle()
+            if (access == null) asked?.let { request ->
+                val thread = request.conversation
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { catalogPrompt.compareAndSet(request, null) },
+                    title = { androidx.compose.material3.Text("Open this conversation in Mike?") },
+                    text = { androidx.compose.material3.Text("${request.peer} asked to open “${thread.title}”. This imports its messages into Mike and syncs them with paired desktops.") },
+                    confirmButton = { androidx.compose.material3.TextButton(onClick = {
+                        if (catalogPrompt.compareAndSet(request, null)) {
+                            ensureService()
+                            model.openPcThread(request.computer, thread.id, thread.engine)
+                        }
+                    }) { androidx.compose.material3.Text("Open and sync") } },
+                    dismissButton = { androidx.compose.material3.TextButton(onClick = {
+                        catalogPrompt.compareAndSet(request, null)
+                    }) { androidx.compose.material3.Text("Cancel") } },
+                )
+            }
             access?.let { request ->
                 androidx.compose.material3.AlertDialog(
                     onDismissRequest = { request.answer.complete(false) },

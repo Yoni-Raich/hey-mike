@@ -41,6 +41,24 @@ class SectionsTest {
 
     private fun List<ListSection>.shape(): List<Pair<String, List<String>>> = map { s -> s.key.id to s.rows.map { it.chat.id } }
 
+    @Test fun pcShowsOnlyItsProjectsIncludingEmptyAndNativeOnlyOnes() {
+        val native = dev.androidagent.node.SharedThread("native", "Review", "CLAUDE", 9, true)
+        val first = dev.androidagent.node.SharedProject("one", "Work", pinned = true, onThisPc = true)
+        val projects = listOf(first, first.copy(id = "two", onThisPc = false),
+            first.copy(id = "three", name = "Empty"), first.copy(id = "four", threads = listOf(native)))
+        val row = chat("a").copy(phoneProjectId = "one", phoneProjectName = "Work", phoneProjectHere = true)
+        val remote = row.copy(id = "b", phoneProjectId = "two", phoneProjectHere = false)
+        val pc = projectSections(listOf(row, remote), ListFilter.ThisPc, shared = projects)
+        assertEquals(3, pc.size)
+        assertEquals(listOf("a"), pc.rowIds())
+        assertTrue(pc.all { it.pinnedProject && it.folder == null })
+        assertEquals(1, pc.count { it.count == 0 })
+        assertEquals(listOf(native), pc.flatMap { it.native })
+        val all = projectSections(listOf(row, remote), ListFilter.Projects, shared = projects)
+        assertEquals(4, all.size)
+        assertEquals(1, all.count { it.rows.any { item -> item.chat.id == "b" } })
+    }
+
     @Test fun phoneGroupsAndPinsAreVisibleWithoutBindingFolders() {
         val phone = chat("a").copy(phoneProjectId = "one", phoneProjectName = "Work")
         val pin = phone.copy(id = "b", phonePinned = true)

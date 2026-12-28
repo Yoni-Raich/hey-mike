@@ -36,6 +36,16 @@ enum class NodePhase {
 
 internal object NodePhaseSerializer : LenientEnumSerializer<NodePhase>("dev.androidagent.node.NodePhase", NodePhase.entries, NodePhase.UNKNOWN)
 
+/** Display metadata from the paired phone. Neither id grants access to a path or an engine. */
+@Serializable
+data class SharedProject(
+    val id: String, val name: String, val pinned: Boolean, val onThisPc: Boolean,
+    val threads: List<SharedThread> = emptyList(),
+)
+
+@Serializable
+data class SharedThread(val id: String, val title: String, val engine: String, val updatedAt: Long, val pinned: Boolean)
+
 /** Everything about a node that is not one chat's content. Small and always current. */
 @Serializable
 data class NodeState(
@@ -57,6 +67,7 @@ data class NodeState(
     /** Paired nodes. Empty until nodes can be linked. */
     val nodes: List<PairedNode> = emptyList(),
     val update: AppUpdate = AppUpdate(),
+    val sharedProjects: List<SharedProject> = emptyList(),
 )
 
 /**
@@ -151,6 +162,7 @@ data class ChatSummary(
     val phoneProjectId: String? = null,
     val phoneProjectName: String? = null,
     val phonePinned: Boolean = false,
+    val phoneProjectHere: Boolean = false,
 )
 
 /** A turn waiting in the queue, with what was captured when it was submitted. */

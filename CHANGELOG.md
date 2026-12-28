@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Mike Desktop shows pinned projects and chats from your phone. In Computers,
+  turn on **Projects and pinned chats** for the paired desktop. Link it to a
+  saved computer and turn on **Include this computer’s library** to see saved
+  projects and Codex and Claude chats in This PC. Confirm on the phone to
+  import a chat you have not opened in Mike yet.
+
 - A chat that runs on your computer is live on the phone: you see what it writes as it writes,
   what it is doing and what it asks. You can write into the run, queue a message, answer it or
   stop it. This needs live control between the two, and Mike open on the phone.

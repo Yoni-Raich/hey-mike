@@ -43,6 +43,9 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import dev.androidagent.node.SharedThread
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -109,7 +112,7 @@ fun ChatList(node: NodeState, client: NodeClient, ui: AppState, env: AppEnvironm
         ListHeader(node, ui)
         SearchButton(ui)
         NewChatCard(ui, actions)
-        if (node.chats.isEmpty()) {
+        if (node.chats.isEmpty() && node.sharedProjects.isEmpty() && node.recentFolders.isEmpty() && ui.listView.filter == ListFilter.All) {
             EmptyList(ui, actions, Modifier.weight(1f))
             return@Column
         }
@@ -118,7 +121,7 @@ fun ChatList(node: NodeState, client: NodeClient, ui: AppState, env: AppEnvironm
         val formats = remember(env.zone) { Formats(env.zone) }
         val byProject = view.filter.byProject
         val drawn = if (byProject) {
-            projectSections(node.chats, view.filter, view.closedProjects, view.openProjects, ui.prefs.showHelpers, ui.list.expandedHelpers)
+            projectSections(node.chats, view.filter, view.closedProjects, view.openProjects, ui.prefs.showHelpers, ui.list.expandedHelpers, node.sharedProjects, node.recentFolders)
         } else {
             sections(node.chats, now, env.zone, view.filter, ui.prefs.groupProjects(node.chats), ui.prefs.showHelpers, ui.list.expandedHelpers)
         }
@@ -134,6 +137,25 @@ fun ChatList(node: NodeState, client: NodeClient, ui: AppState, env: AppEnvironm
         ScrollArea(Modifier.weight(1f).fillMaxWidth()) {
             Column(Modifier.fillMaxWidth().padding(start = MikeDimens.space8, end = MikeDimens.space8, bottom = MikeDimens.space8)) {
                 if (byProject && drawn.none { it.key is SectionKey.Folder }) NoProjects(view.filter, ui)
+                if (view.filter == ListFilter.Pinned) {
+                    val projects = node.sharedProjects.filter { it.pinned }
+                    val threads = node.sharedProjects.flatMap { it.threads }.filter { it.pinned }
+                    if (projects.isNotEmpty()) {
+                        ListHeading(strings.list.projects, Modifier.padding(MikeDimens.space8), color = colors.text3, count = projects.size)
+                        for (project in projects) {
+                            QuietButton(Bidi.auto(project.name), onClick = {
+                                view.closedProjects = view.closedProjects - "folder:${project.listKey}"
+                                view.filter = ListFilter.Project(project.listKey)
+                            }, icon = MikeIcons.folder, modifier = Modifier.testTag("phone-project:${project.id}"))
+                        }
+                    }
+                    if (threads.isNotEmpty()) ListHeading("Pinned conversations", Modifier.padding(MikeDimens.space8), color = colors.text3, count = threads.size)
+                    for (thread in threads.sortedByDescending { it.updatedAt }) key(thread.id) { NativeChatRow(thread, env) }
+                    if (drawn.isEmpty() && projects.isEmpty() && threads.isEmpty()) {
+                        Text("No pins yet. To see phone pins, enable Projects and pinned chats for this PC on your phone.",
+                            Modifier.padding(MikeDimens.space12), style = MikeType.caption, color = colors.text2)
+                    }
+                }
                 // One loop over headers and rows, each keyed, so a row that changes section keeps its state and slides.
                 for (item in listItems(shown, view.openProjects)) {
                     key(item.key) {
@@ -152,6 +174,7 @@ fun ChatList(node: NodeState, client: NodeClient, ui: AppState, env: AppEnvironm
                                 },
                                 count = item.section.count.takeIf { item.section.key.counted },
                             )
+                            is ListItem.Native -> NativeChatRow(item.thread, env)
                             is ListItem.Row -> ChatRow(
                                 row = item.row,
                                 model = rowModel(item.row.chat, now, strings, formats),
@@ -195,7 +218,7 @@ fun ListSurfaces(node: NodeState, client: NodeClient, ui: AppState, env: AppEnvi
  */
 fun listedChats(node: NodeState, ui: AppState): List<ChatSummary> {
     val view = ui.listView
-    val drawn = if (view.filter.byProject) projectSections(node.chats, view.filter, view.closedProjects, view.openProjects)
+    val drawn = if (view.filter.byProject) projectSections(node.chats, view.filter, view.closedProjects, view.openProjects, shared = node.sharedProjects, recent = node.recentFolders)
     else sections(node.chats, 0L, ZoneOffset.UTC, view.filter, ui.prefs.groupProjects(node.chats), showHelpers = false)
     return drawn.flatMap { section -> section.rows.map { it.chat } }
 }
@@ -217,6 +240,10 @@ private sealed interface ListItem {
         override val key = "more:" + section.key.id
     }
 
+    class Native(val thread: SharedThread) : ListItem {
+        override val key = "native:" + thread.id
+    }
+
     class Row(val row: ListRow) : ListItem {
         override val key = "row:" + row.chat.id
     }
@@ -224,10 +251,19 @@ private sealed interface ListItem {
 
 private fun listItems(sections: List<ListSection>, open: Set<String> = emptySet()): List<ListItem> =
     sections.flatMap { section ->
-        val rows = section.rows.map { ListItem.Row(it) }
+        val rows = buildList<ListItem> {
+            var i = 0
+            for (row in section.rows) {
+                if (row.depth == 0 && !row.chat.needsYou && !row.chat.inProgress) {
+                    while (i < section.native.size && section.native[i].updatedAt > row.chat.lastActivityAt) add(ListItem.Native(section.native[i++]))
+                }
+                add(ListItem.Row(row))
+            }
+            while (i < section.native.size) add(ListItem.Native(section.native[i++]))
+        }
         when {
             section.total == null -> listOf(ListItem.Header(section)) + rows
-            section.collapsed || section.total <= CHATS_PER_PROJECT || (section.key.id !in open && section.rows.count { it.depth == 0 } >= section.total) -> listOf(ListItem.Project(section)) + rows
+            section.collapsed || section.total <= CHATS_PER_PROJECT || (section.key.id !in open && section.rows.count { it.depth == 0 } + section.native.size >= section.total) -> listOf(ListItem.Project(section)) + rows
             else -> listOf(ListItem.Project(section)) + rows + ListItem.More(section)
         }
     }
@@ -273,7 +309,17 @@ private fun ListHeader(node: NodeState, ui: AppState) {
     val strings = LocalStrings.current
     val s = strings.list
     val filter = ui.listView.filter
-    val count = remember(node.chats, filter) { node.chats.count { it.parentChatId == null && filter.accepts(it) } }
+    val count = remember(node.chats, node.sharedProjects, filter) {
+        node.chats.count { it.parentChatId == null && filter.accepts(it) } + node.sharedProjects.sumOf { project ->
+            when (filter) {
+                ListFilter.Pinned -> project.threads.count { it.pinned }
+                ListFilter.Projects -> project.threads.size
+                ListFilter.ThisPc -> if (project.onThisPc) project.threads.size else 0
+                is ListFilter.Project -> if (filter.path == project.listKey) project.threads.size else 0
+                else -> 0
+            }
+        }
+    }
     Row(
         Modifier.fillMaxWidth().padding(start = MikeDimens.space16, end = MikeDimens.space8, top = MikeDimens.space12, bottom = MikeDimens.space12),
         verticalAlignment = Alignment.CenterVertically,
@@ -294,7 +340,11 @@ private fun ListHeader(node: NodeState, ui: AppState) {
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                if (filter == ListFilter.Pinned) s.pinnedChats(count) else s.chats(count),
+                if (filter == ListFilter.Pinned) {
+                    val pinned = node.sharedProjects.count { it.pinned }
+                    if (pinned == 0) s.pinnedChats(count)
+                    else (if (pinned == 1) "1 project" else "$pinned projects") + " · " + s.chats(count)
+                } else s.chats(count),
                 modifier = Modifier.testTag(ListTags.summary),
                 style = MikeType.caption,
                 color = colors.text3,
@@ -382,11 +432,41 @@ private fun ProjectHeader(section: ListSection, title: String, view: ListView, a
         ) {
             MikeIcon(if (section.collapsed) MikeIcons.chevronEnd else MikeIcons.expand, contentDescription = null, tint = colors.text3, modifier = Modifier.size(MikeDimens.iconRow))
             Text(Bidi.auto(title), Modifier.weight(1f, fill = false), style = MikeType.listTitle.copy(fontWeight = FontWeight.SemiBold), color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (section.pinnedProject) MikeIcon(MikeIcons.pin, contentDescription = "Pinned project", tint = colors.text2, modifier = Modifier.size(MikeDimens.iconRow))
             Text(section.count.toString(), style = MikeType.caption, color = colors.text3)
         }
         section.folder?.let { path ->
             IconButton(MikeIcons.add, label = s.newChatIn(Bidi.auto(title)), onClick = { actions.newChatIn(path) }, modifier = Modifier.testTag(ListTags.projectNewChat(id)))
         }
+    }
+}
+
+@Composable
+private fun NativeChatRow(thread: SharedThread, env: AppEnvironment) {
+    val colors = LocalMikeColors.current
+    var sent by remember(thread.id) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(sent) { if (sent != null) { kotlinx.coroutines.delay(10_000); sent = null } }
+    val shape = RoundedCornerShape(MikeDimens.radius12)
+    val source = remember { MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    Column(
+        Modifier.fillMaxWidth()
+            .focusRing(shape)
+            .hoverable(source)
+            .clickable(source, indication = null, role = Role.Button) {
+                sent = env.requestPhoneChat?.invoke(thread.id) == true
+            }
+            .testTag("phone-thread:${thread.id}")
+            .background(if (hovered) colors.hover else Color.Transparent, shape)
+            .padding(MikeDimens.space12),
+    ) {
+        Text(Bidi.auto(thread.title.ifBlank { "Untitled" }), color = colors.text, style = MikeType.listTitle,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(when (sent) {
+            true -> "Open Mike on your phone to confirm"
+            false -> "Reconnect your phone and try again"
+            null -> (if (thread.engine == "CLAUDE") "Claude" else "Codex") + " · Open via phone"
+        }, style = MikeType.caption, color = colors.text2)
     }
 }
 

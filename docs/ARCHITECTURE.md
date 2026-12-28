@@ -344,7 +344,22 @@ Keep process control and credentials out of the UI.
    A missing snapshot keeps the previous view. An empty one clears it.
    Windows keeps the view with the sealed pairing and joins by chat ID.
    Project names and opaque group IDs are display hints only. Local folders
-   and pins stay independent. Only chats in the shared history can appear.
+   and pins stay independent.
+   ALPN `mike-chat-projects/1` also supports removals and sends project pins
+   and a flag for groups on the linked computer. Older peers get only the
+   fields they know. **Include this computer’s library** is a separate opt-in
+   for a specific computer and SSH host key. Android uses the phone drawer's
+   grouping rules. Saved empty projects and titles of Codex and Claude
+   conversations on that computer can then appear before import. The list
+   carries display names, engine, times, pin flags and opaque keys. It sends
+   no working directory field, native thread ID or message body. Titles can
+   contain previews. A cold sync keeps the last native list for the same
+   source until the phone has a list. A fresh empty list clears it.
+   Windows can ask once for a listed item by key. The request expires in
+   one minute if the phone does not poll in the foreground. Android checks
+   the link, current list and key before offering import. The user confirms
+   on the phone. Imported messages then follow normal chat sync. The view
+   grants no folder access. Desktop pins do not change the phone's pins.
 7. A message removed by going back in a chat stays in `sync_messages`, moved to
    the end, and is in `sync_hidden`. A page names it in `removed`, with ALPN
    `mike-chat-removals/1`, which includes the two above. The receiver deletes
