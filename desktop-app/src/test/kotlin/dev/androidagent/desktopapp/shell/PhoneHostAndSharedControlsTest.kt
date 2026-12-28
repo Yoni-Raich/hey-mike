@@ -341,13 +341,14 @@ class PhoneHostAndSharedControlsTest {
                 ).count { it }
                 assertEquals("Strictly ONE screen must win the approval race", 1, winnerCount)
                 assertEquals("The losing screen must receive ALREADY_RESOLVED", 1, loserCount)
-                assertEquals("Underlying phone engine must receive strictly ONE approval answer", 1, phoneEngine.approvalAnswers.get())
-
+                // Resolution schedules delivery. The engine emits this message only after receiving the answer.
                 withTimeout(5_000) {
                     pcPeerClient.watchedChats.first { view ->
                         view[chatId]?.messages?.any { it.text.contains("Approved action completed") } == true
                     }
                 }
+
+                assertEquals("Underlying phone engine must receive strictly ONE approval answer", 1, phoneEngine.approvalAnswers.get())
 
                 // 3. Local-only send confirmation: remote PC gets LOCAL_ONLY, local phone succeeds!
                 pcPeerClient.submitPhoneTurn(phoneId, chatId, "Run send confirmation task") as RemoteSubmitResult.Accepted

@@ -10,6 +10,11 @@
 - Both new PcLiveRunsTest cases failed before the fix. All nine then passed
   with in-memory sessions. Passed :app:testDevDebugUnitTest, :app:lintDevDebug,
   :automations:testDebugUnitTest and :engine-codex:test (375 tests).
+- Windows CI job 161599783122 counted approval answers before the engine
+  received the winning decision. Wait for its completion message before
+  checking for exactly one answer. No change to the timeout or production
+  code. :desktop-app:test passed. PhoneHostAndSharedControlsTest also passed
+  ten times in one JUnit run (20 tests).
 - No installation of 1379. The device checks below are for 1378. Switching
   between two real desktops and revoking access on one remain untested.
 
