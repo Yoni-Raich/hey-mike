@@ -1,5 +1,24 @@
 # Progress
 
+## 28 December 2026 · 1.0.0 release candidate (1400)
+
+- Built from `219614f5`: dev `1fbe35d2` merged with main `600c264c`, plus the version and
+  changelog. The merge conflicts were in docs and version.properties only.
+- The full gate of AGENTS.md, :app:assembleProdRelease, :app:lintProdRelease and
+  :desktop-app:releaseMsi: BUILD SUCCESSFUL on the second run. The first run failed only in
+  :app:prepareCodexRuntime. The build storage wrapper on this PC redirects the pinned musl
+  licence to an empty cache, so it was downloaded, and the site answered 401. The copy in
+  the repository matches the pinned SHA-256 and was put in that cache. No source change.
+- 848 XML files, 6,379 test executions, no failures or errors, 42 skipped. The Python suites
+  and `workflow.py preflight --base main` passed.
+- `hey-mike-1.0.0.apk`: dev.androidagent.app, 1400 / 1.0.0, 16 KiB zipalign, v3 signature,
+  Codex 0.177.3, the same test certificate as 0.18.0 (f65c3469...). Not a production key.
+  SHA-256 `99eaa50a95c53766573d1e8975e700a91c7700caf7c692749d62da9a8ab12167`.
+- `hey-mike-desktop-1.0.0.msi`: unsigned, packaged Mike.exe --self-check passed (exit 0).
+  SHA-256 `ba47fc8bbe776da12700e70f9b145d236122ba9c82f6b52eeb5492fe15f53f99`.
+- **Not checked: this APK on a phone, the update from 0.18.0 with its data, and installing
+  this MSI.** The files to publish must be rebuilt from the final main commit.
+
 ## 28 December 2026 · Follow the active desktop on Android (1.0.0-beta.1379)
 
 - Review of #198 found two ways a watch could become stale. The same synced
