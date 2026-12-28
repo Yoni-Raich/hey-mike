@@ -1,5 +1,33 @@
 # Progress
 
+## 28 December 2026 · Hey Mike 1.0.0 (1400)
+
+- Built from main `296f33c1` (#199): dev `1fbe35d2` merged with main `600c264c`, plus the
+  version and changelog. The merge conflicts were in docs and version.properties only.
+- The full gate of AGENTS.md, :app:assembleProdRelease, :app:lintProdRelease and
+  :desktop-app:releaseMsi passed on that commit: 848 XML files, 6,379 test executions,
+  no failures or errors, 42 skipped. The Python suites passed too.
+- Earlier runs failed for reasons on this PC, with no source change. The build storage
+  wrapper sent the pinned musl licence to an empty cache and its site answered 401; the
+  repository copy matches the pinned SHA-256. Building three app variants at once ran the
+  Kotlin daemon out of memory; `-Pkotlin.daemon.jvmargs=-Xmx5g` with 8 workers passed.
+- `hey-mike-1.0.0.apk`: dev.androidagent.app, 1400 / 1.0.0, 16 KiB zipalign, v3 signature,
+  Codex 0.177.3, the same test certificate as 0.18.0 (f65c3469...). Not a production key.
+  SHA-256 `99eaa50a95c53766573d1e8975e700a91c7700caf7c692749d62da9a8ab12167`.
+- `hey-mike-desktop-1.0.0.msi`: unsigned, packaged Mike.exe --self-check passed (exit 0).
+  SHA-256 `2bc3aa44059299d3531b45d4f3d437d6565f3bf03865fa7c957502cd6018260b`.
+- Phone (A059, Android 17): updated the regular app from 0.17.0. The installed base APK
+  matched the signed file, all 7 arm64 libraries were in nativeLibraryDir, and the chats and
+  a draft stayed. Mike Dev was not changed. A Codex task then used 10 phone actions
+  and answered with the battery level in the status bar (69%).
+- Right after the update Codex was signed out: "refresh token was already used". The user
+  had not used that app for a long time, and a new sign-in worked. This points to an old
+  sign-in. The log starts after the update, so it does not prove the cause.
+- Main CI (check, windows, workflow-policy) passed before tag v1.0.0 on that commit. The
+  public downloads match the hashes above and releases/latest returns v1.0.0 with its
+  Package line. The landing page is on GitHub Pages from the gh-pages branch.
+- **Not checked: the update from 0.18.0 with its data, and installing this MSI.**
+
 ## 28 December 2026 · Follow the active desktop on Android (1.0.0-beta.1379)
 
 - Review of #198 found two ways a watch could become stale. The same synced
@@ -1229,3 +1257,47 @@ Use `git show dd59ebb2:PROGRESS.md` for the complete earlier log.
 Dated [test records](docs/testing/) and [history](docs/history/) remain available.
 Keep new entries short. Include the revision, commands, outcomes and gaps.
 Put long investigations in a dated record and link to it.
+
+## 0.18.0 release candidate — 2026-11-30
+
+Built from `fd7a3281` (merge `62901ab2` of `origin/dev` `21ef985b` plus Codex
+`0.172.0` runtime pins `912f4b91` onto `main` `67368b19`, plus the `0.18.0` /
+`1300` version and changelog commit). The Prod package is
+`dev.androidagent.app`, 0.18.0 / 1300, bundling official Codex `0.172.0`.
+
+The full local Gradle release gate plus Prod Release build and lint passed
+(`.\gradlew.bat test assembleDevRelease assembleDevDebugAndroidTest
+:voice:lintDebug :overlay:lintDebug :app:lintDevDebug :app:assembleProdRelease
+:app:lintProdRelease --no-daemon --no-configuration-cache --console=plain`:
+`BUILD SUCCESSFUL`, 1,614 actionable tasks; an earlier pass had one transient
+network timeout in `:workspace:prepareFileDelta` and one timeout under parallel
+load in `RoutingAgentEngineTest.antigravityChatRoutesToolCallsApprovalsAndRefusesVoice`,
+both cleared cleanly on rerun). Local XML reports across 399 files contain
+3,570 test executions, zero failures or errors, and 40 skips. Dev Debug, Prod
+Release, Voice, and Overlay lint passed with zero errors. Python tests passed:
+66 tests (1 skipped) across runtime, updater, Mike Connect packager, Claude
+session/transcript, and host transfer suites, plus 8 CI maintenance tests.
+`git diff --check` passed.
+
+The aligned non-debuggable Prod APK (`artifacts/hey-mike-0.18.0.apk`,
+327,720,245 bytes) passed 16 KiB zip alignment (`zipalign -c -P 16 4`) and APK
+Signature Scheme v3 verification using the same Android test certificate as
+0.16.0 and 0.17.0 (signer SHA-256
+`f65c3469483d5b059543c7a67d369578bf3627a02795d77fc76a244444dda1ee`; not
+production-key signing). APK SHA-256:
+`511c666700e0b1d92e5214ef544857f7bb9eaed25d39e4e2d855ead754c54882`. `aapt2`
+confirms `dev.androidagent.app`, versionCode 1300, versionName 0.18.0, label
+"Hey Mike", `arm64-v8a` and `x86_64`, not debuggable. Every native entry under
+`lib/` is named `lib*.so` (including `libcodex_app_server.so`,
+`libcodex_codemode.so`, `libcodex_rg.so`, `libcodex_bwrap.so`, and ARM64
+`libld_musl.so`); `libmike_delta.so` is excluded from Prod, and
+`assets/runtime/runtime-manifest.json` reports version `0.172.0`.
+
+Remaining gaps: physical phone installation and live on-device tool/runtime
+verification of this exact `0.18.0` Prod APK were skipped at the user's explicit
+request. Production-key signing, in-app updater delivery, live Codex 0.172.0
+startup on ARM64, Antigravity computer sessions, `show_ui` panels/widgets,
+deep device control, user memory, banked resets, voice, browser uploads, and
+Mike Connect cross-app flows remain unverified on this release artifact.
+
+Earlier release records: `git show 600c264c:PROGRESS.md`.
