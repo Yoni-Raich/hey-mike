@@ -24,8 +24,13 @@
   foreground request, restart, clearing a list and switching its source.
 - The old unpacked app was still 1377 after releaseMsi alone. Ran createDistributable
   too. The 1378 app and a fresh extraction of the final MSI each passed --self-check.
-- No 1378 installation or test with personal data. The phone later reported 1377
-  installed after the earlier wireless ADB disconnect.
+- Updated both devices from 1377 to 1378. Windows Installer returned 0. The installed
+  Mike.exe passed all eight self-checks and reopened with the existing history.
+  The phone reported dev 1378. The installed base APK matched the signed file by SHA-256.
+- On the first check of the installed pair, This PC and Pinned were empty even though
+  the phone could list PC projects. The switches in Computers are user controls.
+  The agent cannot change them from its own masked phone screen. The shared view
+  with real data and an import still need verification after opt-in.
 
 ## 28 December 2026 · Desktop chat fixes, and a run on the PC live on the phone (1.0.0-beta.1377)
 
