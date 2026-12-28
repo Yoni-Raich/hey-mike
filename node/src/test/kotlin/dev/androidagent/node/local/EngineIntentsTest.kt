@@ -122,6 +122,30 @@ class EngineIntentsTest {
     }
 
     @Test
+    fun `an engine first found by PrepareEngine has its sign-in and models read, though its runtime is READY before prepare returns`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val n = EngineTestNode(this, temp.root, beforeOpen = { node ->
+            node.claudeRuntime.value = RuntimeStatus(RuntimePhase.MISSING, "Claude Code has not been looked for yet")
+            node.prepareGate = gate
+        })
+        opened = n
+        n.quiet()
+        assertEquals(SignIn.Unknown, n.engine(Engine.CLAUDE).signIn)
+
+        n.accepted(PrepareEngine("p1", Engine.CLAUDE))
+        n.quiet()
+        // The desktop's Claude host reports READY inside prepare: the read that follows is skipped, the engine is being prepared.
+        n.claudeRuntime.value = RuntimeStatus(RuntimePhase.READY, "Ready", version = "2.1.0")
+        n.quiet()
+        gate.complete(Unit)
+        n.quiet()
+        val ready = n.engine(Engine.CLAUDE)
+        assertEquals(SignIn.SignedIn("claude-test-account"), ready.signIn)
+        assertEquals(listOf("claude-large", "claude-small"), ready.models.map { it.id })
+        assertTrue(ready.ready)
+    }
+
+    @Test
     fun `StartSignIn shows the URL and code locally - CompleteSignIn passes the code - CancelSignIn returns to signed out`() = runTest {
         val n = node()
         n.claude.fake.signedIn = false

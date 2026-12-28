@@ -1,5 +1,18 @@
 # Progress
 
+## 27 December 2026 · Mike Desktop reads Claude's sign-in after it finds it
+
+- Seen in the installed 1.0.0-beta.1375: a Claude chat said "Mike cannot tell whether Claude
+  can run this chat" and "Sign in to send", and still did three minutes after the start.
+  Claude Code on that computer was signed in.
+- Cause: at the start Mike looks for Claude Code (`PrepareEngine`). The sign-in was read while
+  the engine was still marked as being prepared, and a busy engine is not asked. Whether a
+  second read came late enough was a matter of timing. The fault is older than the icons.
+- Fix: the mark is taken off first, then the sign-in and models are read. A new test in
+  `EngineIntentsTest` failed with `Unknown` before the change and passes with it. `:node:test`,
+  `:node-conformance:test` and `:desktop-app:test` pass.
+- The new icons were seen in the installed app (main window, one chat).
+
 ## 27 December 2026 · Mike Desktop gets the Pulse icons
 
 - The user saw 1.0.0-beta.1374 on Windows and asked why it has no new icons. The set was
