@@ -29,8 +29,11 @@
   The phone reported dev 1378. The installed base APK matched the signed file by SHA-256.
 - On the first check of the installed pair, This PC and Pinned were empty even though
   the phone could list PC projects. The switches in Computers are user controls.
-  The agent cannot change them from its own masked phone screen. The shared view
-  with real data and an import still need verification after opt-in.
+- After the user enabled sharing, counted the project headings from top to bottom
+  in This PC on the installed Windows app. The count matched the phone's project
+  count for that computer. The list included an empty project and both Claude
+  and Codex rows. Pinned showed both projects and chats. No private screenshots
+  were kept. This check did not import messages or verify each chat's contents.
 
 ## 28 December 2026 · Desktop chat fixes, and a run on the PC live on the phone (1.0.0-beta.1377)
 
