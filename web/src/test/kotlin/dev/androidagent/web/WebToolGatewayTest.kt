@@ -35,10 +35,26 @@ class WebToolGatewayTest {
 
     private suspend fun call(json: String) = gateway.invoke("browser", Json.parseToJsonElement(json).jsonObject)
 
+    @Test fun jevRequiresOptInEvenForDirectCalls() = runBlocking {
+        var credential: dev.androidagent.core.JevCredential? = null
+        val browser = WebToolGateway(host, credential = { credential })
+        browser.beginRun("test", File("chat-one"))
+        fun advertised() = browser.definitions.single().inputSchema.toString().lowercase()
+        assertFalse("jev" in advertised() || "pilot" in advertised())
+        credential = dev.androidagent.core.JevCredential("fake")
+        assertTrue("jev" in advertised() && "pilot" in advertised())
+        credential = null
+        for (op in listOf("jev", "pilot")) {
+            val result = browser.invoke("browser", Json.parseToJsonElement("""{"operation":"$op"}""").jsonObject)
+            assertFalse(result.success)
+            assertTrue(result.text, "no_jev_key" in result.text)
+        }
+    }
+
     @Test fun timingLogHasNoTargetsOrFailureMessage() = runBlocking {
         val logs = mutableListOf<String>()
         host.failure = IOException("private.example/user-secret")
-        val measured = WebToolGateway(host, logs::add).also { it.beginRun("test", File("private-chat")) }
+        val measured = WebToolGateway(host, timingLog = logs::add).also { it.beginRun("test", File("private-chat")) }
         val result = measured.invoke("browser", Json.parseToJsonElement("""{"operation":"fill","text":"private-field","value":"secret-text"}""").jsonObject)
         assertFalse(result.success)
         assertTrue(result.text.contains("timings:"))
@@ -57,7 +73,7 @@ class WebToolGatewayTest {
     @Test fun stopPropagatesAndLogsCancellation() = runBlocking {
         val logs = mutableListOf<String>()
         host.delayMs = 60_000
-        val measured = WebToolGateway(host, logs::add).also { it.beginRun("test", File("chat")) }
+        val measured = WebToolGateway(host, timingLog = logs::add).also { it.beginRun("test", File("chat")) }
         val job = launch { measured.invoke("browser", Json.parseToJsonElement("""{"operation":"snapshot"}""").jsonObject) }
         while (host.opened == 0) delay(1)
         job.cancelAndJoin()

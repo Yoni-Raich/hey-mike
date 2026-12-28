@@ -494,6 +494,50 @@ class WorkflowRunnerTest {
         assertEquals("verification_failed", parse(result)["errorType"]!!.jsonPrimitive.content)
     }
 
+    /** A runner on a page where "Save" shows up at the given read of the screen. */
+    private fun lateSave(appearsAtRead: Int): WorkflowRunner {
+        phone = FakeScreen(Page("com.example", listOf(Node("n1", text = "Loading"))))
+        var reads = 0
+        return WorkflowRunner(
+            invokeTool = { name, args ->
+                if (name == "read_ui" && ++reads == appearsAtRead) phone.page = Page("com.example", listOf(Node("n2", text = "Save")))
+                invoke(name, args)
+            },
+            isRevoked = { revoked },
+        )
+    }
+
+    @Test fun aStepWithItsOwnWaitWaitsForItsTarget() {
+        val runner = lateSave(appearsAtRead = 3)
+        val workflow = definition("""{"id":"save","action":"tap","target":{"text":"Save"},"timeoutMs":5000}""")
+        val result = runBlocking { runner.run(workflow, WorkflowRunner.Options()) }
+        assertTrue(result.text, result.success)
+        assertEquals("n2", calls.single { it.first == "tap_node" }.second["nodeId"]!!.jsonPrimitive.content)
+    }
+
+    @Test fun aTargetThatNeverComesFailsWhenTheWaitIsOver() {
+        val runner = lateSave(appearsAtRead = Int.MAX_VALUE)
+        val workflow = definition("""{"id":"save","action":"tap","target":{"text":"Save"},"timeoutMs":600}""")
+        val result = runBlocking { runner.run(workflow, WorkflowRunner.Options()) }
+        assertEquals("target_not_found", parse(result)["errorType"]!!.jsonPrimitive.content)
+        assertTrue(calls.count { it.first == "read_ui" } >= 2)
+        assertTrue(calls.none { it.first == "tap_node" })
+    }
+
+    @Test fun withoutItsOwnWaitOrWhenOptionalAStepDoesNotWaitForItsTarget() {
+        val plain = lateSave(appearsAtRead = 2)
+        val now = definition("""{"id":"save","action":"tap","target":{"text":"Save"}}""")
+        val missed = runBlocking { plain.run(now, WorkflowRunner.Options(screenshotOnFailure = false)) }
+        assertEquals("target_not_found", parse(missed)["errorType"]!!.jsonPrimitive.content)
+        assertTrue(calls.none { it.first == "tap_node" })
+
+        calls.clear()
+        val optional = lateSave(appearsAtRead = 2)
+        val maybe = definition("""{"id":"save","action":"tap","target":{"text":"Save"},"optional":true,"timeoutMs":5000}""")
+        assertTrue(runBlocking { optional.run(maybe, WorkflowRunner.Options()) }.success)
+        assertEquals(1, calls.count { it.first == "read_ui" })
+    }
+
     @Test fun aPageFilledByTheStatusBarIsReadAgainForTheAppInFront() {
         // On a real phone the first page of Settings search was all systemui.
         pageSize = 2

@@ -12,6 +12,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
+using System.Web.Script.Serialization;
 
 public static class MikeCodexRelay {
     const int MaxBytes = 32 * 1024 * 1024;
@@ -113,13 +114,102 @@ public static class MikeCodexRelay {
 
     public static void Host(string exe, string args, string token, string metadata, int leaseSeconds,
                             string cwd, IDictionary environment) {
+        Host(exe, args, token, metadata, leaseSeconds, cwd, environment, WorkSeconds, AwaySeconds);
+    }
+
+    // An open turn outlives a lost client by this much. The cap ends a turn that
+    // waits for an answer only that client could give.
+    const int WorkSeconds = 2 * 60 * 60;
+
+    // Quotes inside a JSON string are escaped, so none of these can come from what the engine wrote.
+    static int Turns(string line, int open) {
+        if (line.Contains("\"method\":\"turn/started\"")) return open + 1;
+        if (line.Contains("\"method\":\"turn/completed\"")) return Math.Max(0, open - 1);
+        return line.StartsWith("{\"type\":\"result\"") ? 0 : open; // Claude Code
+    }
+
+    // A client that lost its network is back within this. After it, a phone tool call that no
+    // client ever got is answered here, so that a turn without a phone does not wait for one.
+    // A call that a client did get may still bring its real answer for a whole lease.
+    const int AwaySeconds = 45;
+
+    // A phone tool call that the engine waits for.
+    sealed class Call {
+        public string Key; public long Seq; public bool Sent; public bool Claude; public object Id, MessageId;
+    }
+
+    static JavaScriptSerializer Reader() {
+        return new JavaScriptSerializer { MaxJsonLength = Int32.MaxValue, RecursionLimit = 1000 };
+    }
+    static Dictionary<string, object> Fields(string line) {
+        try { return Reader().DeserializeObject(line) as Dictionary<string, object>; }
+        catch (Exception) { return null; } // Not JSON: nothing for the relay to act on.
+    }
+    static object Field(object from, string name) {
+        var fields = from as Dictionary<string, object>;
+        object value;
+        return fields != null && fields.TryGetValue(name, out value) ? value : null;
+    }
+    static string Key(object id) { return Reader().Serialize(id); }
+
+    // Only tool calls. A permission question is never answered without the user.
+    static Call PhoneCall(string line) {
+        bool claude = line.Contains("\"mcp_message\"");
+        if (!claude && !line.Contains("\"item/tool/call\"")) return null;
+        var fields = Fields(line);
+        if (fields == null) return null;
+        if (Field(fields, "method") as string == "item/tool/call") {
+            var id = Field(fields, "id");
+            return id == null ? null : new Call { Key = Key(id), Id = id };
+        }
+        var request = Field(fields, "request");
+        var message = Field(request, "message");
+        if (Field(fields, "type") as string != "control_request" || Field(request, "subtype") as string != "mcp_message" ||
+            Field(request, "server_name") as string != "mike" || Field(message, "method") as string != "tools/call") return null;
+        var requestId = Field(fields, "request_id") as string;
+        var messageId = Field(message, "id");
+        if (requestId == null || messageId == null) return null;
+        return new Call { Key = Key(requestId), Id = requestId, MessageId = messageId, Claude = true };
+    }
+
+    // The key of the call this input line answers. A request of the client has a method, and its own ids.
+    static string Answered(string line) {
+        var fields = Fields(line);
+        if (fields == null) return null;
+        if (Field(fields, "type") as string == "control_response") {
+            var requestId = Field(Field(fields, "response"), "request_id");
+            return requestId == null ? null : Key(requestId);
+        }
+        var id = Field(fields, "id");
+        return id == null || fields.ContainsKey("method") || fields.ContainsKey("type") ? null : Key(id);
+    }
+
+    static string Away(Call call) {
+        var text = call.Sent
+            ? "The phone lost its connection to this computer before it answered. This call may or may not have run: check before you repeat it. "
+            : "The phone is not connected to this computer, so this call was not run. ";
+        text += "Go on with what needs no phone, and tell the user what is left.";
+        var write = Reader();
+        if (!call.Claude) return write.Serialize(new Dictionary<string, object> { { "id", call.Id }, { "result", new Dictionary<string, object> {
+            { "success", false }, { "contentItems", new object[] { new Dictionary<string, object> { { "type", "inputText" }, { "text", text } } } } } } });
+        var result = new Dictionary<string, object> {
+            { "content", new object[] { new Dictionary<string, object> { { "type", "text" }, { "text", text } } } }, { "isError", true } };
+        var reply = new Dictionary<string, object> { { "jsonrpc", "2.0" }, { "id", call.MessageId }, { "result", result } };
+        return write.Serialize(new Dictionary<string, object> { { "type", "control_response" }, { "response", new Dictionary<string, object> {
+            { "subtype", "success" }, { "request_id", call.Id }, { "response", new Dictionary<string, object> { { "mcp_response", reply } } } } } });
+    }
+
+    public static void Host(string exe, string args, string token, string metadata, int leaseSeconds,
+                            string cwd, IDictionary environment, int workSeconds, int awaySeconds) {
         var gate = new object();
         var inputs = new object();
         var backlog = new List<Event>();
         var receipts = new Dictionary<long, string>();
+        var calls = new Dictionary<string, Call>();  // under gate
+        var answeredHere = new HashSet<string>();    // under inputs
         long outputSeq = 0, inputSeq = 0, acknowledged = 0, backlogBytes = 0;
         Exception terminal = null;
-        int readers = 2;
+        int readers = 2, turns = 0;
         var lastContact = DateTime.UtcNow;
         var child = new Process { StartInfo = new ProcessStartInfo(exe, args) {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
@@ -148,10 +238,20 @@ public static class MikeCodexRelay {
                     while ((line = source.ReadLine()) != null) {
                         var bytes = Utf8.GetBytes(line + "\n");
                         if (bytes.Length > MaxBytes) throw new IOException("Codex output exceeded relay limit");
+                        var call = kind == "O" ? PhoneCall(line) : null;
                         lock (gate) {
                             backlogBytes += bytes.Length;
-                            if (backlogBytes > MaxBacklog) throw new IOException("Unread Codex output exceeded relay limit");
+                            if (backlogBytes > MaxBacklog) {
+                                if ((DateTime.UtcNow - lastContact).TotalSeconds < leaseSeconds) throw new IOException("Unread Codex output exceeded relay limit");
+                                // Nobody has read for a whole lease. The engine's own record keeps the work; a late
+                                // client is told that its place is gone.
+                                backlog.Clear(); backlogBytes = bytes.Length; acknowledged = outputSeq;
+                            }
+                            int before = turns;
+                            if (kind == "O") turns = Turns(line, turns);
+                            if (before > 0 && turns == 0) calls.Clear();
                             long seq = ++outputSeq;
+                            if (call != null) { call.Seq = seq; calls[call.Key] = call; }
                             backlog.Add(new Event { Seq = seq, Line = Frame(kind, seq, bytes), Bytes = bytes.Length });
                         }
                     }
@@ -160,9 +260,39 @@ public static class MikeCodexRelay {
             };
             new Thread(() => collect("O", child.StandardOutput)) { IsBackground = true }.Start();
             new Thread(() => collect("D", child.StandardError)) { IsBackground = true }.Start();
+            // Runs only while no client is attached, so nothing is being sent meanwhile.
+            Action answerAway = () => {
+                var away = (DateTime.UtcNow - lastContact).TotalSeconds;
+                if (away < Math.Min(awaySeconds, leaseSeconds)) return;
+                lock (inputs) {
+                    var waiting = new List<Call>();
+                    lock (gate) {
+                        foreach (var call in calls.Values) if (away >= (call.Sent ? leaseSeconds : awaySeconds)) waiting.Add(call);
+                        foreach (var call in waiting) {
+                            calls.Remove(call.Key);
+                            answeredHere.Add(call.Key);
+                            // A client that comes back must not run it. Its place in the sequence stays.
+                            int at = backlog.FindIndex(e => e.Seq == call.Seq);
+                            if (at < 0) continue;
+                            var note = Utf8.GetBytes("Relay: a phone tool call was answered while the phone was away\n");
+                            backlogBytes += note.Length - backlog[at].Bytes;
+                            backlog[at] = new Event { Seq = call.Seq, Line = Frame("D", call.Seq, note), Bytes = note.Length };
+                        }
+                    }
+                    try {
+                        foreach (var call in waiting) { child.StandardInput.Write(Away(call) + "\n"); child.StandardInput.Flush(); }
+                    } catch (IOException) { /* The child is ending; its exit is seen below. */ }
+                }
+            };
             bool stop = false;
-            while (!Volatile.Read(ref stop) && Volatile.Read(ref terminal) == null && (DateTime.UtcNow - lastContact).TotalSeconds < leaseSeconds) {
-                if (!listener.Pending()) { Thread.Sleep(25); continue; }
+            var idleSince = lastContact;
+            while (!Volatile.Read(ref stop) && Volatile.Read(ref terminal) == null) {
+                // Without a client: work goes on up to the cap, and its end starts the ordinary lease.
+                var now = DateTime.UtcNow;
+                if (Volatile.Read(ref turns) > 0 && !child.HasExited) idleSince = now;
+                else if (idleSince < lastContact) idleSince = lastContact;
+                if ((now - idleSince).TotalSeconds >= leaseSeconds || (now - lastContact).TotalSeconds >= Math.Max(leaseSeconds, workSeconds)) break;
+                if (!listener.Pending()) { answerAway(); Thread.Sleep(25); continue; }
                 using (var socket = listener.AcceptTcpClient()) {
                     socket.NoDelay = true;
                     socket.ReceiveTimeout = 20000;
@@ -225,8 +355,20 @@ public static class MikeCodexRelay {
                                                     if (seq != inputSeq + 1) throw new IOException("Input sequence gap");
                                                     // If this write is uncertain, end THIS broker; never replay to a replacement child.
                                                     delivering = true;
-                                                    child.StandardInput.Write(text);
-                                                    child.StandardInput.Flush();
+                                                    // Claude Code announces no start: its turn opens with the message.
+                                                    if (text.StartsWith("{\"type\":\"user\"")) lock (gate) { turns = 1; }
+                                                    bool late = false;
+                                                    int open;
+                                                    lock (gate) { open = calls.Count; }
+                                                    if (open + answeredHere.Count > 0) {
+                                                        var key = Answered(text);
+                                                        if (key != null) {
+                                                            late = answeredHere.Contains(key);
+                                                            lock (gate) { calls.Remove(key); }
+                                                        }
+                                                    }
+                                                    // The engine already has the relay's answer to this call.
+                                                    if (!late) { child.StandardInput.Write(text); child.StandardInput.Flush(); }
                                                     inputSeq = seq;
                                                     receipts[seq] = f[3];
                                                     if (seq > 4096) receipts.Remove(seq - 4096);
@@ -247,10 +389,15 @@ public static class MikeCodexRelay {
                             receive.Start();
                             while (!Volatile.Read(ref detached) && !Volatile.Read(ref stop) && Volatile.Read(ref terminal) == null) {
                                 Event[] events;
-                                lock (gate) { events = backlog.FindAll(e => e.Seq > cursor).ToArray(); }
+                                lock (gate) {
+                                    events = backlog.FindAll(e => e.Seq > cursor).ToArray();
+                                    if (events.Length > 0) foreach (var call in calls.Values)
+                                        if (call.Seq > cursor && call.Seq <= events[events.Length - 1].Seq) call.Sent = true;
+                                }
                                 foreach (var e in events) { send(e.Line); cursor = e.Seq; }
                                 if (child.HasExited && readers == 0) { send("E " + child.ExitCode); stop = true; break; }
-                                if ((DateTime.UtcNow - lastContact).TotalSeconds >= leaseSeconds) { stop = true; break; }
+                                // A silent client is a lost one. Whether the child goes on is decided above.
+                                if ((DateTime.UtcNow - lastContact).TotalSeconds >= leaseSeconds) break;
                                 Thread.Sleep(20);
                             }
                             socket.Close();

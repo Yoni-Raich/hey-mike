@@ -94,10 +94,31 @@ class CodexUserMemoryTest {
         assertTrue(server.stopped)
     }
 
+    @Test fun aRecordingGoesToTheModelThatHearsAtItsLowestEffort() = runBlocking {
+        val server = FakeServer(emptyList(), "<transcript>hello</transcript>", models = HEARING)
+        val audio = File("voice.m4a")
+        CodexOneShotRunner(server.host, timeoutMs = 5_000).complete("Write it down.", "Transcribe.", audio = audio)
+        assertEquals("gpt-hears", server.params("thread/start")["model"]?.jsonPrimitive?.content)
+        val turn = server.params("turn/start")
+        assertEquals("low", turn["effort"]?.jsonPrimitive?.content)
+        val input = turn["input"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(listOf("localAudio", "text"), input.map { it["type"]!!.jsonPrimitive.content })
+        assertEquals(audio.absolutePath, input.first()["path"]!!.jsonPrimitive.content)
+    }
+
+    @Test fun aRecordingIsNotSentToAModelThatCannotHear() = runBlocking {
+        val server = FakeServer(emptyList(), "made up")
+        val failure = runCatching { CodexOneShotRunner(server.host, timeoutMs = 5_000).complete("inst", "prompt", audio = File("voice.m4a")) }.exceptionOrNull()
+        assertTrue("$failure", failure is NoHearingModel)
+        assertFalse(server.asked("thread/start"))
+        assertTrue(server.stopped)
+    }
+
     private class FakeServer(
         private val deltas: List<String>,
         private val completedText: String?,
         private val askTool: Boolean = false,
+        private val models: String = DEFAULT_MODELS,
     ) {
         private val serverIn = PipedInputStream()
         private val clientOut = PipedOutputStream(serverIn)
@@ -106,6 +127,7 @@ class CodexUserMemoryTest {
         private val writer = serverOut.bufferedWriter()
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val requests = Collections.synchronizedList(mutableListOf<JsonObject>())
+        fun asked(method: String) = requests.any { it["method"]?.jsonPrimitive?.content == method }
         fun params(method: String) = requests.first { it["method"]?.jsonPrimitive?.content == method }["params"]!!.jsonObject
         @Volatile var stopped = false
         @Volatile var toolAnswer: JsonObject? = null
@@ -141,7 +163,7 @@ class CodexUserMemoryTest {
                     requests += message
                     val id = message["id"] ?: continue
                     when (method) {
-                        "model/list" -> write("""{"id":$id,"result":{"data":[{"model":"gpt-default","isDefault":true,"supportedReasoningEfforts":[{"reasoningEffort":"low"}]}]}}""")
+                        "model/list" -> write("""{"id":$id,"result":{"data":$models}}""")
                         "thread/start" -> write("""{"id":$id,"result":{"thread":{"id":"t1"}}}""")
                         "turn/start" -> {
                             write("""{"id":$id,"result":{"turn":{"id":"u1","status":"inProgress"}}}""")
@@ -164,5 +186,11 @@ class CodexUserMemoryTest {
         }
 
         private fun write(message: String) = synchronized(writer) { writer.write(message); writer.newLine(); writer.flush() }
+    }
+
+    private companion object {
+        const val DEFAULT_MODELS = """[{"model":"gpt-default","isDefault":true,"supportedReasoningEfforts":[{"reasoningEffort":"low"}]}]"""
+        const val HEARING = """[{"model":"gpt-default","isDefault":true,"inputModalities":["text","image"],"supportedReasoningEfforts":[{"reasoningEffort":"low"}]},""" +
+            """{"model":"gpt-hears","inputModalities":["text","image","audio"],"supportedReasoningEfforts":[{"reasoningEffort":"medium"},{"reasoningEffort":"low"}]}]"""
     }
 }

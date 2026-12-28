@@ -20,6 +20,9 @@
 
 package dev.androidagent.app.panels
 
+import dev.androidagent.app.ui.theme.MikeShapes
+import dev.androidagent.app.ui.theme.MikeType
+import dev.androidagent.app.ui.theme.AndroidAgentTheme
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -32,7 +35,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -41,7 +43,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -61,16 +62,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.androidagent.app.AgentApplication
-import dev.androidagent.app.ui.AndroidAgentTheme
 import dev.androidagent.core.AgentPanel
 import dev.androidagent.core.PanelApprovalLines
 import dev.androidagent.core.PanelCall
@@ -83,6 +81,7 @@ import dev.androidagent.core.PanelSurface
 import dev.androidagent.core.SavedPanel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import dev.androidagent.app.ui.PageHeader
 
 /**
  * The one place that lists every saved panel, approves the ones that wait
@@ -161,9 +160,7 @@ private fun SavedPanelsScreen(host: PanelHost, surfaces: SavedPanelSurfaces, foc
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onBack) { Text("Back") }
-                Text("Saved panels", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            PageHeader("Saved panels", back = "Back", onBack = onBack) {
                 if (panels.isNotEmpty()) TextButton(onClick = { confirmAll = true }) { Text("Remove all") }
             }
             LazyColumn(
@@ -410,7 +407,7 @@ private fun CallLine(label: String?, words: String, calls: List<PanelCall>, flag
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant, MikeShapes.small)
                         .horizontalScroll(rememberScrollState())
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                 ) {
@@ -418,7 +415,7 @@ private fun CallLine(label: String?, words: String, calls: List<PanelCall>, flag
                         Text(
                             "${call.tool} ${call.arguments}",
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 12.sp,
+                            style = MikeType.caption,
                             softWrap = false,
                             maxLines = 1,
                             overflow = TextOverflow.Visible,

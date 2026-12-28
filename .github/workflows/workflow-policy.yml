@@ -1,0 +1,27 @@
+name: Development workflow
+on:
+  pull_request:
+    # A draft or base change does not require a new commit.
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, edited]
+  push:
+    branches: [dev, main]
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: policy-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  workflow-policy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Include the PR merge commit's base parent for version comparison.
+          fetch-depth: 2
+          persist-credentials: false
+      - run: python -m unittest tools.test_workflow
+      - run: python tools/workflow.py ci

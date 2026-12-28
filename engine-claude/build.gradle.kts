@@ -1,14 +1,12 @@
-plugins { id("com.android.library"); kotlin("android") }
-android {
-    namespace = "dev.androidagent.engineclaude"
-    compileSdk = 35
-    defaultConfig { minSdk = 30; testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
-    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
-    kotlinOptions { jvmTarget = "17" }
-}
+plugins { kotlin("jvm"); id("ru.vyarus.animalsniffer") }
+kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
+java { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+// Main code only: tests run on the JVM, never on a phone.
+animalsniffer { defaultTargets = setOf("main") }
 dependencies {
+    // Android API 30 (minSdk) signature: fail on JDK calls the phone does not have.
+    signature("com.toasttab.android:gummy-bears-api-30:0.16.0@signature")
     api(project(":core"))
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
 }

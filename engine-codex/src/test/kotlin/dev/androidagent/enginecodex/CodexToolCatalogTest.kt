@@ -19,6 +19,16 @@ class CodexToolCatalogTest {
             assertFalse(catalog.matches("old", listOf(first, second)))
             assertFalse(catalog.matches("thread", listOf(first)))
             assertFalse(catalog.matches("thread", listOf(first, second.copy(description = "New contract"))))
+
+            // The chat goes on in a copy; the thread it left can still be gone back to.
+            catalog.record("copy", listOf(first))
+            assertTrue(catalog.matches("copy", listOf(first)))
+            assertTrue(catalog.matches("thread", listOf(first, second)))
+            catalog.record("thread", listOf(first))
+            assertTrue(catalog.matches("thread", listOf(first)))
+            repeat(60) { catalog.record("later-$it", listOf(first)) }
+            assertTrue(catalog.matches("later-59", listOf(first)) && catalog.matches("later-9", listOf(first)))
+            assertFalse("the file does not grow for ever", catalog.matches("later-8", listOf(first)))
         } finally { workspace.deleteRecursively() }
     }
 }

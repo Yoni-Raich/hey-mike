@@ -6,15 +6,15 @@
     android:background="@drawable/widget_usage_background"
     android:orientation="vertical"
     android:paddingStart="12dp"
-    android:paddingTop="10dp"
+    android:paddingTop="7dp"
     android:paddingEnd="12dp"
-    android:paddingBottom="10dp">
+    android:paddingBottom="7dp">
 
     <TextView
         android:id="@+id/widget_usage_title"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginStart="4dp"
+        android:singleLine="true"
         android:text="@string/usage_widget_title"
         android:textColor="#B3FFFFFF"
         android:textSize="12sp"
@@ -26,7 +26,7 @@
         android:layout_height="0dp"
         android:layout_weight="1"
         android:gravity="center"
-        android:orientation="horizontal" />
+        android:orientation="vertical" />
 
     <TextView
         android:id="@+id/widget_usage_empty"

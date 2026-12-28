@@ -20,6 +20,7 @@
 
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.MikeColors
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
@@ -35,8 +36,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -99,9 +98,9 @@ private fun antigravityQuotaGroup(modelId: String?): String? {
 // the next run will work at all was three taps away. This puts it in the top
 // bar as one ring, and the breakdown one tap behind it.
 
-private val QuotaFree = Color(0xFF22C55E)
-private val QuotaWarn = Color(0xFFF59E0B)
-private val QuotaFull = Color(0xFFEF4444)
+private val QuotaFree = MikeColors.done
+private val QuotaWarn = MikeColors.needs
+private val QuotaFull = MikeColors.failed
 
 /** Green while there is room, amber around half, red as the window fills. */
 fun quotaColor(fraction: Float): Color {
@@ -169,7 +168,7 @@ fun UsageMeter(
                 TextButton(onClick = { onRefresh() }, enabled = !refreshing) {
                     LoadingButtonContent(
                         loading = refreshing,
-                        icon = Icons.Outlined.Refresh,
+                        icon = PulseIcons.Refresh,
                         label = "Refresh usage",
                         loadingLabel = "Refreshing…",
                     )

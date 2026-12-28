@@ -27,6 +27,8 @@ data class ComputerTask(
     val result: String? = null,
     /** Last child activity is sealed too, so source progress survives restart. */
     val activity: String? = null,
+    /** The outcome is unknown so far, and the computer is being asked. */
+    val checking: Boolean = false,
 ) {
     val state: AgentTaskStatus get() = AgentTaskStatus.of(status)
     val terminal: Boolean get() = state.terminal
@@ -40,14 +42,15 @@ data class ComputerTask(
         model?.let { put("model", it) }; sessionId?.let { put("sessionId", it) }
         threadId?.let { put("threadId", it) }; put("status", status); put("progress", progress)
         result?.let { put("result", it) }
-        activity?.let { put("activity", it) }
+        activity?.let { put("activity", it) }; if (checking) put("checkingOutcome", true)
     }
     companion object {
         fun fromJson(j: JsonObject): ComputerTask {
             fun text(k: String) = (j[k] as? JsonPrimitive)?.contentOrNull
             return ComputerTask(text("taskId")!!, text("requestId")!!, text("originSessionId")!!,
                 text("computerId")!!, text("project")!!, text("message")!!, text("model"),
-                text("sessionId"), text("threadId"), text("status")!!, text("progress")!!, text("result"), text("activity"))
+                text("sessionId"), text("threadId"), text("status")!!, text("progress")!!, text("result"), text("activity"),
+                text("checkingOutcome") == "true")
         }
     }
 }
@@ -75,6 +78,8 @@ class ComputerTasks(
     private val sessions: SessionStore,
     private val scope: CoroutineScope,
     private val runner: () -> ComputerTaskRunner,
+    /** The computers' own records of work this app lost sight of. */
+    private val earlier: EarlierWorkSource? = null,
     /** Existing SSH, pinned host key, phone account and no automatic install. */
     private val prepare: suspend (String, String) -> Unit,
 ) {
@@ -91,7 +96,9 @@ class ComputerTasks(
         // A process loss may occur after turn/start reached the PC. Keep the
         // retry receipt, but never claim it finished or start another turn.
         store.state.value.tasks.values.filter { !it.terminal }.forEach {
-            val recovered = it.at(AgentTaskStatus.UNKNOWN, "App restarted. Remote outcome is unknown; do not retry with a new key.").copy(
+            // The chat is on record before anything is sent to it.
+            val recovered = (if (it.sessionId == null) it.at(AgentTaskStatus.FAILED, "Mike was closed before this started. Nothing was sent.")
+                else lost(it.at(AgentTaskStatus.UNKNOWN, "App restarted. Remote outcome is unknown; do not retry with a new key."))).copy(
                 threadId = it.threadId ?: it.sessionId?.let(store::binding)?.threadId)
             store.saveTask(recovered)
         }
@@ -102,6 +109,14 @@ class ComputerTasks(
             }
             publish(task)
         } } }
+        scope.launch {
+            val watched = mutableMapOf<String, Job>()
+            store.state.collect { state ->
+                watched.keys.retainAll { id -> state.tasks[id]?.checking == true }
+                state.tasks.values.filter { it.checking && it.id !in watched }
+                    .forEach { task -> watched[task.id] = launch { watch(task.id) } }
+            }
+        }
         // Removing a saved computer must not leave its old live coordinator
         // dispatching. Source removal likewise stops setup and its child.
         scope.launch {
@@ -163,7 +178,23 @@ class ComputerTasks(
             it.originSessionId == origin && (if (taskId != null) it.id == taskId else requestId != null && it.requestId == requestId)
         }
 
-    suspend fun cancel(origin: String, taskId: String?, requestId: String?): ComputerTask = lock.withLock {
+    suspend fun cancel(origin: String, taskId: String?, requestId: String?): ComputerTask {
+        val lost = find(origin, taskId, requestId)?.takeIf { it.checking } ?: return cancelOwn(origin, taskId, requestId)
+        // It may have ended meanwhile, and then its result counts.
+        lookAt(lost.id)
+        if (store.state.value.tasks[lost.id]?.checking != true) return store.state.value.tasks[lost.id] ?: lost
+        val child = checkNotNull(lost.sessionId)
+        check(checkNotNull(earlier).end(child)) { "The computer did not confirm the stop. This may still be working there. Try again when the computer is connected." }
+        lock.withLock {
+            store.state.value.tasks[lost.id]?.takeIf { it.checking }?.let {
+                update(it.at(AgentTaskStatus.CANCELLED, "Stopped. Completed actions are not undone.").copy(checking = false))
+            }
+        }
+        earlier.settled(child)
+        return store.state.value.tasks[lost.id] ?: lost
+    }
+
+    private suspend fun cancelOwn(origin: String, taskId: String?, requestId: String?): ComputerTask = lock.withLock {
         val task = find(origin, taskId, requestId) ?: error("No task with that id in this source chat.")
         if (task.state == AgentTaskStatus.UNKNOWN) {
             return@withLock task.copy(progress = "Remote outcome is unknown. No live run can be interrupted here; inspect the computer session. No replacement was started.").also { update(it) }
@@ -179,6 +210,46 @@ class ComputerTasks(
             update(next.at(AgentTaskStatus.CANCELLED))
         } else update(next)
         store.state.value.tasks.getValue(task.id)
+    }
+
+    /** [task], whose end this app did not see, asked after on its computer when that keeps records. */
+    private fun lost(task: ComputerTask): ComputerTask =
+        if (task.state == AgentTaskStatus.UNKNOWN && task.sessionId?.let { earlier?.covers(it) } == true)
+            task.copy(checking = true, progress = "Mike lost sight of this and is checking on the computer how it ended.") else task
+
+    private suspend fun watch(id: String) {
+        EarlierWorkSource.follow({ lookAt(id) }) { found ->
+            lock.withLock {
+                val task = store.state.value.tasks[id]
+                if (task != null && task.checking && found == EarlierWork.Running) update(task.copy(progress = "Still working on the computer. Mike shows the result when it ends."))
+            }
+        }
+    }
+
+    /** One look at a lost task, settling it when that gives an answer. Null when there is nothing left to ask. */
+    private suspend fun lookAt(id: String): EarlierWork? {
+        val task = store.state.value.tasks[id]?.takeIf { it.checking } ?: return null
+        val child = task.sessionId ?: return null
+        val found = checkNotNull(earlier).look(child, task.message)
+        if (found == EarlierWork.Running || found == EarlierWork.Unreachable) return found
+        lock.withLock {
+            val now = store.state.value.tasks[id]?.takeIf { it.checking } ?: return null
+            update(when (found) {
+                is EarlierWork.Finished -> now.copy(result = found.result).at(AgentTaskStatus.COMPLETED, "Completed")
+                is EarlierWork.Failed -> now.at(AgentTaskStatus.FAILED, found.reason)
+                is EarlierWork.Unclear -> now.at(AgentTaskStatus.UNKNOWN, found.reason)
+                else -> now.at(AgentTaskStatus.UNKNOWN, "It stopped before it finished. Some of the work may be done. Open the chat to look.")
+            }.copy(checking = false))
+        }
+        earlier.settled(child)
+        return found
+    }
+
+    /** Whether a task in one of the chats [matching] may still be at work where this app cannot see it. It looks first. */
+    suspend fun earlierWork(matching: (String) -> Boolean): ComputerTask? {
+        val waiting = store.state.value.tasks.values.filter { it.checking && it.sessionId?.let(matching) == true }
+        waiting.forEach { lookAt(it.id) }
+        return waiting.firstNotNullOfOrNull { old -> store.state.value.tasks[old.id]?.takeIf { it.checking } }
     }
 
     /** Stop also covers setup jobs that do not own a coordinator yet. */
@@ -252,9 +323,11 @@ class ComputerTasks(
                             ended && run?.outcomeUnknown == true -> "Computer connection lost; remote outcome is unknown. No replacement was started."
                             else -> run?.status ?: current.progress
                         },
-                        result = if (ended) history.lastOrNull { it.role == "assistant" }?.text
+                        // Why it failed, not an earlier reply that reads like a result.
+                        result = if (ended) history.lastOrNull { run?.phase == RunPhase.ERROR && it.role == "system" && it.state == FAILED_RUN }?.text
+                            ?: history.lastOrNull { it.role == "assistant" }?.text
                             ?: history.lastOrNull { it.role == "system" }?.text ?: run?.status else current.result)
-                    update(next.copy(activity = latest?.text?.take(2000) ?: current.activity))
+                    update(lost(next).copy(activity = latest?.text?.take(2000) ?: current.activity))
                     !ended
                 }
             }.collect()
@@ -265,8 +338,8 @@ class ComputerTasks(
                 val task = store.state.value.tasks[id] ?: return
                 if (task.terminal) return
                 // A dispatch exception may be a lost reply, never replay it.
-                update(task.at(if (task.sessionId == null) AgentTaskStatus.FAILED else AgentTaskStatus.UNKNOWN,
-                    error.message ?: "Computer task failed"))
+                update(lost(task.at(if (task.sessionId == null) AgentTaskStatus.FAILED else AgentTaskStatus.UNKNOWN,
+                    error.message ?: "Computer task failed")))
             }
         } finally {
             withContext(NonCancellable) { lock.withLock { jobs.remove(id) } }

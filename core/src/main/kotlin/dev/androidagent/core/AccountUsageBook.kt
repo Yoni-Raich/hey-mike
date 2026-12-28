@@ -139,6 +139,8 @@ data class AccountUsageRow(
     val engine: EngineKind = EngineKind.CODEX,
     /** Banked resets not yet expired; null when the engine has none or never said. */
     val resetCredits: ResetCredits? = null,
+    val windows: List<UsageWindow> = listOfNotNull(window),
+    val readAtMillis: Long? = null,
 )
 
 /** The signed-in Claude account and the last quota Claude reported for it. */
@@ -148,7 +150,7 @@ data class ClaudeAccountUsage(val label: String, val reading: UsageReading?)
 data class AntigravityAccountUsage(
     val computerId: String,
     val label: String,
-    val reading: UsageReading,
+    val reading: UsageReading?,
     val resetCredits: ResetCredits? = null,
 )
 
@@ -161,7 +163,7 @@ object AccountUsageOverview {
 
     /**
      * One row per saved Codex account, then the Claude account when one is
-     * signed in, then any computer whose Antigravity quota has been read.
+     * signed in, then the known Antigravity computers.
      */
     fun rows(
         vault: AccountVaultState,
@@ -175,13 +177,15 @@ object AccountUsageOverview {
             antigravity.map { antigravityRow(it, nowMillis) }
 
     private fun antigravityRow(entry: AntigravityAccountUsage, nowMillis: Long): AccountUsageRow {
-        val windows = UsageSummary.windows(sinceReset(entry.reading.limits, nowMillis / 1000L), nowMillis / 1000L)
+        val windows = UsageSummary.windows(sinceReset(entry.reading?.limits.orEmpty(), nowMillis / 1000L), nowMillis / 1000L)
         return AccountUsageRow(
             accountId = ANTIGRAVITY_PREFIX + entry.computerId,
             name = shortName(entry.label),
             live = false,
             window = UsageSummary.primary(windows) ?: windows.firstOrNull(),
-            readText = readText(entry.reading.readAtMillis, nowMillis),
+            windows = windows,
+            readAtMillis = entry.reading?.readAtMillis,
+            readText = entry.reading?.let { readText(it.readAtMillis, nowMillis) },
             engine = EngineKind.ANTIGRAVITY,
             resetCredits = entry.resetCredits?.current(nowMillis / 1000L),
         )
@@ -195,6 +199,8 @@ object AccountUsageOverview {
             name = shortName(claude.label),
             live = false,
             window = UsageSummary.primary(windows) ?: windows.firstOrNull(),
+            windows = windows,
+            readAtMillis = reading?.readAtMillis,
             readText = reading?.let { readText(it.readAtMillis, nowMillis) },
             engine = EngineKind.CLAUDE,
         )
@@ -212,6 +218,8 @@ object AccountUsageOverview {
                 name = shortName(account.label),
                 live = live,
                 window = UsageSummary.primary(windows) ?: windows.firstOrNull(),
+                windows = windows,
+                readAtMillis = reading?.readAtMillis,
                 readText = if (live || reading == null) null else readText(reading.readAtMillis, nowMillis),
                 resetCredits = reading?.resetCredits?.current(nowSeconds),
             )

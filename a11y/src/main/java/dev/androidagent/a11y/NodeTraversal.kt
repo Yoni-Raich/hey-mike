@@ -30,8 +30,17 @@ import dev.androidagent.core.UiObservationSerializer
  *
  * @param active the window the user is interacting with, used for
  *   `activePackage`. More reliable than counting package occurrences.
+ * @param keyboard an input method window. Its keys are listed after every
+ *   other window, because a keyboard has over a hundred of them.
  */
-data class A11yWindow(val root: A11yNodeView?, val active: Boolean)
+data class A11yWindow(val root: A11yNodeView?, val active: Boolean, val keyboard: Boolean = false)
+
+/**
+ * Whether the window in front can be read. Between two apps there is a moment
+ * with no active window, or with one that has no tree yet: a reading taken then
+ * holds only the system bars, and nothing moves to say that it is unfinished.
+ */
+fun frontIsReadable(windows: List<A11yWindow>): Boolean = windows.any { it.active && it.root != null }
 
 /** The traversal result plus the node handles the gateway needs to act on. */
 class TraversalResult(
@@ -64,7 +73,10 @@ fun traverse(windows: List<A11yWindow>, ownPackage: String): TraversalResult {
     // always names the node it was taken from.
     var nextId = 0
 
-    for (window in windows) {
+    // The keyboard is in front of the app it types into. Listed first, its keys
+    // would fill the first page and use up the budget the app's own nodes need.
+    // The sort is stable, so every other window keeps its front-to-back place.
+    for (window in windows.sortedBy { it.keyboard }) {
         val root = window.root ?: continue
         if (root.packageName == ownPackage) {
             excludedWindows++

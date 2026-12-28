@@ -79,6 +79,13 @@ class KeystorePermissionStore(context: Context) {
         if (current.newChats == PermissionLevel.FULL) save(current.copy(fullChats = current.fullChats + chat))
     }
 
+    /** A chat that goes on from [source] has the level the user gave that one. */
+    @Synchronized
+    fun continueChat(source: String, chat: String) {
+        val current = mutable.value
+        if (source in current.fullChats) save(current.copy(fullChats = current.fullChats + chat))
+    }
+
     @Synchronized
     fun forget(chat: String) {
         val current = mutable.value

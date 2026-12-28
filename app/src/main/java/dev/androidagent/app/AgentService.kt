@@ -90,9 +90,8 @@ class AgentService : Service() {
         super.onDestroy()
     }
     private fun stopAll() {
-        graph.queue.pause()
         graph.coordinator.endVoice()
-        graph.coordinator.stop()
+        graph.stops.stopAll()
         scope.launch { runCatching { graph.voice.stop() } }
     }
     private fun updateForeground(run: RunState, voice: VoiceState) {

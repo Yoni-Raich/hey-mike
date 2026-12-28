@@ -27,7 +27,11 @@ research identifies that package as Apache-2.0 licensed. A copy of that license
 text is kept at
 third_party/licenses/openai-codex-app-server-0.159.2-Apache-2.0.txt.
 
-Bouncy Castle Java 1.86 verifies Anthropic's signed Claude release manifests.
+Authlete CBOR 1.21 builds CBOR and COSE structures for device pairing.
+It is licensed under Apache 2.0. See third_party/licenses/apache-2.0.txt.
+
+Bouncy Castle Java 1.86 verifies Anthropic's signed Claude release manifests
+and converts ECDSA signature formats for device pairing.
 Copyright (c) 2000-2026 The Legion of the Bouncy Castle Inc.
 It is MIT licensed; the exact license from its published JAR is kept in
 third_party/licenses/bouncy-castle-1.86-MIT.txt and included as META-INF/LICENSE.md

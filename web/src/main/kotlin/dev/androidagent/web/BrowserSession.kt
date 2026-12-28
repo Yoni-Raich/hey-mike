@@ -230,7 +230,17 @@ class BrowserSession(
     // --- navigation ---------------------------------------------------------
 
     suspend fun open(url: String): WebAction = lock.withLock {
-        val allowed = when (val decision = browserPhase("policy") { withContext(Dispatchers.IO) { policy.check(url) } }) {
+        var judged = browserPhase("policy") { withContext(Dispatchers.IO) { policy.check(url) } }
+        val lan = (judged as? WebUrlPolicy.Decision.Blocked)?.takeIf { it.grantHost != null }
+        if (lan != null) {
+            // Only the user may open the home network to the agent, one host at a time.
+            if (!confirm("Open ${url.take(200)}, a device on your local network (${lan.grantHost}). Allow the browser to reach this host?"))
+                throw WebFailure("approval_denied", "The user did not allow ${lan.grantHost} on their local network. Nothing was opened.",
+                    "Do not try again unless the user asks.")
+            policy.grantLocalNetwork(lan)
+            judged = browserPhase("policy") { withContext(Dispatchers.IO) { policy.check(url) } }
+        }
+        val allowed = when (val decision = judged) {
             is WebUrlPolicy.Decision.Allowed -> decision.url
             is WebUrlPolicy.Decision.Blocked -> throw WebFailure(decision.errorType, decision.message, decision.remedy)
         }
@@ -649,6 +659,50 @@ class BrowserSession(
             else -> remote?.get("description")?.jsonPrimitive?.contentOrNull ?: "null"
         }
     }
+
+    // --- Jev page loop ------------------------------------------------------------
+
+    private val pilotScript: String by lazy {
+        checkNotNull(BrowserSession::class.java.getResourceAsStream("quiz_pilot.js")) {
+            "quiz_pilot.js is missing from the build"
+        }.use { it.readBytes().toString(Charsets.UTF_8) }
+    }
+
+    /** Ask the user once before a Jev loop starts; it never asks again while it runs. */
+    internal suspend fun approvePilot(question: String): Boolean = confirm(question)
+
+    /**
+     * Run one of the watcher's own calls (`__mikePilot.<call>`) in the page,
+     * installing the watcher first. Only [JevBrowserSurface] calls this, so it
+     * skips the approval a model's eval needs: the user approved the loop as a
+     * whole when it started, and that approval names any page script it runs.
+     */
+    internal suspend fun pilotCall(call: String, timeoutMs: Long): JsonElement? = lock.withLock {
+        val result = cdp.call(
+            "Runtime.evaluate",
+            buildJsonObject {
+                put("expression", "$pilotScript\n;window.__mikePilot.$call")
+                put("returnByValue", true)
+                put("awaitPromise", true)
+                put("timeout", timeoutMs)
+            },
+            timeoutMs + 2_000,
+        )
+        (result["exceptionDetails"] as? JsonObject)?.let { details ->
+            val thrown = (details["exception"] as? JsonObject)?.get("description")?.jsonPrimitive?.contentOrNull ?: "The pilot script threw."
+            throw WebFailure("pilot_error", thrown.take(300))
+        }
+        (result["result"] as? JsonObject)?.get("value")?.takeUnless { it is JsonNull }
+    }
+
+    /** A trusted press at page point ([x], [y]), as a click would send. */
+    internal suspend fun pilotTap(x: Double, y: Double) = lock.withLock {
+        sent()
+        tap(x, y)
+    }
+
+    /** The page's address now, to stop a Jev loop when the page leaves. */
+    internal suspend fun pilotLocation(): String = lock.withLock { location().first }
 
     /** A PNG of what the page shows now, as base64, or null when the browser cannot capture it. */
     suspend fun screenshot(): String? = lock.withLock {

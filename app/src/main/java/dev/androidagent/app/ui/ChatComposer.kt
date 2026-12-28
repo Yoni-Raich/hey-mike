@@ -20,9 +20,14 @@
 
 package dev.androidagent.app.ui
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import dev.androidagent.app.ui.theme.MikeColors
+import dev.androidagent.app.ui.theme.MikeShapes
+import dev.androidagent.app.ui.theme.MikeType
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -32,7 +37,9 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -41,54 +48,29 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
-import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.AddComment
-import androidx.compose.material.icons.outlined.Autorenew
-import androidx.compose.material.icons.outlined.AttachFile
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Checklist
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Compress
-import androidx.compose.material.icons.outlined.DriveFileRenameOutline
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.LockOpen
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.PhotoCamera
-import androidx.compose.material.icons.outlined.UploadFile
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -96,16 +78,26 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.key
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -116,13 +108,16 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -130,8 +125,8 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import dev.androidagent.app.ChatEngines
+import androidx.compose.ui.zIndex
+import dev.androidagent.uilogic.ChatEngines
 import dev.androidagent.core.AgentCommand
 import dev.androidagent.core.AgentSkill
 import dev.androidagent.core.EngineKind
@@ -140,6 +135,32 @@ import dev.androidagent.core.RunPhase
 import dev.androidagent.core.RunState
 import dev.androidagent.core.VoicePhase
 import dev.androidagent.core.capabilities
+import dev.androidagent.uilogic.RLM
+import dev.androidagent.uilogic.RecordingPhase
+import dev.androidagent.uilogic.RunMoment
+import dev.androidagent.uilogic.rtlLineStarts
+import dev.androidagent.uilogic.runClock
+import dev.androidagent.uilogic.runLine
+import dev.androidagent.uilogic.ComposerAction
+import dev.androidagent.uilogic.ChatWords
+import dev.androidagent.uilogic.ComposerCommand
+import dev.androidagent.uilogic.Delivery
+import dev.androidagent.uilogic.brandArgb
+import dev.androidagent.uilogic.composerAction
+import dev.androidagent.uilogic.contextFill
+import dev.androidagent.uilogic.deliveryOf
+import dev.androidagent.uilogic.draft
+import dev.androidagent.uilogic.draftAfterPicking
+import dev.androidagent.uilogic.effectiveEffort
+import dev.androidagent.uilogic.effortLabel
+import dev.androidagent.uilogic.exactCommand
+import dev.androidagent.uilogic.matchRange
+import dev.androidagent.uilogic.matches
+import dev.androidagent.uilogic.menuQuery
+import dev.androidagent.uilogic.runsAtOnce
+import dev.androidagent.uilogic.shortModelName
+import dev.androidagent.uilogic.withSkill
+import kotlinx.coroutines.delay
 
 // The composer: one rounded field and one button that is voice while the
 // field is empty, send once there is text, and stop while the agent works.
@@ -147,49 +168,18 @@ import dev.androidagent.core.capabilities
 // Stop is never more than one tap away. Model and reasoning share one chip
 // under the field, which opens a sheet.
 
-// Outlines are what mark a field or a chip as one, so they need 3:1 against
-// the black behind them (WCAG 1.4.11). The old #383838, #4A4A4A and #333333
-// measured 1.8, 2.4 and 1.7, and the chips read as disabled.
-private val FieldBorder = Color(0xFF5C5C5C)
-private val FieldBorderFocused = Color(0xFF9A9A9A)
-private val ChipBorder = Color(0xFF5C5C5C)
-private val ChipInk = Color(0xFFCFCFCF)
-internal val FullAccessInk = Color(0xFFF2B34C)
-private val SheetFill = Color(0xFF1B1B1B)
-private val OptionFill = Color(0xFF252525)
-private val AttachmentFill = Color(0xFF2A2A2A)
-private val MutedInk = Color(0xFF8F8F8F)
-
-internal enum class ComposerAction { VOICE, SEND, STEER, QUEUE, STOP }
-
-/**
- * Where a message typed while the chat runs goes: into the running turn now
- * (steer), or into the queue as the next turn of its own.
- */
-internal enum class Delivery { STEER, QUEUE }
-
-/**
- * The delivery a message typed while the chat runs actually gets. Files only
- * travel in a turn of their own, and a turn still starting cannot take an
- * instruction yet, so both queue whatever was chosen.
- */
-internal fun deliveryOf(chosen: Delivery, hasAttachments: Boolean, starting: Boolean, supportsSteer: Boolean = true): Delivery =
-    if (hasAttachments || starting || !supportsSteer) Delivery.QUEUE else chosen
-
-/**
- * The composer's main button. Voice when idle, except in a chat whose engine
- * has no voice: there the button stays Send, disabled until there is text.
- */
-internal fun composerAction(active: Boolean, hasDraft: Boolean, runActive: Boolean, voiceActive: Boolean, voiceAllowed: Boolean): ComposerAction = when {
-    active && hasDraft -> ComposerAction.STEER
-    active -> ComposerAction.STOP
-    hasDraft -> ComposerAction.SEND
-    voiceActive -> ComposerAction.VOICE
-    !runActive && voiceAllowed -> ComposerAction.VOICE
-    // Another chat is running, or this chat has no voice; a message typed
-    // here is sent, or waits for that chat.
-    else -> ComposerAction.SEND
-}
+// The field's outline is what marks it as a field, so it needs 3:1 against
+// the black behind it (WCAG 1.4.11); the old #383838 measured 1.8. The chips
+// under it carry no outline: a label and a chevron mark them, and only a chip
+// that reports a state (Full access, Plan, a limit plan) is tinted.
+private val FieldBorder = MikeColors.lineStrong
+private val FieldBorderFocused = MikeColors.lineFocus
+private val ChipInk = MikeColors.text2
+internal val FullAccessInk = MikeColors.full
+private val SheetFill = MikeColors.surface
+private val OptionFill = MikeColors.raised
+private val AttachmentFill = MikeColors.line
+private val MutedInk = MikeColors.text3
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -229,12 +219,26 @@ internal fun AgentComposer(
     // Steer or queue, for what is typed while this chat runs. Steer again once it is done.
     var chosenDelivery by rememberSaveable(state.activeSessionId) { mutableStateOf(Delivery.STEER) }
     val voiceActive = voiceHere(state)
+    // An earlier message is in the field: it is sent in its place, and nothing else can be sent meanwhile.
+    val edited = state.activeSessionId?.let(state.editing::get)
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(state.activeSessionId, edited?.messageId) {
+        if (edited != null) { skill = null; renaming = false; focus.requestFocus() }
+    }
+    val running = remember(state.childAgents, state.activeSessionId) {
+        state.activeSessionId?.let { id -> subagentsOf(id, state.childAgents).filter { it.live } }.orEmpty()
+    }
     // The same answer that draws the chat's Working line.
     val active = chatRunView(state).statusLine
     LaunchedEffect(active) { if (!active) chosenDelivery = Delivery.STEER }
+    val waiting = !active && state.limits.stop?.let {
+        it.sessionId == state.activeSessionId && it.phase != LimitPhase.STOPPED
+    } == true
     val supportsSteer = state.activeEngine.capabilities.supportsSteer
+    // Text typed while a question waits is its answer, whatever was chosen for instructions.
+    val answering = active && state.runState.pendingQuestion != null && state.attachments.isEmpty()
     val steerBlocked = !supportsSteer || state.attachments.isNotEmpty() || state.runState.phase == RunPhase.STARTING
-    val delivery = deliveryOf(chosenDelivery, state.attachments.isNotEmpty(), state.runState.phase == RunPhase.STARTING, supportsSteer)
+    val delivery = deliveryOf(chosenDelivery, state.attachments.isNotEmpty(), state.runState.phase == RunPhase.STARTING, supportsSteer, answering)
     val stopping = state.runState.phase == RunPhase.STOPPING && !voiceActive
     val voiceStopping = state.voiceState.phase == VoicePhase.STOPPING
     val voiceBusy = state.voiceState.phase in setOf(VoicePhase.STARTING, VoicePhase.STOPPING)
@@ -243,16 +247,23 @@ internal fun AgentComposer(
         state.activeSessionId in state.pcSyncing || state.activeSessionId in state.pcDesktopOpening ||
         (state.activeEngine == EngineKind.CLAUDE && state.activeSessionId in state.pcBusyChats)
     val compacting = state.activeSessionId in state.compacting
-    val canSend = state.activeSessionId != null && hasDraft && !loading && !stopping && !voiceStopping && !compacting
+    val importing = state.importing[state.activeSessionId] ?: 0
+    val canSend = importing == 0 && state.activeSessionId != null && hasDraft && !loading && !stopping && !voiceStopping && !compacting
     // A queued message waits for the run, so it can be left while the run stops.
-    val canQueue = state.activeSessionId != null && hasDraft && !loading && !voiceStopping && !compacting
-    val action = composerAction(
+    val queueDuringSync = waiting && !state.isLoadingMessages &&
+        state.activeSessionId !in state.pcChatLoading && state.activeSessionId !in state.pcDesktopOpening
+    val canQueue = importing == 0 && state.activeSessionId != null && hasDraft && (!loading || queueDuringSync) &&
+        !voiceStopping && !compacting
+    // A voice message of this chat, being recorded or waiting to be sent.
+    val recording = state.recording?.takeIf { it.sessionId == state.activeSessionId }
+    val hold = remember(state.activeSessionId) { HoldState() }
+    val action = if (recording != null) ComposerAction.VOICE else composerAction(
         active = active,
         hasDraft = hasDraft,
         runActive = state.runState.active,
         voiceActive = voiceActive,
-        voiceAllowed = !state.voiceState.active && ChatEngines.hasVoice(state.activeEngine, codexSignedIn = state.accountStatus?.signedIn == true),
-    ).let { if (it == ComposerAction.STEER && delivery == Delivery.QUEUE) ComposerAction.QUEUE else it }
+        voiceAllowed = !state.voiceState.active && ChatEngines.hasVoice(state.activeEngine, codexSignedIn = state.accountStatus?.signedIn == true, geminiVoice = state.geminiVoice),
+    ).let { if (edited != null) ComposerAction.SEND else if ((waiting && hasDraft) || (it == ComposerAction.STEER && delivery == Delivery.QUEUE)) ComposerAction.QUEUE else it }
     val runCommand: (ComposerCommand) -> Unit = { command ->
         updateDraft("")
         when (command) {
@@ -279,7 +290,7 @@ internal fun AgentComposer(
         renaming = false
     }
     val commandEnabled: (ComposerCommand) -> Boolean = { command ->
-        when (command) {
+        if (edited != null) command == ComposerCommand.MODEL && !compacting else when (command) {
             ComposerCommand.COMPACT -> !state.runState.active && !voiceActive && !compacting && state.activeEngine.capabilities.supportsCompact
             ComposerCommand.PLAN -> state.selectedEngine.capabilities.supportsPlanMode || state.planMode
             ComposerCommand.MODEL -> !voiceActive && !compacting
@@ -289,13 +300,13 @@ internal fun AgentComposer(
         }
     }
     // The engine's commands answer between turns, never inside a running one.
-    val engineCommandEnabled = !active && !voiceActive && state.activeSessionId != null && !loading &&
+    val engineCommandEnabled = edited == null && !active && !voiceActive && state.activeSessionId != null && !loading &&
         state.activeSessionId !in state.compacting
     val submit: () -> Unit = {
         val text = draft
-        val command = if (skill == null && !renaming) exactCommand(text.trim()) else null
+        val command = if (skill == null && !renaming && edited == null) exactCommand(text.trim()) else null
         when {
-            compacting -> Unit
+            compacting || importing > 0 -> Unit
             renaming -> if (text.isNotEmpty()) {
                 state.activeSessionId?.let { actions.onRenameSession(it, text) }
                 renaming = false
@@ -309,6 +320,8 @@ internal fun AgentComposer(
                 updateDraft("")
                 skill = null
                 when {
+                    edited != null -> actions.onSend(message, files)
+                    waiting -> actions.onQueue(message, files)
                     !active -> actions.onSend(message, files)
                     delivery == Delivery.QUEUE -> actions.onQueue(message, files)
                     else -> actions.onSteer(message)
@@ -317,7 +330,12 @@ internal fun AgentComposer(
             else -> Unit
         }
     }
-    val query = if (renaming) null else menuQuery(draft)
+    // A card that waits for an answer and the keyboard leave little room: only the field stays.
+    val density = LocalDensity.current
+    val ime = WindowInsets.ime
+    val typing by remember(density, ime) { derivedStateOf { ime.getBottom(density) > 0 } }
+    val tight = typing && (state.runState.pendingQuestion != null || state.runState.pendingApproval != null)
+    val query = if (renaming || edited != null) null else menuQuery(draft)
     val menuSkills = remember(query, state.availableSkills) {
         query?.let { q -> state.availableSkills.filter { it.matches(q.text) } }.orEmpty()
     }
@@ -337,9 +355,10 @@ internal fun AgentComposer(
         // run somewhere else (another chat, a voice call) is reported here,
         // with its Stop.
         if (state.runState.active && !active) {
-            RunStatusRow(state.runState, showStop = !voiceActive, onStop = actions.onStop)
+            val work = voiceActive && state.voiceBridged
+            RunStatusRow(state.runState, showStop = !voiceActive || work, onStop = if (work) actions.onVoiceWorkStop else actions.onStop)
         }
-        if (state.queuedTurns.isNotEmpty()) QueuedTurns(state, actions)
+        queueHeading(state)?.let { QueuedTurns(state, it, actions) }
         if (query != null) {
             SlashMenu(
                 skills = menuSkills,
@@ -358,8 +377,36 @@ internal fun AgentComposer(
         val interaction = remember { MutableInteractionSource() }
         val focused by interaction.collectIsFocusedAsState()
         val border by animateColorAsState(if (focused) FieldBorderFocused else FieldBorder, tween(200), label = "composer-border")
-        Surface(shape = RoundedCornerShape(26.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, border)) {
-            Row(Modifier.padding(4.dp), verticalAlignment = Alignment.Bottom) {
+        val held = recording?.phase == RecordingPhase.HOLDING
+        // The field makes room for the recording, and comes back after it.
+        val away by animateFloatAsState(if (recording != null) 1f else 0f, tween(if (recording != null) 100 else 80), label = "composer-field")
+        // The held button and its lock stand out of the field, over the chat.
+        Box(Modifier.zIndex(1f)) {
+        Surface(shape = MikeShapes.sheet, color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, border)) {
+            Column {
+            // Per chat, so opening another one does not play the row in or out.
+            key(state.activeSessionId) {
+                // The row keeps its last words while it leaves.
+                var shown by remember { mutableStateOf(running) }
+                if (running.isNotEmpty()) shown = running
+                AnimatedVisibility(visible = edited != null) {
+                    Column {
+                        EditingEarlier { state.activeSessionId?.let(actions.onCancelEdit) }
+                        HorizontalDivider(color = MikeColors.lineRaised)
+                    }
+                }
+                AnimatedVisibility(visible = running.isNotEmpty() && query == null && !tight && edited == null) {
+                    Column {
+                        RunningSubagents(shown) { actions.onOpenSubagents(state.activeSessionId) }
+                        HorizontalDivider(color = MikeColors.lineRaised)
+                    }
+                }
+            }
+            if (recording != null && !held) RecordingPanel(recording, actions.recording)
+            else Row(Modifier.padding(4.dp), verticalAlignment = Alignment.Bottom) {
+                Box(Modifier.weight(1f)) {
+                // Kept while the button is held: without the field the keyboard would close and move the button.
+                Row(Modifier.graphicsLayer { alpha = 1f - away }.then(if (held) Modifier.clearAndSetSemantics {} else Modifier), verticalAlignment = Alignment.Bottom) {
                 // While the chat runs, files go with a queued message.
                 AttachMenu(
                     enabled = !voiceActive && state.activeSessionId != null,
@@ -373,6 +420,10 @@ internal fun AgentComposer(
                         .padding(start = 2.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    if (importing > 0) {
+                        Text("Attaching files · $importing left", style = MaterialTheme.typography.labelMedium)
+                        androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+                    }
                     if (state.attachments.isNotEmpty()) {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(state.attachments, key = { it.id }) { attachment ->
@@ -387,36 +438,49 @@ internal fun AgentComposer(
                         onValueChange = { updateDraft(it) },
                         enabled = state.activeSessionId != null,
                         placeholder = when {
+                            edited != null -> "Your message"
                             renaming -> "New name for this chat"
                             skill != null -> "Add details…"
+                            waiting -> "Queue after this task…"
+                            answering -> "Type your answer…"
                             active -> "Add an instruction…"
                             else -> "Message, or type / for skills"
                         },
                         interaction = interaction,
+                        focus = focus,
                     )
-                    AnimatedVisibility(visible = active && hasDraft && !renaming) {
+                    AnimatedVisibility(visible = (active || waiting) && hasDraft && !renaming && edited == null) {
                         DeliveryChoice(
-                            delivery = delivery,
-                            steerEnabled = !steerBlocked && !stopping,
-                            queued = state.queuedTurns.count { it.sessionId == state.activeSessionId },
+                            delivery = if (waiting) Delivery.QUEUE else delivery,
+                            steerEnabled = !waiting && !steerBlocked && !stopping,
+                            canSwitch = !answering,
                             note = when {
+                                answering -> "Answers the question"
+                                waiting -> "Queued after the current task finishes"
                                 state.attachments.isNotEmpty() -> "Files go in a turn of their own"
                                 delivery == Delivery.QUEUE -> "Runs after this turn"
-                                else -> "Joins the running turn"
+                                else -> "Joins this turn"
                             },
                             onChoose = { chosenDelivery = it },
                         )
                     }
                 }
-                if (action == ComposerAction.STEER || action == ComposerAction.QUEUE) {
+                }
+                if (held || hold.leaving) RecordingStrip(
+                    actions.recording.meter, hold,
+                    Modifier.align(Alignment.BottomStart).fillMaxWidth().height(48.dp).graphicsLayer { if (!held) alpha = away },
+                )
+                }
+                if (!waiting && (action == ComposerAction.STEER || action == ComposerAction.QUEUE || edited != null && active)) {
                     ComposerButton(ComposerAction.STOP, enabled = !stopping, onClick = actions.onStop, outlined = true)
                 }
+                QuickHold {
                 ComposerButton(
                     action = action,
                     enabled = when (action) {
                         ComposerAction.VOICE -> state.activeSessionId != null && !loading && !voiceStopping && !compacting
                         ComposerAction.STOP -> !stopping
-                        ComposerAction.SEND, ComposerAction.STEER -> canSend
+                        ComposerAction.SEND, ComposerAction.STEER -> canSend && (edited == null || !active && !waiting)
                         ComposerAction.QUEUE -> canQueue
                     },
                     onClick = when (action) {
@@ -425,14 +489,29 @@ internal fun AgentComposer(
                         ComposerAction.SEND, ComposerAction.STEER, ComposerAction.QUEUE -> submit
                     },
                     busy = action == ComposerAction.VOICE && voiceBusy,
+                    answering = answering,
                     voiceActive = voiceActive,
-                    modifier = Modifier.onGloballyPositioned { onVoiceButtonPlaced(it.boundsInRoot().center) },
+                    onHold = { beginHold(hold, actions.recording) }.takeIf { action == ComposerAction.VOICE && !voiceActive && !voiceBusy && recording == null },
+                    modifier = Modifier.onGloballyPositioned { onVoiceButtonPlaced(it.boundsInRoot().center) }.followHold(hold, actions.recording)
+                        // The grown button is drawn in its place.
+                        .alpha(if (held || hold.leaving && action == ComposerAction.VOICE) 0f else 1f),
                 )
+                }
+            }
             }
         }
-        FlowRow(
-            Modifier.fillMaxWidth().padding(horizontal = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        if (held || hold.ended != null) HeldMicrophone(hold, held, button = action == ComposerAction.VOICE)
+        var hint by remember(hold) { mutableStateOf(false) }
+        LaunchedEffect(hold, hold.tooShort) {
+            hint = hold.tooShort > 0
+            delay(2_500)
+            hint = false
+        }
+        if (hint && recording == null) HoldHint()
+        }
+        if (!tight) FlowRow(
+            Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             SkillsChip(enabled = state.activeSessionId != null && !voiceActive) { browsing = true }
@@ -481,6 +560,8 @@ internal fun AgentComposer(
             engineLabel = engineLabel(state.activeEngine),
             engineCommandEnabled = engineCommandEnabled,
             loading = state.isLoadingSkills,
+            failed = state.skillsFailed,
+            onReload = actions.onReloadSkills,
             commandEnabled = commandEnabled,
             onSkill = { browsing = false; pickSkill(it) },
             onCommand = { browsing = false; runCommand(it) },
@@ -497,17 +578,20 @@ private fun MessageField(
     enabled: Boolean,
     placeholder: String,
     interaction: MutableInteractionSource,
+    focus: FocusRequester,
 ) {
-    val style = MaterialTheme.typography.bodyLarge.copy(
+    // Text that was not typed here (a draft, an earlier message) is continued at its end.
+    var typed by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    val field = if (typed.text == value) typed else TextFieldValue(value, TextRange(value.length))
+    val style = MikeType.bodyLg.copy(
         color = MaterialTheme.colorScheme.onSurface,
-        lineHeight = 24.sp,
         // Each line takes its own direction, as in the chat; RtlLines makes
         // any line with a Hebrew letter read right to left.
         textDirection = TextDirection.Content,
     )
     BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
+        value = field,
+        onValueChange = { typed = it; if (it.text != value) onValueChange(it.text) },
         enabled = enabled,
         textStyle = style,
         cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
@@ -517,8 +601,9 @@ private fun MessageField(
         visualTransformation = RtlLines,
         modifier = Modifier
             .fillMaxWidth()
+            .focusRequester(focus)
             .semantics { contentDescription = "Message input" },
-        decorationBox = { field ->
+        decorationBox = { input ->
             // Full width, and handed down to the text itself: a Box otherwise
             // lets the text shrink to its own width, so a right-to-left line
             // would end mid-field instead of at the field's edge.
@@ -531,10 +616,29 @@ private fun MessageField(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                field()
+                input()
             }
         },
     )
+}
+
+/** The top line of the field while an earlier message is in it: what sending will do, and the way out. */
+@Composable
+private fun EditingEarlier(onCancel: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 18.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(PulseIcons.Edit, contentDescription = null, modifier = Modifier.size(18.dp), tint = MikeColors.text2)
+        Column(Modifier.weight(1f)) {
+            Text(ChatWords.EDITING, style = MikeType.body, color = MikeColors.text)
+            Text(ChatWords.EDITING_NOTE, style = MikeType.caption, color = MikeColors.text2)
+        }
+        IconButton(onClick = onCancel) {
+            Icon(PulseIcons.Close, ChatWords.CANCEL_EDITING, Modifier.size(18.dp), tint = MikeColors.text2)
+        }
+    }
 }
 
 /**
@@ -567,6 +671,7 @@ private object RtlLines : VisualTransformation {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ComposerButton(
     action: ComposerAction,
@@ -576,23 +681,26 @@ private fun ComposerButton(
     outlined: Boolean = false,
     busy: Boolean = false,
     voiceActive: Boolean = false,
+    answering: Boolean = false,
+    /** A long press, on the voice button only. */
+    onHold: (() -> Unit)? = null,
 ) {
     val voice = action == ComposerAction.VOICE
     val fill by animateColorAsState(
         when {
             outlined -> Color.Transparent
-            !enabled -> DisabledFill
+            !enabled -> MikeColors.lineRaised
             voice -> VoiceButtonBlue
-            else -> Color.White
+            else -> MikeColors.primary
         },
         tween(220),
         label = "composer-button-fill",
     )
     val ink by animateColorAsState(
         when {
-            !enabled -> DisabledInk
-            outlined || voice -> Color.White
-            else -> Color.Black
+            !enabled -> MikeColors.text3
+            outlined || voice -> MikeColors.primary
+            else -> MikeColors.onPrimary
         },
         tween(220),
         label = "composer-button-ink",
@@ -600,17 +708,25 @@ private fun ComposerButton(
     val description = when (action) {
         ComposerAction.VOICE -> if (voiceActive) "End voice conversation" else "Start voice conversation"
         ComposerAction.SEND -> "Send message"
-        ComposerAction.STEER -> "Steer agent"
+        ComposerAction.STEER -> if (answering) "Send answer" else "Steer agent"
         ComposerAction.QUEUE -> "Queue message"
         ComposerAction.STOP -> "Stop agent"
     }
-    IconButton(
-        onClick = onClick,
-        enabled = enabled,
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
             .size(48.dp)
+            .combinedClickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(bounded = false, radius = 24.dp),
+                enabled = enabled,
+                role = Role.Button,
+                onLongClickLabel = "Record a voice message".takeIf { onHold != null },
+                onLongClick = onHold,
+                onClick = onClick,
+            )
             .padding(4.dp)
-            .then(if (outlined) Modifier.border(1.dp, if (enabled) FieldBorderFocused else DisabledFill, CircleShape) else Modifier)
+            .then(if (outlined) Modifier.border(1.dp, if (enabled) FieldBorderFocused else MikeColors.lineRaised, CircleShape) else Modifier)
             .background(fill, CircleShape)
             .semantics { contentDescription = description },
     ) {
@@ -627,13 +743,16 @@ private fun ComposerButton(
             ) { shown ->
                 Icon(
                     imageVector = when (shown) {
-                        ComposerAction.VOICE -> Icons.Default.GraphicEq
-                        ComposerAction.STOP -> Icons.Default.Stop
-                        ComposerAction.SEND, ComposerAction.STEER -> Icons.Default.ArrowUpward
-                        ComposerAction.QUEUE -> Icons.AutoMirrored.Outlined.PlaylistAdd
+                        ComposerAction.VOICE -> PulseIcons.Voice
+                        ComposerAction.STOP -> PulseIcons.Stop
+                        ComposerAction.SEND, ComposerAction.STEER -> if (outlined) PulseIcons.Send else PulseIcons.SendOnLight
+                        ComposerAction.QUEUE -> PulseIcons.PlaylistAdd
                     },
                     contentDescription = null,
-                    tint = ink,
+                    tint = when {
+                        !enabled || shown == ComposerAction.STOP || shown == ComposerAction.QUEUE -> ink
+                        else -> Color.Unspecified
+                    },
                     modifier = if (shown == ComposerAction.STOP) Modifier.size(20.dp) else Modifier,
                 )
             }
@@ -642,182 +761,152 @@ private fun ComposerButton(
 }
 
 @Composable
-private fun RunStatusRow(runState: RunState, showStop: Boolean, onStop: () -> Unit) {
+internal fun RunStatusRow(runState: RunState, showStop: Boolean, onStop: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         RunStatusLine(runState, Modifier.weight(1f))
         if (showStop) TextButton(onClick = onStop) { Text("Stop active task") }
     }
 }
 
-/** The agent's orb and what it is doing, "Working" or the tool it is on. */
+/** The agent's orb, what it is doing and for how long. [writing]: its reply is being written right above. */
 @Composable
-internal fun RunStatusLine(runState: RunState, modifier: Modifier = Modifier) {
+internal fun RunStatusLine(runState: RunState, modifier: Modifier = Modifier, writing: Boolean = false) {
     Row(
-        modifier
-            .heightIn(min = 32.dp)
-            .semantics { liveRegion = LiveRegionMode.Polite },
+        modifier.heightIn(min = 32.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         AgentOrb(Modifier.size(24.dp), phase = runState.phase, controlling = runState.controlling)
         Text(
-            runStatusText(runState),
-            Modifier.weight(1f),
-            fontSize = 13.sp,
-            lineHeight = 18.sp,
+            runStatusText(runState, writing),
+            // Only the words are read out when they change: the clock beside them changes each second.
+            Modifier.weight(1f, fill = false).semantics { liveRegion = LiveRegionMode.Polite },
+            style = MikeType.body,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        runState.startedAt?.let { RunClock(it) }
     }
 }
 
-private fun runStatusText(runState: RunState): String {
-    val status = runState.status.trim()
-    return if (status.isEmpty() || status == "Ready") readableRunPhase(runState.phase) else runStatusLabel(status)
+/** The run's time. It ticks alone, so nothing around it is drawn again each second. */
+@Composable
+private fun RunClock(startedAt: Long) {
+    var now by remember(startedAt) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(startedAt) {
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(1_000 - (now - startedAt).mod(1_000L))
+        }
+    }
+    Text(
+        runClock(now - startedAt), Modifier.clearAndSetSemantics { },
+        style = MikeType.caption, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+    )
 }
 
+private fun runStatusText(runState: RunState, writing: Boolean): String = runLine(
+    when (runState.phase) {
+        RunPhase.STARTING -> RunMoment.STARTING
+        RunPhase.STOPPING -> RunMoment.STOPPING
+        else -> RunMoment.WORKING
+    },
+    runState.status, writing,
+)
+
 /**
- * Steer or queue, under what is typed while the chat runs. The send button
- * follows the choice; files and a turn still starting always queue.
+ * Steer or queue, under what is typed while the chat runs: one muted line
+ * that says where the message goes, and the other way as its only action.
+ * The send button's icon follows the choice. Files, a turn still starting and
+ * an engine that cannot steer always queue, so then only the reason shows.
+ * A two-option toggle with a white segment repeated the send button's white
+ * and offered a dead Steer on engines that never steer.
  */
 @Composable
-private fun DeliveryChoice(delivery: Delivery, steerEnabled: Boolean, queued: Int, note: String, onChoose: (Delivery) -> Unit) {
+private fun DeliveryChoice(delivery: Delivery, steerEnabled: Boolean, canSwitch: Boolean, note: String, onChoose: (Delivery) -> Unit) {
+    val switchTo = when {
+        !canSwitch -> null
+        delivery == Delivery.STEER -> Delivery.QUEUE
+        steerEnabled -> Delivery.STEER
+        else -> null
+    }
     Row(
         Modifier.fillMaxWidth().padding(top = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(
-            Modifier
-                .clip(RoundedCornerShape(12.dp))
-                .background(OptionFill)
-                .padding(2.dp)
-                .selectableGroup(),
-        ) {
-            DeliveryOption("Steer", Icons.Outlined.Bolt, selected = delivery == Delivery.STEER, enabled = steerEnabled) {
-                onChoose(Delivery.STEER)
-            }
-            DeliveryOption(if (queued > 0) "Queue · $queued" else "Queue", Icons.AutoMirrored.Outlined.PlaylistAdd,
-                selected = delivery == Delivery.QUEUE, enabled = true) { onChoose(Delivery.QUEUE) }
+        // The field is narrow beside Stop and Send: the note gives way, the action does not.
+        Text(note, Modifier.weight(1f, fill = false), style = MikeType.caption, color = MutedInk, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        switchTo?.let { other ->
+            Text(" · ", style = MikeType.caption, color = MutedInk)
+            Text(
+                if (other == Delivery.QUEUE) "Queue instead" else "Steer instead",
+                Modifier
+                    .clip(MikeShapes.small)
+                    .clickable(role = Role.Button) { onChoose(other) }
+                    .heightIn(min = 32.dp)
+                    .wrapContentHeight(Alignment.CenterVertically)
+                    .padding(horizontal = 4.dp),
+                style = MikeType.caption,
+                fontWeight = FontWeight.Medium,
+                color = ChipInk,
+                maxLines = 1,
+            )
         }
-        Text(
-            note,
-            Modifier.weight(1f),
-            fontSize = 12.sp,
-            lineHeight = 16.sp,
-            color = MutedInk,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun DeliveryOption(label: String, icon: ImageVector, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    val fill by animateColorAsState(if (selected) Color.White else Color.Transparent, tween(180), label = "delivery-fill")
-    val ink by animateColorAsState(
-        when {
-            selected -> Color.Black
-            !enabled -> DisabledInk
-            else -> ChipInk
-        },
-        tween(180),
-        label = "delivery-ink",
-    )
-    Row(
-        Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(fill)
-            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
-            .heightIn(min = 32.dp)
-            .padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(15.dp), tint = ink)
-        Text(label, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = ink, maxLines = 1)
     }
 }
 
 /** "Opus 4.7 · High · 2 pictures": what a queued message will run with. */
 internal fun queuedTurnDetail(state: AgentUiState, turn: dev.androidagent.core.QueuedTurn): String = buildList {
+    if (turn.afterLimit) add("After this task finishes")
     turn.model?.let { add(displayModelName(state, it) ?: shortModelName(it)) }
     turn.effort?.let { add(effortLabel(it)) }
     if (turn.planMode) add("Plan")
+    if (turn.recording != null) add("Voice message")
     val pictures = turn.imagePaths.size
     if (pictures > 0) add(if (pictures == 1) "1 picture" else "$pictures pictures")
 }.joinToString(" · ")
 
+/** The words over the open chat's queue, and whether they tell of a hold that Resume ends. */
+internal data class QueueHeading(val title: String, val held: Boolean)
+
+/** Null when nothing waits in the open chat. Another chat's messages are a state on its row in the list. */
+internal fun queueHeading(state: AgentUiState): QueueHeading? {
+    val here = state.queuedTurns.count { it.sessionId == state.activeSessionId }
+    if (here == 0) return null
+    val hold = state.queueHolds[state.activeSessionId]
+    val title = when (hold) {
+        dev.androidagent.core.QueueHold.STOPPED -> "Held by Stop"
+        dev.androidagent.core.QueueHold.RESTARTED -> "Waiting since Mike restarted"
+        null -> "Up next"
+    } + if (here > 1) " · $here" else ""
+    return QueueHeading(title, hold != null)
+}
+
 /**
  * The open chat's queued messages, in the order they will run, each with its
- * model and a cancel. Other chats' queues show as one line, so Resume after a
- * Stop is reachable from anywhere.
+ * model and a cancel. A section on the canvas, not a bordered card; the prompts
+ * are a shade dimmer than sent messages, as they are not sent yet. A held queue
+ * is the one state marked, in amber.
  */
 @Composable
-private fun QueuedTurns(state: AgentUiState, actions: AgentUiActions) {
+private fun QueuedTurns(state: AgentUiState, heading: QueueHeading, actions: AgentUiActions) {
     val here = state.queuedTurns.filter { it.sessionId == state.activeSessionId }
-    val elsewhere = state.queuedTurns.size - here.size
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = SheetFill,
-        border = BorderStroke(1.dp, MenuBorder),
-    ) {
-        Column(Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 6.dp)) {
-            Row(Modifier.heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.AutoMirrored.Outlined.PlaylistAdd, contentDescription = null, modifier = Modifier.size(16.dp), tint = MutedInk)
-                Text(
-                    when {
-                        here.isEmpty() -> "$elsewhere queued in other chats"
-                        here.size == 1 -> "Up next"
-                        else -> "Up next · ${here.size}"
-                    },
-                    Modifier.weight(1f).padding(start = 8.dp),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = ChipInk,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (state.queuePaused) {
-                    Text(
-                        "Paused",
-                        Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(PausedFill)
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = SkillsAccent,
-                    )
-                    TextButton(onClick = actions.onResumeQueue) { Text("Resume queue", fontSize = 13.sp) }
-                }
-            }
-            if (here.isNotEmpty()) {
-                if (state.queuePaused) {
-                    Text(
-                        "Stop held these. Resume runs them in order.",
-                        Modifier.padding(end = 12.dp, bottom = 4.dp),
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
-                        color = MutedInk,
-                    )
-                }
-                Column(Modifier.heightIn(max = 176.dp).verticalScroll(rememberScrollState())) {
-                    here.forEachIndexed { index, queued -> QueuedTurnRow(index + 1, queued, queuedTurnDetail(state, queued)) {
-                        actions.onCancelQueued(queued.id)
-                    } }
-                }
-                if (elsewhere > 0) {
-                    Text(
-                        "+ $elsewhere in other chats",
-                        Modifier.padding(top = 2.dp, bottom = 2.dp),
-                        fontSize = 12.sp,
-                        color = TagInk,
-                    )
-                }
-            }
+    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 0.dp)) {
+        Row(Modifier.heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                heading.title,
+                Modifier.weight(1f).semantics { heading() },
+                style = MikeType.body,
+                fontWeight = FontWeight.Medium,
+                color = if (heading.held) SkillsAccent else MutedInk,
+            )
+            if (heading.held) TextButton(onClick = actions.onResumeQueue) { Text("Resume queue", style = MikeType.body, color = ChipInk) }
+        }
+        Column(Modifier.heightIn(max = 176.dp).verticalScroll(rememberScrollState())) {
+            here.forEachIndexed { index, queued -> QueuedTurnRow(index + 1, queued, queuedTurnDetail(state, queued)) {
+                actions.onCancelQueued(queued.id)
+            } }
         }
     }
 }
@@ -825,38 +914,33 @@ private fun QueuedTurns(state: AgentUiState, actions: AgentUiActions) {
 @Composable
 private fun QueuedTurnRow(position: Int, turn: dev.androidagent.core.QueuedTurn, detail: String, onCancel: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(22.dp).background(OptionFill, CircleShape), contentAlignment = Alignment.Center) {
-            Text("$position", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = ChipInk)
-        }
-        Column(Modifier.weight(1f).padding(start = 10.dp, end = 4.dp)) {
+        Text("$position", Modifier.width(16.dp), style = MikeType.body, fontWeight = FontWeight.Medium, color = MutedInk)
+        Column(Modifier.weight(1f).padding(start = 6.dp, end = 4.dp)) {
             Text(
-                (turn.displayPrompt ?: turn.prompt).lineSequence().firstOrNull { it.isNotBlank() }.orEmpty(),
-                fontSize = 14.sp,
-                lineHeight = 19.sp,
-                color = MaterialTheme.colorScheme.onSurface,
+                (turn.displayPrompt ?: turn.prompt).lineSequence().firstOrNull { it.isNotBlank() }
+                    ?: if (turn.sendRecording) dev.androidagent.core.VoiceNotes.TITLE else "",
+                style = MikeType.body,
+                color = ChipInk,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             if (detail.isNotEmpty()) {
-                Text(detail, fontSize = 12.sp, lineHeight = 16.sp, color = MutedInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(detail, style = MikeType.caption, color = MutedInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         IconButton(onClick = onCancel, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Outlined.Close, contentDescription = "Cancel task", modifier = Modifier.size(18.dp), tint = MutedInk)
+            Icon(PulseIcons.Close, contentDescription = "Cancel task", modifier = Modifier.size(18.dp), tint = MutedInk)
         }
     }
 }
 
-private val PausedFill = Color(0xFF3A2E1A)
-
-private val MenuBorder = Color(0xFF2E2E2E)
-private val TileFill = Color(0xFF262626)
-private val TileInk = Color(0xFFE6E6E6)
-private val TagInk = Color(0xFF6B6B6B)
-private val NoteRule = Color(0xFF262626)
-private val SkillsAccent = Color(0xFFF2B155)
-private val PlanBorder = Color(0xFF2F5F57)
-private val SkillFallback = Color(0xFFB9B9B9)
+private val MenuBorder = MikeColors.line
+private val TileInk = MikeColors.text
+private val TagInk = MikeColors.text3
+private val NoteRule = MikeColors.raised
+private val SkillsAccent = MikeColors.needs
+private val PlanBorder = MikeColors.accent.copy(alpha = 0.4f)
+private val SkillFallback = MikeColors.text2
 
 private fun AgentSkill.brand(): Color = brandArgb(brandColor)?.let(::Color) ?: SkillFallback
 
@@ -876,7 +960,7 @@ private fun SlashMenu(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Skills and commands list" },
-        shape = RoundedCornerShape(20.dp),
+        shape = MikeShapes.bubble,
         color = SheetFill,
         border = BorderStroke(1.dp, MenuBorder),
         shadowElevation = 8.dp,
@@ -904,7 +988,7 @@ private fun LazyListScope.menuItems(
     empty: String,
 ) {
     if (skills.isNotEmpty()) {
-        item(key = "skills-label") { MenuLabel("SKILLS") }
+        item(key = "skills-label") { MenuLabel("Skills") }
         items(skills, key = { "skill:${it.path}" }) { skill ->
             MenuRow(
                 title = skill.label,
@@ -913,11 +997,11 @@ private fun LazyListScope.menuItems(
                 tag = if (skill.scope.equals("system", ignoreCase = true)) "System" else "",
                 enabled = true,
                 onClick = { onSkill(skill) },
-            ) { SkillTile(skill) }
+            )
         }
     }
     if (commands.isNotEmpty()) {
-        item(key = "commands-label") { MenuLabel("COMMANDS") }
+        item(key = "commands-label") { MenuLabel("Commands") }
         items(commands, key = { "command:${it.id}" }) { command ->
             MenuRow(
                 title = command.label,
@@ -926,7 +1010,7 @@ private fun LazyListScope.menuItems(
                 tag = "/${command.id}",
                 enabled = commandEnabled(command),
                 onClick = { onCommand(command) },
-            ) { CommandTile(command) }
+            )
         }
     }
     if (engineCommands.isNotEmpty()) {
@@ -939,24 +1023,25 @@ private fun LazyListScope.menuItems(
                 tag = command.argumentHint,
                 enabled = engineCommandEnabled,
                 onClick = { onEngineCommand(command) },
-            ) { EngineCommandTile() }
+            )
         }
     }
     if (skills.isEmpty() && commands.isEmpty() && engineCommands.isEmpty()) {
-        item(key = "empty") { Text(empty, Modifier.padding(16.dp), fontSize = 14.sp, lineHeight = 20.sp, color = MutedInk) }
+        item(key = "empty") { Text(empty, Modifier.padding(16.dp), style = MikeType.body, color = MutedInk) }
     }
 }
 
 @Composable
 private fun MenuLabel(text: String) {
+    // Sentence case, the same heading as the app's sheets.
     Text(
         text,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.8.sp,
+        style = MikeType.body,
+        fontWeight = FontWeight.Medium,
         color = MutedInk,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp),
+        modifier = Modifier
+            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp)
+            .semantics { heading() },
     )
 }
 
@@ -968,7 +1053,6 @@ private fun MenuRow(
     tag: String,
     enabled: Boolean,
     onClick: () -> Unit,
-    tile: @Composable () -> Unit,
 ) {
     val accent = MaterialTheme.colorScheme.secondary
     Row(
@@ -981,7 +1065,8 @@ private fun MenuRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        tile()
+        // Text only, on the headings' column. The tiles were a column of
+        // grey initials (A, A, A, B, C) that told nothing the name did not.
         Column(Modifier.weight(1f)) {
             Text(
                 buildAnnotatedString {
@@ -992,62 +1077,34 @@ private fun MenuRow(
                         append(title.substring(hit.last + 1))
                     }
                 },
-                fontSize = 15.sp,
-                lineHeight = 20.sp,
+                style = MikeType.bodyLg,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             if (description.isNotBlank()) {
-                Text(description, fontSize = 12.5.sp, lineHeight = 17.sp, color = MutedInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(description, style = MikeType.caption, color = MutedInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         // An engine's argument hint can be a whole line of options; it must not squeeze the name.
-        if (tag.isNotEmpty()) Text(tag, Modifier.widthIn(max = 110.dp), fontSize = 12.sp, lineHeight = 16.sp, color = TagInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-// Codex hands skill icons over as file paths that may be SVG, so the tile
-// uses the skill's own colour and initial instead.
-@Composable
-private fun SkillTile(skill: AgentSkill) {
-    val brand = skill.brand()
-    Box(
-        Modifier.size(34.dp).background(brand.copy(alpha = 0.16f), RoundedCornerShape(10.dp)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(skill.label.take(1).uppercase(), color = brand, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-    }
-}
-
-@Composable
-private fun EngineCommandTile() {
-    Box(
-        Modifier.size(34.dp).background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f), RoundedCornerShape(10.dp)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text("/", color = MaterialTheme.colorScheme.secondary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        if (tag.isNotEmpty()) Text(tag, Modifier.widthIn(max = 110.dp), style = MikeType.caption, color = TagInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 /** The menu heading for the commands the chat's own engine lists. */
-private fun engineLabel(engine: EngineKind): String = "${engine.name} COMMANDS"
-
-@Composable
-private fun CommandTile(command: ComposerCommand) {
-    Box(Modifier.size(34.dp).background(TileFill, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-        Icon(command.icon(), contentDescription = null, modifier = Modifier.size(18.dp), tint = TileInk)
-    }
+private fun engineLabel(engine: EngineKind): String = when (engine) {
+    EngineKind.CODEX -> "Codex commands"
+    EngineKind.CLAUDE -> "Claude Code commands"
+    EngineKind.ANTIGRAVITY -> "Antigravity commands"
 }
 
-private fun ComposerCommand.icon(): ImageVector = when (this) {
-    ComposerCommand.NEW -> Icons.Outlined.AddComment
-    ComposerCommand.COMPACT -> Icons.Outlined.Compress
-    ComposerCommand.PLAN -> Icons.Outlined.Checklist
-    ComposerCommand.MODEL -> Icons.Outlined.Tune
-    ComposerCommand.RENAME -> Icons.Outlined.DriveFileRenameOutline
-    ComposerCommand.STATUS -> Icons.Outlined.Info
-    ComposerCommand.LIMITS -> Icons.Outlined.Autorenew
+@Composable
+internal fun SkillsFailed(onReload: () -> Unit) = Row(
+    Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Text("Some skills or commands could not be loaded.", Modifier.weight(1f), style = MikeType.body, color = MutedInk)
+    TextButton(onClick = onReload) { Text("Try again") }
 }
 
 /** Every skill and command, with search; opened from the Skills chip. */
@@ -1059,6 +1116,8 @@ private fun SkillsSheet(
     engineLabel: String,
     engineCommandEnabled: Boolean,
     loading: Boolean,
+    failed: Boolean,
+    onReload: () -> Unit,
     commandEnabled: (ComposerCommand) -> Boolean,
     onSkill: (AgentSkill) -> Unit,
     onCommand: (ComposerCommand) -> Unit,
@@ -1074,7 +1133,8 @@ private fun SkillsSheet(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             SearchField(search, { search = it }, Modifier.padding(horizontal = 16.dp))
-            if (skills.isEmpty() && query.isEmpty()) {
+            if (failed && !loading && query.isEmpty()) SkillsFailed(onReload)
+            else if (skills.isEmpty() && query.isEmpty()) {
                 Row(
                     Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1083,8 +1143,7 @@ private fun SkillsSheet(
                     if (loading) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                     Text(
                         if (loading) "Loading skills…" else "No skills in this chat yet. Skills you add for this chat's agent show up here.",
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp,
+                        style = MikeType.body,
                         color = MutedInk,
                     )
                 }
@@ -1110,14 +1169,14 @@ private fun SkillsSheet(
 
 @Composable
 private fun SearchField(value: String, onValueChange: (String) -> Unit, modifier: Modifier) {
-    val style = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp)
-    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(23.dp), color = OptionFill) {
+    val style = MikeType.bodyLg.copy(color = MaterialTheme.colorScheme.onSurface)
+    Surface(modifier.fillMaxWidth(), shape = MikeShapes.sheet, color = OptionFill) {
         Row(
             Modifier.heightIn(min = 46.dp).padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp), tint = MutedInk)
+            Icon(PulseIcons.Search, contentDescription = null, modifier = Modifier.size(18.dp), tint = MutedInk)
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
@@ -1138,13 +1197,12 @@ private fun SearchField(value: String, onValueChange: (String) -> Unit, modifier
 
 @Composable
 private fun SkillsChip(enabled: Boolean, onClick: () -> Unit) {
-    val ink = if (enabled) MaterialTheme.colorScheme.onSurface else DisabledInk
+    val ink = if (enabled) ChipInk else MikeColors.text3
     Surface(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(16.dp),
+        shape = MikeShapes.large,
         color = Color.Transparent,
-        border = BorderStroke(1.dp, ChipBorder),
         modifier = Modifier.semantics { contentDescription = "Skills and commands" },
     ) {
         Row(
@@ -1152,8 +1210,9 @@ private fun SkillsChip(enabled: Boolean, onClick: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp), tint = if (enabled) SkillsAccent else DisabledInk)
-            Text("Skills", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = ink, maxLines = 1)
+            // Amber in this row means Full access; Skills at rest stays neutral.
+            Icon(PulseIcons.Sparkle, contentDescription = null, modifier = Modifier.size(16.dp), tint = if (enabled) ChipInk else MikeColors.text3)
+            Text("Skills", style = MikeType.caption, fontWeight = FontWeight.Medium, color = ink, maxLines = 1)
         }
     }
 }
@@ -1163,7 +1222,7 @@ private fun PlanChip(onClick: () -> Unit) {
     val teal = MaterialTheme.colorScheme.secondary
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
+        shape = MikeShapes.large,
         color = teal.copy(alpha = 0.10f),
         border = BorderStroke(1.dp, PlanBorder),
         modifier = Modifier.semantics { contentDescription = "Turn plan mode off" },
@@ -1173,9 +1232,9 @@ private fun PlanChip(onClick: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Icon(Icons.Outlined.Checklist, contentDescription = null, modifier = Modifier.size(16.dp), tint = teal)
-            Text("Plan", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = teal, maxLines = 1)
-            Icon(Icons.Outlined.Close, contentDescription = null, modifier = Modifier.size(12.dp), tint = teal)
+            Icon(PulseIcons.Checklist, contentDescription = null, modifier = Modifier.size(16.dp), tint = teal)
+            Text("Plan", style = MikeType.caption, fontWeight = FontWeight.Medium, color = teal, maxLines = 1)
+            Icon(PulseIcons.Close, contentDescription = null, modifier = Modifier.size(12.dp), tint = teal)
         }
     }
 }
@@ -1183,17 +1242,17 @@ private fun PlanChip(onClick: () -> Unit) {
 @Composable
 private fun SkillChip(skill: AgentSkill, onRemove: () -> Unit) {
     val brand = skill.brand()
-    TokenChip(skill.label, brand, brand.copy(alpha = 0.12f), Icons.Outlined.AutoAwesome, "Remove ${skill.label}", onRemove)
+    TokenChip(skill.label, brand, brand.copy(alpha = 0.12f), PulseIcons.Sparkle, "Remove ${skill.label}", onRemove)
 }
 
 @Composable
 private fun RenameChip(onCancel: () -> Unit) {
-    TokenChip("Rename chat", TileInk, AttachmentFill, Icons.Outlined.DriveFileRenameOutline, "Cancel rename", onCancel)
+    TokenChip("Rename chat", TileInk, AttachmentFill, PulseIcons.Rename, "Cancel rename", onCancel)
 }
 
 @Composable
 private fun TokenChip(label: String, ink: Color, fill: Color, icon: ImageVector, removeLabel: String, onRemove: () -> Unit) {
-    Surface(shape = RoundedCornerShape(10.dp), color = fill) {
+    Surface(shape = MikeShapes.medium, color = fill) {
         Row(
             Modifier.heightIn(min = 32.dp).padding(start = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1202,7 +1261,7 @@ private fun TokenChip(label: String, ink: Color, fill: Color, icon: ImageVector,
             Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp), tint = ink)
             Text(
                 label,
-                fontSize = 13.sp,
+                style = MikeType.body,
                 fontWeight = FontWeight.Medium,
                 color = ink,
                 maxLines = 1,
@@ -1210,7 +1269,7 @@ private fun TokenChip(label: String, ink: Color, fill: Color, icon: ImageVector,
                 modifier = Modifier.widthIn(max = 200.dp),
             )
             IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Outlined.Close, removeLabel, Modifier.size(14.dp), tint = ink)
+                Icon(PulseIcons.Close, removeLabel, Modifier.size(14.dp), tint = ink)
             }
         }
     }
@@ -1227,8 +1286,7 @@ internal fun CommandNote(text: String) {
         HorizontalDivider(Modifier.weight(1f), color = NoteRule)
         Text(
             text,
-            fontSize = 13.sp,
-            lineHeight = 18.sp,
+            style = MikeType.body,
             color = MutedInk,
             textAlign = TextAlign.Center,
             modifier = Modifier.widthIn(max = 300.dp),
@@ -1239,7 +1297,7 @@ internal fun CommandNote(text: String) {
 
 /**
  * The plus opens "Add context": the three things worth attaching as three
- * equal tiles, each with its picture, in a sheet like the app's other sheets.
+ * equal choices, each with its picture, in a sheet like the app's other sheets.
  * A single "Attach file" button sent everyone through the system file browser,
  * where a photo from the gallery is three taps deep and the camera is not
  * offered at all.
@@ -1249,7 +1307,8 @@ internal fun CommandNote(text: String) {
 private fun AttachMenu(enabled: Boolean, onPhoto: () -> Unit, onCamera: () -> Unit, onFile: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     IconButton(onClick = { open = true }, enabled = enabled) {
-        Icon(Icons.Outlined.Add, "Add a photo, a camera shot or a file")
+        Icon(PulseIcons.Add, "Add a photo, video or file",
+            tint = if (enabled) Color.Unspecified else LocalContentColor.current)
     }
     if (!open) return
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -1261,60 +1320,73 @@ private fun AttachMenu(enabled: Boolean, onPhoto: () -> Unit, onCamera: () -> Un
                 .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
-                IconButton(onClick = { open = false }, modifier = Modifier.align(Alignment.CenterStart)) {
-                    Icon(Icons.Outlined.Close, contentDescription = "Close")
-                }
-                Text("Add context", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                AttachTile("Camera", Icons.Outlined.PhotoCamera, Modifier.weight(1f)) { open = false; onCamera() }
-                AttachTile("Photos", Icons.Outlined.Image, Modifier.weight(1f)) { open = false; onPhoto() }
-                AttachTile("Files", Icons.Outlined.UploadFile, Modifier.weight(1f)) { open = false; onFile() }
-            }
+            // The handle and the scrim already close the sheet, so no X.
+            Text(
+                "Add context",
+                Modifier.padding(start = 4.dp).semantics { heading() },
+                style = MikeType.titleLg,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            AttachmentChoices(
+                onCamera = { open = false; onCamera() },
+                onPhoto = { open = false; onPhoto() },
+                onFile = { open = false; onFile() },
+            )
         }
     }
 }
 
 @Composable
+internal fun AttachmentChoices(onCamera: () -> Unit, onPhoto: () -> Unit, onFile: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        AttachTile("Camera", PulseIcons.Camera, Modifier.weight(1f), onCamera)
+        AttachTile("Media", PulseIcons.Media, Modifier.weight(1f), onPhoto)
+        AttachTile("Files", PulseIcons.Files, Modifier.weight(1f), onFile)
+    }
+}
+
+@Composable
 private fun AttachTile(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier, onClick: () -> Unit) {
+    // A round icon and its name, as in the system share sheet; no outlined box.
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
+        shape = MikeShapes.bubble,
         color = Color.Transparent,
-        border = BorderStroke(1.dp, ChipBorder),
         modifier = modifier.heightIn(min = 104.dp),
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(vertical = 18.dp),
+            Modifier.fillMaxWidth().padding(vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
         ) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(28.dp), tint = ChipInk)
-            Text(label, fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+            Box(Modifier.size(60.dp).background(OptionFill, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(26.dp), tint = Color.Unspecified)
+            }
+            Text(label, style = MikeType.bodyLg, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
         }
     }
 }
 
 @Composable
 private fun AttachmentChip(name: String, onRemove: () -> Unit) {
-    Surface(shape = RoundedCornerShape(12.dp), color = AttachmentFill) {
+    Surface(shape = MikeShapes.medium, color = AttachmentFill) {
         Row(
             Modifier.heightIn(min = 36.dp).padding(start = 12.dp, end = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(Icons.Outlined.AttachFile, contentDescription = null, modifier = Modifier.size(16.dp), tint = ChipInk)
+            Icon(PulseIcons.Attach, contentDescription = null, modifier = Modifier.size(16.dp), tint = ChipInk)
             Text(
                 name,
-                fontSize = 13.sp,
+                style = MikeType.body,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.widthIn(max = 180.dp),
             )
             IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Outlined.Close, "Remove $name", Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(PulseIcons.Close, "Remove $name", Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -1323,13 +1395,13 @@ private fun AttachmentChip(name: String, onRemove: () -> Unit) {
 /** What Mike may do without asking, in this chat. Amber while it is everything. */
 @Composable
 private fun PermissionChip(fullAccess: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    val ink = if (!enabled) DisabledInk else if (fullAccess) FullAccessInk else ChipInk
+    val ink = if (!enabled) MikeColors.text3 else if (fullAccess) FullAccessInk else ChipInk
     Surface(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(16.dp),
+        shape = MikeShapes.large,
         color = if (fullAccess && enabled) FullAccessInk.copy(alpha = 0.12f) else Color.Transparent,
-        border = BorderStroke(1.dp, if (fullAccess && enabled) FullAccessInk.copy(alpha = 0.7f) else ChipBorder),
+        border = if (fullAccess && enabled) BorderStroke(1.dp, FullAccessInk.copy(alpha = 0.7f)) else null,
         modifier = Modifier.semantics {
             contentDescription = "Permissions: " + if (fullAccess) "full access" else "ask first"
         },
@@ -1340,21 +1412,21 @@ private fun PermissionChip(fullAccess: Boolean, enabled: Boolean, onClick: () ->
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Icon(
-                if (fullAccess) Icons.Outlined.LockOpen else Icons.Outlined.Lock,
+                if (fullAccess) PulseIcons.LockOpen else PulseIcons.Lock,
                 contentDescription = null, modifier = Modifier.size(14.dp), tint = ink,
             )
             Text(
                 if (fullAccess) "Full access" else "Ask",
-                fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = ink, maxLines = 1,
+                style = MikeType.caption, fontWeight = FontWeight.Medium, color = ink, maxLines = 1,
             )
-            Icon(Icons.Outlined.ExpandMore, contentDescription = null, modifier = Modifier.size(16.dp), tint = ink)
+            Icon(PulseIcons.ExpandMore, contentDescription = null, modifier = Modifier.size(16.dp), tint = ink)
         }
     }
 }
 
 @Composable
 private fun ModelChip(state: AgentUiState, enabled: Boolean, next: Boolean = false, onClick: () -> Unit) {
-    val ink = if (enabled) ChipInk else DisabledInk
+    val ink = if (enabled) ChipInk else MikeColors.text3
     // "6 Luna Extra High": the model in bold, then the level it will run at.
     // "Next" in front when it was changed during the run, for the message after it.
     val effort = effectiveEffort(
@@ -1364,7 +1436,7 @@ private fun ModelChip(state: AgentUiState, enabled: Boolean, next: Boolean = fal
     )
     val label = state.selectedModel?.let { id ->
         buildAnnotatedString {
-            if (next) withStyle(SpanStyle(color = SkillsAccent, fontWeight = FontWeight.SemiBold)) { append("Next  ") }
+            if (next) withStyle(SpanStyle(color = ChipInk, fontWeight = FontWeight.SemiBold)) { append("Next  ") }
             withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(displayModelName(state, id) ?: shortModelName(id)) }
             effort?.let { append(" " + effortLabel(it)) }
         }
@@ -1372,9 +1444,8 @@ private fun ModelChip(state: AgentUiState, enabled: Boolean, next: Boolean = fal
     Surface(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(16.dp),
+        shape = MikeShapes.large,
         color = Color.Transparent,
-        border = BorderStroke(1.dp, ChipBorder),
         modifier = Modifier.semantics { contentDescription = "Choose model and reasoning" },
     ) {
         Row(
@@ -1384,14 +1455,15 @@ private fun ModelChip(state: AgentUiState, enabled: Boolean, next: Boolean = fal
         ) {
             Text(
                 label,
-                fontSize = 12.5.sp,
+                style = MikeType.caption,
                 fontWeight = FontWeight.Medium,
                 color = ink,
-                maxLines = 1,
+                // Two lines, for large text: the model's name is the point of the chip.
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.widthIn(max = 220.dp),
             )
-            Icon(Icons.Outlined.ExpandMore, contentDescription = null, modifier = Modifier.size(16.dp), tint = ink)
+            Icon(PulseIcons.ExpandMore, contentDescription = null, modifier = Modifier.size(16.dp), tint = ink)
         }
     }
 }

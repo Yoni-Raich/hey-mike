@@ -20,6 +20,8 @@
 
 package dev.androidagent.app.assist
 
+import androidx.compose.ui.graphics.toArgb
+import dev.androidagent.app.ui.theme.MikeColors
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Color
@@ -322,14 +324,14 @@ internal class AssistantPanelView(
         // The floating card's colours: dark glass that reads over any app.
         val GLASS = Color.argb(240, 18, 18, 18)
         val GLASS_EDGE = Color.argb(28, 255, 255, 255)
-        val INK = Color.parseColor("#F2F2F2")
-        val INK_DIM = Color.parseColor("#BDBDBD")
-        val ON_LIGHT = Color.parseColor("#111111")
-        val FIELD = Color.parseColor("#202020")
-        val OUTLINE = Color.parseColor("#383838")
+        val INK = MikeColors.text.toArgb()
+        val INK_DIM = MikeColors.text2.toArgb()
+        val ON_LIGHT = MikeColors.onPrimary.toArgb()
+        val FIELD = MikeColors.field.toArgb()
+        val OUTLINE = MikeColors.lineRaised.toArgb()
         val TONE_LIVE = Color.parseColor("#B79CFF")
-        val TONE_WORKING = Color.parseColor("#83D9CA")
-        val TONE_CONTROLLING = Color.parseColor("#69A7FF")
-        val TONE_ERROR = Color.parseColor("#FFB4AB")
+        val TONE_WORKING = MikeColors.done.toArgb()
+        val TONE_CONTROLLING = MikeColors.working.toArgb()
+        val TONE_ERROR = MikeColors.failed.toArgb()
     }
 }

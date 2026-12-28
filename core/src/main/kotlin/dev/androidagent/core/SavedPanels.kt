@@ -969,7 +969,8 @@ class PanelHost(
         var stored: JsonObject? = null
         val vault = stateVault
         if (vault != null) {
-            when (val read = runCatching { vault.read() }.getOrElse { SavedPanelVault.Read.Invalid(it.message ?: "unreadable") }) {
+            when (val read = runCatching { vault.read() }.getOrNull()) {
+                null -> addNotice("Panel lists, counters and notes could not be read now. Restart Mike to try again.")
                 SavedPanelVault.Read.Empty -> Unit
                 is SavedPanelVault.Read.Invalid -> {
                     addNotice("Panel lists, counters and notes failed their check (${read.reason}) and started over.")
@@ -1082,7 +1083,11 @@ class PanelHost(
     }
 
     private fun load() {
-        val read = runCatching { vault.read() }.getOrElse { SavedPanelVault.Read.Invalid(it.message ?: "unreadable") }
+        // A read that failed says nothing about the list: leave it on disk for the next start.
+        val read = runCatching { vault.read() }.getOrElse {
+            _notice.value = "Saved panels could not be read now. Restart Mike to try again."
+            return
+        }
         val body = when (read) {
             SavedPanelVault.Read.Empty -> return
             is SavedPanelVault.Read.Invalid -> {

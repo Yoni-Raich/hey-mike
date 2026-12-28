@@ -39,6 +39,50 @@ import org.junit.Test
 /** The queue's own rules for a turn queued on purpose, with a runner that can refuse a start. */
 class SessionRunQueueEnqueueTest {
 
+    @Test fun limitWaitSurvivesRetryAndReleasesInOrderOnlyOnSuccess() = runTest {
+        val rig = Rig(this)
+        advanceUntilIdle()
+        val waiting = QueuedTurn(sessionId = "one", prompt = "B", afterLimit = true)
+        rig.queue.enqueue(waiting)
+        rig.queue.enqueue(QueuedTurn(sessionId = "one", prompt = "C", afterLimit = true))
+        rig.queue.resume()
+        rig.queue.enqueue(QueuedTurn(sessionId = "two", prompt = "X"))
+        assertEquals(listOf("X"), rig.runner.started)
+        suspend fun retry(result: RunState) {
+            rig.queue.submit(QueuedTurn(sessionId = "one", prompt = "resume",
+                requiresLiveGuard = true, dispatchGuard = { true }))
+            rig.runner.running.remove("one")
+            rig.result = result
+            rig.runner.freed.emit(Unit)
+            advanceUntilIdle()
+        }
+        retry(RunState(runId = "1", phase = RunPhase.ERROR, limit = LimitReached()))
+        retry(RunState(runId = "2", phase = RunPhase.ERROR))
+        assertEquals(listOf("X", "resume", "resume"), rig.runner.started)
+        retry(RunState(runId = "3"))
+        assertEquals("B", rig.runner.started.last())
+        rig.runner.running.remove("one")
+        rig.runner.freed.emit(Unit)
+        advanceUntilIdle()
+        assertEquals("C", rig.runner.started.last())
+        assertTrue(rig.runner.steered.isEmpty())
+        rig.close()
+    }
+
+    @Test fun restartingAndResumingTheQueueDoesNotBypassTheLimit() = runTest {
+        val rig = Rig(this)
+        advanceUntilIdle()
+        rig.queue.enqueue(QueuedTurn(sessionId = "one", prompt = "later", afterLimit = true))
+        val restored = SessionRunQueue(rig.scope, rig.runner, rig.store)
+        advanceUntilIdle()
+        assertTrue(restored.paused.value)
+        restored.resume()
+        assertTrue(rig.runner.started.isEmpty())
+        restored.cancel(restored.turns.value.single().id)
+        assertTrue(restored.turns.value.isEmpty())
+        rig.close()
+    }
+
     @Test fun aRefusedStartPutsTheTurnBackAtTheHead() = runTest {
         val rig = Rig(this)
         advanceUntilIdle()
@@ -135,7 +179,8 @@ class SessionRunQueueEnqueueTest {
         val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(test.testScheduler))
         val runner = Runner()
         val store = Store()
-        val queue = SessionRunQueue(scope, runner, store)
+        var result: RunState? = null
+        val queue = SessionRunQueue(scope, runner, store, lastRun = { if (it == "one") result else null })
         fun close() = scope.cancel()
     }
 

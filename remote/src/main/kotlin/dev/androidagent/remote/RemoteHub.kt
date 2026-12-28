@@ -1,9 +1,21 @@
 package dev.androidagent.remote
 
+import dev.androidagent.core.snapshot
 import dev.androidagent.core.AccountStatus
 import dev.androidagent.core.ClaudeProcessHost
+import dev.androidagent.core.EarlierWork
+import dev.androidagent.core.EngineAccountState
+import dev.androidagent.core.EngineErrorException
 import dev.androidagent.core.EngineEvent
+import dev.androidagent.core.EngineFailureKind
+import dev.androidagent.core.EngineHealthSnapshot
 import dev.androidagent.core.EngineKind
+import dev.androidagent.core.EngineLifecycleTracker
+import dev.androidagent.core.EngineRouteKind
+import dev.androidagent.core.EngineTraceEvent
+import dev.androidagent.core.EngineTraceLog
+import dev.androidagent.core.EngineTracePhase
+import dev.androidagent.core.HostReachability
 import dev.androidagent.core.RuntimeHost
 import dev.androidagent.core.RuntimePhase
 import dev.androidagent.core.RuntimeStatus
@@ -46,7 +58,7 @@ import kotlinx.serialization.json.intOrNull
 data class RemoteEvent(val computerId: String, val event: EngineEvent, val engine: EngineKind = EngineKind.CODEX)
 
 /** Raised when `agy` is not installed on the target computer. */
-class AntigravityNotInstalledException(message: String) : IllegalStateException(message)
+class AntigravityNotInstalledException(message: String) : EngineErrorException(EngineFailureKind.MISSING_CLI, message)
 
 /** Where setting a computer up has got to, for the sheet to show. */
 sealed interface RemoteSetup {
@@ -97,6 +109,41 @@ class RemoteHub(
     private val claudeEngines = ConcurrentHashMap<String, Triple<ClaudeCodeEngine, ComputerClaudeHost, Job>>()
     private val antigravityEngines = ConcurrentHashMap<String, Pair<AntigravityEngine, Job>>()
     internal var createAntigravity: ((String) -> AntigravityEngine)? = null
+    internal var antigravityCliOverride: (suspend (String, List<String>, Long) -> ExecResult)? = null
+    /** Privacy-safe diagnostic ring buffer for remote engine phases (no chat text, stderr, keys or paths). */
+    val engineTrace = EngineTraceLog()
+    private val engineTrackers = ConcurrentHashMap<Pair<String, EngineKind>, EngineLifecycleTracker>()
+
+    private fun trackerFor(computerId: String, kind: EngineKind): EngineLifecycleTracker =
+        engineTrackers.computeIfAbsent(computerId to kind) {
+            EngineLifecycleTracker(
+                hostId = computerId,
+                engine = kind,
+                initialReachability = if (mutableSetup.value[computerId] is RemoteSetup.Ready) HostReachability.ONLINE else HostReachability.OFFLINE,
+                supportsSignIn = kind != EngineKind.ANTIGRAVITY,
+                supportsResume = true,
+                supportsUsage = true,
+            )
+        }
+
+    /** Shared per-(host, engine) health snapshot with independent reachability, availability, account, catalog, and usage. */
+    fun engineLifecycle(computerId: String, kind: EngineKind): StateFlow<EngineHealthSnapshot> =
+        trackerFor(computerId, kind).state
+
+    private fun recordAntigravityTrace(correlationId: String, phase: EngineTracePhase, startedAtMs: Long, category: EngineFailureKind) {
+        val now = System.currentTimeMillis()
+        engineTrace.record(
+            EngineTraceEvent(
+                correlationId = correlationId,
+                engine = EngineKind.ANTIGRAVITY,
+                phase = phase,
+                durationMs = (now - startedAtMs).coerceAtLeast(0L),
+                category = category,
+                route = EngineRouteKind.SSH,
+                timestampMs = now,
+            ),
+        )
+    }
 
     internal suspend fun antigravity(id: String): AntigravityEngine = lock.withLock {
         antigravityEngines[id]?.first ?: (createAntigravity?.invoke(id) ?: AntigravityEngine(
@@ -109,6 +156,12 @@ class RemoteHub(
                 store.computer(id)?.let { RemoteInstructions.forComputer(it, EngineKind.ANTIGRAVITY, memory) }
                     ?: listOfNotNull(AntigravityEngine.DEFAULT_INSTRUCTIONS, memory?.trim()?.takeIf { it.isNotEmpty() }).joinToString("\n\n")
             },
+            routeKind = { EngineRouteKind.SSH },
+            traceLog = engineTrace,
+            hostId = id,
+            hostLabel = store.computer(id)?.label,
+            listModels = { antigravityModels(id) },
+            readUsage = { antigravityUsage(id) },
             launch = { cwd -> launchAntigravity(id, cwd) },
         )).also { engine ->
             val collector = scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
@@ -118,22 +171,75 @@ class RemoteHub(
         }
     }
 
-    /** The models come from this computer's actual CLI and sign-in. */
+    /** The models come from this computer's actual CLI and sign-in. Safe read retries with bounded backoff on transient failures. */
     suspend fun antigravityModels(id: String): List<dev.androidagent.core.AgentModel> = withContext(Dispatchers.IO) {
-        val listing = runAntigravityCli(id, listOf("models"))
-        checkAntigravityCli(id, listing, fallback = "Could not list Antigravity models")
-        AntigravityModels.parse(listing.stdout).ifEmpty { error("Antigravity returned no models.") }
+        val correlationId = EngineTraceLog.newCorrelationId()
+        val startedAtMs = System.currentTimeMillis()
+        val label = store.computer(id)?.label ?: "the computer"
+        val tracker = trackerFor(id, EngineKind.ANTIGRAVITY)
+        try {
+            val models = EngineLifecycleTracker.retrySafeRead(
+                maxAttempts = 2,
+                baseDelayMs = 150L,
+                maxDelayMs = 1_000L,
+            ) {
+                val listing = runAntigravityCli(id, listOf("models"))
+                checkAntigravityCli(id, listing, fallback = "Could not list Antigravity models", correlationId = correlationId)
+                AntigravityModels.parse(listing.stdout).ifEmpty {
+                    throw EngineErrorException(EngineFailureKind.CATALOG_ERROR, "Antigravity returned no models on $label.", correlationId)
+                }
+            }
+            tracker.setReachability(HostReachability.ONLINE)
+            tracker.recordReady()
+            tracker.recordAccount(EngineAccountState.SignedIn("Antigravity ($label)", "antigravity-$id"))
+            tracker.recordCatalogSuccess(models, accountKey = "antigravity-$id")
+            recordAntigravityTrace(correlationId, EngineTracePhase.MODELS, startedAtMs, EngineFailureKind.NONE)
+            models
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Throwable) {
+            val classified = AntigravityErrors.classifyThrowable(failure, label, "Could not list Antigravity models", correlationId)
+            tracker.recordCatalogFailure(classified.category, classified.message ?: "Could not list Antigravity models.")
+            recordAntigravityTrace(correlationId, EngineTracePhase.MODELS, startedAtMs, classified.category)
+            throw if (failure is AntigravityNotInstalledException) failure else classified
+        }
     }
 
     /** Current Antigravity quota windows and banked resets from this computer's CLI (`agy -p /usage`, zero token spend). */
     suspend fun antigravityUsage(id: String): AntigravityUsageReading = withContext(Dispatchers.IO) {
-        val result = runAntigravityCli(id, listOf("-p", "/usage", "--output-format", "json", "--print-timeout", "15s"))
-        checkAntigravityCli(id, result, fallback = "Could not read Antigravity usage")
-        val limits = AntigravityUsage.parse(result.stdout).ifEmpty { error("Antigravity returned no usage data.") }
-        AntigravityUsageReading(limits, AntigravityUsage.parseBankedResets(result.stdout) ?: dev.androidagent.core.ResetCredits(0))
+        val correlationId = EngineTraceLog.newCorrelationId()
+        val startedAtMs = System.currentTimeMillis()
+        val label = store.computer(id)?.label ?: "the computer"
+        val tracker = trackerFor(id, EngineKind.ANTIGRAVITY)
+        try {
+            val reading = EngineLifecycleTracker.retrySafeRead(
+                maxAttempts = 2,
+                baseDelayMs = 150L,
+                maxDelayMs = 1_000L,
+            ) {
+                val result = runAntigravityCli(id, listOf("-p", "/usage", "--output-format", "json", "--print-timeout", "15s"))
+                checkAntigravityCli(id, result, fallback = "Could not read Antigravity usage", correlationId = correlationId)
+                val limits = AntigravityUsage.parse(result.stdout).ifEmpty {
+                    throw EngineErrorException(EngineFailureKind.CATALOG_ERROR, "Antigravity returned no usage data on $label.", correlationId)
+                }
+                AntigravityUsageReading(limits, AntigravityUsage.parseBankedResets(result.stdout) ?: dev.androidagent.core.ResetCredits(0))
+            }
+            tracker.setReachability(HostReachability.ONLINE)
+            tracker.recordUsageSuccess(reading.limits, reading.resetCredits, accountKey = "antigravity-$id")
+            recordAntigravityTrace(correlationId, EngineTracePhase.USAGE, startedAtMs, EngineFailureKind.NONE)
+            reading
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Throwable) {
+            val classified = AntigravityErrors.classifyThrowable(failure, label, "Could not read Antigravity usage", correlationId)
+            tracker.recordUsageFailure(classified.category, classified.message ?: "Could not read Antigravity usage.")
+            recordAntigravityTrace(correlationId, EngineTracePhase.USAGE, startedAtMs, classified.category)
+            throw if (failure is AntigravityNotInstalledException) failure else classified
+        }
     }
 
     private suspend fun runAntigravityCli(id: String, args: List<String>, timeoutMs: Long = 20_000): ExecResult {
+        antigravityCliOverride?.let { return it(id, args, timeoutMs) }
         val host = connection(id)
         val command = if (host.os == HostOs.WINDOWS) {
             val psArgs = args.joinToString(" ") { "'" + it.replace("'", "''") + "'" }
@@ -151,16 +257,10 @@ class RemoteHub(
         return runInterruptible { host.link.isolated().use { it.run(command, timeoutMs = timeoutMs) } }
     }
 
-    private fun checkAntigravityCli(id: String, result: ExecResult, fallback: String) {
+    private fun checkAntigravityCli(id: String, result: ExecResult, fallback: String, correlationId: String? = null) {
         if (result.exitCode == 0) return
-        val output = result.stderr + "\n" + result.stdout
         val label = store.computer(id)?.label ?: "the computer"
-        when {
-            result.exitCode == 127 -> throw AntigravityNotInstalledException("Install agy on $label and sign in.")
-            output.contains("sign in", ignoreCase = true) || output.contains("authenticat", ignoreCase = true) ->
-                error("Sign in on $label with agy acp --login.")
-            else -> error("$fallback on $label.")
-        }
+        throw AntigravityErrors.classifyCliResult(result, label, fallback, correlationId)
     }
 
     private suspend fun windowsAntigravity(host: Connection, id: String): String {
@@ -244,7 +344,7 @@ class RemoteHub(
 
     /** Foreground maintenance of connected computers only; live engines stay attached. */
     suspend fun checkCodexUpdates() {
-        for ((id, connection) in links.entries.toList()) {
+        for ((id, connection) in links.entries.snapshot()) {
             if (mutableSetup.value[id] is RemoteSetup.Ready) refreshCodex(id, connection)
         }
     }
@@ -338,6 +438,9 @@ class RemoteHub(
         longContext = enabled
         claudeEngines.values.forEach { it.first.setLongContext(enabled) }
     }
+
+    /** This computer's Claude Code when Mike already uses it; never connects. */
+    internal fun openClaude(computerId: String): ClaudeCodeEngine? = claudeEngines[computerId]?.first
 
     suspend fun claude(computerId: String): ClaudeCodeEngine = lock.withLock {
         claudeEngines[computerId]?.first ?: run {
@@ -515,6 +618,63 @@ class RemoteHub(
             }
         }
 
+    /**
+     * A chat whose earlier work may still run on a computer, by title. Starting that computer's Codex
+     * would end it, so nothing does while there is one. Set once by the app, before any connection.
+     */
+    @Volatile var earlierWork: suspend (computerId: String) -> String? = { null }
+    private val heldBack = ConcurrentHashMap.newKeySet<String>()
+
+    /** How the turn that took [message] ended, from the computer's own records. Starts no engine there. */
+    suspend fun lookAtEarlier(binding: RemoteBinding, kind: EngineKind, message: String): EarlierWork {
+        val thread = binding.thread(kind) ?: return EarlierWork.Unclear("No conversation was recorded for this, so it may not have started. Open the chat to look.")
+        if (kind == EngineKind.ANTIGRAVITY) return EarlierWork.Unclear("Antigravity keeps no record Mike can read. Open the chat to look.")
+        if (store.computer(binding.computerId) == null) return EarlierWork.Unclear("That computer was removed from Mike.")
+        return try {
+            val connection = connection(binding.computerId)
+            if (connection.os != HostOs.WINDOWS) return EarlierWork.Unclear("Work on this kind of computer ends with the connection. Open the chat to look.")
+            if (kind == EngineKind.CLAUDE) EarlierWorkRecords.claude(claudeProjection(binding.computerId, "read", thread), message)
+            else withContext(Dispatchers.IO) {
+                val path = connection.probe(refresh = false).home.replace('\\', '/') + "/.hey-mike/" + EarlierWorkRecords.CODEX_SCRIPT
+                if (!connection.outcomeReaderUploaded) {
+                    val local = File.createTempFile("codex-outcome", ".tmp", claudeScratch.apply { mkdirs() })
+                    try { local.writeText(EarlierWorkRecords.codexScript()); connection.link.upload(local, path, replace = true) } finally { local.delete() }
+                    connection.outcomeReaderUploaded = true
+                }
+                val result = runInterruptible { connection.link.run(EarlierWorkRecords.codexCommand(path, thread, message), 60_000) }
+                EarlierWorkRecords.codex(WindowsHost.payload(result))
+            }
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (reported: ClaudeReaderException) {
+            EarlierWork.Unclear(if (reported.missing) "The computer has no record of this conversation, so it may not have started." else "The computer's record could not be read. Open the chat to look.")
+        } catch (_: Exception) { EarlierWork.Unreachable }
+    }
+
+    /**
+     * Ends what an earlier process of this app left working for [binding]. One Codex serves all chats
+     * on a computer, so this ends every earlier Codex chat there. True once nothing holds it.
+     */
+    suspend fun endEarlier(binding: RemoteBinding, kind: EngineKind): Boolean = try {
+        val thread = checkNotNull(binding.thread(kind))
+        require(thread.matches(LinuxHost.THREAD_ID)) { "Unexpected thread id" }
+        val connection = connection(binding.computerId)
+        withContext(Dispatchers.IO) {
+            val home = connection.probe(refresh = false).home.replace('\\', '/')
+            val owner = if (kind == EngineKind.CLAUDE) "$home/.hey-mike/claude/owners/$thread.lock" else "$home/.hey-mike/codex/owners/${binding.computerId}.lock"
+            WindowsHost.payload(runInterruptible { connection.link.run(CodexRelayScripts.end(owner), 45_000) })["ended"]?.toString() == "true"
+        }
+    } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { false }
+
+    /** Connects again to a computer that was left alone for earlier work, now that this has ended. */
+    fun earlierWorkEnded(computerId: String) {
+        if (!heldBack.remove(computerId)) return
+        // On its own: the caller may be a connection that is being made right now.
+        scope.launch {
+            mutableSetup.update { it - computerId }
+            connectQuietly(computerId)
+        }
+    }
+
     /** The Codex for [computerId], started on first use. */
     suspend fun engine(computerId: String): CodexEngine = lock.withLock {
         val engine = engines[computerId]?.first ?: run {
@@ -633,9 +793,15 @@ class RemoteHub(
         val binding = requireNotNull(store.binding(sessionId)) { "This chat does not run on a computer." }
         val computer = requireNotNull(store.computer(binding.computerId)) { "That computer is no longer saved." }
         val folder = ".hey-mike/attachments/" + java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())
+        val batch = java.util.UUID.randomUUID().toString().take(12)
+        val used = java.util.TreeSet(String.CASE_INSENSITIVE_ORDER)
         return files.map { (name, file) ->
-            val full = ComputerPlace.fullPath("$folder/${safeRemoteName(name)}", binding.cwd, computer.label)
-            upload(computer.id, file, full, replace = true)
+            val base = safeRemoteName(name)
+            var unique = base
+            var n = 2
+            while (!used.add(unique)) unique = "${n++}-$base"
+            val full = ComputerPlace.fullPath("$folder-$batch/$unique", binding.cwd, computer.label)
+            upload(computer.id, file, full, replace = false)
             full
         }
     }
@@ -707,6 +873,36 @@ class RemoteHub(
         catch (error: Exception) { link.close(); throw error }
     }
 
+    /** Forward only to a saved address of this computer, never an arbitrary QR destination. */
+    suspend fun <T> withDesktopSync(computerId: String, host: String, expectedKey: String, usePort: (Int) -> T): T =
+        withContext(Dispatchers.IO) {
+            fun verify() {
+                val saved = checkNotNull(store.computer(computerId))
+                check(saved.hostKey == expectedKey && host in saved.hosts)
+            }
+            verify()
+            val link = connection(computerId).link
+            verify()
+            link.withChatForward(host, expectedKey, usePort)
+        }
+
+    /** Opens a persistent pinned SSH forward to a saved address of this computer until closed. */
+    suspend fun openDesktopForward(
+        computerId: String,
+        host: String,
+        expectedKey: String,
+        remotePort: Int = ChatLink.port,
+    ): PortForwardHandle = withContext(Dispatchers.IO) {
+        fun verify() {
+            val saved = checkNotNull(store.computer(computerId))
+            check(saved.hostKey == expectedKey && host in saved.hosts)
+        }
+        verify()
+        val link = connection(computerId).link
+        verify()
+        link.openForward(host, remotePort, expectedKey)
+    }
+
     private suspend fun connection(computerId: String, onAttempt: (RemoteRoute) -> Unit = {}): Connection = linkLock.withLock {
         links[computerId]?.let { return@withLock it }
         var missed: SshUnreachable? = null
@@ -774,6 +970,7 @@ class RemoteHub(
 
         @Volatile private var cached: HostProbe? = null
         @Volatile var updaterUploaded = false
+        @Volatile var outcomeReaderUploaded = false
         @Volatile var lastUpdateAt = 0L
         @Volatile private var selected: Pair<String, String>? = null
 
@@ -854,6 +1051,10 @@ class RemoteHub(
         }
 
         override suspend fun startAppServer(): Process = withContext(Dispatchers.IO) {
+            earlierWork(computerId)?.let { title ->
+                heldBack += computerId
+                error("“$title” is still working on this computer from before. Mike connects when it ends. To connect now, stop it.")
+            }
             process?.destroy()
             val connection = connection(computerId)
             val probe = connection.probe(refresh = false)
@@ -1018,7 +1219,7 @@ class RemoteHub(
                     }
                 },
                 // Fixed labels only: never log commands, paths, arguments, or error messages.
-                diagnostic = { phase, reason -> android.util.Log.i("MikeSsh", "claude $phase $reason") },
+                diagnostic = { phase, reason -> java.util.logging.Logger.getLogger("MikeSsh").info("claude $phase $reason") },
             ).also { started += it; started.removeAll { old -> !old.isAlive } }
         }
 

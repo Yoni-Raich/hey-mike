@@ -205,7 +205,12 @@ class WorkflowRunner(
             if (step.requiresConfirmation) {
                 val askedAt = nowMs()
                 val outcome = try {
-                    confirm(confirmationFor(definition, step))
+                    confirm(confirmationFor(definition, preview(step, captured)))
+                } catch (error: WorkflowOutputException) {
+                    return failure(
+                        definition, options, records, step, index, error.errorType, error.message,
+                        outputs = captured,
+                    )
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
@@ -317,7 +322,7 @@ class WorkflowRunner(
             ?: WorkflowSelector(scrollable = true).takeIf { step.action == WorkflowAction.SCROLL }
         val resolved = if (target != null) {
             val resolveStarted = nowMs()
-            val found = resolve(target, step)
+            val found = awaitTarget(target, step)
             stepTiming.resolveMs = nowMs() - resolveStarted
             when (found) {
                 is Resolution.Found -> found
@@ -749,6 +754,24 @@ class WorkflowRunner(
         data class Missing(val screen: Screen) : Resolution
     }
 
+    /**
+     * Resolve the target, waiting for it when the step names its own wait.
+     *
+     * Without `timeoutMs` a missing target fails at once, so a wrong label costs
+     * nothing. An optional step does not wait either: its target often never comes.
+     */
+    private suspend fun awaitTarget(selector: WorkflowSelector, step: WorkflowStep): Resolution {
+        val wait = step.timeoutMs?.takeIf { step.target != null && !step.optional && !selector.scrollIntoView } ?: 0L
+        val deadline = nowMs() + wait
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val found = resolve(selector, step)
+            val left = deadline - nowMs()
+            if (found is Resolution.Found || left <= 0L || isRevoked()) return found
+            delay(VERIFY_POLL_MS.coerceAtMost(left))
+        }
+    }
+
     private suspend fun resolve(selector: WorkflowSelector, step: WorkflowStep): Resolution {
         var screen = readScreen()
         pick(screen, selector)?.let { return it }
@@ -867,7 +890,7 @@ class WorkflowRunner(
                 // Worth enough to put the Switch ahead of the row title that
                 // carries the same label; it can no longer match on its own.
                 actual.equals(wanted, ignoreCase = true) -> 50
-                !selector.exact && actual.contains(wanted, ignoreCase = true) -> 40
+                !selector.exact && uiClassMatches(actual, wanted) -> 40
                 else -> 0
             }
             if (points > 0) matched++
@@ -1178,6 +1201,18 @@ class WorkflowRunner(
             return buildJsonObject { parts.forEach { (name, value) -> put(name, value) } }
         }
     }
+
+    // Only the card sees this copy. Keep the template for retries and failure reports.
+    private fun preview(step: WorkflowStep, captured: Map<String, JsonElement>): WorkflowStep =
+        when (step.action) {
+            WorkflowAction.CALL, WorkflowAction.OPEN_INTENT -> step.copy(
+                arguments = WorkflowOutputRefs.resolve(step.arguments, captured) as JsonObject,
+            )
+            WorkflowAction.TYPE_TEXT -> step.copy(
+                text = step.text?.let { WorkflowOutputRefs.resolveText(it, captured) },
+            )
+            else -> step
+        }
 
     private fun confirmationFor(definition: WorkflowDefinition, step: WorkflowStep) = WorkflowConfirmation(
         workflowId = definition.id,

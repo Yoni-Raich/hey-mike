@@ -291,6 +291,37 @@ class CompositeDeviceToolGatewayTest {
         assertEquals(listOf("web.revokeIndependent", "a11y.revokeIndependent", "web.screen"), calls)
     }
 
+    @Test fun aChatsOwnCopyIsPreferredAndDeviceStatusWaitsForNobody() = kotlinx.coroutines.test.runTest {
+        fun store() = object : DeviceToolGateway {
+            var armed = false
+            override val definitions = listOf("copy_file", "device_status").map { ToolDefinition(it, "", buildJsonObject {}) }
+            override fun beginRun(runId: String, workspace: File) { armed = true }
+            override fun revoke() { armed = false }
+            override fun needsControl(name: String) = false
+            override fun statusLine() = "Files: ready"
+            override suspend fun invoke(name: String, arguments: JsonObject) = ToolResult(if (armed) "ran" else "stopped")
+            override suspend fun cancel() = Unit
+        }
+        val own = store()
+        val shared = store()
+        val composite = CompositeDeviceToolGateway(listOf(LeaseFreeToolGateway(own), shared))
+        assertFalse(composite.requiresDeviceLease("copy_file"))
+        assertFalse(composite.requiresDeviceLease("device_status"))
+        assertTrue(composite.requiresDeviceLease("nope"))
+        composite.beginIndependentTool("copy_file", "1", File("w"))
+        assertTrue(own.armed); assertFalse(shared.armed)
+        assertEquals("ran", composite.invoke("copy_file", empty()).text)
+        composite.revokeIndependentTools()
+        assertFalse(own.armed)
+        // A run that holds the phone arms both: its workflow steps reach the shared one.
+        composite.beginRun("1", File("w"))
+        assertTrue(own.armed); assertTrue(shared.armed)
+        composite.revoke()
+        assertFalse(own.armed); assertFalse(shared.armed)
+        // One line for both, not two.
+        assertEquals("Files: ready", composite.invoke("device_status", empty()).text)
+    }
+
     @Test fun aCompositeWithNoBackendsIsRejected() {
         assertThrows(IllegalArgumentException::class.java) {
             CompositeDeviceToolGateway(emptyList())

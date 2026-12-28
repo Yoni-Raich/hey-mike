@@ -666,28 +666,26 @@ internal class CapabilityDispatcher(
                     },
                 )
             }
-            "open" -> {
+            "open", "share" -> {
                 val uri = CapabilityPolicy.parseMediaStoreUri(args)
                 checkActive()
-                if (!platform.openContentUri(uri)) {
-                    return noHandler(tool, operation, "No app can open that URI.")
+                if (!platform.canReadMediaUri(uri)) {
+                    val missing = platform.mediaReadState("any").missing
+                    if (missing.isNotEmpty()) return permissionFailure(tool, operation, missing, args)
+                    return failure(tool, operation, "permission_denied", "No read access to this media item.")
                 }
-                ToolResult(
-                    CapabilityPolicy.ok(tool, operation) {
-                        put("opened", true)
-                    },
-                )
-            }
-            "share" -> {
-                val uri = CapabilityPolicy.parseMediaStoreUri(args)
                 checkActive()
-                if (!platform.shareContentUri(uri)) {
-                    return noHandler(tool, operation, "No app can share that URI.")
-                }
+                val sharing = operation == "share"
+                val started = if (sharing) platform.shareContentUri(uri) else platform.openContentUri(uri)
+                if (!started) return noHandler(tool, operation, "No app can $operation that URI.")
                 ToolResult(
                     CapabilityPolicy.ok(tool, operation) {
-                        put("shared", true)
-                        put("note", "The share sheet is open. Sending stays with the user.")
+                        if (sharing) {
+                            put("shared", true)
+                            put("note", "The share sheet is open. Sending stays with the user.")
+                        } else {
+                            put("opened", true)
+                        }
                     },
                 )
             }

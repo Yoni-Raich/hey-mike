@@ -20,6 +20,8 @@
 
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.MikeType
+import dev.androidagent.app.ui.theme.MikeShapes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.animateColorAsState
@@ -56,20 +58,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Error
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Computer
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -138,17 +126,17 @@ private fun Tone.color(): Color = when (this) {
 }
 
 private fun Tone.icon(): ImageVector = when (this) {
-    Tone.NEUTRAL -> Icons.Outlined.Info
-    Tone.GOOD -> Icons.Outlined.CheckCircle
-    Tone.WARN -> Icons.Outlined.WarningAmber
-    Tone.BAD -> Icons.Outlined.ErrorOutline
+    Tone.NEUTRAL -> PulseIcons.Info
+    Tone.GOOD -> PulseIcons.CheckCircle
+    Tone.WARN -> PulseIcons.Warning
+    Tone.BAD -> PulseIcons.Error
 }
 
 private fun Tone.filledIcon(): ImageVector = when (this) {
-    Tone.NEUTRAL -> Icons.Filled.Info
-    Tone.GOOD -> Icons.Filled.CheckCircle
-    Tone.WARN -> Icons.Filled.Warning
-    Tone.BAD -> Icons.Filled.Error
+    Tone.NEUTRAL -> PulseIcons.InfoSolid
+    Tone.GOOD -> PulseIcons.CheckCircleSolid
+    Tone.WARN -> PulseIcons.WarningSolid
+    Tone.BAD -> PulseIcons.ErrorSolid
 }
 
 /** "A", "A and B", "A, B and C", "A, B and 2 more". */
@@ -209,7 +197,7 @@ internal fun AgentPanelCard(
         modifier = modifier,
     ) {
         Surface(
-            shape = RoundedCornerShape(28.dp),
+            shape = MikeShapes.sheet,
             color = MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.onSurface,
             shadowElevation = 8.dp,
@@ -290,7 +278,7 @@ private fun PanelHeader(title: String, live: Boolean, onClose: () -> Unit) {
                 Spacer(Modifier.width(8.dp))
                 Text(
                     if (live) "Live controls" else "Mike needs you",
-                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
+                    style = MikeType.labelSm,
                     fontWeight = FontWeight.Medium,
                     color = scheme.secondary,
                 )
@@ -298,14 +286,14 @@ private fun PanelHeader(title: String, live: Boolean, onClose: () -> Unit) {
             // It holds up the run, so a screen reader hears it at once, as for a question.
             Text(
                 title,
-                style = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp, lineHeight = 28.sp),
+                style = MikeType.titleLg,
                 fontWeight = FontWeight.Medium,
                 color = scheme.onSurface,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
             )
         }
         IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Outlined.Close, contentDescription = "Close without answering", tint = scheme.onSurfaceVariant)
+            Icon(PulseIcons.Close, contentDescription = "Close without answering", tint = scheme.onSurfaceVariant)
         }
     }
 }
@@ -321,7 +309,7 @@ private fun PanelText(block: PanelBlock.Text) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(MikeShapes.large)
             .background(ink.copy(alpha = 0.10f))
             .padding(12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -338,7 +326,7 @@ private fun PanelStatusGroup(rows: List<PanelBlock.Status>) {
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(MikeShapes.large)
             .background(panelInsetColor()),
     ) {
         rows.forEachIndexed { index, block ->
@@ -398,7 +386,7 @@ internal fun panelSwitchColors() = MaterialTheme.colorScheme.run {
 private fun FieldLabel(label: String, required: Boolean) {
     Text(
         if (required) "$label *" else label,
-        style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+        style = MikeType.label,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 4.dp, bottom = 6.dp),
     )
@@ -427,7 +415,7 @@ private fun PanelField(block: PanelBlock.Field, value: String, last: Boolean, on
             placeholder = block.placeholder.takeIf { it.isNotBlank() }?.let { { Text(it) } },
             singleLine = !multiline,
             minLines = if (multiline) 3 else 1,
-            shape = RoundedCornerShape(14.dp),
+            shape = MikeShapes.large,
             colors = panelFieldColors(),
             visualTransformation = if (secret && !reveal) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(
@@ -455,7 +443,7 @@ private fun PanelField(block: PanelBlock.Field, value: String, last: Boolean, on
 private fun RevealButton(reveal: Boolean, onToggle: () -> Unit) {
     IconButton(onClick = onToggle, modifier = Modifier.size(48.dp)) {
         Icon(
-            if (reveal) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+            if (reveal) PulseIcons.VisibilityOff else PulseIcons.Visibility,
             contentDescription = if (reveal) "Hide" else "Show",
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -469,7 +457,7 @@ private fun PanelToggle(block: PanelBlock.Toggle, on: Boolean, onChange: (Boolea
         Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(MikeShapes.large)
             .toggleable(value = on, role = Role.Switch, onValueChange = onChange)
             .padding(horizontal = 4.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -515,7 +503,7 @@ private fun PanelChoice(block: PanelBlock.Choice, value: String, motion: Boolean
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (picked) {
-                        Icon(Icons.Outlined.Check, contentDescription = null, tint = scheme.onSecondaryContainer, modifier = Modifier.size(18.dp))
+                        Icon(PulseIcons.Check, contentDescription = null, tint = scheme.onSecondaryContainer, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                     }
                     Text(
@@ -629,11 +617,11 @@ private fun PanelSlider(
 @Composable
 private fun PanelControlBlock(control: PanelControl, state: AgentUiState, actions: AgentUiActions) {
     val scheme = MaterialTheme.colorScheme
-    val heading = panelSettingsTitle(control) ?: ("Add a computer" to Icons.Outlined.Computer)
+    val heading = panelSettingsTitle(control) ?: ("Add a computer" to PulseIcons.Laptop)
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(MikeShapes.bubble)
             .background(scheme.surfaceVariant.copy(alpha = 0.38f))
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -667,10 +655,10 @@ private fun ColumnScope.AddComputerForm(state: AgentUiState, actions: AgentUiAct
 
     saved?.let { name ->
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(scheme.secondary.copy(alpha = 0.12f)).padding(12.dp),
+            Modifier.fillMaxWidth().clip(MikeShapes.large).background(scheme.secondary.copy(alpha = 0.12f)).padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = scheme.secondary, modifier = Modifier.size(20.dp))
+            Icon(PulseIcons.CheckCircle, contentDescription = null, tint = scheme.secondary, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(10.dp))
             Text("$name is saved. Tap Done so Mike can connect.", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
         }
@@ -685,7 +673,7 @@ private fun ColumnScope.AddComputerForm(state: AgentUiState, actions: AgentUiAct
                 onValueChange = onChange,
                 placeholder = hint.takeIf { it.isNotBlank() }?.let { { Text(it) } },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = MikeShapes.large,
                 colors = panelFieldColors(),
                 keyboardOptions = KeyboardOptions(keyboardType = kind, imeAction = if (last) ImeAction.Done else ImeAction.Next, autoCorrectEnabled = false),
                 keyboardActions = next,
@@ -704,7 +692,7 @@ private fun ColumnScope.AddComputerForm(state: AgentUiState, actions: AgentUiAct
             value = password,
             onValueChange = { password = it },
             singleLine = true,
-            shape = RoundedCornerShape(14.dp),
+            shape = MikeShapes.large,
             colors = panelFieldColors(),
             visualTransformation = if (reveal) VisualTransformation.None else PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
@@ -726,7 +714,7 @@ private fun ColumnScope.AddComputerForm(state: AgentUiState, actions: AgentUiAct
             focus.clearFocus()
         },
         enabled = ready,
-        shape = RoundedCornerShape(24.dp),
+        shape = MikeShapes.sheet,
         colors = primaryPillColors(),
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
     ) { Text("Save computer", fontWeight = FontWeight.Medium) }
@@ -758,12 +746,12 @@ private fun PanelButtons(buttons: List<PanelButton>, missing: List<String>, onTa
             ButtonStyle.PRIMARY -> 3
         }
     }
-    val pill = RoundedCornerShape(24.dp)
+    val pill = MikeShapes.sheet
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (blocked) {
             Text(
                 panelMissingHint(missing),
-                style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
+                style = MikeType.labelSm,
                 color = scheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
             )

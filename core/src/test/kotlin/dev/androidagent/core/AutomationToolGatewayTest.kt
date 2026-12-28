@@ -28,6 +28,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -49,6 +50,7 @@ class AutomationToolGatewayTest {
     private val fired = mutableListOf<String>()
 
     private var changes = 0
+    private var troubles = emptyList<String>()
 
     private fun gateway(
         supported: Set<AutomationTriggerKind> = AutomationTriggerKind.entries.toSet(),
@@ -56,6 +58,7 @@ class AutomationToolGatewayTest {
         deviceState: () -> Map<String, String> = { emptyMap() },
         deviceSignals: Set<String> = AutomationDeviceStates.values.keys,
         snapshot: (() -> AutomationDeviceSnapshot)? = null,
+        lastOutcome: (String) -> AutomationLastOutcome? = { null },
     ) = AutomationToolGateway(
         library = library(),
         history = history,
@@ -64,9 +67,11 @@ class AutomationToolGatewayTest {
         supportedTriggers = { supported },
         fireNow = if (canFire) ({ id -> fired += id }) else null,
         onChanged = { changes++ },
+        troubles = { troubles },
         deviceState = deviceState,
         supportedDeviceStates = { deviceSignals },
         liveDeviceSnapshot = snapshot,
+        lastOutcome = lastOutcome,
     ).also { it.beginRun("run", temp.root) }
 
     private fun call(gateway: AutomationToolGateway, json: String): JsonObject = runBlocking {
@@ -84,6 +89,38 @@ class AutomationToolGatewayTest {
     private val headphonesRule = """{"id":"headphones","when":{"type":"notification","package":"*"},
         "if":[{"type":"device_state","state":"bluetooth_headphones","equals":"connected"}],
         "then":[{"type":"voice_call","opening":"New notification"}]}"""
+
+    /** Claude Code sends an argument whose schema has no type as JSON text. */
+    @Test fun aWholeRuleSentAsJsonTextIsSaved() {
+        val text = kotlinx.serialization.json.JsonPrimitive(dadRule.trimIndent())
+        val reply = call(gateway(), """{"mode":"create","rule":$text}""")
+        assertEquals("true", reply["ok"]!!.jsonPrimitive.content)
+        assertEquals("com.whatsapp", library().get("dad-after-seven")!!.let { it.toJson()["when"]!!.jsonObject["package"]!!.jsonPrimitive.content })
+        for (bad in listOf("\"dad-after-seven\"", "\"[1]\"", "\"{broken\"", "7")) {
+            val refused = call(gateway(), """{"mode":"create","rule":$bad}""")
+            assertEquals(bad, "rule_required", refused["errorType"]!!.jsonPrimitive.content)
+        }
+    }
+
+    @Test fun aWorkflowStepWithAFieldNobodyReadsIsRefused() {
+        fun rule(field: String) = """{"id":"morning","when":{"type":"schedule","at":"08:00"},
+            "then":[{"type":"run_workflow","workflow":"news","$field":{"city":"Haifa"}}]}"""
+        val refused = call(gateway(), """{"mode":"create","rule":${rule("params")}}""")
+        assertEquals("unknown_field", refused["errorType"]!!.jsonPrimitive.content)
+        assertNull(library().get("morning"))
+        create(gateway(), rule("parameters"))
+        val changed = call(gateway(), """{"mode":"update","rule":"morning","changes":{"then":[{"type":"run_workflow","workflow":"news","params":{}}]}}""")
+        assertEquals("unknown_field", changed["errorType"]!!.jsonPrimitive.content)
+        assertTrue("parameters" in library().get("morning")!!.actions[0].raw)
+    }
+
+    @Test fun aSavedRuleThatThePhoneCannotArmSaysSo() {
+        val gateway = gateway()
+        assertFalse("problemsOnThisPhone" in create(gateway, dadRule))
+        troubles = listOf(AutomationTroubles.Part.ALARM.line)
+        assertTrue("problemsOnThisPhone" in create(gateway, headphonesRule))
+        assertTrue("problemsOnThisPhone" in call(gateway, """{"mode":"enable","rule":"headphones"}"""))
+    }
 
     @Test fun signalsDiscoversCurrentIdentifiersWithoutChangingOrFiringARule() {
         val device = AutomationConnection("bluetooth_headphones", "AA:BB:CC:DD:EE:01", "My buds", setOf("hfp", "a2dp"))
@@ -310,6 +347,12 @@ class AutomationToolGatewayTest {
         assertTrue(outcome["tryAgainLater"]!!.jsonPrimitive.content.toBoolean())
     }
 
+    @Test fun aRuleRunByNameNeedsNoEventInATest() {
+        val gateway = gateway()
+        create(gateway, """{"id":"tidy","when":{"type":"manual"},"then":[{"type":"run_workflow","workflow":"news"}]}""")
+        assertEquals("1", call(gateway, """{"mode":"test","rule":"tidy"}""")["firing"]!!.jsonPrimitive.content)
+    }
+
     @Test fun aTestWithNoEventSaysWhatAnEventLooksLike() {
         val reply = call(gateway(), """{"mode":"test","rule":"x"}""")
         assertEquals("event_required", reply["errorType"]!!.jsonPrimitive.content)
@@ -324,6 +367,30 @@ class AutomationToolGatewayTest {
         assertEquals(listOf("dad-after-seven"), fired)
         assertEquals("model", reply["attention"]!!.jsonPrimitive.content)
         assertTrue(reply["willDo"]!!.jsonArray.single().jsonPrimitive.content.contains("agent_turn"))
+    }
+
+    @Test fun runSaysThatALimitHoldsTheRuleInsteadOfStarted() {
+        val gateway = gateway()
+        create(gateway, """{"id":"one","when":{"type":"manual"},"then":[{"type":"notify","text":"Hi"}],
+            "guard":{"cooldownMinutes":0,"maxPerDay":1}}""")
+        assertEquals("true", call(gateway, """{"mode":"run","rule":"one"}""")["started"]!!.jsonPrimitive.content)
+        history.record("one", now)
+        val second = call(gateway, """{"mode":"run","rule":"one"}""")
+        assertEquals("daily_limit_reached", second.str("errorType"))
+        // The id inside an object names the rule too: "rule" is an object for create.
+        val changed = call(gateway, """{"mode":"update","rule":{"id":"one"},"changes":{"guard":{"cooldownMinutes":30,"maxPerDay":5}}}""")
+        assertEquals("at most 1 a day, 0 min apart", changed["before"]!!.jsonObject.str("limits"))
+        assertEquals("at most 5 a day, 30 min apart", changed["after"]!!.jsonObject.str("limits"))
+        assertEquals("cooling_down", call(gateway, """{"mode":"run","rule":"one"}""").str("errorType"))
+        assertEquals(listOf("one"), fired)
+    }
+
+    @Test fun describeSaysWhatCameOfTheLastRun() {
+        val gateway = gateway(lastOutcome = { AutomationLastOutcome(now.toInstant().toEpochMilli(), AutomationLastOutcome.State.STOPPED, "The phone was busy.") })
+        create(gateway)
+        val last = call(gateway, """{"mode":"describe","rule":"dad-after-seven"}""")["lastOutcome"]!!.jsonObject
+        assertEquals("stopped", last.str("state"))
+        assertEquals("The phone was busy.", last.str("message"))
     }
 
     @Test fun runRefusesADisabledRuleRatherThanFiringIt() {

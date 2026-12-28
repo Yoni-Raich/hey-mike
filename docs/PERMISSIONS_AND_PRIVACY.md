@@ -1,7 +1,24 @@
 # Permissions and privacy
 
-Hey Mike can send screen content to a cloud Codex service and can control
-the phone. Read this page before granting optional permissions.
+Mike can act on a phone and send task context to a model or a computer.
+Review the engine, computer and permissions before sharing sensitive data.
+The table groups common permissions. Check the merged manifest for your build.
+Android grants and Mike's action approvals are separate.
+
+## Optional Jev requests
+
+In Settings > Connections > Jev, save your own TypeSafe API key and switch Jev on.
+Saving or replacing a key leaves Jev off. Test key sends one sample equation
+after confirmation, even when off. TypeSafe may charge for each request.
+
+While on, Mike can send task data and questions to TypeSafe without asking
+again for each question. Screen and browser loops ask before starting and
+send text from the screen or page. Turning Jev off stops further steps.
+It cannot recall a request already sent.
+
+Remove key clears the saved copy on this phone. It does not revoke the key
+at TypeSafe. Older plain text `typesafe.key` files are ignored and remain
+where you put them. Remove old copies separately and rotate exposed keys.
 
 ## Declared permissions
 
@@ -9,13 +26,19 @@ the phone. Read this page before granting optional permissions.
 |---|---|---|
 | `INTERNET` | Codex sign-in, app-server traffic, and update checks | Network traffic can leave the phone. |
 | `ACCESS_NETWORK_STATE` | Report network state and diagnose connectivity | Reads connection state. |
+| Contacts and calendar read/write | Search and create entries | Can expose names, numbers and events or change records. |
+| SMS, phone and call log | Read messages or recent calls, send a text or make a call | Can expose private exchanges and cause charges. |
+| Media and legacy storage read access | Find and open photos, audio or videos | Scope depends on Android version and selection. |
+| Location, including background access | Location requests and place rules | A saved rule may observe location outside the app. |
+| Bluetooth and nearby device access | Check connections | Can expose device names and connection state. |
+| Usage access, notification policy and system settings | Usage queries and device controls | Special access can expose app usage or change device behavior. |
 | `ACCESS_WIFI_STATE` | Wireless Debugging discovery support | Reads Wi-Fi state. |
 | `CHANGE_WIFI_MULTICAST_STATE` | Support Android NSD discovery for Wireless ADB | Controls multicast-lock state for discovery. |
 | `SYSTEM_ALERT_WINDOW` | Floating control card during device control | Lets the card appear above other apps. |
 | `POST_NOTIFICATIONS` | Foreground-service and app notifications | Allows visible notifications when granted. |
 | `FOREGROUND_SERVICE` and special-use/microphone types | Keep a user-started agent or voice run alive | Shows a foreground-service notification and uses system service rules. |
 | `WAKE_LOCK` | Keep the screen awake during an active typed or voice run | May keep the display on longer and use more battery. |
-| `RECORD_AUDIO` | Optional realtime voice input | Microphone audio is captured only for an active voice session. |
+| `RECORD_AUDIO` | Optional realtime voice input and voice messages | Microphone audio is captured only for an active voice session or while you record a voice message. |
 | `MODIFY_AUDIO_SETTINGS` | Select the voice audio route | Changes audio routing during a voice session. |
 | `REQUEST_INSTALL_PACKAGES` | User-started installation of a downloaded update APK | Opens the Android package installer; it does not silently install. |
 | `QUERY_ALL_PACKAGES` | Resolve installed apps for approved intent actions | Lets the app see more installed-package metadata. |
@@ -27,23 +50,11 @@ used for screen observation, taps, typing, scrolling, and screenshots when
 available. The input method is another user-selected Android service used for
 Unicode input and is restored after the operation.
 
-**Notification access** is a third user-enabled capability, used only by
-standing rules, and it is the one that reads other apps' content. It is off
-until granted by hand in Settings, and no app can grant it to itself. What it
-does with a posted notification, in this order:
-
-1. notifications from Hey Mike itself are dropped, so a rule cannot trigger
-   itself;
-2. ongoing and group-summary notifications are dropped;
-3. **the package is checked before the title or the body is read**, against the
-   apps named by the rules that are currently on. A notification from any other
-   app is never looked at, and with no notification rule saved the service reads
-   nothing at all;
-4. only then are the title and text extracted, matched **on the phone**, and
-   discarded.
-
-Nothing is kept. There is no notification log, no history of what arrived, and
-no tool that can ask for one. The rule journal stores timestamps only.
+**Notification access** is enabled in Android settings. Standing rules can
+match notifications. Communications tools can also list active notifications,
+reply, use an available button, open a notification or dismiss it. A notification
+may expose private text even when no rule matches it. Review notification access
+separately from permission to post notifications.
 
 ## What can leave the phone
 
@@ -52,26 +63,57 @@ While a task is active, the agent may send the model:
 - the user's chat text and session context;
 - semantic screen nodes, visible text, and tool results;
 - screenshots when the observation path needs vision;
-- finalized voice transcripts when realtime voice is used.
+- finalized voice transcripts when realtime voice is used;
+- a voice message you send. If the chat's model can listen, it gets the
+  recording; in a chat on a computer the recording goes to that computer first.
+  Otherwise OpenAI gets the recording to write it down, through your ChatGPT
+  sign-in, and the chat's own model gets the text.
 
 A standing rule sends on **only the fields its own actions write into**. A rule
 that matches on the body of a message but whose prompt uses only the sender's
 name never transmits that body; the reply when the rule is saved lists exactly
 which fields it will send. Matching itself happens on the phone.
 
-The model service is not local. Review the account and service terms that apply
-to your Codex account before using the app with private data.
+The selected provider can receive task data. Remote runs can also send
+instructions, files and tool results to the selected computer. A paired
+desktop can receive completed text messages and titles across the chat library.
+Background sync can continue after you leave the app. Stop sync to remove
+the pairing. Copies already transferred may remain on the other device.
 
 The app's local CONNECT proxy resolves and tunnels allowlisted OpenAI HTTPS
 destinations. It does not terminate TLS or record request bodies. Diagnostics
 keep only short redacted error tails. No API key is shipped in the APK.
 
+### Projects and pinned chats
+
+In **Computers**, you can share project names and chat pins with each
+paired desktop. This is off by default. The phone sends chat IDs, names
+of project folders, group IDs and pin status. No folder path or file
+access is included. Turning this off clears the view on the next sync.
+If you stop sync while offline, the last view may remain until the desktop
+forgets the phone. Local desktop folders and pins are unchanged.
+
+### Temporary Codex access
+
+With live control on, choose **Use phone account** in desktop Settings
+and approve **Allow once** on the unlocked phone within one minute.
+Only approve a computer you trust. It receives the current access token,
+account ID and plan over the encrypted link and can use your quota.
+Mike keeps this access in memory and sends no refresh token.
+
+Keep Mike open on the phone. Use **Stop sharing Codex** there or sign out
+on the desktop to end access. Mike checks for changes every few seconds
+and limits sharing to 15 minutes. This limit does not revoke the provider's
+token. A copy could still work until the provider expires it.
+
 ## What is stored locally
 
 Sessions, messages, generated images, screenshots, configuration, runtime files,
 and artifacts are kept in app-private storage. The manifest disables Android
-backup for the app. Raw microphone audio and realtime SDP are not saved or
-logged; finalized transcripts can be stored in the session.
+backup for the app. Raw microphone audio of a call and realtime SDP are not
+saved or logged; finalized transcripts can be stored in the session. The
+recording of a voice message is kept in its chat's files so that you can play
+it, until you delete the chat, or the message before it was sent.
 
 When you hold the power button with Mike as the digital assistant, Android
 gives Mike the text of the app on screen, if "Use text from screen" is on in

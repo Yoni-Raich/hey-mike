@@ -20,6 +20,8 @@
 
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.MikeColors
+import dev.androidagent.app.ui.theme.MikeShapes
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
@@ -45,15 +47,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -130,7 +124,7 @@ internal fun AutomationsSheet(state: AgentUiState, actions: AgentUiActions) {
         // Same reason as Settings: the sheet's own back dispatcher would
         // otherwise close the whole thing from a rule's screen.
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
-        modifier = Modifier.fillMaxHeight(0.94f),
+        modifier = Modifier.fillMaxHeight(),
     ) {
         BackHandler { back() }
         Column(
@@ -144,7 +138,7 @@ internal fun AutomationsSheet(state: AgentUiState, actions: AgentUiActions) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = back) {
                     Icon(
-                        Icons.Outlined.ArrowBack,
+                        PulseIcons.ArrowBack,
                         contentDescription = when {
                             isEditing -> "Back to the rule"
                             selected != null -> "Back to rules"
@@ -236,9 +230,9 @@ private fun ColumnScope.RuleGroup(
     if (rules.isEmpty()) return
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            title.uppercase(),
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
+            title,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Medium,
             color = accent,
         )
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
@@ -251,9 +245,9 @@ private fun RuleRow(rule: AutomationSummary, onClick: () -> Unit) {
     val blocked = rule.status == AutomationSummary.Status.BLOCKED
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = if (blocked) Color(0xFF241E14) else MaterialTheme.colorScheme.surface,
-        border = if (blocked) BorderStroke(1.dp, Color(0xFF4A3A24)) else null,
+        shape = MikeShapes.large,
+        color = if (blocked) MikeColors.needsBg else MaterialTheme.colorScheme.surface,
+        border = if (blocked) BorderStroke(1.dp, MikeColors.needs.copy(alpha = 0.3f)) else null,
         onClick = onClick,
     ) {
         Row(
@@ -298,7 +292,7 @@ private fun AttentionBadge(attention: AutomationAttention) {
         AutomationAttention.USER -> "ASKS YOU"
     }
     Surface(
-        shape = RoundedCornerShape(7.dp),
+        shape = MikeShapes.small,
         color = if (attention == AutomationAttention.USER) {
             MaterialTheme.colorScheme.tertiaryContainer
         } else {
@@ -376,12 +370,12 @@ private fun ColumnScope.RuleDetail(
         fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface) {
+    Surface(shape = MikeShapes.large, color = MaterialTheme.colorScheme.surface) {
         Row(
             modifier = Modifier.padding(14.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(Icons.Outlined.Shield, contentDescription = null, modifier = Modifier.size(17.dp), tint = RuleReady)
+            Icon(PulseIcons.Shield, contentDescription = null, modifier = Modifier.size(17.dp), tint = RuleReady)
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(rule.sends, style = MaterialTheme.typography.bodyMedium)
                 Text(
@@ -395,13 +389,13 @@ private fun ColumnScope.RuleDetail(
 
     if (rule.status == AutomationSummary.Status.BLOCKED) {
         Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = MikeShapes.large,
             color = Color.Transparent,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
             Row(modifier = Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Icon(
-                    Icons.Outlined.Info,
+                    PulseIcons.Info,
                     contentDescription = null,
                     modifier = Modifier.size(17.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -425,7 +419,7 @@ private fun ColumnScope.RuleDetail(
             .fillMaxWidth()
             .heightIn(min = 48.dp),
     ) {
-        Icon(Icons.Outlined.PlayArrow, contentDescription = null)
+        Icon(PulseIcons.Play, contentDescription = null)
         Spacer(Modifier.width(8.dp))
         Text("Run it now")
     }
@@ -444,7 +438,7 @@ private fun ColumnScope.RuleDetail(
                 .weight(1f)
                 .heightIn(min = 48.dp),
         ) {
-            Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(PulseIcons.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Text("Edit")
         }
@@ -455,7 +449,7 @@ private fun ColumnScope.RuleDetail(
                 .weight(1f)
                 .heightIn(min = 48.dp),
         ) {
-            Icon(Icons.Outlined.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(PulseIcons.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Text("Delete")
         }
@@ -511,13 +505,13 @@ private fun ColumnScope.RuleEditor(rule: AutomationSummary, actions: AgentUiActi
         val inSection = fields.filter { it.section == section }
         if (inSection.isEmpty()) return@forEach
         Text(
-            section.title.uppercase(),
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
+            section.title,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = MikeShapes.large,
             color = MaterialTheme.colorScheme.surface,
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -551,7 +545,7 @@ private fun ColumnScope.RuleEditor(rule: AutomationSummary, actions: AgentUiActi
     }
 
     saveError?.let { reason ->
-        Text(reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        Text(reason, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
     }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         OutlinedButton(onClick = onDone, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Cancel") }
@@ -760,7 +754,7 @@ private fun ColumnScope.ChainStep(
             Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = accent)
             Text(body, style = MaterialTheme.typography.bodyMedium)
             if (cost != null) {
-                Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                Surface(shape = MikeShapes.small, color = MaterialTheme.colorScheme.surfaceVariant) {
                     Text(
                         cost.uppercase(),
                         style = MaterialTheme.typography.labelSmall,

@@ -20,6 +20,8 @@
 
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.MikeColors
+import dev.androidagent.app.ui.theme.MikeShapes
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.widget.MediaController
@@ -42,12 +44,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.CloudDownload
-import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -100,7 +96,7 @@ internal fun videoLength(millis: Long): String {
     else "%d:%02d".format(minutes, seconds % 60)
 }
 
-private val MediaShape = RoundedCornerShape(14.dp)
+private val MediaShape = MikeShapes.large
 
 /** Where a picture or video that stays on a computer is loaded from. Null where nothing can load it. */
 internal val LocalRemoteMedia = staticCompositionLocalOf<RemoteMediaLoader?> { null }
@@ -249,7 +245,7 @@ private fun RemoteMediaTile(ref: RemoteMediaRef, grid: Boolean, onOpen: (File) -
 @Composable
 private fun RemoteTilePlaceholder(ref: RemoteMediaRef, state: RemoteMediaState, modifier: Modifier) {
     val muted = Color.White.copy(alpha = 0.7f)
-    Box(modifier.background(Color(0xFF151515)), contentAlignment = Alignment.Center) {
+    Box(modifier.background(MikeColors.sunken), contentAlignment = Alignment.Center) {
         Column(
             Modifier.padding(horizontal = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -264,7 +260,7 @@ private fun RemoteTilePlaceholder(ref: RemoteMediaRef, state: RemoteMediaState, 
                     }
                 }
                 else -> Icon(
-                    if (ref.isVideo) Icons.Filled.PlayArrow else Icons.Outlined.CloudDownload,
+                    if (ref.isVideo) PulseIcons.Play else PulseIcons.CloudDownload,
                     contentDescription = null, tint = Color.White, modifier = Modifier.size(40.dp),
                 )
             }
@@ -313,8 +309,8 @@ private fun SaveButton(ref: RemoteMediaRef, loader: RemoteMediaLoader, modifier:
         Box(Modifier.size(36.dp).background(Color.Black.copy(alpha = 0.6f), CircleShape), contentAlignment = Alignment.Center) {
             when (phase) {
                 1 -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
-                2 -> Icon(Icons.Outlined.Check, contentDescription = "Saved", tint = Color.White, modifier = Modifier.size(20.dp))
-                else -> Icon(Icons.Outlined.Download, contentDescription = "Save to phone", tint = Color.White, modifier = Modifier.size(20.dp))
+                2 -> Icon(PulseIcons.Check, contentDescription = "Saved", tint = Color.White, modifier = Modifier.size(20.dp))
+                else -> Icon(PulseIcons.Download, contentDescription = "Save to phone", tint = Color.White, modifier = Modifier.size(20.dp))
             }
         }
     }
@@ -351,7 +347,7 @@ private fun VideoTile(path: String, modifier: Modifier, scale: ContentScale) {
         Text("Video is no longer available: $name", color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
-    Box(modifier.background(Color(0xFF151515)), contentAlignment = Alignment.Center) {
+    Box(modifier.background(MikeColors.sunken), contentAlignment = Alignment.Center) {
         val frame = shown?.frame
         if (frame != null) {
             Image(frame, contentDescription = null, contentScale = scale, modifier = Modifier.fillMaxWidth())
@@ -363,7 +359,7 @@ private fun VideoTile(path: String, modifier: Modifier, scale: ContentScale) {
             CircularProgressIndicator()
         } else {
             Box(Modifier.size(56.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(34.dp))
+                Icon(PulseIcons.Play, contentDescription = null, tint = Color.White, modifier = Modifier.size(34.dp))
             }
         }
         shown?.durationMs?.let { millis ->
@@ -372,7 +368,7 @@ private fun VideoTile(path: String, modifier: Modifier, scale: ContentScale) {
                 color = Color.White,
                 style = MaterialTheme.typography.labelMedium,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
-                    .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+                    .background(Color.Black.copy(alpha = 0.6f), MikeShapes.small).padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
     }

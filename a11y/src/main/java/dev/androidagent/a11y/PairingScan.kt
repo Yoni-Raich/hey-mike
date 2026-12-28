@@ -47,7 +47,10 @@ object PairingScan {
         "com.miui.securitycenter",
     )
 
-    private val ENDPOINT = Regex("""(\d{1,3}(?:\.\d{1,3}){3}):(\d{2,5})""")
+    // Up to Android 16 the dialog shows an IPv4 address. Android 17 shows the
+    // phone's mDNS name instead, such as Android_AB12CD34.local:37199.
+    private val ENDPOINT =
+        Regex("""(\d{1,3}(?:\.\d{1,3}){3}|[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.local\.?):(\d{2,5})""")
     private val SIX_DIGITS = Regex("""(?<!\d)(\d{6})(?!\d)""")
 
     /**
@@ -60,11 +63,18 @@ object PairingScan {
         val endpoint = ENDPOINT.find(joined) ?: return null
         val port = endpoint.groupValues[2].toIntOrNull()?.takeIf { it in 1024..65535 } ?: return null
         // The endpoint is removed before looking for the code so an address
-        // like 10.0.0.1:123456 can never be mistaken for one.
+        // like 10.0.0.1:123456, or digits in a name, can never be mistaken for one.
         val withoutEndpoints = ENDPOINT.replace(joined, " ")
         val code = SIX_DIGITS.find(withoutEndpoints)?.groupValues?.get(1) ?: return null
         return PairingDetails(code = code, port = port)
     }
+
+    /**
+     * Reads each window on its own. The Wireless debugging page behind the
+     * dialog shows the connect port, which must never be joined with the code.
+     */
+    fun find(windows: List<A11yWindow>): PairingDetails? =
+        windows.firstNotNullOfOrNull { parse(collectText(listOf(it))) }
 
     /** Text worth parsing, from settings windows only, bounded so a deep tree cannot stall the scan. */
     fun collectText(windows: List<A11yWindow>, limit: Int = 400): List<String> {
@@ -94,7 +104,7 @@ object PairingScan {
  * not up, which is the normal answer for most of the polling window.
  */
 internal fun AgentAccessibilityService.pairingDetails(): PairingDetails? =
-    runCatching { PairingScan.parse(PairingScan.collectText(visibleWindows())) }.getOrNull()
+    runCatching { PairingScan.find(visibleWindows()) }.getOrNull()
 
 /**
  * Waits for the pairing dialog to show a code, then reports it once. Armed only

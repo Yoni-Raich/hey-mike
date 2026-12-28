@@ -73,10 +73,11 @@ class ChatReader(private val sessions: SessionStore) {
                 val message = history[next]
                 val room = maxChars - used
                 if (room <= 0) break
-                val cut = message.text.length > room
+                val said = VoiceNotes.text(message)
+                val cut = said.length > room
                 // One message longer than a whole page is still shown, cut, so reading always moves on.
                 if (cut && used > 0) break
-                val text = if (cut) message.text.take(room) + "… [cut: ${message.text.length} chars]" else message.text
+                val text = if (cut) said.take(room) + "… [cut: ${said.length} chars]" else said
                 add(buildJsonObject {
                     put("index", next)
                     put("role", message.role)

@@ -20,6 +20,8 @@
 
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.MikeShapes
+import dev.androidagent.app.ui.theme.MikeType
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -33,18 +35,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Build
-import androidx.compose.material.icons.outlined.Computer
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.MoreHoriz
-import androidx.compose.material.icons.outlined.Psychology
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -75,7 +66,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.androidagent.core.ChatMessage
+import dev.androidagent.uilogic.RemoteActivityRow
+import dev.androidagent.uilogic.ActivityKind
+import dev.androidagent.uilogic.ActivityStep
+import dev.androidagent.uilogic.StepState
+import dev.androidagent.uilogic.activityHeader
+import dev.androidagent.uilogic.activityStep
 
 // What Codex does on a computer, as one row. Each Codex item (a command, a
 // file change, a thought) arrives as its own `remote_activity` message named
@@ -84,170 +80,17 @@ import dev.androidagent.core.ChatMessage
 // answer began. Here they fold into one group whose header says what
 // happened and where, and whose steps say what each one did.
 
-/** What one Codex item was doing. The engine names each in English; the kind comes from that name. */
-internal enum class ActivityKind { THINKING, COMMAND, FILES, TOOL, SEARCH, OTHER }
-
-/** [STOPPED] is a step that never reported an end because its run did. */
-internal enum class StepState { RUNNING, DONE, FAILED, STOPPED }
-
-internal data class ActivityStep(
-    val id: String,
-    val kind: ActivityKind,
-    /** One line that says what happened: "Ran ls -la", not "Command execution". */
-    val label: String,
-    /** The full command, the changed paths, the reasoning summary. */
-    val detail: String,
-    val state: StepState,
-)
-
-/** The group's header: [failed] is kept apart so it can be shown in the error color. */
-internal data class ActivityHeader(val text: String, val failed: String?) {
-    val spoken: String get() = if (failed == null) text else "$text, $failed"
-}
-
-private const val LABEL_LIMIT = 160
-
 /** A live group that nobody opened shows only its newest steps; the rest are a tap away. */
 private const val LIVE_STEPS_SHOWN = 4
 
-/**
- * One `remote_activity` message as a step. The message text is
- * "title\n\ndetail", and [live] says whether its run is still going: a step
- * left "streaming" by a run that ended was stopped, not still running.
- */
-internal fun activityStep(message: ChatMessage, live: Boolean): ActivityStep {
-    val title = message.text.substringBefore("\n\n").trim()
-    val detail = message.text.substringAfter("\n\n", "").trim()
-    val state = when (message.state.lowercase()) {
-        "streaming" -> if (live) StepState.RUNNING else StepState.STOPPED
-        "failed", "interrupted" -> StepState.FAILED
-        else -> StepState.DONE
-    }
-    val kind = when {
-        title == "Thinking" -> ActivityKind.THINKING
-        title == "Command execution" -> ActivityKind.COMMAND
-        title == "File change" -> ActivityKind.FILES
-        title.startsWith("Tool: ") -> ActivityKind.TOOL
-        title == "Web search" -> ActivityKind.SEARCH
-        else -> ActivityKind.OTHER
-    }
-    return ActivityStep(message.id, kind, stepLabel(kind, title, detail, state), detail, state)
-}
-
-private fun stepLabel(kind: ActivityKind, title: String, detail: String, state: StepState): String {
-    fun by(done: String, running: String, failed: String, stopped: String = done) = when (state) {
-        StepState.DONE -> done
-        StepState.RUNNING -> running
-        StepState.FAILED -> failed
-        StepState.STOPPED -> stopped
-    }
-    return when (kind) {
-        ActivityKind.THINKING -> by("Thought", "Thinking…", "Thinking stopped")
-        ActivityKind.COMMAND -> {
-            val command = shortCommand(commandOf(detail))
-            if (command.isEmpty()) {
-                by("Ran a command", "Running a command", "A command failed", "A command was stopped")
-            } else {
-                by("Ran $command", "Running $command", "Failed: $command", "Stopped: $command")
-            }
-        }
-        ActivityKind.FILES -> {
-            val paths = detail.lines().map { it.trim() }.filter { it.isNotEmpty() }
-            val what = when (paths.size) {
-                0 -> "files"
-                1 -> folderName(paths[0])
-                else -> "${paths.size} files"
-            }
-            by("Changed $what", "Changing $what", "Could not change $what", "Stopped changing $what")
-        }
-        ActivityKind.TOOL -> {
-            val tool = title.removePrefix("Tool: ").trim().ifEmpty { "a tool" }
-            by("Used $tool", "Using $tool", "$tool failed", "Stopped using $tool")
-        }
-        ActivityKind.SEARCH -> {
-            val query = detail.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
-            if (query.isEmpty()) {
-                by("Searched the web", "Searching the web", "The web search failed")
-            } else {
-                by("Searched for $query", "Searching for $query", "The web search failed: $query", "Stopped searching for $query")
-            }
-        }
-        ActivityKind.OTHER -> {
-            val name = title.ifEmpty { "Activity" }
-            if (state == StepState.FAILED) "$name failed" else name
-        }
-    }
-}
-
-/** A command's text without the trailing "Exit code: N" line the engine adds once it ends. */
-private fun commandOf(detail: String): String {
-    val lines = detail.lines()
-    val body = if (lines.lastOrNull()?.trim()?.startsWith("Exit code:") == true) lines.dropLast(1) else lines
-    return body.joinToString("\n").trim()
-}
-
-// `bash -lc '...'`, `powershell.exe -NoProfile -Command "..."`, `cmd /c ...`:
-// the shell Codex wraps every command in says nothing about what it did.
-private val SHELL_WRAPPER = Regex(
-    // The shell, with or without its folder (quoted, as Windows paths with spaces are) ...
-    "^(?:\"[^\"]*[\\\\/]|\\S*[\\\\/])?(?:bash|zsh|sh|dash|powershell|pwsh|cmd)(?:\\.exe)?\"?\\s+" +
-        // ... any switches before the one that carries the command ...
-        "(?:-{1,2}[A-Za-z]+\\s+)*?" +
-        // ... and that switch.
-        "(?:-lc|-c|-Command|/c)\\s+",
-    RegexOption.IGNORE_CASE,
-)
-
-/** The command as a person would name it: no shell wrapper, no quotes around it, one line. */
-internal fun shortCommand(raw: String): String {
-    val unwrapped = unquote(SHELL_WRAPPER.replaceFirst(raw.trim(), "")).trim()
-    val lines = unwrapped.lines().map { it.trim() }.filter { it.isNotEmpty() }
-    val first = lines.firstOrNull()?.replace(Regex("\\s+"), " ").orEmpty()
-    val capped = if (first.length > LABEL_LIMIT) first.take(LABEL_LIMIT - 1) + "…" else first
-    return if (lines.size > 1 && !capped.endsWith("…")) "$capped …" else capped
-}
-
-private fun unquote(text: String): String {
-    val t = text.trim()
-    val quote = t.firstOrNull()
-    return if (t.length >= 2 && (quote == '\'' || quote == '"') && t.last() == quote) t.substring(1, t.length - 1) else t
-}
-
-/**
- * What the collapsed group says. While it works it names the computer; when it
- * is done it counts what was done, so "Worked on Server · 4 commands" answers
- * the question the seven identical rows never did.
- */
-internal fun activityHeader(steps: List<ActivityStep>, where: String?, live: Boolean): ActivityHeader {
-    val at = where?.let { " on $it" }.orEmpty()
-    if (live) return ActivityHeader("Working$at", null)
-    val parts = listOfNotNull(
-        counted(steps, ActivityKind.COMMAND, "command", "commands"),
-        counted(steps, ActivityKind.FILES, "file change", "file changes"),
-        counted(steps, ActivityKind.TOOL, "tool call", "tool calls"),
-        counted(steps, ActivityKind.SEARCH, "search", "searches"),
-    )
-    val text = when {
-        parts.isNotEmpty() -> "Worked$at · ${parts.joinToString(", ")}"
-        steps.all { it.kind == ActivityKind.THINKING } -> "Thought"
-        else -> "Worked$at"
-    }
-    val failed = steps.count { it.state == StepState.FAILED }
-    return ActivityHeader(text, if (failed > 0) "$failed failed" else null)
-}
-
-private fun counted(steps: List<ActivityStep>, kind: ActivityKind, one: String, many: String): String? {
-    val n = steps.count { it.kind == kind }
-    return if (n == 0) null else "$n ${if (n == 1) one else many}"
-}
-
 private fun ActivityKind.icon(): ImageVector = when (this) {
-    ActivityKind.THINKING -> Icons.Outlined.Psychology
-    ActivityKind.COMMAND -> Icons.Outlined.Terminal
-    ActivityKind.FILES -> Icons.Outlined.Edit
-    ActivityKind.TOOL -> Icons.Outlined.Build
-    ActivityKind.SEARCH -> Icons.Outlined.Search
-    ActivityKind.OTHER -> Icons.Outlined.MoreHoriz
+    ActivityKind.THINKING -> PulseIcons.Brain
+    ActivityKind.COMMAND -> PulseIcons.Terminal
+    ActivityKind.READ -> PulseIcons.TextFile
+    ActivityKind.FILES -> PulseIcons.Edit
+    ActivityKind.TOOL -> PulseIcons.Wrench
+    ActivityKind.SEARCH -> PulseIcons.Search
+    ActivityKind.OTHER -> PulseIcons.MoreHoriz
 }
 
 /**
@@ -274,7 +117,7 @@ internal fun RemoteActivityGroup(row: RemoteActivityRow, where: String?) {
         }
     }
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = MikeShapes.large,
         color = Color.Transparent,
         border = BorderStroke(1.dp, GroupBorder),
         modifier = Modifier.fillMaxWidth(),
@@ -298,7 +141,7 @@ internal fun RemoteActivityGroup(row: RemoteActivityRow, where: String?) {
                         StatusDot(color = MaterialTheme.colorScheme.secondary, size = 8.dp, pulsing = true)
                     }
                 } else {
-                    Icon(Icons.Outlined.Computer, contentDescription = null, modifier = Modifier.size(18.dp), tint = StepInk)
+                    Icon(PulseIcons.Laptop, contentDescription = null, modifier = Modifier.size(18.dp), tint = StepInk)
                 }
                 Text(
                     title,
@@ -308,7 +151,7 @@ internal fun RemoteActivityGroup(row: RemoteActivityRow, where: String?) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Icon(Icons.Outlined.ExpandMore, contentDescription = null, modifier = Modifier.size(18.dp).rotate(chevron), tint = StepInk)
+                Icon(PulseIcons.ExpandMore, contentDescription = null, modifier = Modifier.size(18.dp).rotate(chevron), tint = StepInk)
             }
             if (expanded) {
                 val shown = if (choice == null && row.live) steps.takeLast(LIVE_STEPS_SHOWN) else steps
@@ -318,8 +161,7 @@ internal fun RemoteActivityGroup(row: RemoteActivityRow, where: String?) {
                         Text(
                             if (hidden == 1) "1 earlier step" else "$hidden earlier steps",
                             Modifier.padding(start = 14.dp, bottom = 4.dp),
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
+                            style = MikeType.caption,
                             color = StepInk,
                         )
                     }
@@ -365,21 +207,20 @@ private fun ActivityStepRow(step: ActivityStep) {
                         strokeWidth = 2.dp,
                         color = MaterialTheme.colorScheme.secondary,
                     )
-                    StepState.FAILED -> Icon(Icons.Outlined.ErrorOutline, contentDescription = null, modifier = Modifier.size(16.dp), tint = ink)
+                    StepState.FAILED -> Icon(PulseIcons.Error, contentDescription = null, modifier = Modifier.size(16.dp), tint = ink)
                     else -> Icon(step.kind.icon(), contentDescription = null, modifier = Modifier.size(16.dp), tint = ink)
                 }
             }
             Text(
                 step.label,
                 Modifier.weight(1f),
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
+                style = MikeType.body,
                 color = ink,
                 maxLines = if (open) 4 else 1,
                 overflow = TextOverflow.Ellipsis,
             )
             // Tinted like its label: a brighter arrow than the words it belongs to read as the loudest thing in the row.
-            if (canOpen) Icon(Icons.Outlined.ExpandMore, contentDescription = null, modifier = Modifier.size(16.dp).rotate(chevron), tint = ink)
+            if (canOpen) Icon(PulseIcons.ExpandMore, contentDescription = null, modifier = Modifier.size(16.dp).rotate(chevron), tint = ink)
         }
         if (open && canOpen) {
             SelectionContainer {

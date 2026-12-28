@@ -34,7 +34,7 @@ import android.os.Bundle
 class AssistEntryActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        runCatching { startActivity(AssistLaunch.voiceIntent(applicationContext)) }
+        runCatching { startActivity(AssistLaunch.voiceIntent(applicationContext)) }.onFailure { AssistLaunch.failed(applicationContext, it) }
         finish()
     }
 }

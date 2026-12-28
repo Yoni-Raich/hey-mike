@@ -52,7 +52,7 @@ object RunSummary {
         val parts = buildList {
             add("${duration(metrics.outsideToolsMs)} outside tool calls")
             add(
-                "${duration(metrics.toolMs)} on the phone across " +
+                "${duration(metrics.toolMs)} in Mike's tools across " +
                     "${metrics.toolCalls} ${if (metrics.toolCalls == 1) "call" else "calls"}",
             )
             // Only when someone was actually asked. Naming a bucket that is

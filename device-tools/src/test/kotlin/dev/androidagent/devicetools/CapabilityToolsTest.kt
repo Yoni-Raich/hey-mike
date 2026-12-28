@@ -323,6 +323,27 @@ class CapabilityToolsTest {
 
     // ---- URIs, kinds, settings ----
 
+    @Test fun mediaHandoffChecksTheExactItemBeforeLaunching() {
+        val fake = FakePlatform()
+        val uri = "content://media/external/images/media/7"
+        val unopened = invoke("files_media", buildJsonObject {
+            put("operation", "open")
+            put("uri", uri)
+        }, fake = fake)
+        assertFailure(unopened, "files_media", "permission_denied")
+        assertTrue(unopened.text.contains("retry"))
+        fake.granted += CapabilityPolicy.PERM_MEDIA_AUDIO
+        for (op in listOf("open", "share")) {
+            val args = buildJsonObject { put("operation", op); put("uri", uri) }
+            fake.allowedUri = null
+            assertFailure(invoke("files_media", args, fake = fake), "files_media", "permission_denied")
+            assertFalse(fake.calls.contains("${op.uppercase()}:$uri"))
+            fake.allowedUri = uri
+            assertTrue(invoke("files_media", args, fake = fake).success)
+            assertTrue(fake.calls.contains("${op.uppercase()}:$uri"))
+        }
+    }
+
     @Test fun filesMediaRejectsFileScheme() {
         val result = invoke("files_media", buildJsonObject { put("operation", "open"); put("uri", "file:///sdcard/x.png") })
         assertFailure(result, "files_media", "invalid_uri")
@@ -1196,6 +1217,9 @@ class CapabilityToolsTest {
             calls += "mediaInfo:$uri"
             return media.find { it.uri == uri }
         }
+
+        var allowedUri: String? = null
+        override suspend fun canReadMediaUri(uri: String) = mediaGranted || uri == allowedUri
 
         override suspend fun openContentUri(uri: String): Boolean {
             calls += "OPEN:$uri"

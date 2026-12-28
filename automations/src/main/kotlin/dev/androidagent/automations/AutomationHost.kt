@@ -35,9 +35,14 @@ import dev.androidagent.core.AutomationEvent
 import dev.androidagent.core.AutomationHistory
 import dev.androidagent.core.AutomationLibrary
 import dev.androidagent.core.AutomationRunReport
+import dev.androidagent.core.AutomationLastOutcome
+import dev.androidagent.core.AutomationRunWords
 import dev.androidagent.core.AutomationRunner
+import dev.androidagent.core.AutomationSummaries
 import dev.androidagent.core.AutomationTriggerKind
+import dev.androidagent.core.AutomationTroubles
 import dev.androidagent.core.AutomationWakeups
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -92,7 +97,10 @@ class AutomationHost(
     private val onReport: (AutomationRunReport) -> Unit = {},
     /** Named places for place triggers; null serves none. */
     private val places: dev.androidagent.core.AutomationPlaces? = null,
+    /** Told once when a part that rules depend on starts to fail. */
+    onProblem: (source: String, error: Throwable) -> Unit = { _, _ -> },
 ) {
+    private val troubles = AutomationTroubles(onProblem)
 
     private val evaluator = AutomationEvaluator(history)
     private val runner = AutomationRunner(actions, history, { ZonedDateTime.now(zone()) })
@@ -104,6 +112,11 @@ class AutomationHost(
     private val placeTracker = dev.androidagent.core.PlaceTracker()
     private val runLock = Mutex()
 
+    private val outcomes = java.util.concurrent.ConcurrentHashMap<String, AutomationLastOutcome>()
+
+    /** What last came of a rule since Mike started, for its row and for `mode:"describe"`. */
+    fun lastOutcome(ruleId: String): AutomationLastOutcome? = outcomes[ruleId]
+
     @Volatile private var started = false
 
     /** Charging and screen, refreshed by [deviceStateReceiver] and read on every event. */
@@ -114,14 +127,20 @@ class AutomationHost(
     fun start() {
         if (started) return
         started = true
-        context.registerReceiver(deviceStateReceiver, deviceStateFilter)
-        lastDeviceState = readDeviceState()
-        headphones.start { connectionChanged(dev.androidagent.core.AutomationDeviceStates.BLUETOOTH_HEADPHONES) }
-        wifi.start { connectionChanged("wifi") }
-        bluetooth.start { connectionChanged("bluetooth_device") }
-        startPlaces()
+        // Each on its own: a radio that refuses a listener must not keep the clock from being armed.
+        val refused = listOf<() -> Unit>(
+            { context.registerReceiver(deviceStateReceiver, deviceStateFilter) },
+            { lastDeviceState = readDeviceState() },
+            { headphones.start { connectionChanged(dev.androidagent.core.AutomationDeviceStates.BLUETOOTH_HEADPHONES) } },
+            { wifi.start { connectionChanged("wifi") } },
+            { bluetooth.start { connectionChanged("bluetooth_device") } },
+        ).mapNotNull { runCatching(it).exceptionOrNull() }
+        troubles.report(AutomationTroubles.Part.SIGNALS, refused.firstOrNull())
         catchUp()
     }
+
+    /** What keeps rules from running on this phone now, in words. Empty when nothing is wrong. */
+    fun troubles(): List<String> = troubles.lines()
 
     fun stop() {
         if (!started) return
@@ -159,12 +178,17 @@ class AutomationHost(
     /** Starts location updates once places exist and location access all the time is granted. */
     private fun startPlaces() {
         val store = places ?: return
-        if (store.all().isEmpty()) { placeSource.stop(); return }
-        placeSource.start { fix ->
+        if (store.all().isEmpty()) {
+            placeSource.stop()
+            troubles.report(AutomationTroubles.Part.PLACES, null)
+            return
+        }
+        val refused = placeSource.start { fix ->
             val changes = placeTracker.onFix(store.all(), fix.latitude, fix.longitude, if (fix.hasAccuracy()) fix.accuracy else Float.MAX_VALUE)
             val now = ZonedDateTime.now(zone())
             changes.forEach { (name, transition) -> onEvent(AutomationEvent.Place(name, transition, now)) }
         }
+        troubles.report(AutomationTroubles.Part.PLACES, refused)
     }
 
     /** True when the clock can be trusted to the minute rather than to the hour. */
@@ -192,19 +216,41 @@ class AutomationHost(
      * both fire the same rule. Under the lock the second decision sees the
      * first run's record and its cooldown.
      */
-    fun onEvent(event: AutomationEvent) {
+    fun onEvent(event: AutomationEvent) = handle(event)
+
+    /** [done] hears each outcome of the event, or null after an error in Mike itself. */
+    private fun handle(event: AutomationEvent, done: (List<Result>?) -> Unit = {}) {
         scope.launch {
-            runLock.withLock {
-                val context = snapshot(event.at)
-                val outcomes = evaluator.evaluate(library.all(), event, context)
-                for (outcome in outcomes.filterIsInstance<AutomationEvaluator.Outcome.Fired>()) {
-                    val report = runner.run(outcome)
-                    onReport(report)
-                    if (!report.ok) {
-                        Log.w(TAG, "Rule ${report.ruleId} stopped: ${report.errorType} ${report.message.orEmpty()}")
+            val results = try {
+                runLock.withLock {
+                    val context = snapshot(event.at)
+                    evaluator.evaluate(library.all(), event, context).map { outcome ->
+                        val id = outcome.rule.id
+                        if (outcome is AutomationEvaluator.Outcome.Skipped) {
+                            AutomationLastOutcome.of(nowMs(), outcome, asked = event is AutomationEvent.Manual)?.let { outcomes[id] = it }
+                        }
+                        if (outcome !is AutomationEvaluator.Outcome.Fired) return@map Result(outcome)
+                        outcomes[id] = AutomationLastOutcome.running(nowMs())
+                        val report = try {
+                            runner.run(outcome)
+                        } catch (error: Throwable) {
+                            outcomes.remove(id)
+                            throw error
+                        }
+                        outcomes[id] = AutomationLastOutcome.of(nowMs(), report)
+                        onReport(report)
+                        if (!report.ok) Log.w(TAG, "Rule ${report.ruleId} stopped: ${report.errorType} ${report.message.orEmpty()}")
+                        Result(outcome, report)
                     }
-                }
+                }.also { troubles.report(AutomationTroubles.Part.RULES, null) }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (error: Exception) {
+                // Unhandled, this would close the whole app from a wake-up nobody saw.
+                Log.w(TAG, "Checking the rules failed", error)
+                troubles.report(AutomationTroubles.Part.RULES, error)
+                null
             }
+            done(results)
             // A rule that just fired has a new cooldown and a new next run.
             rearm()
         }
@@ -220,8 +266,24 @@ class AutomationHost(
      */
     fun catchUp() = onEvent(AutomationEvent.Clock(ZonedDateTime.now(zone())))
 
-    /** Run one rule by name, as if a person had asked for it. */
-    fun runNow(ruleId: String) = onEvent(AutomationEvent.Manual(ruleId, ZonedDateTime.now(zone())))
+    /** Run one rule by name, as if a person had asked for it. [onDone] hears in one sentence what came of it. */
+    fun runNow(ruleId: String, onDone: (String) -> Unit = {}) {
+        val name = AutomationSummaries.chipName(ruleId)
+        handle(AutomationEvent.Manual(ruleId, ZonedDateTime.now(zone()))) { results ->
+            val result = results?.firstOrNull { it.outcome.rule.id.equals(ruleId, ignoreCase = true) }
+            val outcome = result?.outcome
+            onDone(when {
+                results == null -> AutomationRunWords.failed(name)
+                outcome is AutomationEvaluator.Outcome.Skipped -> AutomationRunWords.skipped(name, outcome)
+                result?.report != null -> AutomationRunWords.ran(name, result.report)
+                else -> AutomationRunWords.gone(name)
+            })
+        }
+    }
+
+    private fun nowMs() = ZonedDateTime.now(zone()).toInstant().toEpochMilli()
+
+    private class Result(val outcome: AutomationEvaluator.Outcome, val report: AutomationRunReport? = null)
 
     /**
      * Point the single alarm at the earliest rule that is next due.
@@ -230,10 +292,13 @@ class AutomationHost(
      * and at boot — the alarm itself does not survive a restart.
      */
     fun rearm() {
-        val next = AutomationWakeups.nextRunAt(library.all(), ZonedDateTime.now(zone()), history)
-        if (next == null) alarms.cancel() else alarms.armFor(next)
+        val refused = runCatching {
+            val next = AutomationWakeups.nextRunAt(library.all(), ZonedDateTime.now(zone()), history)
+            if (next == null) { alarms.cancel(); null } else alarms.armFor(next)
+        }.getOrElse { it }
+        troubles.report(AutomationTroubles.Part.ALARM, refused)
         // A new place or a new grant takes effect here, not at the next restart.
-        if (started) runCatching { startPlaces() }
+        if (started) runCatching { startPlaces() }.onFailure { troubles.report(AutomationTroubles.Part.PLACES, it) }
     }
 
     private fun snapshot(now: ZonedDateTime): AutomationContext {

@@ -212,6 +212,18 @@ internal fun jsonOrText(text: String): JsonElement =
     runCatching { Json.parseToJsonElement(text) }.getOrElse { JsonPrimitive(text) }
 
 /**
+ * True when a node of class [actual] is what a request for [wanted] means.
+ * Android search fields report `AutoCompleteTextView`, which is an `EditText`
+ * whose name does not say so.
+ */
+internal fun uiClassMatches(actual: String?, wanted: String): Boolean {
+    if (actual == null) return false
+    if (actual.contains(wanted, ignoreCase = true)) return true
+    return wanted.substringAfterLast('.').equals("EditText", ignoreCase = true) &&
+        actual.endsWith("AutoCompleteTextView")
+}
+
+/**
  * A focused request for part of one observation.
  *
  * A busy screen does not fit in one reply, and a reply that silently dropped
@@ -253,7 +265,7 @@ data class UiQuery(
         if (clickableOnly && !node.clickable && node.clickableAncestor == null) return false
         if (scrollableOnly && !node.scrollable) return false
         if (packageName != null && node.packageName?.contains(packageName, true) != true) return false
-        if (className != null && node.className?.contains(className, true) != true) return false
+        if (className != null && !uiClassMatches(node.className, className)) return false
         if (resourceId != null && node.resourceId?.contains(resourceId, true) != true) return false
         if (text != null) {
             // A password node never emits its text, so it can only be found by

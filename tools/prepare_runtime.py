@@ -2,7 +2,7 @@
 """Stage the official Codex app-server package for the Android APK.
 
 Pipeline (stdlib only, reproducible):
-  1. Verify SHA-256 of the official rust-v0.172.0 ARM64 and x86_64 musl packages.
+  1. Verify SHA-256 of the official rust-v0.177.3 ARM64 and x86_64 musl packages.
   2. Safely extract them to .codex-work/runtime/package-* (no absolute paths,
      no "..", no symlinks/hardlinks, no devices).
   3. Copy native ELFs to app/build/generated/runtime/jniLibs/<abi>/ as .so
@@ -30,12 +30,13 @@ import shutil
 import struct
 import sys
 import tarfile
+import time
 import urllib.request
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-EXPECTED_SHA256 = "b012a69a2329e9cae4f7a6a9f3cf6c371e3866dc05608e3207249d4707e350ab"
-PACKAGE_VERSION = "0.172.0"
+EXPECTED_SHA256 = "cce9f4fa29922d3444a7de1171368f2dc3dfd659cf733018bb09b5ac88c6c172"
+PACKAGE_VERSION = "0.177.3"
 PACKAGE_TARGET = "aarch64-unknown-linux-musl"
 X86_PACKAGE_TARGET = "x86_64-unknown-linux-musl"
 
@@ -94,10 +95,12 @@ MUSL_LOADER_SIZE = 723480
 MUSL_LOADER_LIB_NAME = "libld_musl.so"
 MUSL_LOADER_ABIS = ("arm64-v8a",)
 # The Alpine package carries no licence file, so ship upstream's COPYRIGHT for
-# the same musl release (MIT).
+# the same musl release (MIT). The pinned text is kept in the repository: it never
+# changes for v1.2.5, and git.musl-libc.org being down failed CI (2026-12-20).
+# The URL is its source, used only if the file is missing.
 MUSL_LICENSE_URL = "https://git.musl-libc.org/cgit/musl/plain/COPYRIGHT?h=v1.2.5"
 MUSL_LICENSE_SHA256 = "f9bc4423732350eb0b3f7ed7e91d530298476f8fec0c6c427a1c04ade22655af"
-DEFAULT_MUSL_LICENSE = os.path.join(".codex-work", "runtime", "musl-1.2.5-COPYRIGHT")
+DEFAULT_MUSL_LICENSE = os.path.join("research", "runtime", "musl-1.2.5-COPYRIGHT")
 MUSL_LICENSE_ASSET = "musl-COPYRIGHT"
 MAX_EXTRACTED_MEMBER_BYTES = 64 * 1024 * 1024
 
@@ -106,6 +109,12 @@ EM_X86_64 = 62
 ELF_MAGIC = b"\x7fELF"
 CODE_MODE_HOST_NAME = b"codex-code-mode-host"
 CODE_MODE_HOST_ANDROID_NAME = b"libcodex_codemode.so"
+# A stalled download once hung a build for an hour: every download retries, and each
+# socket operation (connect, each read) times out after 60 s. This is not a limit on
+# the whole download: a server that keeps sending slowly can take longer.
+DOWNLOAD_TIMEOUT_SECONDS = 60
+DOWNLOAD_ATTEMPTS = 3
+DOWNLOAD_RETRY_DELAY_SECONDS = 5
 
 
 def fail(message: str) -> "NoReturn":  # type: ignore[name-defined]
@@ -122,26 +131,39 @@ def sha256_file(path: str) -> str:
 
 
 def download_package(url: str, dest: str) -> None:
-    print("prepare_runtime: downloading " + url)
+    print("prepare_runtime: downloading " + url, flush=True)
     os.makedirs(os.path.dirname(os.path.abspath(dest)), exist_ok=True)
     tmp = dest + ".part"
-    try:
-        with urllib.request.urlopen(url) as response, open(tmp, "wb") as handle:
-            shutil.copyfileobj(response, handle, 1024 * 1024)
-    except Exception as exc:
-        if os.path.exists(tmp):
-            os.remove(tmp)
-        fail("download failed: %s" % exc)
+    for attempt in range(1, DOWNLOAD_ATTEMPTS + 1):
+        try:
+            with urllib.request.urlopen(url, timeout=DOWNLOAD_TIMEOUT_SECONDS) as response, open(
+                tmp, "wb"
+            ) as handle:
+                shutil.copyfileobj(response, handle, 1024 * 1024)
+            break
+        except Exception as exc:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+            if attempt == DOWNLOAD_ATTEMPTS:
+                fail("download failed after %d attempts: %s: %s" % (attempt, url, exc))
+            print(
+                "prepare_runtime: download attempt %d/%d failed: %s; retrying"
+                % (attempt, DOWNLOAD_ATTEMPTS, exc),
+                flush=True,
+            )
+            time.sleep(DOWNLOAD_RETRY_DELAY_SECONDS)
     os.replace(tmp, dest)
 
 
-def verify_hash(path: str, expected: str) -> None:
+def verify_hash(path: str, expected: str, remove_on_mismatch: bool = False) -> None:
+    """Fail on a wrong hash. With remove_on_mismatch (a cached download), delete the file first."""
     actual = sha256_file(path)
     if actual.lower() != expected.lower():
-        fail(
-            "SHA-256 mismatch for %s\n  expected %s\n  actual   %s"
-            % (path, expected, actual)
-        )
+        message = "SHA-256 mismatch for %s\n  expected %s\n  actual   %s" % (path, expected, actual)
+        if remove_on_mismatch:
+            os.remove(path)
+            message += "\n  removed the cached file; the next run downloads it again"
+        fail(message)
     print("prepare_runtime: sha256 ok " + actual)
 
 
@@ -314,7 +336,7 @@ def is_extractable_lib_name(name: str) -> bool:
 def patch_code_mode_host_lookup(path: str) -> None:
     """Point the staged app-server at the Android-packaged helper name.
 
-    Codex 0.172.0 resolves the helper as a sibling named
+    Codex 0.177.3 resolves the helper as a sibling named
     ``codex-code-mode-host``. Android only extracts native-library entries
     from the APK when their name starts with ``lib`` and ends with ``.so``
     (debuggable apps are exempt), so the exact sibling cannot exist in the
@@ -438,7 +460,7 @@ def stage_assets(
             "launch": "<nativeLibraryDir>/libcodex_app_server.so --listen stdio://",
         },
         "notes": (
-            "The official rust-v0.172.0 app-server is staged with an in-place "
+            "The official rust-v0.177.3 app-server is staged with an in-place "
             "helper-name patch: its final code-mode host lookup uses "
             "libcodex_codemode.so, the lib*.so entry Android extracts into "
             "nativeLibraryDir. The original package archive is unchanged; "
@@ -464,18 +486,18 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--out-assets", default=DEFAULT_ASSETS)
     parser.add_argument(
         "--url",
-        default="https://github.com/openai/codex/releases/download/rust-v0.172.0/codex-app-server-package-aarch64-unknown-linux-musl.tar.gz",
+        default="https://github.com/openai/codex/releases/download/rust-v0.177.3/codex-app-server-package-aarch64-unknown-linux-musl.tar.gz",
         help="Download the package from this URL when --package is missing.",
     )
     parser.add_argument("--x86-package", default=DEFAULT_X86_PACKAGE)
     parser.add_argument("--x86-package-dir", default=DEFAULT_X86_PACKAGE_DIR)
     parser.add_argument(
         "--x86-expected-sha256",
-        default="5dca8bb097be5dc3844d167d6d5276f92be11b2b894a87cfce4332a7514c2731",
+        default="1a60babf6e4b62981a2e67e95c4404b2263a4c2b1ca4e5c5e6aa65108993b81d",
     )
     parser.add_argument(
         "--x86-url",
-        default="https://github.com/openai/codex/releases/download/rust-v0.172.0/codex-app-server-package-x86_64-unknown-linux-musl.tar.gz",
+        default="https://github.com/openai/codex/releases/download/rust-v0.177.3/codex-app-server-package-x86_64-unknown-linux-musl.tar.gz",
         help="Download the x86_64 package from this URL when --x86-package is missing.",
     )
     parser.add_argument("--ca-bundle", default=DEFAULT_CA_BUNDLE)
@@ -490,7 +512,7 @@ def ensure_pinned_download(path: str, url: str, sha256: str) -> None:
     """Use the cached file or download it; either way the pinned hash must match."""
     if not os.path.isfile(path):
         download_package(url, path)
-    verify_hash(path, sha256)
+    verify_hash(path, sha256, remove_on_mismatch=True)
 
 
 def resolve(repo_path: str) -> str:
@@ -540,7 +562,7 @@ def main(argv: list[str]) -> int:
                 download_package(variant["url"], variant["package"])
             else:
                 fail("package not found: %s" % variant["package"])
-        verify_hash(variant["package"], variant["sha256"])
+        verify_hash(variant["package"], variant["sha256"], remove_on_mismatch=bool(variant["url"]))
         names = safe_extract(variant["package"], variant["package_dir"])
         print("prepare_runtime: extracted %d %s entries" % (len(names), variant["abi"]))
         check_required_layout(names)
@@ -566,7 +588,7 @@ def main(argv: list[str]) -> int:
             download_package(args.ca_url, ca_bundle)
         else:
             fail("CA bundle not found: %s" % ca_bundle)
-    verify_hash(ca_bundle, args.ca_sha256)
+    verify_hash(ca_bundle, args.ca_sha256, remove_on_mismatch=bool(args.ca_url))
     validate_ca_pem(ca_bundle)
     stage_assets(
         package_dir,

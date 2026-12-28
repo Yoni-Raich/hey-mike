@@ -3,28 +3,88 @@
 Tests in this repository cover different boundaries. Keep those boundaries
 explicit when reporting a result.
 
+## Choose checks
+
+Use every applicable row. Start with the smallest check, then test the
+boundaries the change crosses. See the [workflow](../CONTRIBUTING.md#development-workflow).
+
+| Change | Before review | Additional evidence |
+| --- | --- | --- |
+| Docs | Check links, examples and diff | Compare instructions to the current scripts |
+| Module or dependency | Run `:checkModuleMap` and affected tests | Review ownership and callers manually |
+| Shared logic or storage | Unit tests plus both implementations | Retry, old data and migration on a disposable copy |
+| Android UI or tool | Affected unit tests, dev build and lint | UI before/after, denied permission and Stop on real hardware where relevant |
+| Windows | Affected desktop tests and fake engines under an isolated QA root | For packaging, run the packaged self-check. For UI, check a Windows session |
+| Phone and desktop sync | Sync suite below | Disconnect, reconnect and compare both ends on direct and SSH routes |
+| Versioned release | Full gate and exact package checks | [Release checklist](RELEASES.md#versioned-release) |
+
+For each check record the revision, environment, command or steps, expected
+and observed result. Mark failed, skipped and untested cases separately.
+If a required check is blocked, name the blocker and keep that gate open.
+
 ## Useful commands
 
-Run these from the repository root in PowerShell:
+Run the relevant commands from the root. Windows examples use PowerShell.
 
 ```powershell
-.\gradlew.bat test --no-daemon
-.\gradlew.bat :app:assembleDevDebug --no-daemon
-.\gradlew.bat :device-tools:test :core:test --no-daemon
-python -m unittest tools.test_prepare_runtime
+.\gradlew.bat -q :moduleMap :checkModuleMap --no-daemon
+.\gradlew.bat :core:test --tests "*AgentRunsTest*" --no-daemon
+.\gradlew.bat :device-tools:testDebugUnitTest :automations:testDebugUnitTest --no-daemon
+.\gradlew.bat :app:assembleDevDebug :app:lintDevDebug --no-daemon
+.\gradlew.bat :desktop-app:test --tests "*ChatSyncIntegrationTest*" :app:testDevDebugUnitTest --tests "*Desktop*Sync*" :workspace:testDebugUnitTest --tests "*LocalChatSync*" --no-daemon
+python -m unittest tools.test_prepare_runtime tools.test_codex_runtime
+python -m unittest tools.test_workflow
+python .agents/skills/repo-maintenance/scripts/test_ci_history.py
 git diff --check
 ```
 
-The recorded v0.6.0 full validation also used:
+The [CI workflow](../.github/workflows/android.yml) lists the Ubuntu and Windows
+jobs. The full release gate is in [AGENTS.md](../AGENTS.md). Record the commit,
+JDK, task filters and skipped cases. Keep device and package checks separate.
+
+For a sync change, verify pairing on both routes, background resume after a
+disconnect, cancellation, retries without duplicates and a page of legacy IDs.
+Check text and titles only. Confirm permissions and engine sessions stay local.
+
+## Local setup and installation
+
+Use Git, Python 3, JDK 17, Android SDK platform 35 and platform tools.
+Set ANDROID_HOME in a new worktree. See the [CI workflow](../.github/workflows/android.yml)
+for the NDK version. Use the matching build folder if outputs are redirected.
+
+Run `adb devices -l` first. Select the intended entry in state `device`.
+Check the package, signer and version. Stop on a mismatch. Use an in-place
+update only on the approved target. Replace both placeholders below.
 
 ```powershell
-.\gradlew.bat test assembleDevRelease assembleDevDebugAndroidTest :voice:lintDebug --no-daemon
+adb -s <serial> install -r <apk>
+adb -s <serial> shell am start -n dev.androidagent.app.dev/dev.androidagent.app.MainActivity
 ```
 
-That full gate passed on 2026-09-08. The focused screen-awake change passed
-`:core:test`, `:app:testDevDebugUnitTest`, `:overlay:testDebugUnitTest`, and
-`:app:assembleDevDebug` on 2026-09-09. These are recorded results, not a claim
-that every later environment will pass.
+Use ARM64 hardware for runtime checks. The x86_64 emulator has seen SIGSYS
+(exit 159). Start the app before enabling accessibility by hand. A cold
+service can stay unbound. Respect Xiaomi installation restrictions.
+Wireless ADB is optional. Check permissions, floating Stop, sign-in and a real
+tool call separately. Check microphone and audio routing for voice changes.
+See [permissions and privacy](PERMISSIONS_AND_PRIVACY.md).
+
+## Windows checks
+
+Use an ASCII checkout path, JDK 17 and a dedicated QA root. Package with
+Temurin 21 and jpackage. Never use the live profile for tests.
+
+```powershell
+.\gradlew.bat :desktop:runSample -Psample=live -Ptheme=dark --no-daemon
+.\gradlew.bat :desktop-app:runFakeEngines "-Pqa.root=$PWD\desktop-app\build\qa\sample" --no-daemon
+```
+
+The first command shows a fake node. The second uses the real product with
+scripted engines. Try `qa:approval`, `qa:question`, `qa:slow`, `qa:limit`,
+`qa:fail` and `qa:stuck`. Check tray, restart, keyboard and cancellation.
+Check English controls with a non-English system locale. Try mixed Hebrew
+and English messages, keyboard focus and text selection at narrow widths.
+Run the packaged self-check and record its exit code before a separate
+live-engine test. See [release checks](RELEASES.md).
 
 ## Evidence levels
 
@@ -124,18 +184,63 @@ phone and Android version before changing any code.
 
 ## Current gaps
 
-No standing rule has ever fired on hardware: the checklist above has not been
-run. The `:automations` module also has no unit tests of its own — it is alarms,
-broadcasts and a notification listener, which need an instrumented run.
-
-The full signed-in phone chat and complete device-control flow are not proven.
-Physical checks are still needed for the Accessibility service, realtime voice,
-overlay visuals, recovery, Wireless ADB pairing/reconnect, and several device
-tools. The emulator runtime is also not a substitute for an ARM64 phone.
+Run the automation unit tests above for rule changes. Use the phone checklist
+for real alarms, permissions, notification delivery and rule actions.
+For parallel chats, check that only one run controls the screen and that Stop
+blocks new calls for that run. Use an ARM64 phone for runtime evidence.
+Check voice, overlays and ADB recovery on the hardware you intend to support.
 
 CI runs `:app:lintDevDebug` and it is expected to pass. Do not claim that
 project-wide lint is green because scoped tests or `:voice:lintDebug` pass;
 run `:app:lintDevDebug` itself.
+
+## Android chat frame checks
+
+Use an idle QA phone on Android 12 or newer, with animations on. Use the
+same screen refresh setting, power mode and build type for both revisions.
+Keep the phone unlocked. Use the safe install steps below. Run this test
+on the measurement commit first and then on the candidate.
+
+```powershell
+$since = (adb -s <serial> shell date +%s).Trim() + ".000"
+adb -s <serial> shell am instrument -w -e class dev.androidagent.app.ui.ChatFramesTest dev.androidagent.app.dev.test/androidx.test.runner.AndroidJUnitRunner
+adb -s <serial> logcat -d -T $since -s MikeChatFrames:I
+```
+
+Match each summary to the phase lines that follow it. Each line reports
+median/p95 in ms for frames that met or missed the deadline. A group
+with no frames has no line. Delay means time waiting for the UI thread.
+Animation includes frame callbacks, which can also run Compose work.
+Phase times can overlap, so do not add them. Repeat three times and compare
+the median of each case. The test opens a synthetic chat with 1,000 turns.
+It scrolls eight viewports in three seconds or follows 60 reply updates
+about 50 ms apart. A missing reply, no scroll or lost frame reports fails
+the test. Compare p95 frame time and the share of frames over Android's
+deadline. Aim for under 1% late frames. Investigate a rise in either metric.
+
+Window frames per second count app rendering during the measured interval.
+They include any running animation. They do not measure physical display
+presentation, input latency or model speed. Check the actual app on the
+target phone before claiming 60 or 120 FPS.
+
+For an isolated comparison, give the QA app a separate application ID.
+Check the test APK targets it. Keep that ID for both builds. The Redmi
+12 run used a temporary Gradle override to set the dev suffix to
+`.dev.fps` and `debuggable = false` on the debug build type. After each
+install, run `adb -s <serial> shell cmd package compile -m speed -f <id>`
+for each QA package. Run a warmup pair before the three measured pairs.
+Keep debuggable samples separate.
+
+If HyperOS rejects the background activity start (result 102), bring
+the test window to the foreground while the runner waits. Check the
+exported component in the debug manifest first.
+
+```powershell
+adb -s <serial> shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n <qa-id>/androidx.activity.ComponentActivity
+```
+
+On a shared test device, arrange a timed return to its original mode
+before starting. Verify the lock and network policy after the run.
 
 ## Protecting a configured phone
 
@@ -148,4 +253,4 @@ For a stateful phone, install both APKs with `adb -s <serial> install -r`, enabl
 Accessibility by hand if needed, and run only a selected instrumentation class
 with `adb -s <serial> shell am instrument ...`. Even then, instrumentation
 force-stops the package, so it cannot observe a live Accessibility service in
-the same process. See [Known issues](KNOWN_ISSUES.md).
+the same process. Check accessibility separately outside instrumentation.

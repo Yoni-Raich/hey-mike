@@ -35,6 +35,7 @@ import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import dev.androidagent.automations.WakeAlarm
 import dev.androidagent.core.CodexAccountVault
 import dev.androidagent.core.ConsolidationOutput
 import dev.androidagent.core.EngineKind
@@ -50,6 +51,7 @@ import dev.androidagent.runtime.ClaudeInstallPhase
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -101,16 +103,15 @@ class UserMemoryConsolidationKeeper(
             return
         }
         val at = maxOf(next, clock() + SOON_MS)
-        MemoryConsolidationAlarm.arm(app, at)
+        MemoryConsolidationAlarm.arm(app, at)?.let { app.recordBackgroundError("memory alarm", it) }
     }
 
-    /** Start an immediate consolidation run under [MemoryConsolidationService]. */
-    fun startNow() {
+    /** Start an immediate consolidation run under [MemoryConsolidationService]. False when Android refused it. */
+    fun startNow(): Boolean {
         val intent = Intent(app, MemoryConsolidationService::class.java).putExtra(EXTRA_FORCE, true)
         val started = runCatching { ContextCompat.startForegroundService(app, intent) }
-        if (started.isFailure) {
-            Log.w(TAG, "Foreground start failed for manual memory sync: ${started.exceptionOrNull()?.message}")
-        }
+        started.exceptionOrNull()?.let { app.recordBackgroundError("memory sync", it) }
+        return started.isSuccess
     }
 
     /** Run consolidation now if due, or unconditionally when [force] is true. */
@@ -224,7 +225,8 @@ class UserMemoryConsolidationKeeper(
                 refresh = { previous -> liveTokens(true, previous) },
             )
         } finally {
-            withContext(Dispatchers.IO) { auth.delete() }
+            // Also after a cancel: the sign-in is here only while it is used.
+            withContext(NonCancellable + Dispatchers.IO) { auth.delete() }
         }
     }
 
@@ -249,21 +251,10 @@ internal object MemoryConsolidationAlarm {
     private const val ACTION_FIRE = "dev.androidagent.app.MEMORY_CONSOLIDATION"
     private const val REQUEST_CODE = 0x4D45
 
-    fun canScheduleExact(context: Context): Boolean = runCatching {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) true
-        else context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() == true
-    }.getOrDefault(false)
+    fun canScheduleExact(context: Context): Boolean = WakeAlarm.canScheduleExact(context)
 
-    fun arm(context: Context, atMillis: Long) {
-        val manager = context.getSystemService(AlarmManager::class.java) ?: return
-        val pending = pendingIntent(context, create = true) ?: return
-        runCatching {
-            if (canScheduleExact(context)) manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending)
-            else manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending)
-        }.onFailure {
-            runCatching { manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending) }
-        }
-    }
+    /** Returns why no alarm is set, or null. */
+    fun arm(context: Context, atMillis: Long): Throwable? = WakeAlarm.arm(context, atMillis, pendingIntent(context, create = true))
 
     fun cancel(context: Context) {
         val pending = pendingIntent(context, create = false) ?: return

@@ -2,6 +2,95 @@
 
 ## Unreleased
 
+## 1.0.0 — 2026-12-28
+
+- Mike Desktop shows pinned projects and chats from your phone. In Computers,
+  turn on **Projects and pinned chats** for the paired desktop. Link it to a
+  saved computer and turn on **Include this computer’s library** to see saved
+  projects and Codex and Claude chats in This PC. Confirm on the phone to
+  import a chat you have not opened in Mike yet.
+
+- A chat that runs on your computer is live on the phone: you see what it writes as it writes,
+  what it is doing and what it asks. You can write into the run, queue a message, answer it or
+  stop it. This needs live control between the two, and Mike open on the phone.
+- Mike Desktop: `Projects` and `This PC` show the chats under their projects, with a button to
+  start a chat in each folder. `This PC` no longer opens the settings.
+- Mike Desktop: paste a picture into the message field with Ctrl+V.
+- Mike Desktop: one answer is one block. Copy and "Continue in a new chat" take all of it,
+  not one line.
+- Mike Desktop no longer starts with "Mike cannot tell whether Claude can run this chat" and
+  "Sign in to send" when Claude Code is signed in on the computer.
+- New icons, drawn for Mike: plain lines with small accent dots. The phone and Mike Desktop
+  use the same set, so a sign looks the same on both.
+- Voice messages. Hold the voice button to record and release it to send. Slide up while you
+  hold to lock the recording and let go: then you can pause, continue, delete or send it.
+  Slide to the side to cancel. A short tap still starts a voice call. The button grows under
+  your finger, rises to the lock and shrinks back, and the message grows out of it. The
+  message shows at once and you can play it. A model that can listen, such as GPT-6.3 Astra,
+  gets the recording itself, with your tone and nothing written down first; Mike asks the
+  model list, so later models that listen work the same way. For every other model, also
+  Claude and Antigravity, OpenAI writes it down through your ChatGPT sign-in, and the text
+  is under the recording. If it cannot be written down, nothing is lost: try again or
+  delete it.
+- Live voice works in every chat, not only in Codex chats. In a chat on Claude or
+  Antigravity, that agent does the work with its own model, files and tools, and the voice
+  passes on what you say and tells you what came of it. The speaking voice is ChatGPT's
+  (with the ChatGPT sign-in) or Gemini Live. Ending the call leaves the work running; Stop on
+  the work leaves the call open. You can answer an approval by voice, in your own words.
+- Gemini Live can be the voice for calls, with your own Google API key: Settings >
+  Permissions > Hear you > Voice for calls. The key is tried before it is saved and is encrypted on the
+  phone. During a call Google gets your voice, the chat's messages and what Mike remembers
+  about you. With a free key Google may use them to improve its products; with a paid key
+  it charges for each call. ChatGPT's voice stays the default.
+- Live voice starts sooner and knows the chat from its first word: what was said in the
+  chat, the screen it was opened over and what Mike remembers go in with the opening, not
+  as messages before the sound. It speaks as Mike, in your language.
+- A voice call no longer goes silent when the network drops: it says "Reconnecting", and
+  after a few seconds without a connection it ends with a clear message. A phone call or
+  another app's short sound puts it on hold for up to two minutes instead of ending it.
+  When a call cannot start, the real reason is shown.
+- Go back to any point of a chat. Hold one of your messages and choose "Edit and run
+  again": it comes back to the text field, and sending it replaces it and everything after
+  it. Or hold any message and choose "Continue in a new chat": the first chat stays whole.
+  Codex and Claude then know only what was said up to that point. What Mike already did on
+  the phone or in files is not undone. Mike Desktop has both as icons next to a message
+  under the pointer. A paired device removes the same messages, once both run this
+  version.
+- When Mike restarts or loses its connection during a task on a Windows computer, the
+  task no longer waits 10 minutes for each phone tool. It is told that the phone is away,
+  and goes on.
+- A message sent after a task that left a command running on the computer is answered in
+  the chat again. Claude Code's empty notice about that command ended the new message at
+  once, so its answer was not shown and its phone tools were refused.
+- An automation that starts a workflow is refused when one of its fields is not known, so a
+  wrong name no longer drops the workflow's values. A workflow that calls a tool it
+  cannot use is refused when saved, not when it runs. When the Codex usage limit is
+  reached, the chat shows Codex's own sentence without the technical part.
+- An error over the chat is a small card that can always be closed. Its close button had
+  no width, so it was never on screen. A usage limit says only that, and when it resets.
+  "Codex connection ended" no longer appears when Mike itself closed the connection, or
+  when nothing was running.
+- A question from Mike no longer pushes the text field behind the keyboard. Questions
+  and approvals have one calmer card, and its buttons stay in view.
+- Subagents at work are a line on top of the text field, only while there are any. They
+  left the chat list and the top bar, and take one line each in the chat.
+
+- Mike Desktop, the first release: a Windows program (`Mike.exe`, installed
+  per user from an MSI, no administrator) for chats with Codex and Claude Code
+  on your computer. English and Hebrew, dark and light, a tray icon with
+  notifications, close to the tray, optional Start with Windows (off unless you
+  turn it on), and update checks that install only when you click. Codex runs
+  from a copy Mike downloads after you accept the consent screen and signs in
+  inside Mike's own folder; your own Codex setup and login are not changed.
+  Claude Code is the `claude` you already have: Mike never bundles or updates
+  it, and sign-in happens in a terminal inside `claude`. Chats and settings are
+  in `%LOCALAPPDATA%\HeyMike`, which uninstalling leaves in place. A Codex chat
+  at "Ask first" is read-only, so every edit asks. Engine processes run in a Windows
+  job object, so they end when Mike quits or is ended. The installer is not code signed: Windows
+  SmartScreen may say it protected your PC; choose "More info", then "Run
+  anyway", and compare the file with its `.sha256`. Screen readers work through
+  NVDA or JAWS, not Narrator. The phone app does not change.
+
 ## 0.18.0 — 2026-11-30
 
 - **Antigravity on computers:** run Antigravity in computer project chats over
@@ -494,4 +583,4 @@
 
 All entries describe repository changes, not a promise that every feature is
 verified on every Android device. See [Testing](docs/TESTING.md) and
-[Known issues](docs/KNOWN_ISSUES.md).
+[Device limits](docs/TESTING.md#local-setup-and-installation).

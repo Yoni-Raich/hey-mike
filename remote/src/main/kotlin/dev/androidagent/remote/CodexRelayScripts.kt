@@ -64,7 +64,7 @@ internal object CodexRelayScripts {
         ${'$'}script=${quote(instance.script)}
         ${'$'}metadata=${quote(instance.metadata)}
         ${'$'}arguments='-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + ${'$'}script + '" -Mode host ' + ${quote(launch)} + ' -Token ${instance.token} -Metadata "' + ${'$'}metadata + '"'
-        Add-Type -Path (Join-Path (Split-Path -Parent ${'$'}script) 'relay.cs')
+        Add-Type -Path (Join-Path (Split-Path -Parent ${'$'}script) 'relay.cs') -ReferencedAssemblies 'System.Web.Extensions'
         ${'$'}started=[MikeCodexRelay]::StartDetached((Get-Command powershell.exe).Source, ${'$'}arguments)
         ${'$'}deadline=[DateTime]::UtcNow.AddSeconds(${STARTUP_SECONDS})
         do {
@@ -82,6 +82,30 @@ internal object CodexRelayScripts {
         } while ([DateTime]::UtcNow -lt ${'$'}deadline)
         throw 'Codex relay did not start'
     """.trimIndent())
+    }
+
+    /**
+     * Ends the relay that holds [owner], and with it the engine that relay started. It is found
+     * by the PID and start time the relay itself recorded, so a reused PID is never touched.
+     */
+    fun end(owner: String): String {
+        require(owner.none { it == '"' || it < ' ' })
+        return WindowsHost.powershell("""
+            ${'$'}ErrorActionPreference='Stop'
+            ${'$'}owner=${quote(owner)}
+            function Held { if (-not (Test-Path -LiteralPath ${'$'}owner)) { return ${'$'}false }; try { ([IO.File]::Open(${'$'}owner,'Open','ReadWrite','None')).Close(); return ${'$'}false } catch { return ${'$'}true } }
+            if (Held) {
+                ${'$'}old=Get-Content -LiteralPath ([IO.File]::ReadAllText(${'$'}owner + '.relay').Trim()) -Raw | ConvertFrom-Json
+                foreach (${'$'}one in @(${'$'}old.child,${'$'}old.childTicks),@(${'$'}old.pid,${'$'}old.startedTicks)) {
+                    if (-not ${'$'}one[0] -or -not ${'$'}one[1]) { continue }
+                    try { ${'$'}p=[Diagnostics.Process]::GetProcessById([int]${'$'}one[0]) } catch { continue }
+                    if (${'$'}p.StartTime.ToUniversalTime().Ticks -eq [long]${'$'}one[1]) { try { ${'$'}p.Kill() } catch { }; [void]${'$'}p.WaitForExit(5000) }
+                }
+                ${'$'}end=[DateTime]::UtcNow.AddSeconds(5)
+                while ((Held) -and [DateTime]::UtcNow -lt ${'$'}end) { Start-Sleep -Milliseconds 100 }
+            }
+            'HEYMIKE ' + (ConvertTo-Json -Compress -InputObject @{ended=-not (Held)})
+        """.trimIndent())
     }
 
     fun attach(instance: Instance, after: Long): String {

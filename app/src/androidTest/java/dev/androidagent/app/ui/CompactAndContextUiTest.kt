@@ -1,5 +1,6 @@
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.AndroidAgentTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
@@ -9,6 +10,7 @@ import android.graphics.Bitmap
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
+import dev.androidagent.uilogic.parseContextUsage
 
 class CompactAndContextUiTest {
     @get:Rule val compose = createComposeRule()

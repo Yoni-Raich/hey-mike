@@ -16,6 +16,14 @@ class SessionAgentDelivery(
     private val deliver: suspend (String, List<SessionAgentUpdate>, () -> Boolean) -> Boolean,
     private val failed: suspend (String, Throwable) -> Unit = { _, _ -> },
     private val batchMs: Long = 500,
+    /** The chat has these updates: they need not be kept for it any longer. */
+    private val delivered: suspend (String, List<SessionAgentUpdate>) -> Unit = { _, _ -> },
+    /**
+     * True for a parent that takes finished messages only. Each delivery to a
+     * typed chat is a new input its model must read, so half sentences wait
+     * until the message, the question or the run is complete.
+     */
+    private val finishedOnly: (String) -> Boolean = { false },
 ) {
     private val lock = Mutex()
     private val pending = linkedMapOf<String, MutableList<SessionAgentUpdate>>()
@@ -34,7 +42,12 @@ class SessionAgentDelivery(
         }
         scope.launch { changes.collect { signals.trySend(Unit) } }
         scope.launch {
-            for (signal in signals) {
+            var retry = 0L
+            while (true) {
+                // A parent that waits for its user can wait for hours: ask again less and less often.
+                // Every real change is a signal of its own, and starts over.
+                if (retry == 0L) signals.receive()
+                else if (withTimeoutOrNull(retry) { signals.receive() } != null) retry = 0
                 delay(batchMs)
                 val parents = lock.withLock { pending.keys.toList() }
                 var waiting = false
@@ -43,6 +56,7 @@ class SessionAgentDelivery(
                         val list = pending[parent] ?: return@withLock emptyList()
                         list.removeAll { !it.allowed(parent) }
                         if (list.isEmpty()) { pending.remove(parent); emptyList() }
+                        else if (finishedOnly(parent) && list.none { it.settled }) emptyList()
                         else if (active(parent) || list.any { it.wake }) list.toList()
                         else emptyList()
                     }
@@ -57,6 +71,8 @@ class SessionAgentDelivery(
                                 batch.forEach { list.remove(it) }
                                 if (list.isEmpty()) pending.remove(parent)
                             } }
+                            // Not noted only means that it may be told once more after a restart.
+                            try { delivered(parent, batch) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) {}
                         } else waiting = true
                     } catch (cancelled: CancellationException) { throw cancelled }
                     catch (error: Exception) {
@@ -65,11 +81,14 @@ class SessionAgentDelivery(
                             batch.forEach { list.remove(it) }
                             if (list.isEmpty()) pending.remove(parent)
                         } }
-                        failed(parent, error)
+                        // Telling can fail for the same reason. The other chats still get their updates.
+                        try { failed(parent, error) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) {}
                     }
                 }
-                if (waiting) signals.trySend(Unit)
+                retry = if (waiting) (retry * 2).coerceIn(batchMs, MAX_RETRY_MS) else 0
             }
         }
     }
+
+    private companion object { const val MAX_RETRY_MS = 30_000L }
 }

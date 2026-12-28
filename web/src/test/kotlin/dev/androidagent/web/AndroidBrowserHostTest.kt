@@ -4,6 +4,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
+import android.view.WindowManager
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -117,6 +118,35 @@ class AndroidBrowserHostTest {
         assertTrue(key in host.pageStates.value)
     }
 
+    private fun letPass(seconds: Long) = shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(seconds))
+
+    @Test fun aHiddenPageNobodyUsesStopsDrawing() {
+        // Regression: a page with an animation, left open by a finished task, kept a core busy for two days.
+        val host = host()
+        val page = shadowOf(host.viewOf(key))
+        letPass(59)
+        assertFalse("a task may still come back to it", page.wasOnPauseCalled())
+        letPass(2)
+        assertTrue(page.wasOnPauseCalled())
+        assertFalse(page.wasOnResumeCalled())
+        assertTrue("it rests, it is not closed", key in host.pageStates.value)
+        host.attach(key, frame)
+        assertTrue("it draws again when somebody looks at it", page.wasOnResumeCalled())
+    }
+
+    @Test fun aPageOnTheScreenNeverRestsAndAHiddenOneRestsAgain() {
+        val host = host()
+        val page = shadowOf(host.viewOf(key))
+        host.attach(key, frame)
+        letPass(600)
+        assertFalse("the user is reading it", page.wasOnPauseCalled())
+        host.detach(key, frame)
+        letPass(59)
+        assertFalse(page.wasOnPauseCalled())
+        letPass(2)
+        assertTrue(page.wasOnPauseCalled())
+    }
+
     @Test fun leavingTheScreenMovesThePageBackToItsHiddenWindow() = runBlocking {
         val host = host()
         assertTrue(host.attach(key, frame))
@@ -125,6 +155,11 @@ class AndroidBrowserHostTest {
         assertEquals(0, frame.childCount)
         assertNotNull("the WebView is kept, in its hidden window", view.parent)
         assertNotSame(frame, view.parent)
+        val hiddenWindow = view.parent as View
+        val params = hiddenWindow.layoutParams as WindowManager.LayoutParams
+        assertEquals("the surface cannot bleed into another app after rotation", 0f, params.alpha, 0f)
+        assertEquals(View.VISIBLE, view.visibility)
+        assertTrue(params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0)
         // A second frame cannot be detached by the first one's disposal.
         val other = BrowserFrame(activity)
         host.attach(key, other)

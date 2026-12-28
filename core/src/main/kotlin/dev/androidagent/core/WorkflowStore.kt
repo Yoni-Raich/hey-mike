@@ -64,13 +64,18 @@ class WorkflowStore(
 
     fun forPackage(packageName: String): List<Workflow> {
         val file = fileFor(packageName) ?: return emptyList()
-        if (!file.isFile) return emptyList()
-        val text = runCatching { file.readText() }.getOrNull() ?: return emptyList()
-        if (text.length > MAX_FILE_CHARS) return emptyList()
-        val parsed = runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull()
-            ?: return emptyList()
-        val entries = runCatching { parsed["workflows"]!!.jsonArray }.getOrNull() ?: return emptyList()
-        return entries.mapNotNull { element ->
+        return runCatching { read(file, packageName).first }.getOrDefault(emptyList())
+    }
+
+    /** The workflows in [file] and whether that is all it holds. Throws when the file cannot be read now. */
+    private fun read(file: File, packageName: String): Pair<List<Workflow>, Boolean> {
+        if (!file.isFile) return emptyList<Workflow>() to true
+        if (file.length() > MAX_FILE_CHARS * 4L) return emptyList<Workflow>() to false
+        val text = file.readText()
+        if (text.length > MAX_FILE_CHARS) return emptyList<Workflow>() to false
+        val entries = runCatching { Json.parseToJsonElement(text).jsonObject["workflows"]!!.jsonArray }.getOrNull()
+            ?: return emptyList<Workflow>() to false
+        val workflows = entries.mapNotNull { element ->
             runCatching {
                 val obj = element.jsonObject
                 Workflow(
@@ -82,6 +87,7 @@ class WorkflowStore(
                 )
             }.getOrNull()
         }.sortedByDescending { it.lastSaved }
+        return workflows to (workflows.size == entries.size)
     }
 
     fun all(): List<Workflow> = packages().flatMap { forPackage(it) }.sortedByDescending { it.lastSaved }
@@ -106,7 +112,8 @@ class WorkflowStore(
             "a workflow is limited to ${WorkflowEngine.MAX_STEPS} steps"
         }
         val stamped = workflow.copy(lastSaved = now())
-        val merged = (forPackage(workflow.packageName).filterNot { it.name == stamped.name } + stamped)
+        val (saved, whole) = read(file, workflow.packageName)
+        val merged = (saved.filterNot { it.name == stamped.name } + stamped)
             .sortedByDescending { it.lastSaved }
             .take(MAX_PER_PACKAGE)
         file.parentFile?.mkdirs()
@@ -115,12 +122,11 @@ class WorkflowStore(
             put("version", FORMAT_VERSION)
             put("workflows", JsonArray(merged.map { it.toJson() }))
         }
-        val temp = File(file.parentFile, file.name + ".tmp")
-        temp.writeText(payload.toString())
-        if (!temp.renameTo(file)) {
-            file.writeText(payload.toString())
-            temp.delete()
-        }
+        val text = payload.toString()
+        // A larger file would read as empty the next time.
+        require(text.length <= MAX_FILE_CHARS) { "the saved workflows of this app are too large" }
+        if (!whole) DamagedFiles.keep(file)
+        AtomicFiles.writeText(file, text)
         return stamped
     }
 

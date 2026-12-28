@@ -49,7 +49,7 @@ class CompositeDeviceToolGateway(
     }
 
     /** Tool name to its ordered fallback chain. */
-    private val routes: Map<String, List<DeviceToolGateway>> =
+    private val routes: Map<String, List<DeviceToolGateway>> get() =
         members
             .flatMap { member -> member.definitions.map { it.name to member } }
             .groupBy({ it.first }, { it.second })
@@ -59,7 +59,7 @@ class CompositeDeviceToolGateway(
      * `device_status` is answered here, so it carries a description of every backend
      * rather than whichever member happened to declare it.
      */
-    override val definitions: List<ToolDefinition> =
+    override val definitions: List<ToolDefinition> get() =
         members.flatMap { it.definitions }.distinctBy { it.name }.map { definition ->
             if (definition.name == DEVICE_STATUS) definition.copy(description = DEVICE_STATUS_DESCRIPTION) else definition
         }
@@ -100,7 +100,8 @@ class CompositeDeviceToolGateway(
         routes[name]?.firstOrNull()?.needsControl(name, arguments) ?: true
 
     override fun requiresDeviceLease(name: String): Boolean =
-        routes[name]?.firstOrNull()?.requiresDeviceLease(name) ?: true
+        // Answered here from every backend's own line, so there is nothing to arm or to wait for.
+        name != DEVICE_STATUS && (routes[name]?.firstOrNull()?.requiresDeviceLease(name) ?: true)
 
     override fun beginIndependentTool(name: String, runId: String, workspace: File) {
         // The member's own hook, not beginRun: arming a member as if the run

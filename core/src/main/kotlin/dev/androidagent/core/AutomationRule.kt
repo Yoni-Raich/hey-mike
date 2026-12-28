@@ -131,6 +131,7 @@ data class AutomationRule(
         put("when", trigger.describe())
         if (conditions.isNotEmpty()) put("if", JsonArray(conditions.map { JsonPrimitive(it.describe()) }))
         put("then", JsonArray(actions.map { JsonPrimitive(it.describe()) }))
+        put("limits", "at most ${guard.maxPerDay} a day, ${guard.cooldownMs / 60_000L} min apart")
         put("attention", attention.wire)
         put("attentionMeans", attention.explanation)
         if (exportedFields.isNotEmpty()) put("sendsToTheModel", JsonArray(exportedFields.sorted().map { JsonPrimitive(it) }))

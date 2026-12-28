@@ -24,6 +24,8 @@ val prepareFileDelta by tasks.registering(Exec::class) {
 }
 tasks.named("preBuild") { dependsOn(prepareFileDelta) }
 tasks.withType<Test>().configureEach {
+    // Windows defaults to legacy SQLite. Switching modes in one JVM can mix cursor handles.
+    systemProperty("robolectric.sqliteMode", "NATIVE")
     project.findProperty("deltaNativeLibraryPath")?.let { jvmArgs("-Djava.library.path=$it") }
     project.findProperty("deltaFixtureDir")?.let { systemProperty("mike.delta.fixtureDir", it.toString()) }
 }
@@ -32,6 +34,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     testImplementation("junit:junit:4.13.2")
+    testImplementation(project(":store-testkit"))
     // Real SQLite for the session schema migration tests.
     testImplementation("org.robolectric:robolectric:4.14.1")
 }

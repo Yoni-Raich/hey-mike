@@ -20,7 +20,9 @@
 
 package dev.androidagent.core
 
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -78,6 +80,8 @@ class AutomationToolGateway(
      * next unrelated firing or restart to be noticed at all.
      */
     private val onChanged: () -> Unit = {},
+    /** What keeps rules from running on this phone now, in words; read after [onChanged]. */
+    private val troubles: () -> List<String> = { emptyList() },
     /** A fresh Android snapshot; test overrides never change this live source. */
     private val deviceState: () -> Map<String, String> = { emptyMap() },
     private val supportedDeviceStates: () -> Set<String> = { AutomationDeviceStates.values.keys },
@@ -88,6 +92,8 @@ class AutomationToolGateway(
     private val currentLocation: (() -> Pair<Double, Double>?)? = null,
     /** Names the phone is inside now, from the host's tracker. */
     private val insidePlaces: () -> Set<String> = { emptySet() },
+    /** What last came of a rule since Mike started, by id. A fire is not proof that its actions worked. */
+    private val lastOutcome: (String) -> AutomationLastOutcome? = { null },
 ) : DeviceToolGateway {
 
     @Volatile private var revoked = true
@@ -226,6 +232,34 @@ class AutomationToolGateway(
     }
 
     /**
+     * A workflow step with a field nobody reads, such as "params", would run without its values and
+     * look right. It is refused when written; a rule that is already saved still loads.
+     */
+    private fun ignoredField(rule: JsonObject): ToolResult? {
+        val extra = (rule["then"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+            .filter { it.str("type") == AutomationActionKind.RUN_WORKFLOW.wire }
+            .flatMap { it.keys - WORKFLOW_FIELDS }.distinct()
+        if (extra.isEmpty()) return null
+        return toolRefusal(
+            "unknown_field",
+            "A \"run_workflow\" action has no " + extra.joinToString(", ") { "\"$it\"" } +
+                ". The workflow's values go in \"parameters\". Nothing was saved.",
+        )
+    }
+
+    /**
+     * The whole rule, also when it comes as JSON text. The schema leaves `rule`
+     * typeless, because other modes take an id there, and Claude Code sends an
+     * argument without a type as a string.
+     */
+    private fun ruleObject(value: JsonElement?): JsonObject? = when (value) {
+        is JsonObject -> value
+        is JsonPrimitive -> value.takeIf { it.isString }
+            ?.let { runCatching { Json.parseToJsonElement(it.content) }.getOrNull() } as? JsonObject
+        else -> null
+    }
+
+    /**
      * Write a rule.
      *
      * The reply is deliberately long: it says what the rule will do in words,
@@ -235,9 +269,10 @@ class AutomationToolGateway(
      * is a rule nobody checked.
      */
     private fun create(arguments: JsonObject): ToolResult {
-        val json = arguments["rule"] as? JsonObject
+        val json = ruleObject(arguments["rule"])
             ?: return toolRefusal("rule_required", "\"rule\" must be the rule object itself.")
         val rule = AutomationRule.parse(json)
+        ignoredField(json)?.let { return it }
         val existing = library.get(rule.id)
         // Silently replacing a standing rule because a new one happened to get
         // the same id is how a working rule disappears. Replacing is allowed,
@@ -262,6 +297,7 @@ class AutomationToolGateway(
                 put("ok", true)
                 put("rule", rule.id)
                 put("replaced", existing != null)
+                putTroubles()
                 put("summary", rule.outline())
                 put("dormant", !supported)
                 if (!supported) {
@@ -329,6 +365,13 @@ class AutomationToolGateway(
                 put("maxPerDay", rule.guard.maxPerDay)
                 put("cooldownMinutes", rule.guard.cooldownMs / 60_000L)
                 last?.let { put("lastFiredAt", it) }
+                lastOutcome(rule.id)?.let { outcome ->
+                    put("lastOutcome", buildJsonObject {
+                        put("state", outcome.state.wire)
+                        put("at", java.time.Instant.ofEpochMilli(outcome.at).atZone(zone()).toOffsetDateTime().toString())
+                        put("message", outcome.text)
+                    })
+                }
                 rule.trigger.schedule?.let { put("nextRunAt", it.nextRunAt(now(), last, rule.savedAt).toString()) }
             }.toString(),
         )
@@ -343,6 +386,7 @@ class AutomationToolGateway(
                 put("ok", true)
                 put("rule", updated.id)
                 put("enabled", updated.enabled)
+                putTroubles()
                 put("summary", updated.outline())
             }.toString(),
         )
@@ -389,6 +433,7 @@ class AutomationToolGateway(
                     "null removes it.",
             )
         if (changes.isEmpty()) return toolRefusal("changes_required", "\"changes\" is empty: there is nothing to change.")
+        ignoredField(changes)?.let { return it }
         val updated = library.update(rule.id, changes)
         runCatching { onChanged() }
         val supported = isSupported(updated)
@@ -397,6 +442,7 @@ class AutomationToolGateway(
                 put("ok", true)
                 put("rule", updated.id)
                 put("changed", JsonArray(changes.keys.sorted().map { JsonPrimitive(it) }))
+                putTroubles()
                 put("before", rule.outline())
                 put("after", updated.outline())
                 put("dormant", !supported)
@@ -419,6 +465,10 @@ class AutomationToolGateway(
      */
     private fun test(arguments: JsonObject): ToolResult {
         val eventJson = arguments["event"] as? JsonObject
+            // A manual rule has one event: being run by name.
+            ?: ruleName(arguments)?.let { lookup(arguments) }?.takeIf { it.trigger.kind == AutomationTriggerKind.MANUAL }?.let {
+                buildJsonObject { put("type", AutomationTriggerKind.MANUAL.wire); put("rule", it.id) }
+            }
             ?: return toolRefusal(
                 "event_required",
                 "\"event\" describes what to pretend happened, e.g. " +
@@ -450,7 +500,7 @@ class AutomationToolGateway(
                 AutomationConnection.parse(it.jsonObject)
             } ?: if (simulated) emptyList() else live.connections,
         )
-        val named = arguments.str("rule")
+        val named = ruleName(arguments)
         val rules = (
             if (named == null) library.all() else listOf(lookup(arguments) ?: return notFound(arguments))
         ).map {
@@ -500,6 +550,20 @@ class AutomationToolGateway(
                 "\"${rule.id}\" is turned off. Enable it first with mode:\"enable\".",
             )
         }
+        // The limits need nothing but the journal, so a run they refuse is answered here
+        // instead of "started" for something that will do nothing.
+        val limits = evaluator.evaluate(
+            listOf(rule.copy(conditions = emptyList())),
+            AutomationEvent.Manual(rule.id, now()),
+            AutomationContext(now()),
+        ).single() as? AutomationEvaluator.Outcome.Skipped
+        if (limits != null && (limits.reason == AutomationEvaluator.Skip.COOLDOWN || limits.reason == AutomationEvaluator.Skip.DAILY_LIMIT)) {
+            return toolRefusal(
+                limits.reason.wire,
+                "\"${rule.id}\" did not run. ${limits.detail} Its \"guard\" sets this; change it with mode:\"update\" " +
+                    "only if the user wants the rule to run more often.",
+            )
+        }
         fire(rule.id)
         return ToolResult(
             buildJsonObject {
@@ -510,17 +574,26 @@ class AutomationToolGateway(
                 put("willDo", JsonArray(rule.actions.map { JsonPrimitive(it.describe()) }))
                 put(
                     "note",
-                    "Started. Naming the rule supplied its trigger; its conditions, cooldown and " +
-                        "daily limit still applied, so it may have decided not to run — check " +
-                        "mode:\"describe\" for whether the count went up. This run counts against " +
-                        "its quota.",
+                    "Started, not finished. Its conditions still apply, and a workflow waits while a chat " +
+                        "uses the screen. Read what came of it in \"lastOutcome\" of mode:\"describe\" " +
+                        "before saying that it worked. This run counts against its quota.",
                 )
             }.toString(),
         )
     }
 
+    /** A saved rule that cannot be armed is not live, and only this says so. */
+    private fun kotlinx.serialization.json.JsonObjectBuilder.putTroubles() {
+        val lines = runCatching { troubles() }.getOrDefault(emptyList())
+        if (lines.isNotEmpty()) put("problemsOnThisPhone", JsonArray(lines.map { JsonPrimitive(it) }))
+    }
+
+    /** The rule's id as text, or inside the object that "rule" is for create: callers mix the two. */
+    private fun ruleName(arguments: JsonObject): String? =
+        ruleObject(arguments["rule"])?.str("id") ?: arguments.str("rule") ?: arguments.str("id") ?: arguments.str("name")
+
     private fun lookup(arguments: JsonObject): AutomationRule? {
-        val name = arguments.str("rule") ?: arguments.str("id") ?: arguments.str("name") ?: return null
+        val name = ruleName(arguments) ?: return null
         return (library.find(name) as? AutomationLibrary.Lookup.Found)?.definition
     }
 
@@ -529,12 +602,12 @@ class AutomationToolGateway(
      * A near miss is answered by [notFound] with the candidates, never acted on.
      */
     private fun exact(arguments: JsonObject): AutomationRule? {
-        val name = arguments.str("rule") ?: arguments.str("id") ?: arguments.str("name") ?: return null
+        val name = ruleName(arguments) ?: return null
         return library.get(name)
     }
 
     private fun notFound(arguments: JsonObject): ToolResult {
-        val name = arguments.str("rule") ?: arguments.str("id") ?: arguments.str("name")
+        val name = ruleName(arguments)
         if (name == null) {
             return toolRefusal("rule_required", "\"rule\" is required: name the rule by its id. " + known())
         }
@@ -559,6 +632,8 @@ class AutomationToolGateway(
 
     private companion object {
         val MODES = listOf("create", "update", "list", "describe", "enable", "disable", "delete", "test", "run", "signals", "places", "save_place", "delete_place")
+
+        private val WORKFLOW_FIELDS = setOf("type", "workflow", "parameters", "requiresApproval")
 
         private fun enumOf(values: List<String>): JsonArray = JsonArray(values.map { JsonPrimitive(it) })
 
@@ -636,6 +711,15 @@ class AutomationToolGateway(
                                 put("type", buildJsonObject {
                                     put("type", "string")
                                     put("enum", enumOf(AutomationActionKind.WIRE_NAMES))
+                                })
+                                put("workflow", buildJsonObject {
+                                    put("type", "string")
+                                    put("description", "For run_workflow: the saved workflow's name.")
+                                })
+                                put("parameters", buildJsonObject {
+                                    put("type", "object")
+                                    put("description", "For run_workflow: the workflow's parameter values by name.")
+                                    put("additionalProperties", true)
                                 })
                                 put("opening", buildJsonObject {
                                     put("type", "string")

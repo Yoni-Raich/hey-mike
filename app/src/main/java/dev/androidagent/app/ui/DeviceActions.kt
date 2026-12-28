@@ -20,6 +20,9 @@
 
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.MikeColors
+import dev.androidagent.app.ui.theme.MikeShapes
+import dev.androidagent.app.ui.theme.MikeType
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -33,11 +36,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -62,11 +61,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.androidagent.core.ChatMessage
 import dev.androidagent.core.SecretRedactor
+import dev.androidagent.uilogic.ActionsRow
+import dev.androidagent.uilogic.actionsLabel
+import dev.androidagent.uilogic.toolNameOf
+import dev.androidagent.uilogic.toolStepLabel
 
 // Shared with the computer's activity group, which has to look like this one.
-internal val GroupBorder = Color(0xFF262626)
-internal val StepInk = Color(0xFF8F8F8F)
-internal val StepLine = Color(0xFF2E2E2E)
+internal val GroupBorder = MikeColors.raised
+internal val StepInk = MikeColors.text3
+internal val StepLine = MikeColors.line
 
 /**
  * A run of device actions as one row: "5 actions on your phone". It opens to
@@ -81,7 +84,7 @@ internal fun DeviceActionsRow(row: ActionsRow) {
     val chevron by animateFloatAsState(if (expanded) 180f else 0f, tween(240), label = "actions-chevron")
     val label = actionsLabel(row.steps.size, row.live)
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = MikeShapes.large,
         color = Color.Transparent,
         border = BorderStroke(1.dp, GroupBorder),
         modifier = Modifier.fillMaxWidth(),
@@ -105,7 +108,7 @@ internal fun DeviceActionsRow(row: ActionsRow) {
                         StatusDot(color = MaterialTheme.colorScheme.secondary, size = 8.dp, pulsing = true)
                     }
                 } else {
-                    Icon(Icons.Outlined.PhoneAndroid, contentDescription = null, modifier = Modifier.size(18.dp), tint = StepInk)
+                    Icon(PulseIcons.Phone, contentDescription = null, modifier = Modifier.size(18.dp), tint = StepInk)
                 }
                 Text(
                     label,
@@ -113,7 +116,7 @@ internal fun DeviceActionsRow(row: ActionsRow) {
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Icon(Icons.Outlined.ExpandMore, contentDescription = null, modifier = Modifier.size(18.dp).rotate(chevron), tint = StepInk)
+                Icon(PulseIcons.ExpandMore, contentDescription = null, modifier = Modifier.size(18.dp).rotate(chevron), tint = StepInk)
             }
             if (expanded) {
                 Column(Modifier.padding(start = 22.dp, end = 14.dp, bottom = 10.dp)) {
@@ -142,7 +145,7 @@ private fun ActionStep(step: ChatMessage) {
                 .heightIn(min = 32.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(toolStepLabel(toolNameOf(step)), fontSize = 13.sp, lineHeight = 18.sp, color = StepInk)
+            Text(toolStepLabel(toolNameOf(step)), style = MikeType.body, color = StepInk)
         }
         if (open) {
             if (detail.isNotBlank()) {

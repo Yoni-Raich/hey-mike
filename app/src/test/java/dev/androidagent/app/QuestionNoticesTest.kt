@@ -82,6 +82,19 @@ class QuestionNoticesTest {
         assertEquals(waiting.keys, QuestionNotices.due(waiting, appInFront = true, openChat = null).keys)
     }
 
+    @Test fun withNotificationsOffAQuestionAskedInTheBackgroundBringsTheAppForwardOnce() {
+        assertEquals("chat-a", QuestionNotices.toRaise(waiting, known = emptySet(), appInFront = false))
+        assertEquals("chat-b", QuestionNotices.toRaise(waiting, known = setOf("q1"), appInFront = false))
+        assertEquals(null, QuestionNotices.toRaise(waiting, known = setOf("q1", "q2"), appInFront = false))
+    }
+
+    @Test fun withNotificationsOffAWaitingQuestionNeverMovesTheUserFromTheChatTheyOpened() {
+        for (open in listOf("chat-a", "chat-b", "chat-c")) {
+            val due = QuestionNotices.due(waiting, appInFront = true, openChat = open)
+            assertEquals(open, null, QuestionNotices.toRaise(due, known = emptySet(), appInFront = true))
+        }
+    }
+
     @Test fun optionsAreNumberedSoANumberIsAnAnswer() {
         assertEquals("Which evening?\n1. Friday\n2. Saturday\n3. Sunday", QuestionNotices.body(evening))
         assertEquals("What name?", QuestionNotices.body(name))

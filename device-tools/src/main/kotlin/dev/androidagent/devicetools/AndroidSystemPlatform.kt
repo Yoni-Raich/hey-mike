@@ -240,8 +240,8 @@ class AndroidSystemPlatform(context: Context) : SystemPlatform {
         val providers = lm.getProviders(true)
         val order = if (precise) listOf(LocationManager.FUSED_PROVIDER, LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
         else listOf(LocationManager.FUSED_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
-        val provider = order.firstOrNull { it in providers } ?: providers.firstOrNull() ?: return null
-        val fresh: Location? = withTimeoutOrNull(timeoutMs) {
+        val candidates = order.filter { it in providers }.ifEmpty { providers.take(1) }
+        val fresh = firstLiveLocation<Location>(candidates, timeoutMs) { provider ->
             suspendCancellableCoroutine { cont ->
                 val signal = android.os.CancellationSignal()
                 cont.invokeOnCancellation { signal.cancel() }
@@ -317,4 +317,23 @@ class AndroidSystemPlatform(context: Context) : SystemPlatform {
             "system" to AudioManager.STREAM_SYSTEM,
         )
     }
+}
+
+// Keep time for a second provider if the preferred provider never replies.
+internal suspend fun <T : Any> firstLiveLocation(
+    providers: List<String>,
+    timeoutMs: Long,
+    read: suspend (String) -> T?,
+): T? = withTimeoutOrNull(timeoutMs) {
+    for ((index, provider) in providers.withIndex()) {
+        val fix = try {
+            if (index == providers.lastIndex) read(provider)
+            else withTimeoutOrNull(timeoutMs / providers.size) { read(provider) }
+        } catch (_: IllegalArgumentException) {
+            // A provider may disappear between discovery and the request.
+            null
+        }
+        if (fix != null) return@withTimeoutOrNull fix
+    }
+    null
 }

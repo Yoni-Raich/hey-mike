@@ -36,6 +36,8 @@ import dev.androidagent.core.DeviceToolGateway
 import dev.androidagent.core.QueuedTurn
 import dev.androidagent.core.SessionRunQueue
 import dev.androidagent.core.SessionStore
+import dev.androidagent.core.toolFailureText
+import dev.androidagent.core.workflowRunArguments
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
@@ -82,12 +84,7 @@ class AndroidAutomationActions(
 
     override suspend fun runWorkflow(workflow: String, parameters: JsonObject): AutomationActionResult {
         if (workflow.isBlank()) return AutomationActionResult.failed("no workflow was named")
-        val arguments = buildJsonObject {
-            put("mode", "run")
-            put("workflow", workflow)
-            if (parameters.isNotEmpty()) put("parameters", parameters)
-        }
-        return device("Automation · $workflow") { tools().invoke("workflow_runner", arguments) }
+        return device("Automation · $workflow") { tools().invoke("workflow_runner", workflowRunArguments(workflow, parameters)) }
     }
 
     override suspend fun openIntent(arguments: JsonObject): AutomationActionResult =
@@ -116,7 +113,7 @@ class AndroidAutomationActions(
         } else {
             // A workflow reports its own committed prefix; a failure here is
             // never described as undone.
-            AutomationActionResult.failed(toolResult.text.take(MAX_DETAIL), committed = true)
+            AutomationActionResult.failed(toolFailureText(toolResult.text).take(MAX_DETAIL), committed = true)
         }
     }
 

@@ -1,5 +1,6 @@
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.AndroidAgentTheme
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.widthIn
@@ -23,6 +24,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
+import dev.androidagent.uilogic.PcProject
 
 /** Synthetic chats only: UI evidence without a real account or personal history. */
 class ChatLibraryUiTest {
@@ -57,6 +59,18 @@ class ChatLibraryUiTest {
         compose.onNodeWithText("project-0", substring = false).assertIsDisplayed()
         compose.onNodeWithText("Plan the week").assertDoesNotExist()
         screenshot("library-computer")
+    }
+
+    @Test fun backClosesTheOpenDrawerAndStaysInTheApp() {
+        val open = mutableListOf<Boolean>()
+        lateinit var back: androidx.activity.OnBackPressedDispatcher
+        compose.setContent {
+            back = checkNotNull(androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
+            AndroidAgentScreen(fixture, AgentUiActions(onDrawerChanged = { open += it }))
+        }
+        compose.onNodeWithText("Plan the week").assertIsDisplayed()
+        compose.runOnUiThread { back.onBackPressed() }
+        compose.waitUntil(5_000) { open.lastOrNull() == false }
     }
 
     @Test fun aProjectsNewChatGoesToThatProject() {

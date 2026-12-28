@@ -56,6 +56,24 @@ class ClaudeHistorySyncTest {
             listOf(ComputerMessage(source, "assistant", "one\ntwo", 10)), blocks, setOf(source)).isEmpty())
     }
 
+    @Test fun aChatThatWentBackToAnEarlierMessageDoesNotGetItsKeptMessagesTwice() {
+        // Claude copies the kept part into the new session with its own ids and times.
+        val fork = "44444444-4444-4444-8444-444444444444"
+        fun uid(n: Int) = "%08d-1111-4111-8111-111111111111".format(n)
+        val inherited = listOf(ComputerMessage(uid(1), "user", "apple", 1_000), ComputerMessage(uid(2), "assistant", "re: apple", 2_000),
+            ComputerMessage(uid(3), "user", "apple", 900_000), ComputerMessage(uid(4), "assistant", "one\ntwo", 901_000))
+        val history = inherited + ComputerMessage(uid(5), "user", "fig", 9_000_000) + ComputerMessage(uid(6), "assistant", "re: fig", 9_001_000)
+        // The first turn came from the computer through the old session, the rest was typed here.
+        val local = listOf(ChatMessage(ClaudeHistorySync.messageId("pc", thread, uid(1)), "chat", "user", "apple", 1_000),
+            ChatMessage(ClaudeHistorySync.messageId("pc", thread, uid(2)), "chat", "assistant", "re: apple", 2_000),
+            ChatMessage("u2", "chat", "user", "apple", 899_000), ChatMessage("a2", "chat", "assistant", "one", 900_500), ChatMessage("a3", "chat", "assistant", "two", 901_000),
+            ChatMessage("u3", "chat", "user", "fig", 8_999_000), ChatMessage("a4", "chat", "assistant", "re: fig", 9_001_500))
+        val ledger = ClaudeMessageLedger(temp.root)
+        ledger.record("pc", fork, uid(6))
+        ledger.adoptLocalHistory("pc", fork, history, local)
+        assertTrue(ClaudeHistorySync.additions("chat", "pc", fork, history, local, ledger.ids("pc", fork)).isEmpty())
+    }
+
     @Test fun legacyAdoptionRunsOnceAndFutureIdenticalExternalMessagesRemainNew() {
         val ledger = ClaudeMessageLedger(temp.root)
         val local = listOf(ChatMessage("old-mike", "chat", "assistant", "reply", 10))
@@ -80,7 +98,7 @@ class ClaudeHistorySyncTest {
         assertTrue(ClaudeSessionFiles.heldByMike(mine))
         val other = ClaudeSessionFiles.payload(ExecResult("""HEYMIKE {"busy":true,"mike":false}""", "", 0))
         assertTrue(ClaudeSessionFiles.heldByOther(other))
-        assertTrue(ClaudeSessionFiles.scriptName(HostOs.WINDOWS).endsWith("-v6.ps1"))
+        assertTrue(ClaudeSessionFiles.scriptName(HostOs.WINDOWS).endsWith("-v7.ps1"))
     }
 
     @Test fun thisPhonesRetainedOwnerSurvivesAnEngineRestartWhileOtherClientsRemainBlocked() {

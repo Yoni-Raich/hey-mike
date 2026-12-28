@@ -56,6 +56,30 @@ class NodeTraversalTest {
 
     private fun window(root: A11yNodeView?, active: Boolean = true) = A11yWindow(root, active)
 
+    @Test fun theKeyboardIsListedAfterEveryOtherWindow() {
+        val keyboard = A11yWindow(
+            FakeNode(text = "keys", packageName = "ime", children = List(UiObservationSerializer.MAX_UI_NODES) {
+                FakeNode(text = "key $it", packageName = "ime")
+            }),
+            active = false,
+            keyboard = true,
+        )
+        val result = traverse(
+            listOf(keyboard, window(FakeNode(text = "dialog")), window(FakeNode(text = "page"), active = false)),
+            OWN,
+        )
+        assertEquals(listOf("dialog", "page", "keys", "key 0"), result.observation.nodes.take(4).map { it.text })
+        assertEquals(APP, result.observation.activePackage)
+    }
+
+    @Test fun aScreenBetweenTwoAppsIsNotReadable() {
+        val bars = window(FakeNode(text = "12:00", packageName = "com.android.systemui"), active = false)
+        assertFalse(frontIsReadable(emptyList()))
+        assertFalse(frontIsReadable(listOf(bars)))
+        assertFalse(frontIsReadable(listOf(bars, window(null))))
+        assertTrue(frontIsReadable(listOf(bars, window(FakeNode(text = "page")))))
+    }
+
     @Test fun assistantSnapshotKeepsLongPostButDropsOwnHiddenAndPasswordTrees() {
         val text = "שלום ".repeat(1_000)
         val captured = assistantScreenText(listOf(

@@ -111,6 +111,22 @@ class RemoteStoreTest {
         assertEquals("chat" to back, RemoteStore(file, box).bindingForThread("claude-id"))
     }
 
+    @Test fun aThreadTheChatWentBackFromIsRememberedUnlessItIsTheComputersOwn() {
+        val first = RemoteBinding("pc", "C:\\src", null, false, EngineKind.CLAUDE).opened(EngineKind.CLAUDE, "one")
+        assertTrue(first.left.isEmpty())
+        val second = first.opened(EngineKind.CLAUDE, "two")
+        assertEquals(setOf(EngineThread(EngineKind.CLAUDE, "one")), second.left)
+        // The other engine comes back with a new thread too: its parked one is left.
+        val third = second.opened(EngineKind.CODEX, "c1").opened(EngineKind.CLAUDE, "two").opened(EngineKind.CODEX, "c2")
+        assertEquals(setOf(EngineThread(EngineKind.CLAUDE, "one"), EngineThread(EngineKind.CODEX, "c1")), third.left)
+        assertEquals("two", third.parked?.threadId)
+        assertTrue(RemoteBinding("pc", "C:\\src", "theirs", true).opened(EngineKind.CODEX, "copy").left.isEmpty())
+        val box = SoftwareBox()
+        val file = File(temp.root, "left.bin")
+        RemoteStore(file, box).apply { save(computer, "secret"); bind("chat", third) }
+        assertEquals(third, RemoteStore(file, box).binding("chat"))
+    }
+
     @Test fun anEditedFileIsNotTrustedAtAll() {
         val box = SoftwareBox()
         val file = File(temp.root, "state.bin")

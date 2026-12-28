@@ -150,6 +150,38 @@ class LocalSessionStoreTest {
         SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { assertEquals(9, it.version) }
     }
 
+    @Test fun aChatFromBeforeGoingBackOpensAndCanBeCutAndCopied() = runBlocking {
+        val before = LocalSessionStore(context)
+        val chat = before.createSession(EngineKind.CLAUDE)
+        listOf("one", "noted one", "two", "noted two").forEachIndexed { i, text ->
+            before.append(ChatMessage("m$i", chat.id, if (i % 2 == 0) "user" else "assistant", text, 10L + i))
+        }
+        before.setThread(chat.id, "old-thread")
+        before.close()
+        // Build 1358 had the same version number and neither of these tables.
+        val file = context.getDatabasePath("sessions.db")
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            db.execSQL("DROP TABLE turn_points")
+            db.execSQL("DROP TABLE chat_forks")
+            assertEquals(9, db.version)
+        }
+
+        val store = LocalSessionStore(context)
+        assertEquals("old-thread", store.getSession(chat.id)!!.engineThreadId)
+        assertEquals(listOf("one", "noted one", "two", "noted two"), store.messages(chat.id).first().map { it.text })
+        store.saveTurnPoint(dev.androidagent.core.TurnPoint("m1", EngineKind.CLAUDE, "old-thread", "point-1"))
+        val copy = store.copySession(chat.id, "m1", inclusive = true, title = "Copy").session
+        store.replaceFrom("m2", ChatMessage("m4", chat.id, "user", "three", 20))
+
+        val reopened = LocalSessionStore(context)
+        assertEquals(listOf("one", "noted one", "three"), reopened.messages(chat.id).first().map { it.text })
+        assertEquals(listOf("one", "noted one"), reopened.messages(copy.id).first().map { it.text })
+        for (id in listOf(chat.id, copy.id)) {
+            assertNull(reopened.getSession(id)!!.engineThreadId)
+            assertEquals("point-1", reopened.getSession(id)!!.fork!!.point)
+        }
+    }
+
     @Test fun draftsSurviveReopenKeepExactWhitespaceAndStayUnsent() = runBlocking {
         val store = LocalSessionStore(context)
         val first = store.createSession()
@@ -293,6 +325,29 @@ class LocalSessionStoreTest {
         }
 
         assertEquals(EngineKind.CODEX, LocalSessionStore(context).getSession(session.id)!!.engine)
+    }
+
+    @Test
+    fun deletingAChatDoesNotFollowALinkAtAManagedSkillName() = runBlocking {
+        // Deleting used to seed the workspace first, and the seed removed old
+        // managed skill copies with a delete that follows links.
+        val store = LocalSessionStore(context)
+        val chat = store.createSession()
+        val outside = java.nio.file.Files.createTempDirectory("chat-delete-outside").toFile()
+        try {
+            val kept = java.io.File(outside, "keep.txt").apply { writeText("keep") }
+            val link = java.io.File(store.workspace(chat.id), "skills/device-automation")
+            makeDirectoryLink(link, outside)
+
+            store.deleteSession(chat.id)
+
+            assertTrue("The file the link points to was deleted.", kept.isFile)
+            assertEquals("keep", kept.readText())
+            assertFalse(existsNoFollow(link))
+            assertNull(store.getSession(chat.id))
+        } finally {
+            outside.deleteRecursively()
+        }
     }
 
     private companion object {

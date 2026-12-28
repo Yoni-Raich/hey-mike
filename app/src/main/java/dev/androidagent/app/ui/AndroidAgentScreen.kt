@@ -21,7 +21,10 @@
 package dev.androidagent.app.ui
 
 
-import androidx.compose.foundation.BorderStroke
+import dev.androidagent.app.ui.theme.MikeColors
+import dev.androidagent.app.ui.theme.MikeShapes
+import dev.androidagent.app.ui.theme.MikeType
+import dev.androidagent.app.ui.theme.AndroidAgentTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -49,40 +52,14 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.AttachFile
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.Computer
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.PhoneAndroid
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.outlined.EditNote
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.Menu
-import androidx.compose.material.icons.outlined.PictureInPictureAlt
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.TimerOff
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -93,8 +70,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DividerDefaults
 import androidx.compose.material3.DropdownMenu
@@ -107,6 +82,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
+import androidx.activity.compose.BackHandler
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -124,19 +100,23 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
@@ -167,85 +147,46 @@ import dev.androidagent.core.EngineKind
 import dev.androidagent.core.LimitPhase
 import dev.androidagent.app.update.AppUpdateInfo
 import dev.androidagent.app.update.UpdateStatus
+import dev.androidagent.core.LiveCards
 import dev.androidagent.core.RunPhase
+import dev.androidagent.core.VoiceNote
+import dev.androidagent.core.VoiceNotes
 import dev.androidagent.core.SetupChecklist
 import dev.androidagent.core.UsageSummary
+import dev.androidagent.core.label
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-
-/** Disabled fill and ink for the composer's circular buttons. */
-internal val DisabledFill = Color(0xFF444444)
-internal val DisabledInk = Color(0xFF999999)
+import dev.androidagent.problems.Problems
+import dev.androidagent.problems.Redactor
+import dev.androidagent.uilogic.ActionsRow
+import dev.androidagent.uilogic.ChatWords
+import dev.androidagent.uilogic.bannerText
+import dev.androidagent.uilogic.currentFailure
+import dev.androidagent.uilogic.failedPrompt
+import dev.androidagent.uilogic.failedRecording
+import dev.androidagent.uilogic.isRunFailure
+import dev.androidagent.uilogic.isStepFailure
+import dev.androidagent.uilogic.limitResetNote
+import dev.androidagent.uilogic.MessageRow
+import dev.androidagent.uilogic.RemoteActivityRow
+import dev.androidagent.uilogic.SUGGEST_WORKFLOWS_PROMPT
+import dev.androidagent.uilogic.ChatRowCache
+import dev.androidagent.uilogic.endsRtl
+import dev.androidagent.uilogic.expiredPanelNote
+import dev.androidagent.uilogic.expiredReceiptRtl
+import dev.androidagent.uilogic.folderName
+import dev.androidagent.uilogic.offersWorkflowSuggestion
+import dev.androidagent.uilogic.outgoingKeys
+import dev.androidagent.uilogic.summary
+import dev.androidagent.uilogic.voiceNoteKeys
+import dev.androidagent.uilogic.withOutgoing
+import dev.androidagent.uilogic.withRtlLines
+import dev.androidagent.uilogic.withVoiceNotes
+import dev.androidagent.uilogic.parseContextUsage
 
 /** Longest approval payload shown before it is folded behind "Show all". */
 private const val APPROVAL_DETAIL_LIMIT = 600
-
-private val AgentDarkColors = darkColorScheme(
-    primary = Color(0xFFF4F4F4),
-    onPrimary = Color(0xFF111111),
-    primaryContainer = Color(0xFF252525),
-    onPrimaryContainer = Color(0xFFF4F4F4),
-    secondary = Color(0xFF83D9CA),
-    onSecondary = Color(0xFF003731),
-    secondaryContainer = Color(0xFF174E47),
-    onSecondaryContainer = Color(0xFFA1F2E1),
-    background = Color(0xFF000000),
-    onBackground = Color(0xFFF2F2F2),
-    surface = Color(0xFF202020),
-    onSurface = Color(0xFFF2F2F2),
-    surfaceVariant = Color(0xFF303030),
-    onSurfaceVariant = Color(0xFFAAAAAA),
-    // Used by the approval card and the one-time-code box. Without them the
-    // scheme fell through to the Material baseline purple.
-    tertiaryContainer = Color(0xFF1E3A34),
-    onTertiaryContainer = Color(0xFFCDEFE5),
-    outlineVariant = Color(0xFF3A3A3A),
-    error = Color(0xFFFFB4AB),
-    errorContainer = Color(0xFF2B1D1B),
-    onErrorContainer = Color(0xFFFFDAD6),
-)
-
-
-/**
- * Every text style takes its direction from its own words, not from the
- * phone's language. On a Hebrew phone the layout is still mirrored, but an
- * English sentence reads left to right with its "?" at the end, and a Hebrew
- * reply still reads right to left. Unspecified would follow the layout.
- */
-internal fun agentTypography(): androidx.compose.material3.Typography {
-    val base = androidx.compose.material3.Typography().copy(
-        bodyLarge = androidx.compose.ui.text.TextStyle(fontSize = 17.sp, lineHeight = 27.sp),
-        bodyMedium = androidx.compose.ui.text.TextStyle(fontSize = 14.sp, lineHeight = 21.sp),
-        labelLarge = androidx.compose.ui.text.TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
-    )
-    fun androidx.compose.ui.text.TextStyle.byContent() = copy(textDirection = TextDirection.Content)
-    return base.copy(
-        displayLarge = base.displayLarge.byContent(),
-        displayMedium = base.displayMedium.byContent(),
-        displaySmall = base.displaySmall.byContent(),
-        headlineLarge = base.headlineLarge.byContent(),
-        headlineMedium = base.headlineMedium.byContent(),
-        headlineSmall = base.headlineSmall.byContent(),
-        titleLarge = base.titleLarge.byContent(),
-        titleMedium = base.titleMedium.byContent(),
-        titleSmall = base.titleSmall.byContent(),
-        bodyLarge = base.bodyLarge.byContent(),
-        bodyMedium = base.bodyMedium.byContent(),
-        bodySmall = base.bodySmall.byContent(),
-        labelLarge = base.labelLarge.byContent(),
-        labelMedium = base.labelMedium.byContent(),
-        labelSmall = base.labelSmall.byContent(),
-    )
-}
-
-@Composable
-fun AndroidAgentTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = AgentDarkColors,
-        typography = remember { agentTypography() },
-        content = content,
-    )
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -293,6 +234,16 @@ fun AndroidAgentScreen(
                 keyboard?.hide()
             }
         }
+        // The composer behind the drawer lets go too: with the focus still there, the keyboard came
+        // up over the list each time a menu or a question of a row closed.
+        LaunchedEffect(drawerState.targetValue) {
+            if (drawerState.targetValue == DrawerValue.Open) {
+                focusManager.clearFocus()
+                keyboard?.hide()
+            }
+        }
+        // The drawer does not close on Back by itself: without this, Back leaves the app with the drawer open.
+        BackHandler(enabled = drawerState.targetValue == DrawerValue.Open) { scope.launch { drawerState.close() } }
         val drawerPush = rememberDrawerPush(drawerState)
         val layoutDirection = LocalLayoutDirection.current
 
@@ -309,11 +260,23 @@ fun AndroidAgentScreen(
                     // and Compose then cannot tell which text color goes on it.
                     drawerContentColor = MaterialTheme.colorScheme.onSurface,
                 ) {
-                    ChatLibraryDrawer(
-                        state = state,
-                        actions = actions,
-                        close = { scope.launch { drawerState.close() } },
-                    )
+                    val drawerShown by remember(drawerState) {
+                        derivedStateOf { drawerState.currentValue == DrawerValue.Open || drawerState.targetValue == DrawerValue.Open }
+                    }
+                    // Out of sight it waits for a quiet moment: rebuilding its rows for every change of a
+                    // run or a chat being opened cost frames of the page that is in front.
+                    // At start it is not built at all until then: its rows took a seventh of the time to the first page.
+                    var drawn by remember { mutableStateOf<AgentUiState?>(null) }
+                    if (drawerShown) drawn = state else LaunchedEffect(state) { delay(DRAWER_QUIET_MS); drawn = state }
+                    val shown = if (drawerShown) state else drawn
+                    // The panel's width decides how far it slides, so it is there from the start.
+                    if (shown == null) Spacer(Modifier.fillMaxWidth()) else CompositionLocalProvider(LocalOnScreen provides drawerShown) {
+                        ChatLibraryDrawer(
+                            state = shown,
+                            actions = actions,
+                            close = { scope.launch { drawerState.close() } },
+                        )
+                    }
                 }
             },
         ) {
@@ -326,6 +289,8 @@ fun AndroidAgentScreen(
                 snackbars.showSnackbar(message)
                 actions.onDismissInfo()
             }
+            // The chat steps back on the drawer's own ground: the window behind it showed as grey patches.
+            Box(Modifier.fillMaxSize().drawBehind { if (drawerPush.value > 0f) drawRect(LibraryGround) })
             Scaffold(
                 modifier = Modifier
                     .fillMaxSize()
@@ -350,18 +315,22 @@ fun AndroidAgentScreen(
                     // Never taller than the space under the top bar: a tall panel with
                     // the keyboard up used to slide under the status bar and the clock.
                     BoxWithConstraints {
-                    val topReserved = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp
+                    val topReserved = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + chatTopBarHeight()
                     Column(Modifier.heightIn(max = (maxHeight - topReserved).coerceAtLeast(0.dp))) {
                         state.activeSessionId?.let { id ->
                             val binding = state.remoteBindings[id]
-                            if (binding?.engine == EngineKind.CLAUDE && binding.threadId != null &&
+                            // A problem that blocks sending has its own banner below.
+                            val notice = state.pcSyncProblems[id].takeIf { id !in state.pcBusyChats }
+                            // Its buttons do nothing during a run, so a card that waits for the person gets its room.
+                            val waits = state.runState.pendingApproval != null || state.runState.pendingQuestion != null
+                            if ((notice != null || id in state.pcSyncing || id in state.pcDesktopOpening) &&
+                                (!waits || notice != null) && binding?.engine == EngineKind.CLAUDE && binding.threadId != null &&
                                 state.sessions.firstOrNull { it.id == id }?.engine == EngineKind.CLAUDE) {
                                 ClaudeSessionStrip(
                                     computer = state.computers.firstOrNull { it.id == binding.computerId }?.label ?: "the computer",
                                     syncing = id in state.pcSyncing,
                                     opening = id in state.pcDesktopOpening,
-                                    // A problem that blocks sending has its own banner below.
-                                    notice = state.pcSyncProblems[id].takeIf { id !in state.pcBusyChats },
+                                    notice = notice,
                                     enabled = !state.runState.active && id !in state.pcSyncing && id !in state.pcDesktopOpening,
                                     canOpenDesktop = id !in state.pcBusyChats,
                                     onRefresh = { actions.onSyncPcChat(id) },
@@ -392,19 +361,24 @@ fun AndroidAgentScreen(
                         state.activeBrowserPage()?.let { page ->
                             BrowserPageCard(page, onOpen = actions.onOpenBrowser, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
                         }
+                        // These three are measured last (weight), so the composer always keeps its
+                        // room. A question used to take it all, and the field was gone behind the keyboard.
+                        val asker = state.runState.gateFrom?.let { id -> state.sessions.firstOrNull { it.id == id }?.title }
                         state.runState.pendingApproval?.let { approval ->
                             ApprovalCard(
                                 approval = approval,
+                                from = asker,
                                 onApproval = actions.onApproval,
                                 onApproveAlways = actions.onApproveAlways,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                modifier = Modifier.weight(1f, fill = false).padding(start = 12.dp, end = 12.dp, top = 8.dp),
                             )
                         }
                         state.runState.pendingQuestion?.let { question ->
                             QuestionCard(
                                 question = question,
+                                from = asker,
                                 onAnswer = actions.onAnswerQuestion,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                modifier = Modifier.weight(1f, fill = false).padding(start = 12.dp, end = 12.dp, top = 8.dp),
                             )
                         }
                         state.runState.pendingPanel?.let { panel ->
@@ -412,7 +386,6 @@ fun AndroidAgentScreen(
                                 panel = panel,
                                 state = state,
                                 actions = actions,
-                                // Measured last, so the composer keeps its room and the panel scrolls.
                                 modifier = Modifier.weight(1f, fill = false).padding(horizontal = 12.dp, vertical = 8.dp),
                             )
                         }
@@ -429,13 +402,25 @@ fun AndroidAgentScreen(
             ) { padding ->
                 Column(Modifier.fillMaxSize().padding(padding)) {
                 Box(Modifier.voiceStage(voiceMode.topBar)) { ParentChatBanner(state, actions) }
-                AgentChatContent(
-                    state = state,
-                    actions = actions,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .voiceStage(voiceMode.chat, lift = (-32).dp, scaleFrom = 0.97f, blur = 10.dp),
-                )
+                // Above the list, not in it: a chat stands at its end, and a card at its start is never seen.
+                if (state.errorMessage != null) {
+                    Box(Modifier.voiceStage(voiceMode.chat).padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        ErrorBanner(
+                            message = state.errorMessage,
+                            onRetry = actions.onRetry,
+                            onDismiss = actions.onDismissError,
+                        )
+                    }
+                }
+                ProvideChatMarkdown {
+                    AgentChatContent(
+                        state = state,
+                        actions = actions,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .voiceStage(voiceMode.chat, lift = (-32).dp, scaleFrom = 0.97f, blur = 10.dp),
+                    )
+                }
                 }
             }
             VoiceModeLayer(motion = voiceMode, state = state, actions = actions, voiceLevel = voiceLevel)
@@ -464,6 +449,7 @@ fun AndroidAgentScreen(
         if (state.isAutomationsOpen && !onboarding) {
             AutomationsSheet(state = state, actions = actions)
         }
+        state.subagents?.takeIf { !onboarding }?.let { SubagentsSheet(it, state, actions) }
         if (state.isWorkspaceOpen && !onboarding) {
             WorkspaceFilesSheet(state = state, actions = actions)
         }
@@ -471,10 +457,11 @@ fun AndroidAgentScreen(
             ComputersSheet(state = state, actions = actions)
         }
         OnboardingFlow(state = state, actions = actions)
+        if (!onboarding) state.incomingShares.firstOrNull()?.let { ShareTargetSheet(it, state, actions) }
     }
 }
 
-private val DrawerRunning = Color(0xFF69A7FF)
+private val DrawerRunning = MikeColors.working
 
 /**
  * One chat in the library. Rename and delete are a long press on any row. The
@@ -497,20 +484,22 @@ internal fun SessionRow(
     subtitleIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     leading: (@Composable () -> Unit)? = null,
     subtitleColor: Color? = null,
+    state: ChatRowState? = null,
+    time: String? = null,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     var renameOpen by rememberSaveable(session.id) { mutableStateOf(false) }
     var deleteOpen by rememberSaveable(session.id) { mutableStateOf(false) }
     var renameText by rememberSaveable(session.id) { mutableStateOf(session.title) }
-    val shape = RoundedCornerShape(12.dp)
+    val shape = MikeShapes.medium
 
     Box(Modifier.fillMaxWidth()) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = shape,
             // The open chat is lifted, not coloured: colour is kept for "running".
-            color = if (selected) Color(0xFF252422) else Color.Transparent,
+            color = if (selected) MikeColors.selected else Color.Transparent,
             contentColor = MaterialTheme.colorScheme.onSurface,
         ) {
             Row(
@@ -527,12 +516,12 @@ internal fun SessionRow(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 leading?.let { it(); Spacer(Modifier.width(12.dp)) }
-                if (running && leading == null) {
-                    StatusDot(color = Color(0xFFE8C9A0), size = 8.dp, pulsing = true, modifier = Modifier.padding(end = 10.dp))
+                if (running && leading == null && state == null) {
+                    StatusDot(color = MikeColors.warm, size = 8.dp, pulsing = true, modifier = Modifier.padding(end = 10.dp))
                 }
                 if (onComputer) {
                     Icon(
-                        Icons.Outlined.Computer,
+                        PulseIcons.Laptop,
                         contentDescription = "Runs on a computer",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(end = 10.dp).size(18.dp),
@@ -543,22 +532,22 @@ internal fun SessionRow(
                         session.title.ifBlank { "Untitled chat" },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontSize = 15.sp,
+                        style = MikeType.bodyLg,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                     )
                     subtitle?.let {
                         Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                            val tint = subtitleColor ?: Color(0xFF8E8C85)
+                            val tint = subtitleColor ?: MikeColors.text3
                             subtitleIcon?.let { icon ->
                                 Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(13.dp))
                                 Spacer(Modifier.width(5.dp))
                             }
-                            Text(it, style = MaterialTheme.typography.labelSmall, fontSize = 12.sp, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(it, style = MikeType.caption, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
-                if (pinned) Icon(Icons.Outlined.PushPin, "Pinned", Modifier.size(14.dp), tint = Color(0xFF6C6A64))
+                if (pinned) Icon(PulseIcons.Pin, "Pinned", Modifier.padding(start = 8.dp).size(14.dp), tint = MikeColors.text3)
+                ChatRowEnd(state, time)
             }
         }
         Box(Modifier.align(Alignment.TopEnd)) {
@@ -566,13 +555,13 @@ internal fun SessionRow(
                 onTogglePin?.let { toggle ->
                     DropdownMenuItem(
                         text = { Text(if (pinned) "Unpin" else "Pin") },
-                        leadingIcon = { Icon(Icons.Outlined.PushPin, contentDescription = null) },
+                        leadingIcon = { Icon(PulseIcons.Pin, contentDescription = null) },
                         onClick = { menuOpen = false; toggle() },
                     )
                 }
                 DropdownMenuItem(
                     text = { Text("Rename") },
-                    leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
+                    leadingIcon = { Icon(PulseIcons.Edit, contentDescription = null) },
                     onClick = {
                         menuOpen = false
                         renameText = session.title
@@ -581,7 +570,7 @@ internal fun SessionRow(
                 )
                 DropdownMenuItem(
                     text = { Text("Copy chat ID") },
-                    leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
+                    leadingIcon = { Icon(PulseIcons.Copy, contentDescription = null) },
                     onClick = {
                         menuOpen = false
                         // Labelled, so a chat it is pasted into knows to read it with session_agents.
@@ -590,7 +579,7 @@ internal fun SessionRow(
                 )
                 DropdownMenuItem(
                     text = { Text("Delete") },
-                    leadingIcon = { Icon(Icons.Outlined.DeleteOutline, contentDescription = null) },
+                    leadingIcon = { Icon(PulseIcons.Delete, contentDescription = null) },
                     onClick = {
                         menuOpen = false
                         deleteOpen = true
@@ -603,7 +592,7 @@ internal fun SessionRow(
     if (renameOpen) {
         AlertDialog(
             onDismissRequest = { renameOpen = false },
-            title = { Text("Rename session") },
+            title = { Text("Rename chat") },
             text = {
                 OutlinedTextField(
                     value = renameText,
@@ -629,8 +618,8 @@ internal fun SessionRow(
     if (deleteOpen) {
         AlertDialog(
             onDismissRequest = { deleteOpen = false },
-            title = { Text("Delete session?") },
-            text = { Text("This removes the session from the list. Workspace files are kept by the root app policy.") },
+            title = { Text("Delete this chat?") },
+            text = { Text("This removes the chat, its messages and the files in its workspace from this phone.") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -648,8 +637,14 @@ internal fun SessionRow(
 /** What "Copy chat ID" puts on the clipboard: the ID, named for the chat it is pasted into. */
 internal fun chatIdText(sessionId: String) = "Mike chat ID: $sessionId"
 
+/** How long nothing must change before the closed chat drawer is brought up to date. */
+private const val DRAWER_QUIET_MS = 1_000L
+
 /** How far from the end the chat must be scrolled before "Jump to latest" appears. */
 private val JUMP_BUTTON_DISTANCE = 96.dp
+
+/** More than the cards that can stand in the list beside the messages. */
+private const val LIST_EXTRAS = 100
 
 private data class ChatScrollSnapshot(
     val totalItemsCount: Int,
@@ -659,17 +654,22 @@ private data class ChatScrollSnapshot(
     val canScrollForward: Boolean,
     val isScrollInProgress: Boolean,
     val followLatest: Boolean,
+    val sentId: String?,
 )
 
 @Composable
-private fun AgentChatContent(
+internal fun AgentChatContent(
     state: AgentUiState,
     actions: AgentUiActions,
     modifier: Modifier = Modifier,
+    listState: LazyListState = rememberLazyListState(),
 ) {
-    val listState = rememberLazyListState()
     var followLatest by remember(state.activeSessionId) { mutableStateOf(true) }
     var automaticScroll by remember(state.activeSessionId) { mutableStateOf(false) }
+    val sendMotion = remember(state.activeSessionId) { SendMotion(state.outgoing.map { it.id } + state.voiceNotes.map { it.id }) }
+    val lastSent = state.outgoing.lastOrNull { it.sessionId == state.activeSessionId }
+    val lastNote = state.voiceNotes.lastOrNull { it.sessionId == state.activeSessionId }
+    val sentId by rememberUpdatedState(if ((lastNote?.createdAt ?: 0) > (lastSent?.sentAt ?: 0)) lastNote?.id else lastSent?.id)
     LaunchedEffect(listState, state.activeSessionId) {
         snapshotFlow { Triple(listState.isScrollInProgress, listState.canScrollForward, automaticScroll) }
             .collect { (scrolling, hasMore, automatic) ->
@@ -691,8 +691,21 @@ private fun AgentChatContent(
                 canScrollForward = listState.canScrollForward,
                 isScrollInProgress = listState.isScrollInProgress,
                 followLatest = followLatest,
+                sentId = sentId,
             )
         }.collect { position ->
+            // A message sent here is always brought into view, also from far up.
+            val sent = sendMotion.isNewSend(position.sentId)
+            if (sent) followLatest = true
+            if (sent || sendMotion.active && position.followLatest && !position.isScrollInProgress && position.canScrollForward) {
+                automaticScroll = true
+                try {
+                    listState.glideToEnd()
+                } finally {
+                    automaticScroll = false
+                }
+                return@collect
+            }
             if (!position.followLatest || position.isScrollInProgress ||
                 !position.canScrollForward || position.totalItemsCount == 0
             ) return@collect
@@ -712,11 +725,62 @@ private fun AgentChatContent(
         }
     }
 
-    // Folding the rows walks every message; most state changes (the run's
-    // phase, usage, a panel's tap) leave the messages alone, so a long chat
-    // is not walked again for each of them.
     val view = chatRunView(state)
-    val rows = remember(state.messages, view.ownRun) { chatListRows(state.messages, view) }
+    val rowCache = remember(state.activeSessionId) { ChatRowCache() }
+    val live = remember(state.messages, state.pcLive, state.activeSessionId) { pcLiveMessages(state.messages, state.pcLive, state.activeSessionId) }
+    val messages = remember(state.messages, live, state.outgoing, state.voiceNotes, state.activeSessionId) {
+        withVoiceNotes(withOutgoing(state.messages + live, state.outgoing, state.activeSessionId), state.voiceNotes, state.activeSessionId)
+    }
+    val rows = remember(rowCache, messages, view.ownRun) { rowCache.project(messages, view) }
+    // A stored message keeps the row its bubble got at the tap.
+    val sentKeys = remember(state.outgoing, state.messages) { outgoingKeys(state.outgoing) + voiceNoteKeys(state.messages) }
+    // Recordings leave the state once they are stored; their rows stay what they were.
+    val recorded = remember(state.activeSessionId) { HashSet<String>() }
+    val sentIds = remember(state.outgoing, state.voiceNotes, recorded) {
+        recorded += state.voiceNotes.map { it.id }
+        state.outgoing.mapTo(HashSet(recorded)) { it.id }
+    }
+    val onlyEngine = remember(state.sessions, state.activeSessionId, state.activeEngine) {
+        // A chat that has changed engine does not say which one ran an older turn.
+        state.activeEngine.label.takeIf { state.sessions.none { it.id == state.activeSessionId && it.parked.isNotEmpty() } }
+    }
+    val failure = remember(messages, view.ownRun) { currentFailure(messages, view.ownRun) }
+
+    // The message being changed stays in view when the keyboard and the field's own rows take its place.
+    val edited = state.activeSessionId?.let(state.editing::get)
+    val editedRow = if (edited == null) -1 else rows.indexOfFirst { it is MessageRow && it.message.id == edited.messageId }
+    val shownRows by rememberUpdatedState(rows)
+    LaunchedEffect(listState, edited?.messageId, editedRow >= 0) {
+        if (editedRow < 0) return@LaunchedEffect
+        followLatest = false
+        snapshotFlow { listState.layoutInfo.viewportEndOffset }.collect { end ->
+            val seen = listState.layoutInfo.visibleItemsInfo
+            val row = shownRows.indexOfFirst { it is MessageRow && it.message.id == edited?.messageId }
+            // Cards may stand above the messages: any row in view tells how many.
+            val above = seen.firstNotNullOfOrNull { item ->
+                shownRows.indexOfFirst { it.key == item.key }.takeIf { it >= 0 }?.let { item.index - it }
+            } ?: ((seen.lastOrNull()?.index ?: -1) + 1)
+            val item = seen.firstOrNull { it.index == above + row }
+            automaticScroll = true
+            try {
+                if (item == null || item.offset < 0 || item.size > end) listState.scrollToItem(above + row)
+                else if (item.offset + item.size > end) listState.scrollBy((item.offset + item.size - end).toFloat())
+            } finally {
+                automaticScroll = false
+            }
+        }
+    }
+
+    // A chat opens on its end. Without this the list was built from the top and then a second time at the end.
+    val opened = remember(listState, state.activeSessionId) { booleanArrayOf(false) }
+    SideEffect {
+        if (!opened[0] && messages.isNotEmpty() && !state.isLoadingMessages) {
+            opened[0] = true
+            // Past the last item: the list stops there, whatever stands above the messages.
+            // The first message of a new chat glides in instead.
+            if (followLatest && state.messages.isNotEmpty()) listState.requestScrollToItem(messages.size + LIST_EXTRAS)
+        }
+    }
 
     Box(modifier = modifier) {
     LazyColumn(
@@ -725,15 +789,6 @@ private fun AgentChatContent(
         verticalArrangement = Arrangement.spacedBy(22.dp),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 24.dp),
     ) {
-        if (state.errorMessage != null) {
-            item(key = "error") {
-                ErrorBanner(
-                    message = state.errorMessage,
-                    onRetry = actions.onRetry,
-                    onDismiss = actions.onDismissError,
-                )
-            }
-        }
         val outstanding = SetupChecklist.outstanding(state.setupRows())
         if (outstanding > 0) {
             item(key = "setup-prompt") { SetupPrompt(outstanding, actions.onOpenSettings) }
@@ -767,7 +822,7 @@ private fun AgentChatContent(
             item(key = "loading-messages") {
                 LoadingMessagesCard()
             }
-        } else if (state.messages.isEmpty()) {
+        } else if (messages.isEmpty()) {
             item(key = "empty-chat") {
                 EmptyChatCard(state, actions)
             }
@@ -779,28 +834,56 @@ private fun AgentChatContent(
             val running = view.busy
             val computerLabel = state.activeSessionId?.let(state.remoteBindings::get)
                 ?.let { binding -> state.computers.firstOrNull { it.id == binding.computerId }?.label }
-            items(rows, key = { it.key }) { row ->
-                when (row) {
+            itemsIndexed(rows, key = { _, row -> sentKeys[row.key] ?: row.key }, contentType = { _, row -> row.javaClass }) { index, row ->
+                // What sending the changed message will delete steps back while it is being changed.
+                Box(if (editedRow in 0 until index) Modifier.alpha(0.38f) else Modifier) { when (row) {
                     is MessageRow -> {
                         val child = state.childAgents.firstOrNull { it.id == row.message.id }
-                        if (child != null) ChildAgentCard(child, actions)
-                        else MessageBubble(row.message, row.copyText, row.showCopyAction)
+                        val key = sentKeys[row.key] ?: row.key
+                        if (child != null) ChildAgentLine(child, actions)
+                        else if (row.message.id == failure?.id) {
+                            val again = remember(failure, messages) { failedPrompt(messages, failure) }
+                            val spoken = remember(failure, messages) { failedRecording(messages, failure) }
+                            val uncertain = state.runState.outcomeUnknown && state.runState.sessionId == state.activeSessionId
+                            ProblemCard(
+                                remember(failure, uncertain) { Problems.ofRun(failure.text, state.activeEngine.label, uncertain = uncertain) },
+                                key = failure.id,
+                                onUseAgain = again?.let { text -> { actions.onUseAgain(failure.sessionId, text) } },
+                                onSendAgain = spoken?.let { path -> { actions.recording.sendAgain(failure.sessionId, path) } },
+                            )
+                        }
+                        else {
+                            val message = row.message
+                            // Not before the chat has stored it.
+                            val note = state.voiceNotes.firstOrNull { it.id == message.id }
+                            val placed = note == null && state.outgoing.none { it.pending && it.id == message.id } && live.none { it.id == message.id }
+                            val bubble = @Composable {
+                                MessageBubble(message, row.copyText, row.showCopyAction, onlyEngine,
+                                    onEdit = { actions.onEditMessage(message.sessionId, message.id) }.takeIf { placed },
+                                    onContinue = { actions.onContinueFrom(message.sessionId, message.id) }.takeIf { placed },
+                                    note = note, controls = actions.recording)
+                            }
+                            if (key in sentIds) SentEntrance(key, listState, sendMotion, grows = key in recorded) { bubble() } else bubble()
+                        }
                     }
                     is ActionsRow -> DeviceActionsRow(row)
                     is RemoteActivityRow -> RemoteActivityGroup(row, computerLabel)
-                }
+                } }
             }
             if (view.statusLine) {
                 item(key = "run-status", contentType = "run-status") {
                     // Fades in, but leaves at once: a line that fades out is
                     // drawn on after the run has ended.
-                    RunStatusLine(state.runState, Modifier.fillMaxWidth().animateItem(fadeOutSpec = null))
+                    RunStatusLine(
+                        state.runState, Modifier.fillMaxWidth().animateItem(fadeOutSpec = null),
+                        writing = (live.lastOrNull() ?: state.messages.lastOrNull())?.let { it.role.equals("assistant", true) && it.state.equals("streaming", true) && it.text.isNotBlank() } == true,
+                    )
                 }
             }
             // A compaction takes a while and sends nothing meanwhile: this card is the proof it is alive.
             state.activeSessionId?.let(state.compacting::get)?.let { startedAt ->
                 item(key = "compacting", contentType = "compacting") {
-                    CompactingCard(startedAt, Modifier.animateItem())
+                    CompactingCard(startedAt, Modifier.animateItem(fadeOutSpec = null))
                 }
             }
             // A chat stopped by a usage limit says so, with what it can do next.
@@ -808,15 +891,16 @@ private fun AgentChatContent(
                 ?.takeIf { it.sessionId == state.activeSessionId && it.phase != LimitPhase.CONTINUING && !running }
                 ?.let { stop ->
                     item(key = "limit-${stop.stoppedAt}", contentType = "limit") {
-                        LimitCard(stop, state.limits, actions, Modifier.animateItem())
+                        // Without a fade out: the card was drawn on over the next chat that was opened.
+                        LimitCard(stop, state.limits, actions, Modifier.animateItem(fadeOutSpec = null))
                     }
                 }
-            if (offersWorkflowSuggestion(state.messages, running)) {
-                item(key = "suggest-workflows-${state.messages.last().id}") {
+            if (offersWorkflowSuggestion(messages, running)) {
+                item(key = "suggest-workflows-${messages.last().id}") {
                     AssistChip(
                         onClick = { actions.onSend(SUGGEST_WORKFLOWS_PROMPT, emptyList()) },
                         label = { Text("Suggest workflows") },
-                        leadingIcon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null) },
+                        leadingIcon = { Icon(PulseIcons.Sparkle, contentDescription = null) },
                     )
                 }
             }
@@ -836,7 +920,8 @@ private fun AgentChatContent(
         }
     }
     // In a corner, on the side the text ends, so it stays off the column being read: a Hebrew reply starts at the right.
-    val textEndsRtl = state.messages.lastOrNull()?.text?.let(::endsRtl) == true
+    val lastText = messages.lastOrNull()?.text
+    val textEndsRtl = remember(lastText) { lastText?.let(::endsRtl) == true }
     androidx.compose.animation.AnimatedVisibility(
         visible = !followLatest && farFromEnd,
         modifier = Modifier
@@ -853,7 +938,7 @@ private fun AgentChatContent(
             containerColor = MaterialTheme.colorScheme.surfaceVariant,
             contentColor = MaterialTheme.colorScheme.onSurface,
         ) {
-            Icon(Icons.Outlined.ExpandMore, contentDescription = "Jump to latest")
+            Icon(PulseIcons.ExpandMore, contentDescription = "Jump to latest")
         }
     }
     }
@@ -864,7 +949,7 @@ private fun AgentChatContent(
 private fun SetupPrompt(outstanding: Int, onOpenSettings: () -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenSettings),
-        shape = RoundedCornerShape(14.dp),
+        shape = MikeShapes.large,
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.52f),
     ) {
         Row(
@@ -921,7 +1006,7 @@ private fun EmptyChatCard(state: AgentUiState, actions: AgentUiActions) {
  * sending gets [PcBusyBanner] instead.
  */
 @Composable
-private fun ClaudeSessionStrip(
+internal fun ClaudeSessionStrip(
     computer: String,
     syncing: Boolean,
     opening: Boolean,
@@ -940,7 +1025,7 @@ private fun ClaudeSessionStrip(
             CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = muted)
         } else {
             Icon(
-                if (notice != null) Icons.Outlined.ErrorOutline else Icons.Outlined.Computer,
+                if (notice != null) PulseIcons.Error else PulseIcons.Laptop,
                 contentDescription = null,
                 tint = if (notice != null) MaterialTheme.colorScheme.error else muted,
                 modifier = Modifier.size(16.dp),
@@ -961,10 +1046,10 @@ private fun ClaudeSessionStrip(
             modifier = Modifier.weight(1f).padding(vertical = 6.dp),
         )
         IconButton(onClick = onRefresh, enabled = enabled) {
-            Icon(Icons.Outlined.Refresh, contentDescription = "Refresh history", modifier = Modifier.size(20.dp))
+            Icon(PulseIcons.History, contentDescription = "Refresh history", tint = Color.Unspecified, modifier = Modifier.size(20.dp))
         }
         IconButton(onClick = onOpenDesktop, enabled = enabled && canOpenDesktop) {
-            Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = "Open in Claude Desktop", modifier = Modifier.size(20.dp))
+            Icon(PulseIcons.OpenInNew, contentDescription = "Open in Claude Desktop", modifier = Modifier.size(20.dp))
         }
     }
 }
@@ -985,14 +1070,14 @@ private fun PcBusyBanner(
     checking: Boolean = false,
 ) {
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = MikeShapes.large,
         color = MaterialTheme.colorScheme.tertiaryContainer,
         contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (problem != null) Icons.Outlined.ErrorOutline else Icons.Outlined.Computer, contentDescription = null, modifier = Modifier.size(20.dp))
+                Icon(if (problem != null) PulseIcons.Error else PulseIcons.Laptop, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(12.dp))
                 Text(
                     when {
@@ -1045,28 +1130,28 @@ private fun PcConversationLoading(computer: String) {
         ),
         label = "pc-loading-alpha",
     )
-    val bar = Color(0xFF242427)
+    val bar = MikeColors.surface
     Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         LinearProgressIndicator(
-            modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
+            modifier = Modifier.fillMaxWidth().height(3.dp).clip(MikeShapes.small),
             color = MaterialTheme.colorScheme.secondary,
-            trackColor = Color(0xFF1A2B28),
+            trackColor = MikeColors.line,
         )
-        Surface(shape = RoundedCornerShape(18.dp), color = Color(0xFF1B1B1E), modifier = Modifier.align(Alignment.CenterHorizontally)) {
+        Surface(shape = MikeShapes.bubble, color = MikeColors.surface, modifier = Modifier.align(Alignment.CenterHorizontally)) {
             Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.secondary)
                 Spacer(Modifier.width(10.dp))
                 Text("Loading the conversation from $computer", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        Column(Modifier.fillMaxWidth().alpha(pulse), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            Box(Modifier.align(Alignment.End).width(220.dp).height(44.dp).background(bar, RoundedCornerShape(22.dp)))
+        Column(Modifier.fillMaxWidth().graphicsLayer { alpha = pulse }, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            Box(Modifier.align(Alignment.End).width(220.dp).height(44.dp).background(bar, MikeShapes.bubble))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.fillMaxWidth(0.9f).height(12.dp).background(bar, RoundedCornerShape(6.dp)))
-                Box(Modifier.fillMaxWidth(0.8f).height(12.dp).background(bar, RoundedCornerShape(6.dp)))
-                Box(Modifier.fillMaxWidth(0.55f).height(12.dp).background(bar, RoundedCornerShape(6.dp)))
+                Box(Modifier.fillMaxWidth(0.9f).height(12.dp).background(bar, MikeShapes.small))
+                Box(Modifier.fillMaxWidth(0.8f).height(12.dp).background(bar, MikeShapes.small))
+                Box(Modifier.fillMaxWidth(0.55f).height(12.dp).background(bar, MikeShapes.small))
             }
-            Box(Modifier.align(Alignment.End).width(160.dp).height(44.dp).background(bar, RoundedCornerShape(22.dp)))
+            Box(Modifier.align(Alignment.End).width(160.dp).height(44.dp).background(bar, MikeShapes.bubble))
         }
     }
 }
@@ -1075,7 +1160,7 @@ private fun PcConversationLoading(computer: String) {
 private fun LoadingMessagesCard() {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = MikeShapes.large,
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f),
     ) {
         Row(
@@ -1091,12 +1176,27 @@ private fun LoadingMessagesCard() {
 
 @Composable
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-internal fun MessageBubble(message: ChatMessage, copyText: String? = null, showCopyAction: Boolean = false) {
+internal fun MessageBubble(
+    message: ChatMessage, copyText: String? = null, showCopyAction: Boolean = false, engine: String? = null,
+    onEdit: (() -> Unit)? = null, onContinue: (() -> Unit)? = null,
+    /** The recording this is, while it is not a stored message yet. */
+    note: VoiceNote? = null, controls: RecordingControls = RecordingControls.None,
+) {
     val role = message.role.lowercase()
     val user = role == "user"
     val system = role == "system" || role == "tool"
     if (role == "note") {
         CommandNote(message.text)
+        return
+    }
+    if (message.isRunFailure) {
+        val problem = remember(message.id, engine) { Problems.ofRun(message.text, engine) }
+        ProblemLine(problem.title, problem.detail, message.id)
+        return
+    }
+    if (message.isStepFailure) {
+        val text = remember(message.id) { Redactor.redact(message.text) }
+        ProblemLine(text.substringBefore('\n'), text.substringAfter('\n', ""), message.id)
         return
     }
     if (system) {
@@ -1136,12 +1236,7 @@ internal fun MessageBubble(message: ChatMessage, copyText: String? = null, showC
     ) {
         Surface(
             modifier = if (user) Modifier.fillMaxWidth(0.88f).widthIn(max = 520.dp) else Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(
-                topStart = 20.dp,
-                topEnd = 20.dp,
-                bottomStart = 20.dp,
-                bottomEnd = 20.dp,
-            ),
+            shape = MikeShapes.bubble,
             color = bubbleColor,
             tonalElevation = 0.dp,
         ) {
@@ -1156,9 +1251,26 @@ internal fun MessageBubble(message: ChatMessage, copyText: String? = null, showC
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
-                if (message.text.isNotBlank()) {
-                    val blockText = if (user) message.text else copyText ?: message.text
-                    MessageActions(message.id, blockText, showCopyAction = !user && showCopyAction) { onLongPress ->
+                val recording = remember(message) { VoiceNotes.of(message) }
+                if (recording != null) {
+                    MessageActions(message.id, message.text, showCopyAction = false, onEdit, onContinue) { open ->
+                        val onLongPress = { if (message.text.isNotBlank() || onEdit != null || onContinue != null) open() }
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            VoiceMessagePlayer(recording, onLongPress)
+                            // The words are what the agent got, so they are shown as they were written down.
+                            if (message.text.isNotBlank()) Text(
+                                withRtlLines(message.text),
+                                modifier = Modifier.fillMaxWidth().combinedClickable(onClick = {}, onLongClickLabel = "Message actions", onLongClick = onLongPress),
+                                color = textColor,
+                                style = MikeType.body,
+                            )
+                        }
+                    }
+                    note?.let { VoiceNoteProgress(it, controls) }
+                } else if (message.text.isNotBlank()) {
+                    // A live card copies as its lines, never as its JSON.
+                    val blockText = if (user) message.text else copyText ?: message.text.let { if (LiveCards.mayHold(it)) LiveCards.plain(it) else it }
+                    MessageActions(message.id, blockText, showCopyAction = !user && showCopyAction, onEdit.takeIf { user }, onContinue) { onLongPress ->
                         if (user) {
                             Text(
                                 withRtlLines(message.text),
@@ -1171,7 +1283,7 @@ internal fun MessageBubble(message: ChatMessage, copyText: String? = null, showC
                                 style = MaterialTheme.typography.bodyLarge,
                             )
                         } else {
-                            MarkdownMessage(message.text, textColor, onLongPress = onLongPress)
+                            AssistantText(message, textColor, onLongPress = onLongPress)
                         }
                     }
                 } else if (message.state.equals("streaming", ignoreCase = true)) {
@@ -1181,14 +1293,30 @@ internal fun MessageBubble(message: ChatMessage, copyText: String? = null, showC
                     // Media shown without a caption speaks for itself.
                     Text("No text returned.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                if (!user && isCutOff(message)) {
+                    Text(
+                        text = "Interrupted",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 InlineMedia(message.attachmentPaths)
-                if (message.attachmentPaths.any { !isMediaPath(it) }) {
+                // Pictures open when pressed, so a message without words has a button for its menu.
+                if (recording == null && message.text.isBlank() && message.attachmentPaths.isNotEmpty() && (onEdit ?: onContinue) != null) {
+                    MessageActions(message.id, "", showCopyAction = false, onEdit.takeIf { user }, onContinue) { open ->
+                        IconButton(onClick = open) {
+                            Icon(PulseIcons.MoreHoriz, contentDescription = "Message actions", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                val files = message.attachmentPaths.filterNot { isMediaPath(it) || it == recording }
+                if (files.isNotEmpty()) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(message.attachmentPaths.filterNot(::isMediaPath), key = { it }) { path ->
+                        items(files, key = { it }) { path ->
                             AssistChip(
                                 onClick = {},
                                 label = { Text(path.substringAfterLast('/').substringAfterLast('\\'), maxLines = 1) },
-                                leadingIcon = { Icon(Icons.Outlined.AttachFile, contentDescription = null) },
+                                leadingIcon = { Icon(PulseIcons.Attach, contentDescription = null) },
                             )
                         }
                     }
@@ -1197,6 +1325,26 @@ internal fun MessageBubble(message: ChatMessage, copyText: String? = null, showC
         }
     }
 }
+
+/** The end of a chat's row: what is open there, else when it was last active. */
+@Composable
+internal fun ChatRowEnd(state: ChatRowState?, time: String?) {
+    if (state != null) {
+        Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            StatusDot(color = state.color, size = 8.dp, pulsing = state == ChatRowState.WORKING)
+            Text(state.word, style = MikeType.caption, color = state.color, maxLines = 1)
+        }
+    } else if (time != null) {
+        Text(time, Modifier.padding(start = 12.dp), style = MikeType.caption, color = MikeColors.text3, maxLines = 1)
+    }
+}
+
+/**
+ * A reply that was stopped, or cut off when the app ended, before it was whole. The store keeps
+ * what had arrived; without a word under it, half an answer reads as a finished one.
+ */
+internal fun isCutOff(message: ChatMessage): Boolean =
+    message.state.equals("interrupted", ignoreCase = true) && message.text.isNotBlank() && message.text != dev.androidagent.core.STOPPED_REPLY
 
 /**
  * A chat panel that closed with no answer: its title and one line, collapsed
@@ -1210,7 +1358,7 @@ private fun ExpiredPanelReceipt(title: String, note: String) {
     val align = if (rtl) TextAlign.Right else TextAlign.Left
     Surface(
         modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
-        shape = RoundedCornerShape(14.dp),
+        shape = MikeShapes.large,
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
     ) {
         CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
@@ -1220,7 +1368,7 @@ private fun ExpiredPanelReceipt(title: String, note: String) {
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Icon(
-                    Icons.Outlined.TimerOff,
+                    PulseIcons.TimerOff,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1254,62 +1402,58 @@ internal fun ApprovalCard(
     onApproval: (String, Boolean) -> Unit,
     onApproveAlways: (String, dev.androidagent.core.ApprovalScope) -> Unit,
     modifier: Modifier = Modifier,
+    /** The subagent that asks, by its title; null for the chat itself. */
+    from: String? = null,
 ) {
     val summary = remember(approval) { approval.summary() }
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+    NeedsYouCard(
+        label = if (from == null) "Needs your approval" else "Subagent · $from",
+        modifier = modifier,
+        footer = {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { onApproval(approval.requestId, false) }, Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Deny") }
+                Button(onClick = { onApproval(approval.requestId, true) }, Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Allow") }
+            }
+        },
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            // Nothing else in the app is assertive: this one blocks the run
-            // until the user answers, so it has to interrupt a screen reader.
-            Text(
-                summary.headline,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
-            )
-            var showAll by rememberSaveable(approval.requestId) { mutableStateOf(false) }
-            summary.lines.forEach { (label, value) ->
-                val long = value.length > APPROVAL_DETAIL_LIMIT
-                SelectionContainer {
-                    Text(
-                        "$label: " + if (long && !showAll) value.take(APPROVAL_DETAIL_LIMIT) + "…" else value,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer,
-                    )
-                }
-                if (long) {
-                    TextButton(onClick = { showAll = !showAll }) { Text(if (showAll) "Show less" else "Show all") }
-                }
+        // Nothing else in the app is assertive: this one blocks the run
+        // until the user answers, so it has to interrupt a screen reader.
+        Text(
+            summary.headline,
+            style = MikeType.title,
+            modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Assertive },
+        )
+        val targetDevice = remember(approval) {
+            (approval.details["targetDevice"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
+        }
+        if (targetDevice != null) Text("Target: $targetDevice", style = MikeType.label)
+        var showAll by rememberSaveable(approval.requestId) { mutableStateOf(false) }
+        summary.lines.forEach { (label, value) ->
+            val long = value.length > APPROVAL_DETAIL_LIMIT
+            SelectionContainer {
+                Text(
+                    "$label: " + if (long && !showAll) value.take(APPROVAL_DETAIL_LIMIT) + "…" else value,
+                    style = MikeType.body,
+                    color = MikeColors.text2,
+                )
             }
-            Text(
-                "Or say “yes” or “no”",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.75f),
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { onApproval(approval.requestId, false) }) { Text("Deny") }
-                Button(onClick = { onApproval(approval.requestId, true) }) { Text("Allow") }
-            }
-            // Standing permissions only for a send, and only by a tap: a spoken
-            // "yes" always answers this one message.
-            summary.sendApp?.let { app ->
-                summary.sendRecipient?.let { recipient ->
-                    TextButton(onClick = { onApproveAlways(approval.requestId, dev.androidagent.core.ApprovalScope.CONTACT) }) {
-                        Text("Always allow for $recipient")
-                    }
-                }
-                TextButton(onClick = { onApproveAlways(approval.requestId, dev.androidagent.core.ApprovalScope.APP) }) {
-                    Text("Always allow sending in $app")
-                }
+            if (long) {
+                TextButton(onClick = { showAll = !showAll }) { Text(if (showAll) "Show less" else "Show all") }
             }
         }
+        // Standing permissions only for a send, and only by a tap: a spoken
+        // "yes" always answers this one message.
+        summary.sendApp?.let { app ->
+            summary.sendRecipient?.let { recipient ->
+                TextButton(onClick = { onApproveAlways(approval.requestId, dev.androidagent.core.ApprovalScope.CONTACT) }) {
+                    Text("Always allow for $recipient")
+                }
+            }
+            TextButton(onClick = { onApproveAlways(approval.requestId, dev.androidagent.core.ApprovalScope.APP) }) {
+                Text("Always allow sending in $app")
+            }
+        }
+        Text("Or say “yes” or “no”", style = MikeType.caption, color = MikeColors.text3)
     }
 }
 
@@ -1317,16 +1461,12 @@ internal fun ApprovalCard(
 private fun ActivityDetail(title: String, detail: String, failed: Boolean = false, key: Any = title) {
     var expanded by rememberSaveable(key) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(if (failed) Icons.Outlined.ErrorOutline else Icons.Outlined.PictureInPictureAlt, null,
-                Modifier.size(18.dp), tint = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(title, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium)
-            // Tinted like its title: left at the default it is the brightest thing in the row.
-            if (detail.isNotBlank()) Icon(Icons.Outlined.ExpandMore,
-                if (expanded) "Hide activity details" else "Show activity details", Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.clickable(enabled = detail.isNotBlank()) { expanded = !expanded }.padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (failed) Icon(PulseIcons.Error, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
+            Text(title, color = if (failed) MaterialTheme.colorScheme.error else MikeColors.text3, style = MikeType.caption)
+            if (detail.isNotBlank()) Icon(if (expanded) PulseIcons.ExpandLess else PulseIcons.ExpandMore,
+                if (expanded) "Hide activity details" else "Show activity details", Modifier.size(14.dp), tint = MikeColors.text3)
         }
         if (expanded && detail.isNotBlank()) SelectionContainer {
             Text(detail, style = MaterialTheme.typography.bodySmall,
@@ -1346,42 +1486,51 @@ private fun StatusCard(card: AgentStatusCard) {
 }
 
 
+/**
+ * Something outside a run did not work. It is as small as the words allow and can always be closed.
+ * The raw text opens under it, in a height of its own, so the buttons stay in view.
+ */
 @Composable
 private fun ErrorBanner(message: String, onRetry: () -> Unit, onDismiss: () -> Unit) {
+    val shown = remember(message) { bannerText(message) }
     var expanded by rememberSaveable(message) { mutableStateOf(false) }
+    // A headline too long for the card opens in full under Details, like the raw text.
+    var cut by remember(message) { mutableStateOf(false) }
+    val detail = shown.detail ?: shown.headline.takeIf { cut }
     val clipboard = LocalClipboardManager.current
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Surface(
         Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Assertive },
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.errorContainer,
+        shape = MikeShapes.large,
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.ErrorOutline, null, tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(10.dp))
-                Text("Something went wrong", Modifier.weight(1f), fontWeight = FontWeight.Medium)
-                IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, "Dismiss error") }
+                Icon(if (shown.limit) PulseIcons.Hourglass else PulseIcons.Error, null,
+                    tint = if (shown.limit) MikeColors.needs else MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
+                // The weight is on a plain column: a selection container drops it, and the close button was pushed out.
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(shown.headline, style = MikeType.body, fontWeight = FontWeight.Medium, maxLines = 3,
+                        overflow = TextOverflow.Ellipsis, onTextLayout = { cut = it.hasVisualOverflow })
+                    val next = shown.resetsAt?.let { at -> limitResetNote(at, rememberNow()).replaceFirstChar(Char::uppercase) } ?: shown.next
+                    if (next != null) Text(next, style = MikeType.caption, color = muted)
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(PulseIcons.Close, "Dismiss error", tint = muted, modifier = Modifier.size(18.dp))
+                }
             }
-            // The message itself is what tells the user whether this is theirs
-            // to fix. Hiding all of it behind a toggle made every failure look
-            // the same.
-            SelectionContainer {
-                Text(
-                    message,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    maxLines = if (expanded) Int.MAX_VALUE else 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            if (shown.canPrepare || detail != null) Row(Modifier.padding(start = 20.dp)) {
+                // It sets the engine up again, so it is offered only where that can help.
+                if (shown.canPrepare) TextButton(onClick = onRetry) { Text("Try again") }
+                if (detail != null) {
+                    TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) ChatWords.HIDE_DETAILS else ChatWords.DETAILS) }
+                    if (expanded) TextButton(onClick = { clipboard.setText(AnnotatedString(detail)) }) { Text(ChatWords.COPY_DETAILS) }
+                }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = onRetry) { Text("Try again") }
-                TextButton(onClick = { clipboard.setText(AnnotatedString(message)) }) { Text("Copy") }
-                if (message.length > 120) {
-                    TextButton(onClick = { expanded = !expanded }) {
-                        Text(if (expanded) "Less" else "More")
-                    }
+            if (expanded && detail != null) {
+                Box(Modifier.padding(start = 32.dp, end = 12.dp, bottom = 10.dp).heightIn(max = 140.dp).verticalScroll(rememberScrollState())) {
+                    SelectionContainer { Text(detail, style = MikeType.caption, color = muted) }
                 }
             }
         }
@@ -1398,12 +1547,12 @@ private fun UpdateBanner(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = MikeShapes.bubble,
         color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.88f),
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Download, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(20.dp))
+                Icon(PulseIcons.Download, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
                     "Update available: v${info.latestVersionName}",
@@ -1413,7 +1562,7 @@ private fun UpdateBanner(
                     modifier = Modifier.weight(1f),
                 )
                 IconButton(onClick = onDismiss, modifier = Modifier.size(40.dp)) {
-                    Icon(Icons.Outlined.Close, contentDescription = "Dismiss update", tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(16.dp))
+                    Icon(PulseIcons.Close, contentDescription = "Dismiss update", tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(16.dp))
                 }
             }
             if (info.releaseNotes.isNotBlank()) {
@@ -1462,19 +1611,6 @@ private fun UpdateBanner(
         }
     }
 }
-
-internal fun readableRunPhase(phase: RunPhase): String = when (phase) {
-    RunPhase.IDLE -> "Ready"
-    RunPhase.STARTING -> "Starting"
-    RunPhase.THINKING -> "Working"
-    RunPhase.TOOL -> "Running a tool"
-    RunPhase.CONTROLLING -> "Controlling device"
-    RunPhase.STOPPING -> "Stopping"
-    RunPhase.ERROR -> "Run error"
-}
-
-
-
 
 internal fun formatBytes(bytes: Long): String = when {
     bytes < 1024L -> "$bytes B"

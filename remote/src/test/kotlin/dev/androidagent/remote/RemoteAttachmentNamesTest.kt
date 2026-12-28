@@ -64,10 +64,13 @@ class RemoteAttachmentNamesTest {
             val pdf = temp.newFile("local-a1b2-invoice.pdf").apply { writeBytes(ByteArray(200_000) { (it % 251).toByte() }) }
             val note = temp.newFile("local-c3d4-notes.txt").apply { writeText("hello") }
             // The name shown to the user is what lands on the computer, not the phone's unique file name.
-            val landed = hub.sendAttachments("chat-1", listOf("invoice.pdf" to pdf, "a/b:notes.txt" to note))
+            val landed = hub.sendAttachments("chat-1", listOf("invoice.pdf" to pdf, "a/b:notes.txt" to note, "INVOICE.pdf" to note))
 
-            assertEquals(2, landed.size)
-            assertTrue(landed[0], Regex("/proj/\\.hey-mike/attachments/\\d{8}-\\d{6}/invoice\\.pdf").matches(landed[0]))
+            assertEquals(3, landed.size)
+            assertTrue(landed[2].endsWith("/2-INVOICE.pdf"))
+            assertEquals("hello", File(remoteRoot, landed[2].removePrefix("/")).readText())
+            assertEquals(File(landed[0]).parent, File(landed[2]).parent)
+            assertTrue(landed[0], Regex("/proj/\\.hey-mike/attachments/\\d{8}-\\d{6}-[a-f0-9-]{12}/invoice\\.pdf").matches(landed[0]))
             assertTrue(landed[1], landed[1].endsWith("/a_b_notes.txt"))
             // One folder for the message, so two files never collide.
             assertEquals(File(landed[0]).parent, File(landed[1]).parent)

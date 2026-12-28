@@ -57,6 +57,12 @@ interface ClaudeComputer {
     /** Ask the user on the phone before a tool that needs permission. False only with full access. */
     val askUser: Boolean
 
+    /** `--permission-mode` for a chat with full access or not. The default ignores the chat's level. */
+    fun permissionMode(fullAccess: Boolean): String = permissionMode
+
+    /** Whether to ask the user, for a chat with full access or not. The default ignores the chat's level. */
+    fun askUser(fullAccess: Boolean): Boolean = askUser
+
     /** What to tell the user while `claude` cannot be started there. */
     val notReady: String
 

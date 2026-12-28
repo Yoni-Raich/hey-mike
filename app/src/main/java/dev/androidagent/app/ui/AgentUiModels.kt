@@ -43,6 +43,7 @@ import dev.androidagent.core.SetupChecklist
 import dev.androidagent.core.SetupRow
 import dev.androidagent.core.SetupSignals
 import dev.androidagent.core.VoiceState
+import dev.androidagent.uilogic.OutgoingMessage
 
 /**
  * A file that is waiting to be sent with the next user message.
@@ -54,6 +55,20 @@ data class PendingAttachment(
     val path: String? = null,
     val mimeType: String? = null,
     val sizeBytes: Long? = null,
+    /** Where the agent already has the file, from the message it first went with. Then there is no [path]. */
+    val sentPath: String? = null,
+)
+
+/**
+ * An earlier message of the user's, back in the composer. Sending replaces it and everything after it.
+ * [draft] and [attachments] are what stood there before and return afterwards.
+ */
+data class EditedMessage(
+    val messageId: String,
+    val draft: String,
+    val attachments: List<PendingAttachment> = emptyList(),
+    /** Its own files, kept here while another chat is open. */
+    val files: List<PendingAttachment> = emptyList(),
 )
 
 data class WorkspaceFileItem(
@@ -96,10 +111,21 @@ data class DevicePermissions(
  * engine references so the root app can map its own flows into this state.
  */
 data class AgentUiState(
+    val usageRequested: Boolean = false,
+    val usageOverview: List<dev.androidagent.core.AccountUsageRow> = emptyList(),
+    val incomingShares: List<IncomingShare> = emptyList(),
+    val parkedFiles: Map<String, List<PendingAttachment>> = emptyMap(),
+    val importing: Map<String, Int> = emptyMap(),
     val sessions: List<ChatSession> = emptyList(),
     val activeSessionId: String? = null,
     val activeSessionTitle: String? = null,
     val messages: List<ChatMessage> = emptyList(),
+    /** Messages sent from here, shown from the tap until, and as, the stored ones. Of any chat. */
+    val outgoing: List<OutgoingMessage> = emptyList(),
+    /** Voice messages that are not in their chat yet. Of any chat. */
+    val voiceNotes: List<dev.androidagent.core.VoiceNote> = emptyList(),
+    /** The voice message being recorded, for whichever chat. */
+    val recording: dev.androidagent.uilogic.Recording? = null,
     val toolCards: List<ToolStatusCard> = emptyList(),
     val statusCards: List<AgentStatusCard> = emptyList(),
     val attachments: List<PendingAttachment> = emptyList(),
@@ -107,11 +133,14 @@ data class AgentUiState(
     val discoveredEndpoints: List<AdbEndpoint> = emptyList(),
     /** The open chat's run. Other chats may be running beside it: see [runs]. */
     val runState: RunState = RunState(),
+    /** The open chat as a paired computer has it now, over the live link; null when there is none. */
+    val pcLive: dev.androidagent.remote.RemoteChatView? = null,
     /** Every chat running now, by chat. */
     val runs: Map<String, RunState> = emptyMap(),
     val childAgents: List<ChildAgentItem> = emptyList(),
     val queuedTurns: List<dev.androidagent.core.QueuedTurn> = emptyList(),
-    val queuePaused: Boolean = false,
+    /** The chats whose queued messages wait for the user, with why. */
+    val queueHolds: Map<String, dev.androidagent.core.QueueHold> = emptyMap(),
     val tokenUsage: dev.androidagent.core.TokenUsage? = null,
     val usageLimits: List<dev.androidagent.core.UsageLimit> = emptyList(),
     /** When the shown quota was last read, for engines whose quota comes from a cached reading (Claude, Antigravity). */
@@ -121,6 +150,8 @@ data class AgentUiState(
     val permissions: DevicePermissions = DevicePermissions(),
     /** Holding the power button opens Mike. Changed in system Settings, so re-read on resume. */
     val isDefaultAssistant: Boolean = false,
+    /** Calls use Gemini's voice, which needs no ChatGPT sign-in. */
+    val geminiVoice: Boolean = false,
     /** Standing rules and the two permissions they need. Re-read on resume, like the rest. */
     val automations: AutomationsStatus = AutomationsStatus(),
     val runtimeStatus: RuntimeStatus = RuntimeStatus(),
@@ -157,6 +188,8 @@ data class AgentUiState(
     val fullAccess: Boolean = false,
     val voiceState: VoiceState = VoiceState(),
     val voiceSessionId: String? = null,
+    /** The call's work runs as ordinary turns of its chat, with a Stop of its own. */
+    val voiceBridged: Boolean = false,
     /** Browse and type in child chats while the source voice conversation keeps talking. */
     val voiceBrowsing: Boolean = false,
     val voiceTranscript: String = "",
@@ -171,6 +204,8 @@ data class AgentUiState(
     val isSettingsOpen: Boolean = false,
     /** The standing-rules sheet, opened from the panel's strip. */
     val isAutomationsOpen: Boolean = false,
+    /** The overview of subagents, while it is open. */
+    val subagents: SubagentsView? = null,
     /** The chat folder's file sheet is showing. */
     val isWorkspaceOpen: Boolean = false,
     /**
@@ -187,10 +222,14 @@ data class AgentUiState(
     val isPreparingRuntime: Boolean = false,
     val isDiscoveringAdb: Boolean = false,
     val isPairing: Boolean = false,
+    /** Why the last pairing failed, for the page it was started from; the chat's banner is hidden behind it. */
+    val pairingError: String? = null,
     val isConnecting: Boolean = false,
     val isRefreshingAccount: Boolean = false,
     val isLoadingModels: Boolean = false,
     val isLoadingSkills: Boolean = false,
+    /** The open chat's skills or commands could not be read, so a short list is not the whole list. */
+    val skillsFailed: Boolean = false,
     val isLoadingWorkspace: Boolean = false,
     val workspaceError: String? = null,
     val errorMessage: String? = null,
@@ -252,6 +291,8 @@ data class AgentUiState(
     val composerSeeds: Map<String, String> = emptyMap(),
     /** Only an explicit incoming draft advances this; local draft echoes do not. */
     val composerDraftVersions: Map<String, Long> = emptyMap(),
+    /** The earlier message being changed in a chat, by chat id. */
+    val editing: Map<String, EditedMessage> = emptyMap(),
     /**
      * The engine the open chat runs on now. [selectedModel] and [usageLimits]
      * are this engine's. [modelCatalog] holds every engine's models the chat
@@ -357,6 +398,10 @@ data class UsageWindowsUi(
 data class UsageWindowRow(val name: String, val engine: dev.androidagent.core.EngineKind, val line: String, val failing: Boolean)
 
 data class AgentUiActions(
+    val onReadOverview: () -> Unit = {},
+    val onDismissUsage: () -> Unit = {},
+    val onShareTarget: (String?) -> Unit = {},
+    val onDismissShare: () -> Unit = {},
     val onDrawerChanged: (Boolean) -> Unit = {},
     val onNewChat: () -> Unit = {},
     val onSelectSession: (String) -> Unit = {},
@@ -366,6 +411,13 @@ data class AgentUiActions(
     val onTakePhoto: () -> Unit = {},
     val onRemoveAttachment: (String) -> Unit = {},
     val onSend: (String, List<PendingAttachment>) -> Unit = { _, _ -> },
+    /** Put a message whose run failed back into the composer of its chat. */
+    val onUseAgain: (chat: String, text: String) -> Unit = { _, _ -> },
+    /** Change an earlier message in the composer; the next send replaces it and what came after. */
+    val onEditMessage: (chat: String, message: String) -> Unit = { _, _ -> },
+    val onCancelEdit: (chat: String) -> Unit = {},
+    /** Go on in a new chat that holds this one up to a message. */
+    val onContinueFrom: (chat: String, message: String) -> Unit = { _, _ -> },
     val onSteer: (String) -> Unit = {},
     /** A message for after the running turn, as a turn of its own, with its attachments. */
     val onQueue: (String, List<PendingAttachment>) -> Unit = { _, _ -> },
@@ -376,6 +428,10 @@ data class AgentUiActions(
     val onCancelQueued: (String) -> Unit = {},
     val onResumeQueue: () -> Unit = {},
     val onVoiceToggle: () -> Unit = {},
+    /** Voice messages: the hold on the voice button, and what became of each. */
+    val recording: RecordingControls = RecordingControls.None,
+    /** Stop what the chat of a bridged call works on; the call goes on. */
+    val onVoiceWorkStop: () -> Unit = {},
     val onVoiceMuteToggle: () -> Unit = {},
     val onVoiceChildUpdatesToggle: () -> Unit = {},
     val onOpenSettings: () -> Unit = {},
@@ -409,6 +465,13 @@ data class AgentUiActions(
     /** Open the rules list from the panel's strip. */
     val onOpenAutomations: () -> Unit = {},
     val onCloseAutomations: () -> Unit = {},
+    /** The overview of the subagents of a chat, or of every chat for null. */
+    val onOpenSubagents: (String?) -> Unit = {},
+    val onCloseSubagents: () -> Unit = {},
+    /** End a subagent that an earlier start of Mike lost sight of, on its computer. */
+    val onEndSubagent: (String) -> Unit = {},
+    /** Ask for the same work again, as a new subagent. */
+    val onRepeatSubagent: (String) -> Unit = {},
     /** Turn one rule on or off. */
     val onToggleRule: (id: String, enabled: Boolean) -> Unit = { _, _ -> },
     /** Fire one rule now: naming it supplies its trigger, nothing else is waived. */
@@ -474,6 +537,7 @@ data class AgentUiActions(
     /** The user let go of a live slider: the app runs its tool call with this value. */
     val onPanelSlider: (panelId: String, sliderId: String, value: Double) -> Unit = { _, _, _ -> },
     /** Allow a send and remember it for this contact or this whole app. */
+    val onReloadSkills: () -> Unit = {},
     val onApproveAlways: (requestId: String, scope: dev.androidagent.core.ApprovalScope) -> Unit = { _, _ -> },
     val onRemoveSendGrant: (dev.androidagent.core.SendGrant) -> Unit = {},
     val onCheckForUpdates: () -> Unit = {},
@@ -594,6 +658,8 @@ data class AutomationsStatus(
     val notificationAccess: Boolean = false,
     /** False means a rule that says 19:00 may land an hour later under Doze. */
     val exactAlarms: Boolean = true,
+    /** What keeps rules from running on this phone now, in words. */
+    val troubles: List<String> = emptyList(),
 ) {
     val total: Int get() = overview.summaries.size
 
@@ -601,6 +667,7 @@ data class AutomationsStatus(
     val summary: String
         get() = when {
             total == 0 -> "No rules yet"
+            overview.enabled > 0 && troubles.isNotEmpty() -> "${overview.enabled} on · some may not run"
             overview.blocked > 0 -> "${overview.enabled} on · ${overview.blocked} cannot run on this phone"
             overview.off > 0 -> "${overview.enabled} on · ${overview.off} off"
             else -> "${overview.enabled} on"

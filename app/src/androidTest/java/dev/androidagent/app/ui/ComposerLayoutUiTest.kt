@@ -1,5 +1,6 @@
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.AndroidAgentTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.runtime.CompositionLocalProvider

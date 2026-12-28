@@ -61,6 +61,40 @@ class PairingScanTest {
         assertEquals(PairingDetails("418302", 37199), details)
     }
 
+    @Test fun android17ShowsAnMdnsNameInsteadOfAnAddress() {
+        val collapsed = listOf(
+            "התאמה למכשיר",
+            "קוד התאמה של Wi-Fi",
+            "418302",
+            "mDNS Hostname",
+            "Android_AB12CD34.local:37199",
+            "כתובות נוספות של המכשיר",
+            "ביטול",
+        )
+        assertEquals(PairingDetails("418302", 37199), PairingScan.parse(collapsed))
+        val expanded = collapsed + listOf("IPv4", "192.168.1.24:37199", "IPv6", "fe80::1234:aeff:fefe:5678:37199")
+        assertEquals(PairingDetails("418302", 37199), PairingScan.parse(expanded))
+    }
+
+    @Test fun digitsInTheMdnsNameAreNeverMistakenForTheCode() {
+        assertNull(PairingScan.parse(listOf("mDNS Hostname", "Android-123456.local:37199")))
+        assertEquals(
+            PairingDetails("418302", 37199),
+            PairingScan.parse(listOf("Android-123456.local:37199", "418302")),
+        )
+    }
+
+    @Test fun theConnectPortBehindTheDialogIsNeverUsed() {
+        val page = A11yWindow(FakeNode(children = listOf(FakeNode(text = "Android_AB12CD34.local:35555"))), active = false)
+        val dialog = A11yWindow(
+            FakeNode(children = listOf(FakeNode(text = "418302"), FakeNode(text = "Android_AB12CD34.local:37199"))),
+            active = true,
+        )
+        assertEquals(PairingDetails("418302", 37199), PairingScan.find(listOf(page, dialog)))
+        assertEquals(PairingDetails("418302", 37199), PairingScan.find(listOf(dialog, page)))
+        assertNull(PairingScan.find(listOf(page)))
+    }
+
     @Test fun theAddressIsNeverMistakenForTheCode() {
         // Digits from the address must not be read as a pairing code, even
         // when the code has not appeared on screen yet.

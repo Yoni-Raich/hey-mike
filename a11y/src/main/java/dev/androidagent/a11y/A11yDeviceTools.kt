@@ -235,8 +235,16 @@ class A11yDeviceTools(
         require(action in ACT_AND_OBSERVE_ACTIONS) { "Choose one supported action." }
         val args = arguments["arguments"] as? JsonObject
             ?: throw IllegalArgumentException("Action arguments are required.")
+        val before = A11yServiceHandle.service.value?.lastChange
         val result = invoke(action!!, args)
         if (!result.success) return result // Never observe after a failed commit.
+        checkActive()
+        A11yServiceHandle.service.value?.let { service ->
+            awaitReaction(
+                changed = { service.lastChange != before },
+                ownFront = { ownWindowInFront(service.visibleWindows(), context.packageName) },
+            )
+        }
         checkActive()
         val observation = try {
             readUi(buildJsonObject {})
@@ -268,10 +276,16 @@ class A11yDeviceTools(
 
         // Reading a screen that is still animating produces nodes that have
         // already moved. A timeout is not fatal, it just means "not settled".
-        val stable = awaitQuiescence(service)
+        var stable = awaitQuiescence(service)
         checkActive()
 
-        val result = traverse(service.visibleWindows(), context.packageName)
+        var windows = service.visibleWindows()
+        if (!frontIsReadable(windows)) {
+            stable = awaitFront(service) && awaitQuiescence(service)
+            checkActive()
+            windows = service.visibleWindows()
+        }
+        val result = traverse(windows, context.packageName)
         val rendered = UiObservationSerializer.render(
             observation = result.observation,
             source = SOURCE,
@@ -304,6 +318,15 @@ class A11yDeviceTools(
     private suspend fun awaitQuiescence(service: AgentAccessibilityService): Boolean =
         withTimeoutOrNull(QUIESCENCE_TIMEOUT_MS) {
             while (service.idleMs < QUIESCENCE_IDLE_MS) {
+                delay(QUIESCENCE_POLL_MS)
+            }
+            true
+        } ?: false
+
+    /** True when the window in front could be read before the budget ran out. */
+    private suspend fun awaitFront(service: AgentAccessibilityService): Boolean =
+        withTimeoutOrNull(FRONT_TIMEOUT_MS) {
+            while (!frontIsReadable(service.visibleWindows())) {
                 delay(QUIESCENCE_POLL_MS)
             }
             true
@@ -491,6 +514,10 @@ class A11yDeviceTools(
             if (inFront) {
                 awaitQuiescence(service)
                 ToolResult("Opened $pkg; it is in front")
+            } else if (context.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true) {
+                // Opened behind the lock screen, where nothing can read or tap it.
+                ToolResult("Launched $pkg, but the phone is locked, so it is behind the lock screen. " +
+                    "Ask the user to unlock the phone; do not launch it again.", success = false)
             } else {
                 ToolResult("Launched $pkg, but it was not in front after ${APP_OPEN_TIMEOUT_MS / 1_000}s. Call read_ui to see what is showing.")
             }
@@ -840,6 +867,7 @@ class A11yDeviceTools(
         private const val QUIESCENCE_IDLE_MS = 350L
         private const val QUIESCENCE_TIMEOUT_MS = 3_000L
         private const val QUIESCENCE_POLL_MS = 50L
+        private const val FRONT_TIMEOUT_MS = 1_000L
         private const val MAX_COORDINATE = 20_000
         private const val RETURN_TIMEOUT_MS = 4_000L
         private const val APP_OPEN_TIMEOUT_MS = 5_000L
@@ -950,6 +978,7 @@ internal fun AgentAccessibilityService.visibleWindows(): List<A11yWindow> =
             A11yWindow(
                 root = runCatching { window.root }.getOrNull()?.let(::RealNodeView),
                 active = window.isActive,
+                keyboard = window.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD,
             )
         }
     }.getOrElse {

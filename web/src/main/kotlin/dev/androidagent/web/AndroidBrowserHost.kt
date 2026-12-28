@@ -101,6 +101,8 @@ class BrowserFrame(context: Context) : FrameLayout(context) {
  * A page lives in a hidden window of its own, so it keeps rendering while the
  * user is in another app. When the user looks at it, the same WebView moves
  * into a [BrowserFrame] on Hey Mike's own screen, and back when they leave.
+ * A hidden page nobody used for [REST_AFTER_MS] stops drawing until it is
+ * needed again: an animated page left open kept a core busy for days.
  *
  * Every change to [pages] runs on the main thread, whatever caused it: an
  * agent call, the user's Close, or the renderer dying. [lock] additionally
@@ -126,7 +128,10 @@ class AndroidBrowserHost(
         /** The DevTools target of this WebView; it lives as long as the WebView does. */
         var targetId: String? = null
         var session: BrowserSession? = null
-        var lastUsed: Long = SystemClock.elapsedRealtime()
+        @Volatile var lastUsed: Long = SystemClock.elapsedRealtime()
+        /** The page draws nothing now; its scripts, form and login stay. */
+        @Volatile var resting = false
+        lateinit var rest: Runnable
         var userControlled = false
         /** Where the page is on screen, or null while it is hidden. */
         var frame: BrowserFrame? = null
@@ -181,7 +186,7 @@ class AndroidBrowserHost(
     }
 
     override suspend fun session(key: String): BrowserSession = lock.withLock {
-        val existing = onMain { pages[key]?.also { it.lastUsed = SystemClock.elapsedRealtime() } }
+        val existing = onMain { pages[key]?.also { it.lastUsed = SystemClock.elapsedRealtime(); wake(it) } }
         existing?.session?.takeIf { it.isOpen }?.let { return@withLock it }
         unavailable()?.let { throw it }
         if (existing != null) {
@@ -217,6 +222,7 @@ class AndroidBrowserHost(
         val id = page.targetId ?: if (fresh) discover(page.marker) else throw IOException("This page has no DevTools target")
         page.targetId = id
         val client = withContext(Dispatchers.IO) { CdpClient.attach(dialer, id) }
+        client.beforeCall = { used(page) }
         try {
             val session = BrowserSession(client, policy, nativeTap = { x, y -> WebViewInput.tap(page.view, x, y) },
                 confirm = { summary -> confirm(key, summary) }, armUpload = { page.upload = it })
@@ -258,7 +264,39 @@ class AndroidBrowserHost(
         pages[key] = page
         count = pages.size
         publish(page, page.state)
+        page.rest = Runnable { restIfUnused(page) }
+        wake(page)
         return key
+    }
+
+    /** A command is on its way to [page]. Any thread. */
+    private fun used(page: Page) {
+        page.lastUsed = SystemClock.elapsedRealtime()
+        if (page.resting) main.post { if (pages[page.key] === page) wake(page) }
+    }
+
+    /** [page] draws again, and rests once it was unused for a while. Main thread. */
+    private fun wake(page: Page) {
+        if (page.resting) {
+            page.resting = false
+            page.view.onResume()
+        }
+        main.removeCallbacks(page.rest)
+        main.postDelayed(page.rest, REST_AFTER_MS)
+    }
+
+    private fun restIfUnused(page: Page) {
+        // A shown page is looked at; leaving the screen starts the wait again.
+        if (pages[page.key] !== page || page.frame != null || page.resting) return
+        // Set before the last look at the time: a command that comes in between sees it and wakes the page.
+        page.resting = true
+        val left = page.lastUsed + REST_AFTER_MS - SystemClock.elapsedRealtime()
+        if (left <= 0 && page.session?.busy != true) {
+            page.view.onPause()
+        } else {
+            page.resting = false
+            main.postDelayed(page.rest, left.coerceAtLeast(REST_RETRY_MS))
+        }
     }
 
     /**
@@ -287,6 +325,7 @@ class AndroidBrowserHost(
      */
     private fun discard(page: Page, note: String?) {
         if (pages[page.key] === page) pages.remove(page.key)
+        main.removeCallbacks(page.rest)
         note?.let { pendingNotes.getOrPut(page.key) { mutableListOf() }.add(it) }
         runCatching { page.session?.close() }
         page.session = null
@@ -561,8 +600,9 @@ class AndroidBrowserHost(
     }
 
     /**
-     * Phone-sized and out of sight: the page lays out as it would on screen
-     * and keeps drawing, so the agent can work while the user is elsewhere.
+     * Keep a phone-sized WebView attached for layout and browser captures.
+     * Make the window surface fully transparent: an off-screen offset based
+     * on the old display width can put the page over another app after rotation.
      */
     private fun hidden(): WindowManager.LayoutParams {
         val bounds = windows.currentWindowMetrics.bounds
@@ -570,8 +610,7 @@ class AndroidBrowserHost(
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             android.graphics.PixelFormat.TRANSLUCENT).apply {
                 gravity = Gravity.TOP or Gravity.LEFT
-                x = bounds.width() - 1
-                alpha = 0.01f
+                alpha = 0f
                 title = "Hey Mike browser"
             }
     }
@@ -589,6 +628,7 @@ class AndroidBrowserHost(
         frame.locked = !page.userControlled
         frame.addView(page.view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         page.lastUsed = SystemClock.elapsedRealtime()
+        wake(page)
         return true
     }
 
@@ -600,6 +640,8 @@ class AndroidBrowserHost(
         page.frame = null
         page.base.baseContext = context.applicationContext
         page.window.addView(page.view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        page.lastUsed = SystemClock.elapsedRealtime()
+        wake(page)
     }
 
     /** The user takes the page from the agent. Main thread. */
@@ -690,6 +732,9 @@ class AndroidBrowserHost(
         /** How long a new window may take to name its address before it stays refused. */
         const val POPUP_WAIT_MS = 3_000L
         const val POLL_MS = 100L
+        const val REST_AFTER_MS = 60_000L
+        /** When to look again at a page that is in the middle of a step. */
+        const val REST_RETRY_MS = 5_000L
         val MARKER_PAGE = "<title>Mike browser</title>".toByteArray()
     }
 }

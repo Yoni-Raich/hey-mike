@@ -119,6 +119,125 @@ class AgentRunsTest {
         rig.close()
     }
 
+    /** A call in chat "one" whose work the chat's own engine does. */
+    private inner class Call(private val test: TestScope, val rig: Rig, opening: String? = null) {
+        private val base = System.currentTimeMillis()
+        private var lines = 0
+        val updates = VoiceChildUpdates { test.testScheduler.currentTime }
+        val notes = mutableListOf<String>()
+        val work = VoiceWork("one", rig.scope, rig.store, rig.runs, updates, describe = { "Send the message" }, note = { notes += it },
+            opening = opening, now = { base + test.testScheduler.currentTime })
+        suspend fun say(text: String, role: String = "user", answered: Boolean = false) {
+            val line = ChatMessage("line-${lines++}", "one", role, text, base + test.testScheduler.currentTime)
+            rig.store.append(line); work.heard(line, answered)
+        }
+        fun ask(id: String, text: String) { work.delegated(id, text); test.runCurrent() }
+        suspend fun answer(text: String, status: String = "completed") {
+            rig.engine.emit(EngineEvent.MessageCompleted(text, "thread-one", "turn-thread-one", "item-$text", "final_answer"))
+            rig.engine.emit(EngineEvent.TurnFinished(status, threadId = "thread-one", turnId = "turn-thread-one")); test.runCurrent()
+        }
+        /** What the voice would be given now, after a quiet moment. */
+        fun spoken(): List<String> { test.advanceTimeBy(9_000); test.runCurrent()
+            return updates.take("one", VoicePhase.LISTENING).map { VoiceChildUpdates.handoff(listOf(it)) }.also { if (it.isNotEmpty()) { updates.assistantStarted(); updates.assistantFinished() } } }
+    }
+
+    @Test fun aCallPassesARequestToTheChatsOwnAgentOnceAndSpeaksItsAnswerOnce() = runTest {
+        val rig = Rig(this); val call = Call(this, rig, opening = "On the screen: Settings"); runCurrent()
+        call.say("Turn the light off please"); call.say("One moment", "assistant")
+        call.ask("h1", "turn off the light"); call.ask("h1", "turn off the light")
+        assertEquals(listOf("thread-one"), rig.engine.started)
+        val prompt = rig.engine.prompts.single()
+        assertTrue(prompt, prompt.contains("User: Turn the light off please") && prompt.contains("Mike's voice: One moment") && prompt.contains("On the screen: Settings"))
+        assertEquals("the words stand in the chat once", 1, rig.store.messages.count { it.role == "user" })
+        call.answer("The light is off.")
+        val spoken = call.spoken().single()
+        assertTrue(spoken, spoken.contains("The light is off.") && spoken.contains("done"))
+        assertTrue(call.spoken().isEmpty())
+        call.say("Thanks, and the heater"); call.ask("h2", "turn off the heater")
+        assertEquals(2, rig.engine.started.size)
+        assertFalse("told once", rig.engine.prompts.last().contains("light off") || rig.engine.prompts.last().contains("Settings"))
+        rig.close()
+    }
+
+    @Test fun aRequestDuringTheWorkJoinsItAndOneMadeWhileItStartsIsKept() = runTest {
+        val rig = Rig(this); val gate = CompletableDeferred<Unit>(); rig.engine.startGates["thread-one"] = gate
+        val call = Call(this, rig); runCurrent()
+        call.say("Find a flight"); call.ask("h1", "find a flight")
+        call.say("In the morning"); call.ask("h2", "a morning flight"); advanceTimeBy(1_000); runCurrent()
+        assertTrue(rig.engine.steered.isEmpty())
+        gate.complete(Unit); runCurrent(); advanceTimeBy(300); runCurrent()
+        assertEquals(1, rig.engine.started.size)
+        assertTrue(rig.engine.steered.single().contains("User: In the morning"))
+        assertFalse(rig.engine.steered.single().contains("Find a flight"))
+        rig.close()
+    }
+
+    @Test fun aRequestThatOutrunsTheTranscriptWaitsForTheUsersWords() = runTest {
+        val rig = Rig(this); val call = Call(this, rig); runCurrent()
+        call.ask("h1", "call mum"); assertTrue(rig.engine.started.isEmpty())
+        advanceTimeBy(400); call.say("Call my mum at home"); runCurrent()
+        assertTrue(rig.engine.prompts.single().contains("User: Call my mum at home"))
+        call.answer("Calling."); call.ask("h2", "stop the call"); advanceTimeBy(1_600); runCurrent()
+        assertTrue("no words came: the voice's request still goes", rig.engine.prompts.last().contains("stop the call"))
+        rig.close()
+    }
+
+    @Test fun aSpokenAnswerSettlesTheApprovalAndIsNotSentAsWork() = runTest {
+        val rig = Rig(this); val call = Call(this, rig); runCurrent()
+        call.say("Send it"); call.ask("h1", "send it")
+        rig.engine.emit(EngineEvent.Approval("ok", "item/commandExecution/requestApproval", buildJsonObject {}, "thread-one", "turn-thread-one")); runCurrent()
+        val asked = call.spoken().single()
+        assertTrue(asked, asked.contains("Send the message") && asked.contains("yes or no"))
+        call.ask("h2", "yes, send it")
+        assertTrue(rig.runs.answerApprovalByReply("yes", record = false, sessionId = "one"))
+        call.say("yes", answered = true); call.ask("h3", "the user said yes"); advanceTimeBy(2_000); runCurrent()
+        assertEquals(listOf("ok" to true), rig.engine.approvals)
+        assertTrue(rig.engine.steered.isEmpty()); assertEquals(1, rig.engine.started.size)
+        rig.close()
+    }
+
+    @Test fun hangingUpLeavesTheWorkAndOwesTheRestWhileCancelDropsWhatWasAsked() = runTest {
+        val rig = Rig(this); val call = Call(this, rig); runCurrent()
+        call.say("Write the summary"); call.work.delegated("h1", "write the summary"); call.work.hangUp(); runCurrent()
+        assertEquals("asked just before the end", 1, rig.engine.started.size)
+        assertNotNull(rig.runs.stateOf("one"))
+        assertNull(rig.store.getSession("one")!!.catchUpFrom)
+        call.answer("Summary.")
+        val next = Call(this, rig); runCurrent()
+        next.say("Something else"); val at = rig.store.messages.last().createdAt
+        next.work.delegated("h9", "something else"); next.work.cancel(); next.work.hangUp(); runCurrent(); advanceTimeBy(2_000); runCurrent()
+        assertEquals(1, rig.engine.started.size)
+        assertEquals(at - 1, rig.store.getSession("one")!!.catchUpFrom)
+        rig.close()
+    }
+
+    @Test fun aCallTellsAnUnfinishedEarlierPartOnceAndReportsAFailure() = runTest {
+        val rig = Rig(this)
+        val base = System.currentTimeMillis()
+        rig.store.append(ChatMessage("old", "one", "user", "Typed before the call", base - 5_000))
+        rig.store.oweFrom("one", base - 6_000)
+        val call = Call(this, rig); runCurrent()
+        call.say("Go on with it"); call.ask("h1", "go on")
+        val prompt = rig.engine.prompts.single()
+        assertTrue(prompt.contains("Typed before the call"))
+        assertEquals(prompt, 1, Regex("Go on with it").findAll(prompt).count())
+        rig.engine.emit(EngineEvent.TurnFinished("failed", "No network", "thread-one", "turn-thread-one")); runCurrent()
+        val spoken = call.spoken().single()
+        assertTrue(spoken, spoken.contains("failed"))
+        rig.close()
+    }
+
+    @Test fun progressIsKnownToTheVoiceButNotSpoken() = runTest {
+        val rig = Rig(this); val call = Call(this, rig); runCurrent()
+        call.say("Look it up"); call.ask("h1", "look it up")
+        rig.engine.emit(EngineEvent.MessageCompleted("Opened the first page", "thread-one", "turn-thread-one", "a", "commentary")); runCurrent()
+        assertTrue(call.spoken().isEmpty())
+        assertTrue(call.notes.single().contains("Opened the first page"))
+        call.answer("Found it."); assertTrue(call.spoken().single().contains("Found it."))
+        assertEquals(1, call.notes.size)
+        rig.close()
+    }
+
     @Test fun stopBeforeQueuedCompletionDeliveryNeverRestartsTheParent() = runTest {
         val rig = Rig(this); rig.deliverChildren(); runCurrent()
         rig.agents.invoke("one", request()) { true }; runCurrent()
@@ -190,6 +309,7 @@ class AgentRunsTest {
         runCurrent()
         assertEquals(listOf("read", "child-tap"), rig.engine.answered)
         assertEquals("Listening", rig.runs.stateOf("one")!!.status)
+        assertFalse(rig.overlay.visible)
         assertTrue(rig.runs.stateOf("one")!!.active)
         rig.close()
     }
@@ -657,8 +777,12 @@ class AgentRunsTest {
         rig.engine.emit(EngineEvent.Failure("Codex connection ended"))
         runCurrent()
         assertTrue(rig.runs.slots.none { it.state.value.active })
-        assertTrue(rig.store.assistant("one").single().contains("Codex connection ended"))
-        assertTrue(rig.store.assistant("two").single().contains("Codex connection ended"))
+        // Each chat says why, once, in the row of its own failed run.
+        listOf("one", "two").forEach { chat ->
+            assertEquals(listOf("Codex connection ended"),
+                rig.store.messages.filter { it.sessionId == chat && it.role == "system" && it.state == FAILED_RUN }.map { it.text })
+            assertEquals(emptyList<String>(), rig.store.assistant(chat))
+        }
         rig.close()
     }
 
@@ -718,6 +842,8 @@ class AgentRunsTest {
 
     @Test fun aChatThatOnlyThinksLeavesTheOtherChatsCardAlone() = runTest {
         val rig = Rig(this)
+        val tap = CompletableDeferred<Unit>()
+        rig.tools.actionGate = tap
         rig.runs.send("one", "Tap something")
         rig.runs.send("two", "Just answer")
         runCurrent()
@@ -730,6 +856,10 @@ class AgentRunsTest {
         runCurrent()
         assertTrue(rig.overlay.visible)
         assertTrue(rig.overlay.finished.isEmpty())
+        tap.complete(Unit)
+        runCurrent()
+        assertFalse(rig.overlay.visible)
+        assertFalse(rig.tools.revoked)
         rig.close()
     }
 
@@ -954,6 +1084,94 @@ class AgentRunsTest {
         rig.close()
     }
 
+    @Test fun aChatsOwnToolsRunBesideAnotherChatsScreen() = runTest {
+        val rig = Rig(this)
+        rig.runs.send("one", "Use the screen")
+        rig.runs.send("two", "Copy a file")
+        runCurrent()
+        val gate = CompletableDeferred<Unit>()
+        rig.copyGates["session-two"] = gate
+        rig.engine.emit(EngineEvent.ToolCall("copy", "copy_file", buildJsonObject {}, "thread-two", "turn-thread-two"))
+        runCurrent()
+        // While the copy of "two" is under way, "one" makes a call that hands the phone back, then takes the screen.
+        rig.engine.emit(EngineEvent.ToolCall("c", "contacts", buildJsonObject {}, "thread-one", "turn-thread-one"))
+        runCurrent()
+        assertTrue(rig.tools.revoked)
+        rig.engine.emit(EngineEvent.ToolCall("s", "read_ui", buildJsonObject {}, "thread-one", "turn-thread-one"))
+        runCurrent()
+        // Its own copy too, and then its run ends: none of it stops the copy of "two".
+        rig.engine.emit(EngineEvent.ToolCall("own", "copy_file", buildJsonObject {}, "thread-one", "turn-thread-one"))
+        runCurrent()
+        assertEquals(listOf("c", "s", "own"), rig.engine.answered)
+        rig.runs.stop("one"); runCurrent()
+        gate.complete(Unit); runCurrent()
+        assertTrue(rig.engine.results["copy"]!!.success)
+        assertEquals("Copied in session-two", rig.engine.results["copy"]!!.text)
+        assertEquals("Copied in session-one", rig.engine.results["own"]!!.text)
+        rig.close()
+    }
+
+    @Test fun stoppingAChatInItsOwnToolLeavesTheScreenRunAlone() = runTest {
+        val rig = Rig(this)
+        rig.runs.send("one", "Use the screen")
+        rig.runs.send("two", "Copy a file")
+        runCurrent()
+        rig.engine.emit(EngineEvent.ToolCall("s", "read_ui", buildJsonObject {}, "thread-one", "turn-thread-one"))
+        val gate = CompletableDeferred<Unit>()
+        rig.copyGates["session-two"] = gate
+        rig.engine.emit(EngineEvent.ToolCall("copy", "copy_file", buildJsonObject {}, "thread-two", "turn-thread-two"))
+        runCurrent()
+        rig.runs.stop("two"); runCurrent()
+        gate.complete(Unit); runCurrent()
+        assertTrue(rig.copied.isEmpty())
+        assertFalse(rig.tools.revoked)
+        rig.engine.emit(EngineEvent.ToolCall("t", "tap", buildJsonObject {}, "thread-one", "turn-thread-one"))
+        runCurrent()
+        assertTrue(rig.engine.results["t"]!!.success)
+        rig.close()
+    }
+
+    @Test fun aChatThatWaitsLongForTheScreenIsToldSo() = runTest {
+        val rig = Rig(this)
+        rig.runs.send("one", "Use the screen")
+        rig.runs.send("two", "Read the screen")
+        runCurrent()
+        rig.engine.emit(EngineEvent.ToolCall("s", "read_ui", buildJsonObject {}, "thread-one", "turn-thread-one"))
+        rig.engine.emit(EngineEvent.ToolCall("late", "read_ui", buildJsonObject {}, "thread-two", "turn-thread-two"))
+        runCurrent()
+        assertEquals("Waiting for the phone", rig.runs.stateOf("two")!!.status)
+        advanceTimeBy(AgentCoordinator.PHONE_WAIT_MS + 1); runCurrent()
+        assertTrue(rig.engine.results["late"]!!.text.contains("phone_busy"))
+        assertFalse(rig.engine.results["late"]!!.success)
+        assertTrue(rig.runs.stateOf("two")!!.active)
+        // The wait left nothing behind: the phone goes to "two" as soon as "one" ends.
+        rig.finish("one"); runCurrent()
+        rig.engine.emit(EngineEvent.ToolCall("again", "read_ui", buildJsonObject {}, "thread-two", "turn-thread-two"))
+        runCurrent()
+        assertTrue(rig.engine.results["again"]!!.success)
+        rig.close()
+    }
+
+    @Test fun callsOfOneChatThatWaitTogetherForTheScreenAllRunOnceItIsFree() = runTest {
+        val rig = Rig(this)
+        rig.runs.send("one", "Use the screen")
+        rig.runs.send("two", "Read the screen")
+        runCurrent()
+        rig.engine.emit(EngineEvent.ToolCall("s", "read_ui", buildJsonObject {}, "thread-one", "turn-thread-one"))
+        runCurrent()
+        rig.engine.emit(EngineEvent.ToolCall("first", "read_ui", buildJsonObject {}, "thread-two", "turn-thread-two"))
+        rig.engine.emit(EngineEvent.ToolCall("second", "read_ui", buildJsonObject {}, "thread-two", "turn-thread-two"))
+        runCurrent()
+        assertNull(rig.engine.results["first"])
+        rig.finish("one"); runCurrent()
+        // The chat has the phone now, so its second call has nothing left to wait for.
+        assertTrue(rig.engine.results["first"]!!.success)
+        assertTrue(rig.engine.results["second"]?.success == true)
+        rig.finish("two"); runCurrent()
+        assertNull(rig.runs.lease.holder)
+        rig.close()
+    }
+
     @Test fun aChatAboutToUseTheScreenTellsTheBrowserToStepAside() = runTest {
         val rig = Rig(this)
         rig.runs.send("one", "Use the screen")
@@ -984,6 +1202,27 @@ class AgentRunsTest {
         var browserCalls = 0
         /** Workspaces whose run told the browser it is about to use the screen. */
         val screenUses = mutableListOf<String>()
+        /** Holds the copy of the run with this workspace until completed. */
+        val copyGates = mutableMapOf<String, CompletableDeferred<Unit>>()
+        val copied = mutableListOf<String>()
+        /** As the real ones do, it keeps its run's folder and stop flag in itself. */
+        private fun copyTool() = object : DeviceToolGateway {
+            var armed = false
+            var folder = ""
+            override val definitions = listOf(ToolDefinition("copy_file", "test", buildJsonObject {}))
+            override fun beginRun(runId: String, workspace: File) { armed = true; folder = workspace.name }
+            override fun revoke() { armed = false }
+            override fun needsControl(name: String) = false
+            override suspend fun invoke(name: String, arguments: JsonObject): ToolResult {
+                check(armed)
+                copyGates[folder]?.await()
+                check(armed) { "Run stopped" }
+                copied += folder
+                return ToolResult("Copied in $folder")
+            }
+            override suspend fun cancel() = Unit
+        }
+        private val sharedCopy = copyTool()
         val runs = AgentRuns(scope, engine, onStopSession = { id -> agents.stop(id); onStopSession(id) }) { share ->
             val browser = object : DeviceToolGateway {
                 var armed = false
@@ -997,7 +1236,7 @@ class AgentRunsTest {
                 override suspend fun invoke(name: String, arguments: JsonObject): ToolResult { check(armed); browserCalls++; return ToolResult("Page") }
                 override suspend fun cancel() = Unit
             }
-            AgentCoordinator(scope, engine, store, CompositeDeviceToolGateway(listOf(browser, tools)), overlay, share = share, sessionAgents = { agents })
+            AgentCoordinator(scope, engine, store, CompositeDeviceToolGateway(listOf(LeaseFreeToolGateway(copyTool()), browser, sharedCopy, tools)), overlay, share = share, sessionAgents = { agents })
         }
         val opened = mutableListOf<String>()
         init { agents = SessionAgents(store, scope, { RunsSessionAgentRunner(runs) }, openChat = { opened += it }) }
@@ -1090,12 +1329,16 @@ class AgentRunsTest {
             if (i >= 0) { messages[i] = messages[i].copy(text = text, state = state); publish(messages[i].sessionId) }
         }
         override suspend fun setThread(sessionId: String, threadId: String) = Unit
+        private fun change(id: String, change: (ChatSession) -> ChatSession) { sessions.value = sessions.value.map { if (it.id == id) change(it) else it } }
+        override suspend fun markCaughtUp(sessionId: String) = change(sessionId) { it.copy(catchUpFrom = null) }
+        override suspend fun oweFrom(sessionId: String, since: Long) = change(sessionId) { it.copy(catchUpFrom = minOf(since, it.catchUpFrom ?: since)) }
         override suspend fun rename(sessionId: String, title: String) = Unit
         override suspend fun deleteSession(sessionId: String) = Unit
         override fun workspace(sessionId: String) = File("session-$sessionId")
     }
 
     private class Tools : DeviceToolGateway {
+        var actionGate: CompletableDeferred<Unit>? = null
         override val definitions = listOf("tap", "read_ui", "contacts").map { ToolDefinition(it, "test", buildJsonObject {}) }
         var revoked = true
         var executions = 0
@@ -1106,6 +1349,7 @@ class AgentRunsTest {
         override suspend fun invoke(name: String, arguments: JsonObject): ToolResult {
             check(!revoked)
             executions++
+            actionGate?.await()
             return ToolResult("Done")
         }
         override suspend fun cancel() = Unit

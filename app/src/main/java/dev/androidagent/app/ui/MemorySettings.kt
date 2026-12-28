@@ -20,6 +20,7 @@
 
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.MikeShapes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -28,7 +29,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -135,8 +135,8 @@ internal fun MemorySettings(onOpenExactAlarmSettings: () -> Unit) {
             }
         },
         onRunNow = {
-            statusNote = null
-            graph.memoryConsolidation.startNow()
+            statusNote = if (graph.memoryConsolidation.startNow()) null
+                else "Android did not let the sync start. Keep Mike open and try again."
         },
         onRestoreBackup = { id ->
             scope.launch {
@@ -189,7 +189,7 @@ internal fun MemorySettingsPage(
 
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
+            shape = MikeShapes.bubble,
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f)),
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -198,7 +198,7 @@ internal fun MemorySettingsPage(
                         Text("Remember about me", style = MaterialTheme.typography.titleMedium)
                         Text(
                             if (snapshot.config.enabled) "Included at the start of new chats and voice" else "Paused · nothing is sent to chats",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -225,7 +225,7 @@ internal fun MemorySettingsPage(
                 statusNote?.let { note ->
                     Text(
                         note,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.secondary,
                     )
                 }
@@ -251,7 +251,7 @@ internal fun MemorySettingsPage(
 
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
+            shape = MikeShapes.bubble,
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f)),
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -260,7 +260,7 @@ internal fun MemorySettingsPage(
                         Text("Learn from chats nightly", style = MaterialTheme.typography.titleMedium)
                         Text(
                             "One short background turn reads new chats (skipping automations and subagents) without cluttering your chat list.",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -297,7 +297,7 @@ internal fun MemorySettingsPage(
                 if (lastSummary != null) {
                     Text(
                         lastSummary,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = if (snapshot.config.lastRunOk == false) MaterialTheme.colorScheme.error
                         else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -306,7 +306,7 @@ internal fun MemorySettingsPage(
                 if (nextRunAtMillis != null && snapshot.config.enabled && snapshot.config.autoLearn) {
                     Text(
                         "Next automatic update: ${formatTimestamp(nextRunAtMillis)}",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -314,7 +314,7 @@ internal fun MemorySettingsPage(
                 if (snapshot.config.enabled && snapshot.config.autoLearn && !exactAlarms) {
                     Text(
                         "Alarms & reminders is off, so Android may delay the nightly run under Doze.",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     TextButton(onClick = onOpenExactAlarmSettings) { Text("Allow exact alarms") }
@@ -339,7 +339,7 @@ internal fun MemorySettingsPage(
         if (snapshot.backups.isNotEmpty()) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
+                shape = MikeShapes.bubble,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f)),
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -398,7 +398,7 @@ private fun BackupRow(backup: MemoryBackup, onRestore: () -> Unit) {
             if (backup.preview.isNotEmpty()) {
                 Text(
                     backup.preview,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                 )

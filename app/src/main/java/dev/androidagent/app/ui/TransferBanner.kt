@@ -1,5 +1,8 @@
 package dev.androidagent.app.ui
 
+import dev.androidagent.app.ui.theme.MikeColors
+import dev.androidagent.app.ui.theme.MikeShapes
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -18,17 +21,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Computer
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.PhoneAndroid
-import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -55,9 +50,9 @@ import androidx.compose.ui.unit.dp
 import dev.androidagent.core.FileTransfer
 import kotlinx.coroutines.delay
 
-private val TransferInk = Color(0xFFE8C9A0)
-private val TransferTrack = Color(0xFF2A2724)
-private val TransferDone = Color(0xFF83D9CA)
+private val TransferInk = MikeColors.warm
+private val TransferTrack = MikeColors.line
+private val TransferDone = MikeColors.done
 
 /**
  * A file on its way between a computer and the phone: which file, which
@@ -105,8 +100,8 @@ private fun TransferCard(transfer: FileTransfer) {
         else -> "$stage ${transfer.name}, $direction" + (transfer.fraction?.let { ", ${(it * 100).toInt()} percent" } ?: "")
     }
     Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = Color(0xFF1C1B19),
+        shape = MikeShapes.bubble,
+        color = MikeColors.surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.fillMaxWidth().semantics { contentDescription = spoken; liveRegion = LiveRegionMode.Polite },
     ) {
@@ -139,11 +134,11 @@ private fun TransferCard(transfer: FileTransfer) {
             if (!done && !failed) {
                 Spacer(Modifier.height(10.dp))
                 if (transfer.fraction == null) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)), color = TransferInk, trackColor = TransferTrack)
+                    LinearProgressIndicator(Modifier.fillMaxWidth().height(4.dp).clip(MikeShapes.small), color = TransferInk, trackColor = TransferTrack)
                 } else {
                     LinearProgressIndicator(
                         progress = { fraction },
-                        modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
+                        modifier = Modifier.fillMaxWidth().height(4.dp).clip(MikeShapes.small),
                         color = TransferInk, trackColor = TransferTrack, gapSize = 0.dp, drawStopIndicator = {},
                     )
                 }
@@ -166,17 +161,19 @@ private fun TransferCard(transfer: FileTransfer) {
 /** Where from and where to, with a dot travelling along the arrow while it moves. */
 @Composable
 private fun Route(from: String, to: String, done: Boolean, failed: Boolean) {
-    val travel by rememberInfiniteTransition(label = "route").animateFloat(
-        0f, 1f, infiniteRepeatable(tween(900), RepeatMode.Restart), label = "route-dot",
-    )
-    Box(Modifier.size(width = 64.dp, height = 36.dp).background(Color(0xFF26241F), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(width = 64.dp, height = 36.dp).background(MikeColors.raised, MikeShapes.medium), contentAlignment = Alignment.Center) {
         when {
-            done -> Icon(Icons.Outlined.Check, null, tint = TransferDone, modifier = Modifier.size(20.dp))
-            failed -> Icon(Icons.Outlined.ErrorOutline, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
+            done -> Icon(PulseIcons.Check, null, tint = TransferDone, modifier = Modifier.size(20.dp))
+            failed -> Icon(PulseIcons.Error, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
             else -> Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(placeIcon(from), null, Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Box(Modifier.width(22.dp).height(15.dp), contentAlignment = Alignment.CenterStart) {
-                    Box(Modifier.offset(x = (travel * 16).dp).size(5.dp).background(TransferInk, RoundedCornerShape(3.dp)))
+                    val travel by rememberInfiniteTransition(label = "route").animateFloat(
+                        0f, 1f, infiniteRepeatable(tween(900), RepeatMode.Restart), label = "route-dot",
+                    )
+                    // Moved in its layer, not by placement, so each frame redraws only the dot.
+                    Box(Modifier.graphicsLayer { translationX = (travel * 16).dp.toPx() }
+                        .size(5.dp).background(TransferInk, MikeShapes.small))
                 }
                 Icon(placeIcon(to), null, Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurface)
             }
@@ -186,7 +183,7 @@ private fun Route(from: String, to: String, done: Boolean, failed: Boolean) {
 
 /** The phone and this chat's folder are on the phone; any other place is a computer. */
 private fun placeIcon(place: String) =
-    if (place == "phone" || place == "this chat") Icons.Outlined.PhoneAndroid else Icons.Outlined.Computer
+    if (place == "phone" || place == "this chat") PulseIcons.Phone else PulseIcons.Laptop
 
 internal fun sizeLabel(bytes: Long): String = when {
     bytes >= 1L shl 30 -> String.format(java.util.Locale.US, "%.1f GB", bytes / (1L shl 30).toDouble())

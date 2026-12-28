@@ -9,6 +9,7 @@ package dev.androidagent.enginecodex
 import dev.androidagent.core.EngineEvent
 import dev.androidagent.core.RuntimeHost
 import dev.androidagent.core.RuntimeStatus
+import dev.androidagent.core.VoicePhase
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.PipedInputStream
@@ -52,7 +53,9 @@ class CodexErrorNotificationTest {
     @Test fun aUsageLimitSaysSoInTheFailureAndTheFinishedTurn() = runBlocking {
         withServer { server, _, events ->
             server.send("error", """{"threadId":"t","turnId":"u","willRetry":false,"error":{"message":"You've hit your usage limit.","codexErrorInfo":"usageLimitExceeded"}}""")
-            assertNotNull((events.next() as EngineEvent.Failure).limitReached)
+            val stopped = events.next() as EngineEvent.Failure
+            assertNotNull(stopped.limitReached)
+            assertEquals("You've hit your usage limit.", stopped.message)
             server.send("turn/completed", """{"threadId":"t","turn":{"id":"u","status":"failed","error":{"message":"limit","codexErrorInfo":{"usageLimitExceeded":{}}}}}""")
             assertNotNull((events.next() as EngineEvent.TurnFinished).limitReached)
             server.send("turn/completed", """{"threadId":"t","turn":{"id":"v","status":"failed","error":{"message":"down","codexErrorInfo":"internalServerError"}}}""")
@@ -137,6 +140,16 @@ class CodexErrorNotificationTest {
         }
     }
 
+    @Test fun aReaderThatSeesTheClosedStreamFirstReportsNoFailure() = runBlocking {
+        withServer { server, engine, events ->
+            // On Android destroy() closes the output under the read, and the reader can get to the lock before close().
+            server.onDestroy = { server.endOutput(); Thread.sleep(300) }
+            engine.close()
+            assertNull(withTimeoutOrNull(300) { events.receive() })
+            assertEquals(VoicePhase.IDLE, engine.voiceState.value.phase)
+        }
+    }
+
     private suspend fun withServer(
         stderr: String = "",
         diagnosticSink: (String) -> Unit = {},
@@ -170,6 +183,7 @@ class CodexErrorNotificationTest {
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         @Volatile private var alive = true
         val running get() = alive
+        @Volatile var onDestroy: () -> Unit = {}
         private val process = object : Process() {
             override fun getOutputStream() = clientOutput
             override fun getInputStream() = clientInput
@@ -177,7 +191,7 @@ class CodexErrorNotificationTest {
             override fun isAlive() = alive
             override fun waitFor() = 0
             override fun exitValue(): Int = if (alive) throw IllegalThreadStateException() else 0
-            override fun destroy() { alive = false }
+            override fun destroy() { alive = false; onDestroy() }
         }
 
         init {

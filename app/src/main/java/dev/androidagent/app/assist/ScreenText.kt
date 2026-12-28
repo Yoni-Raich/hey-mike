@@ -93,7 +93,7 @@ object ScreenText {
         if (body == null) {
             return ScreenContext(
                 "$intro\nThe screen text is not available (\"Use text from screen\" may be off). " +
-                    "If the user asks about the screen, delegate to Codex, which can read it with its device tools.",
+                    "If the user asks about the screen, pass the question on: the agent can read it with its device tools.",
                 quoted = null,
             )
         }

@@ -21,8 +21,10 @@
 package dev.androidagent.engineclaude
 
 import dev.androidagent.core.AdbStatus
+import dev.androidagent.core.ChatContext
 import dev.androidagent.core.DeviceCapabilities
 import dev.androidagent.core.EngineEvent
+import dev.androidagent.core.EngineKind
 import dev.androidagent.core.HandoffTurn
 import dev.androidagent.core.RuntimePhase
 import dev.androidagent.core.RuntimeStatus
@@ -443,6 +445,121 @@ class ClaudeCodeEngineTest {
         waitUntil { events.filterIsInstance<EngineEvent.TurnFinished>().size == 2 }
         engine.startTurn(id, "third", emptyList(), "low", null, DeviceCapabilities(), null)
         assertEquals(2, host.chats().size)
+    }
+
+    // ---- a chat that goes on from an earlier message ----------------------------------
+
+    private val source = "0b9f6a8e-3f7d-4c1a-9e2b-5d6c7e8f9a0b"
+    private val point = "1c0a7b9f-4a8e-4d2b-8f3c-6e7d8f9a0b1c"
+    private val here = ChatContext("chat", EngineKind.CLAUDE, fullAccess = true)
+
+    private suspend fun ClaudeCodeEngine.fork() = forkSession(here, workspace, source, point, "sonnet", listOf(tapTool))
+
+    private suspend fun ClaudeCodeEngine.turn(id: String, effort: String? = null) =
+        startTurn(id, "go on", emptyList(), effort, null, DeviceCapabilities(), null)
+
+    private fun FakeClaude.assertForks(id: String) {
+        assertEquals(source, after("--resume"))
+        assertEquals(point, after("--resume-session-at"))
+        assertEquals(id, after("--session-id"))
+        assertTrue("--fork-session" in args)
+    }
+
+    private fun refuse(process: FakeClaude, words: String) {
+        process.err(words)
+        process.finish(1)
+    }
+
+    @Test fun aForkStartsFromThePointUnderAnIdOfItsOwnAndIsThenAChatLikeAnyOther() = runBlocking {
+        val engine = engine()
+        val id = engine.fork()!!
+        assertTrue(id != source)
+        host.chats().single().assertForks(id)
+        assertFalse("nothing may be written into it before Claude Code has", engine.seedHistory(id, listOf(HandoffTurn(HandoffTurn.USER, "hi"))))
+
+        engine.turn(id)
+        val first = host.chats().single()
+        first.send(result())
+        awaitEvent<EngineEvent.TurnFinished>()
+
+        // Another effort needs a new process, and by now the fork has a transcript.
+        engine.turn(id, effort = "low")
+        val second = host.chats()[1]
+        assertEquals(id, second.after("--resume"))
+        assertFalse("--fork-session" in second.args)
+    }
+
+    @Test fun aForkWithoutAMessageYetForksAgainWhenItsProcessStartsAgain() = runBlocking {
+        val engine = engine()
+        val id = engine.fork()!!
+        engine.turn(id, effort = "low")
+        assertEquals(2, host.chats().size)
+        host.chats()[1].assertForks(id)
+    }
+
+    @Test fun aForkThatDiedBeforeItWasWrittenForksAgainInsteadOfStartingEmpty() = runBlocking {
+        val engine = engine()
+        val id = engine.fork()!!
+        engine.turn(id)
+        host.chats().single().finish(1)
+        awaitEvent<EngineEvent.TurnFinished>()
+        host.script = { process ->
+            if (process.after("--resume") == id) refuse(process, "No conversation found with session ID: $id") else process.answerInitialize()
+        }
+        engine.turn(id)
+        assertEquals(id, host.chats()[1].after("--resume"))
+        host.chats()[2].assertForks(id)
+    }
+
+    @Test fun aPointClaudeCodeDoesNotHaveIsNoFork() = runBlocking {
+        val engine = engine()
+        for (words in listOf("No message found with message.uuid of: $point", "No conversation found with session ID: $source", "error: unknown option '--resume-session-at'")) {
+            host.script = { refuse(it, words) }
+            assertNull(words, engine.fork())
+        }
+        val started = host.chats().size
+        assertNull(engine.forkSession(here, workspace, source, "msg_1", "sonnet", emptyList()))
+        assertNull(engine.forkSession(here, workspace, "codex-thread", point, "sonnet", emptyList()))
+        assertEquals("an id that is not Claude Code's is not tried", started, host.chats().size)
+    }
+
+    @Test fun aForkThatFailedForAnotherReasonIsNotTakenForAMissingPoint() = runBlocking {
+        host.script = { refuse(it, "connection lost") }
+        val engine = engine()
+        try {
+            engine.fork()
+            fail("the failure must be told")
+        } catch (error: IllegalStateException) {
+            assertTrue(error.message!!.startsWith("Claude could not open this chat"))
+        }
+    }
+
+    @Test fun aTurnsPointIsItsLastMessageOutsideASubagent() = runBlocking {
+        val engine = engine()
+        val (id, turnId) = engine.begin()
+        val chat = host.chats().single()
+        fun said(uuid: String, parent: String = "null") =
+            chat.send("""{"type":"assistant","uuid":"$uuid","parent_tool_use_id":$parent,"message":{"role":"assistant","content":[{"type":"text","text":"x"}]}}""")
+        said("2d1b8c0a-5b9f-4e3c-9a4d-7f8e9a0b1c2d")
+        said(point)
+        said("3e2c9d1b-6c0a-4f4d-8b5e-8a9fab1c2d3e", "\"toolu_1\"")
+        chat.send(result())
+        awaitEvent<EngineEvent.TurnFinished>()
+        assertEquals(point, engine.turnPoint(id, turnId))
+        assertNull(engine.turnPoint(id, "another turn"))
+        assertNull(engine.turnPoint("another thread", turnId))
+    }
+
+    @Test fun aThreadTheChatLeftHasNoProcessAndCanStillBeForked() = runBlocking {
+        val engine = engine()
+        val (id, _) = engine.begin()
+        val chat = host.chats().single()
+        chat.send(result())
+        awaitEvent<EngineEvent.TurnFinished>()
+        engine.retireThread(id)
+        waitUntil { !chat.isAlive }
+        assertNotNull(engine.forkSession(here, workspace, id, point, "sonnet", listOf(tapTool)))
+        assertEquals(id, host.chats()[1].after("--resume"))
     }
 
     @Test fun steerJoinsTheRunningTurnOnly() = runBlocking {

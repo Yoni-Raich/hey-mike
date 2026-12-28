@@ -22,22 +22,23 @@ package dev.androidagent.app.ui
 
 import dev.androidagent.core.AgentModel
 import dev.androidagent.core.EngineKind
+import dev.androidagent.core.QueueHold
 import dev.androidagent.core.QueuedTurn
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /** What a message typed while the chat runs turns into, and how a queued one reads. */
 class SteerQueueComposerTest {
-
-    @Test fun aMessageTypedDuringARunSteersUnlessQueueIsChosen() {
-        assertEquals(Delivery.STEER, deliveryOf(Delivery.STEER, hasAttachments = false, starting = false))
-        assertEquals(Delivery.QUEUE, deliveryOf(Delivery.QUEUE, hasAttachments = false, starting = false))
-    }
-
-    @Test fun filesAndATurnStillStartingAlwaysQueue() {
-        // Steering carries text only, and a turn that has not started cannot take it yet.
-        assertEquals(Delivery.QUEUE, deliveryOf(Delivery.STEER, hasAttachments = true, starting = false))
-        assertEquals(Delivery.QUEUE, deliveryOf(Delivery.STEER, hasAttachments = false, starting = true))
+    @Test fun theQueueSpeaksOnlyInTheChatThatHoldsAMessage() {
+        val here = QueuedTurn(sessionId = "open", prompt = "a")
+        val there = QueuedTurn(sessionId = "other", prompt = "b")
+        fun heading(turns: List<QueuedTurn>, vararg holds: Pair<String, QueueHold>) =
+            queueHeading(AgentUiState(activeSessionId = "open", queuedTurns = turns, queueHolds = mapOf(*holds)))
+        assertEquals(QueueHeading("Up next", false), heading(listOf(here, there), "other" to QueueHold.STOPPED))
+        assertEquals(QueueHeading("Held by Stop · 2", true), heading(listOf(here, here), "open" to QueueHold.STOPPED))
+        assertEquals(QueueHeading("Waiting since Mike restarted", true), heading(listOf(here, there), "open" to QueueHold.RESTARTED))
+        assertEquals(null, heading(listOf(there), "other" to QueueHold.RESTARTED))
+        assertEquals(null, heading(listOf(there), "open" to QueueHold.STOPPED))
     }
 
     @Test fun aQueuedTurnNamesTheModelItWillRunWith() {
