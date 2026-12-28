@@ -10,6 +10,7 @@ package dev.androidagent.app
 import dev.androidagent.core.ChatHostBindingStore
 import dev.androidagent.core.EngineKind
 import dev.androidagent.core.NodeActiveChatWire
+import dev.androidagent.core.NodeGrant
 import dev.androidagent.core.NodeWireEnvelope
 import dev.androidagent.core.NodeWireMessage
 import dev.androidagent.core.PeerDeviceKind
@@ -51,6 +52,8 @@ class PcLiveRunsTest {
     private val phone = PeerIdentity("phone", "Mobile", PeerDeviceKind.PHONE, "1")
     private val pc = PeerIdentity("pc", "Studio", PeerDeviceKind.DESKTOP, "1")
 
+    private val laptop = PeerIdentity("other", "Laptop", PeerDeviceKind.DESKTOP, "1")
+
     private inner class Rig(scope: CoroutineScope) {
         val got = CopyOnWriteArrayList<NodeWireMessage>()
         @Volatile var active = listOf(NodeActiveChatWire("chat", "WORKING", "Reading", 5L))
@@ -61,10 +64,17 @@ class PcLiveRunsTest {
         val open = MutableStateFlow<String?>(null)
         @Volatile var link: NodeMuxSession? = null
         @Volatile var computer: NodeMuxSession? = null
+        @Volatile var otherLink: NodeMuxSession? = null
+        @Volatile var otherHost: NodeMuxSession? = null
+        @Volatile var otherActive = false
         val client = RemoteNodeClient("phone", RequestLedger(tmp.newFile()), ChatHostBindingStore(tmp.newFile(), "phone"))
         val runs: PcLiveRuns = PcLiveRuns(
-            client, { link?.takeUnless { l -> l.isClosed } }, links,
-            { NodeWireMessage.StatusResponse(requestId = "s", identity = pc, activeChats = active) },
+            client, { peer -> (if (peer == "pc") link else otherLink)?.takeUnless { it.isClosed } }, links,
+            { peer ->
+                val other = peer == "other"
+                val live = if (other) listOf(NodeActiveChatWire("chat", "WORKING")).filter { otherActive } else active
+                NodeWireMessage.StatusResponse(requestId = "s", identity = if (other) laptop else pc, activeChats = live)
+            },
             open, scope, pollMs = 50, retryMs = 200,
         )
 
@@ -93,7 +103,24 @@ class PcLiveRunsTest {
             links.value = mapOf("pc" to PeerLinkState(connected = true))
         }
 
-        fun drop() { link?.close(); computer?.close(); links.value = emptyMap() }
+        fun connectLaptop() {
+            val toPc = PipedInputStream(1 shl 16); val fromPhone = PipedOutputStream(toPc)
+            val toPhone = PipedInputStream(1 shl 16); val fromPc = PipedOutputStream(toPhone)
+            val close = Closeable { listOf(toPc, fromPhone, toPhone, fromPc).forEach { runCatching { it.close() } } }
+            otherHost = session(laptop, phone, toPc, fromPc, close) { at, envelope ->
+                val request = envelope.message
+                if (request is NodeWireMessage.WatchChat) at.reply(envelope, snapshot(request.requestId).copy(
+                    hostDeviceId = "other", runId = "run-2", runStatus = if (otherActive) "WORKING" else "IDLE",
+                ))
+            }
+            otherLink = session(phone, laptop, toPhone, fromPhone, close) { s, e -> runs.onMessage(s, e) }
+            links.value = links.value + ("other" to PeerLinkState(connected = true))
+        }
+
+        fun drop() {
+            link?.close(); computer?.close(); otherLink?.close(); otherHost?.close()
+            links.value = emptyMap()
+        }
 
         suspend fun until(what: (PcRun?) -> Boolean): PcRun? = withTimeout(8_000) { runs.runs.first { what(it["chat"]) }["chat"] }
     }
@@ -103,7 +130,7 @@ class PcLiveRunsTest {
         onMessage: suspend (NodeMuxSession, NodeWireEnvelope) -> Unit,
     ) = NodeMuxSession(
         localIdentity = me, peerIdentity = other, route = PeerRouteKind.DIRECT, callerAuthorizedOnPeer = true, peerAuthorizedLocally = true,
-        initialPeerGrants = emptySet(), initialPeerAllowedProjects = emptySet(),
+        initialPeerGrants = setOf(NodeGrant.VIEW_CHATS), initialPeerAllowedProjects = emptySet(),
         input = DataInputStream(input), output = DataOutputStream(output), closeUnderlying = close, onMessage = onMessage,
     ).also { it.start() }
 
@@ -137,6 +164,33 @@ class PcLiveRunsTest {
         assertEquals(listOf("run-1", "run-1"), got.filterIsInstance<NodeWireMessage.SubmitTurn>().map { it.expectedRunId })
         assertTrue(runs.stop(run).confirmed)
         assertEquals("run-1", got.filterIsInstance<NodeWireMessage.StopRun>().single().runId)
+    }
+
+    @Test(timeout = 20_000) fun aSecondComputerStartingTheSameChatTakesOverTheWatch() = rig {
+        status = "IDLE"
+        active = emptyList()
+        connectLaptop()
+        open.value = "chat"
+        withTimeout(5_000) { runs.view.first { it?.hostDeviceId == "pc" && !it.active } }
+        otherActive = true
+        assertEquals("other", until { it?.runId == "run-2" }?.peerId)
+        withTimeout(5_000) { while (got.none { it is NodeWireMessage.UnwatchChat }) delay(20) }
+        // A late push from the old watch must not take over the new one.
+        computer!!.send(snapshot("late").copy(runSeq = 100))
+        delay(150)
+        assertEquals("run-2", runs.of("chat")?.runId)
+    }
+
+    @Test(timeout = 20_000) fun losingViewAccessClearsTheRunWithoutDroppingTheLink() = rig {
+        open.value = "chat"
+        until { it?.runId == "run-1" }
+        active = emptyList()
+        computer!!.send(NodeWireMessage.GrantsChanged(emptySet()))
+        withTimeout(5_000) { runs.view.first { it == null } }
+        until { it == null }
+        assertFalse(link!!.isClosed)
+        computer!!.send(NodeWireMessage.GrantsChanged(setOf(NodeGrant.VIEW_CHATS)))
+        until { it?.runId == "run-1" }
     }
 
     @Test(timeout = 20_000) fun aDroppedLinkShowsNoRunAndTheNextLinkPicksItUp() = rig {

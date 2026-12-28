@@ -8,6 +8,7 @@
 package dev.androidagent.app
 
 import dev.androidagent.core.EngineEvent
+import dev.androidagent.core.NodeGrant
 import dev.androidagent.core.NodeWireEnvelope
 import dev.androidagent.core.NodeWireMessage
 import dev.androidagent.core.RunPhase
@@ -28,6 +29,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -70,26 +72,51 @@ internal class PcLiveRuns(
     /** The watch that stands now, over the very session that carries it. */
     private data class Attached(val chatId: String, val peerId: String, val link: NodeMuxSession)
 
+    // Match pushes even while the first watch request is in flight.
+    @Volatile private var watching: Attached? = null
+    private val readable = MutableStateFlow<Set<String>>(emptySet())
     private val attached = MutableStateFlow<Attached?>(null)
     private val listed = MutableStateFlow<Map<String, PcRun>>(emptyMap())
     private val stopping = MutableStateFlow<Set<String>>(emptySet())
     private val connected = links.map { all -> all.filterValues { it.connected }.keys }.distinctUntilChanged()
 
     /** The open chat as a paired computer has it now; null when none has it or the link is down. */
-    val view: StateFlow<RemoteChatView?> = combine(client.watchedChats, attached) { chats, at ->
-        at?.let { chats[it.chatId] }?.takeIf { it.hostDeviceId == at.peerId && !it.gone }
+    val view: StateFlow<RemoteChatView?> = combine(client.watchedChats, attached, readable) { chats, at, peers ->
+        at?.let { chats[it.chatId] }?.takeIf { it.hostDeviceId == at.peerId && at.peerId in peers && !it.gone }
     }.stateIn(scope, SharingStarted.Eagerly, null)
 
     /** Every chat that runs on a paired computer, by chat. */
     val runs: StateFlow<Map<String, PcRun>> = combine(listed, view, stopping) { list, open, ending ->
-        // The open chat's own watch is newer than the list, also when it says that the run has ended.
-        val all = if (open == null) list else (list - open.chatId) + listOfNotNull(open.takeIf { it.active }?.let { it.chatId to it.toRun() })
+        // An idle copy on one computer cannot end a run on another.
+        val all = when {
+            open == null -> list
+            list[open.chatId]?.peerId?.let { it != open.hostDeviceId } == true -> list
+            open.active -> list + (open.chatId to open.toRun())
+            else -> list - open.chatId
+        }
         all.mapValues { (id, run) -> if (id in ending) run.copy(state = run.state.copy(phase = RunPhase.STOPPING)) else run }
     }.stateIn(scope, SharingStarted.Eagerly, emptyMap())
 
     init {
-        scope.launch { connected.collectLatest { peers -> if (peers.isEmpty()) listed.value = emptyMap() else poll(peers) } }
-        scope.launch { combine(openChat, connected, ::Pair).distinctUntilChanged().collectLatest { (chat, peers) -> if (chat != null) follow(chat, peers) } }
+        scope.launch {
+            // Grant-only changes do not close the transport. Stop watching and polling on revocation.
+            connected.collectLatest { peers ->
+                val grants = peers.mapNotNull { id ->
+                    session(id)?.peerGrants?.map { if (NodeGrant.VIEW_CHATS in it) id else null }
+                }
+                if (grants.isEmpty()) readable.value = emptySet()
+                else combine(grants) { ids -> ids.filterNotNull().toSet() }.collect { readable.value = it }
+            }
+        }
+        scope.launch { readable.collectLatest { peers -> if (peers.isEmpty()) listed.value = emptyMap() else poll(peers) } }
+        scope.launch {
+            combine(openChat, readable, listed) { chat, peers, active ->
+                val owner = active[chat]?.peerId
+                chat to if (owner != null && owner in peers) listOf(owner) else peers.toList()
+            }.distinctUntilChanged().collectLatest { (chat, peers) ->
+                if (chat != null && peers.isNotEmpty()) follow(chat, peers)
+            }
+        }
         scope.launch {
             connected.collectLatest { peers ->
                 // What was sent just before the link broke: ask what became of it. Nothing is sent again.
@@ -98,7 +125,16 @@ internal class PcLiveRuns(
         }
     }
 
-    suspend fun onMessage(link: NodeMuxSession, envelope: NodeWireEnvelope) = client.onIncomingEnvelope(link, envelope)
+    suspend fun onMessage(link: NodeMuxSession, envelope: NodeWireEnvelope) {
+        val at = watching ?: return
+        if (at.link !== link || NodeGrant.VIEW_CHATS !in link.peerGrants.value) return
+        val chat = when (val msg = envelope.message) {
+            is NodeWireMessage.ChatSnapshot -> msg.chatId
+            is NodeWireMessage.ChatDelta -> msg.chatId
+            else -> return
+        }
+        if (at.chatId == chat) client.onIncomingEnvelope(link, envelope)
+    }
 
     fun of(chatId: String): PcRun? = runs.value[chatId]
 
@@ -131,7 +167,9 @@ internal class PcLiveRuns(
 
     private fun linkOf(run: PcRun): NodeMuxSession {
         if (run.runId.isBlank()) throw IOException("Still connecting to the run on ${run.hostName}. Try again in a moment.")
-        return session(run.peerId) ?: throw IOException("Not connected to ${run.hostName}.")
+        val link = session(run.peerId) ?: throw IOException("Not connected to ${run.hostName}.")
+        if (NodeGrant.VIEW_CHATS !in link.peerGrants.value) throw IOException("Chat access ended on ${run.hostName}.")
+        return link
     }
 
     private suspend fun poll(peers: Set<String>) {
@@ -143,24 +181,28 @@ internal class PcLiveRuns(
                 val fresh = answer.activeChats.filter { it.status in ACTIVE_RUN_STATUSES }.associate { chat ->
                     chat.chatId to PcRun(peer, name, chat.chatId, state = runStateOf(chat.chatId, name, chat.status, chat.detail, null, chat.startedAtMs))
                 }
-                listed.update { old -> old.filterValues { it.peerId != peer } + fresh }
+                // If both copies are busy, keep the current owner until it stops reporting the run.
+                listed.update { old -> fresh + old.filterValues { it.peerId != peer } }
             }
             delay(pollMs)
         }
     }
 
-    /** Keeps [chat] watched on the first of [peers] that has it, over whatever link stands. */
-    private suspend fun follow(chat: String, peers: Set<String>) {
+    /** Watch the active host, or look for a copy while no host reports a run. */
+    private suspend fun follow(chat: String, peers: List<String>) {
         while (true) {
             for (peer in peers) {
                 val link = session(peer) ?: continue
-                val found = quietly { client.watchChat(link, peer, chat) }
-                if (found == null || found.gone) continue
+                val target = Attached(chat, peer, link)
+                watching = target
                 try {
-                    attached.value = Attached(chat, peer, link)
+                    val found = quietly { client.watchChat(link, peer, chat) }
+                    if (found == null || found.gone) continue
+                    attached.value = target
                     // A chat deleted there is looked for again: it may be on another computer.
                     while (!link.isClosed && client.watchedChats.value[chat]?.gone != true) delay(LINK_CHECK_MS)
                 } finally {
+                    watching = null
                     attached.value = null
                     // Before the next watch goes out: a late "unwatch" would end that one.
                     withContext(NonCancellable) { if (!link.isClosed) withTimeoutOrNull(1_000) { client.unwatchChat(link, peer, chat) } }

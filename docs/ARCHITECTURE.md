@@ -416,7 +416,10 @@ no peer call. The shared contracts are in `:core` (`ConnectedNodes`,
    Device status and Live chats. The open chat uses a separate watch with
    Live chats. Windows sends a snapshot and then changes up to five times
    a second. The phone draws the extra messages only until chat sync
-   brings their stored copies. Closing the chat ends the watch.
+   brings their stored copies. If several peers have the same chat, the
+   phone follows the peer reporting an active run. Late pushes from the
+   previous session are ignored. Closing the chat or losing Live chats
+   permission ends its watch even if the connection stays up.
    Start runs allows sending text, queueing and Stop in allowed projects.
    Replies and Stop name the run on screen. A late request for a previous
    run is refused. Approvals need their own grant. A disconnect removes

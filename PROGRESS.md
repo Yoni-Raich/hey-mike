@@ -1,5 +1,18 @@
 # Progress
 
+## 28 December 2026 · Follow the active desktop on Android (1.0.0-beta.1379)
+
+- Review of #198 found two ways a watch could become stale. The same synced
+  chat can be idle on one PC and running on another. Also a computer can
+  revoke Live chats while keeping its connection open.
+- Follow the computer reporting the active chat, ignore pushes from its old
+  watch and detach when the viewing grant is removed. Resume on a new grant.
+- Both new PcLiveRunsTest cases failed before the fix. All nine then passed
+  with in-memory sessions. Passed :app:testDevDebugUnitTest, :app:lintDevDebug,
+  :automations:testDebugUnitTest and :engine-codex:test (375 tests).
+- No installation of 1379. The device checks below are for 1378. Switching
+  between two real desktops and revoking access on one remain untested.
+
 ## 28 December 2026 · Desktop projects and pins (1.0.0-beta.1378)
 
 - 1377 could only group shared chats with a project hint or a local folder. A whole
