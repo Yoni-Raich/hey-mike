@@ -1,0 +1,96 @@
+/* The phone, in the app's own dp. Mike's colours are docs/release-1.0/DESIGN.md. */
+.device{--k:var(--pk,.86);width:calc(428px*var(--k));height:calc(896px*var(--k));position:relative}
+.ph{width:412px;height:880px;position:absolute;left:0;top:0;transform:scale(var(--k));transform-origin:0 0;border:8px solid #1c1c1b;box-sizing:content-box;border-radius:56px;background:#000;overflow:hidden;color:#f2f2f2;font:400 16px/24px var(--ui);box-shadow:0 0 0 1.5px #4a4a48,inset 0 0 0 1px #000;user-select:none;-webkit-user-select:none;text-align:start}
+.ph *{box-sizing:border-box}
+.ph .bar{position:absolute;inset:0 0 auto;height:46px;display:flex;justify-content:space-between;align-items:center;padding:0 28px;font:500 14px/1 var(--ui);z-index:6;pointer-events:none}
+.ph .bar i{width:11px;height:11px;border-radius:50%;background:#0d0d0d;position:absolute;left:50%;top:17px;margin-left:-5.5px}
+.ph .bar b{display:block;width:22px;height:11px;border:1.3px solid currentColor;border-radius:3.5px;position:relative;opacity:.9}
+.ph .bar b:after{content:"";position:absolute;inset:1.4px 6px 1.4px 1.4px;background:currentColor;border-radius:1.2px}
+.scr{position:absolute;inset:0;opacity:0;visibility:hidden;transform:translateY(26px) scale(.985);transition:opacity .26s,transform .42s cubic-bezier(.2,.8,.2,1),visibility 0s .42s;overflow:hidden}
+.scr.on{opacity:1;visibility:visible;transform:none;transition:opacity .22s,transform .42s cubic-bezier(.2,.8,.2,1),visibility 0s}
+.ph[data-at=msg] .bar,.ph[data-at=map] .bar{color:#1b1c1a}
+
+/* the floating control: 248 x 48 dp, FloatingControlOverlay.kt */
+.pill{display:flex;align-items:center;width:248px;height:48px;padding-inline-start:8px;border-radius:24px;background:rgba(18,18,18,.94);box-shadow:inset 0 0 0 1px rgba(255,255,255,.1),0 8px 26px rgba(0,0,0,.34);color:#f2f2f2;font:700 14px/1 var(--ui)}
+.pill canvas{width:32px;height:32px;margin-inline-end:10px;flex:none}
+.pill span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill .stop{width:48px;height:48px;display:grid;place-items:center;border:0;background:none;padding:0;cursor:pointer;flex:none}
+.pill .stop:before{content:"";width:36px;height:36px;border-radius:50%;background:#f2f2f2;grid-area:1/1}
+.pill .stop:after{content:"";position:relative;z-index:1;width:12px;height:12px;border-radius:3px;background:#111;grid-area:1/1}
+.ph .pill{position:absolute;top:54px;left:82px;z-index:7;transform:translateY(-120px);transition:transform .45s cubic-bezier(.2,.9,.2,1)}
+.ph .pill.on{transform:none}
+
+/* a tap */
+.ring{position:absolute;width:64px;height:64px;margin:-32px;border-radius:50%;pointer-events:none;z-index:9;opacity:0;background:rgba(105,167,255,.28);box-shadow:inset 0 0 0 2.5px #2f80ed}
+.ring.go{animation:ring .62s cubic-bezier(.2,.8,.3,1)}
+@keyframes ring{0%{opacity:0;transform:scale(1.5)}35%{opacity:1;transform:scale(.62)}100%{opacity:0;transform:scale(1.05)}}
+
+/* Mike's chat */
+.mk{background:#000;padding-top:46px;display:flex;flex-direction:column}
+.mk header{display:flex;align-items:center;gap:14px;height:58px;padding:0 18px;flex:none}
+.mk header div{flex:1;font-size:12px;line-height:16px;color:#969696}.mk header strong{display:block;font:600 16px/22px var(--ui);color:#f2f2f2}
+.mk main{flex:1;display:flex;flex-direction:column;justify-content:flex-end;gap:14px;padding:0 18px 16px}
+.ub{align-self:flex-end;max-width:84%;background:#252525;border-radius:20px;padding:11px 16px;font-size:17px;line-height:26px}
+.work{display:flex;align-items:center;gap:8px;color:#aaa;font-size:14px}.work canvas{width:28px;height:28px}
+.mk .re{font-size:17px;line-height:27px}
+.cmp{margin:0 12px 74px;height:56px;border-radius:28px;background:#202020;box-shadow:inset 0 0 0 1px #5c5c5c;display:flex;align-items:center;gap:12px;padding:0 8px 0 18px;color:#969696;font-size:17px;flex:none}
+.cmp span{flex:1}.cmp em{width:40px;height:40px;border-radius:50%;background:#2f80ed;color:#fff;display:grid;place-items:center;--dot:#fff}
+
+/* two everyday apps, drawn light so Mike's own parts stand out */
+.msg{background:#fbfaf7;color:#1b1c1a;display:flex;flex-direction:column}
+.msg header{flex:none;height:112px;padding:62px 20px 0;display:flex;gap:12px;align-items:center;font:600 18px/1 var(--ui);background:#fbfaf7;border-bottom:1px solid #e7e4dc}
+.av{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;background:#e9643f;color:#fff;font:600 16px/1 var(--ui);flex:none}
+.msg .log{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;gap:8px;padding:0 16px 14px}
+.bb{flex:none;max-width:78%;padding:10px 15px;border-radius:20px;font-size:16.5px;line-height:23px;background:#ebe8df;align-self:flex-start;border-end-start-radius:6px;position:relative}
+.bb.me{align-self:flex-end;background:#1f5fd0;color:#fff;border-radius:20px;border-end-end-radius:6px}
+.bb.pop{animation:pop .36s cubic-bezier(.2,.9,.2,1)}
+@keyframes pop{from{opacity:0;transform:translateY(14px) scale(.96)}}
+.bb.seen:after{content:"";position:absolute;inset:-5px;border-radius:24px;border:2.5px solid #2f80ed;animation:seen .4s cubic-bezier(.2,.9,.2,1)}
+@keyframes seen{from{opacity:0;inset:-18px}}
+.day{align-self:center;font-size:12px;color:#7b796f;margin-bottom:4px}
+.typebar{flex:none;min-height:82px;padding:10px 12px 14px;display:flex;align-items:flex-end;gap:8px}
+.typebar p{margin:0;flex:1;min-height:48px;border-radius:24px;background:#ebe8df;padding:12px 18px;font-size:16.5px;line-height:23px;color:#1b1c1a}
+.typebar p:empty:before{content:"Message";color:#7b796f}
+.typebar i{flex:none;width:48px;height:48px;border-radius:50%;background:#1f5fd0;color:#fff;display:grid;place-items:center;--dot:#fff}
+.keys{flex:none;height:252px;background:#e2dfd5;padding:10px 5px;display:grid;gap:9px;align-content:start}
+.keys div{display:flex;gap:6px;justify-content:center}
+.keys b{width:34.5px;height:44px;border-radius:7px;background:#fdfcfa;font:400 19px/44px var(--ui);text-align:center;color:#26261f}
+.keys b.sp{width:200px}.keys b.w{width:52px;background:#cfcbbf}
+
+.map{background:#e9e6dc;color:#1b1c1a}.map>svg{position:absolute;inset:0;width:412px;height:880px}
+.map .find{position:absolute;left:16px;right:16px;top:112px;height:52px;border-radius:26px;background:#fff;display:flex;align-items:center;gap:12px;padding:0 18px;font-size:16.5px;box-shadow:0 3px 14px rgba(40,38,20,.18);--dot:#1f5fd0}
+.map .find q{quotes:none}.map .find q:empty:before{content:"Search here";color:#7b796f}
+.pin{position:absolute;width:30px;height:30px;margin:-30px 0 0 -15px;border-radius:50% 50% 50% 4px;transform:rotate(-45deg) scale(0);background:#e9643f;transition:transform .35s cubic-bezier(.3,1.6,.5,1)}
+.pin:after{content:"";position:absolute;inset:9px;border-radius:50%;background:#fff}
+.found .pin{transform:rotate(-45deg)}.found .pin:nth-of-type(2){transition-delay:.08s}.found .pin:nth-of-type(3){transition-delay:.16s}
+.picked .pin.a{background:#1f5fd0;transform:rotate(-45deg) scale(1.35)}
+.list{position:absolute;inset:auto 0 0;height:470px;background:#fff;border-radius:26px 26px 0 0;padding:20px 20px 0;transform:translateY(100%);transition:transform .5s cubic-bezier(.2,.9,.2,1);box-shadow:0 -4px 20px rgba(40,38,20,.12)}
+.found .list{transform:none}
+.list>div{display:grid;grid-template-columns:72px 1fr;gap:3px 14px;padding:13px 10px;margin:0 -10px;border-radius:18px;align-items:center}
+.list strong{font:600 17px/22px var(--ui);align-self:end}.list span{font-size:14px;line-height:19px;color:#5e5c53;grid-column:2;align-self:start}
+.list i{grid-row:1/3;width:72px;height:72px;border-radius:14px;overflow:hidden}
+.picked .list>div:first-child{background:#e6eefc}
+
+/* approval: the app's own high-priority notification, with Deny and Allow on it */
+.note{position:absolute;left:10px;right:10px;top:48px;z-index:8;border-radius:28px;background:#202020;color:#f2f2f2;padding:16px 18px 14px;transform:translateY(-130%);transition:transform .5s cubic-bezier(.2,1,.25,1);box-shadow:0 14px 44px rgba(0,0,0,.42),inset 0 0 0 1px #3a3a3a;font-size:14.5px;line-height:21px}
+.note.on{transform:none}
+.note small{display:flex;align-items:center;gap:8px;color:#aaa;font-size:12.5px}
+.note small svg{color:#83d9ca}
+.note strong{display:block;font:600 17px/24px var(--ui);margin:8px 0 4px}
+.note p{margin:0;color:#c9c9c9}.note p b{font-weight:400;color:#969696}
+.note div{display:flex;gap:10px;margin-top:14px}
+.note button{flex:1;height:48px;border-radius:24px;border:0;font:600 15.5px/1 var(--ui);cursor:pointer;background:#f6b86a;color:#2a1a05}
+.note button:first-child{background:none;box-shadow:inset 0 0 0 1.2px #6c6c6c;color:#f2f2f2}
+.note.on button:last-child{animation:nudge 2.2s 1.6s infinite}
+@keyframes nudge{0%,55%,100%{box-shadow:0 0 0 0 rgba(246,184,106,0)}20%{box-shadow:0 0 0 0 rgba(246,184,106,.6)}54%{box-shadow:0 0 0 14px rgba(246,184,106,0)}}
+
+/* the question card, phone and window */
+.askc{border-radius:20px;background:#202020;box-shadow:inset 0 0 0 1px #f6b86a;padding:16px;color:#f2f2f2}
+.askc small{display:flex;align-items:center;gap:8px;color:#f6b86a;font:500 13.5px/18px var(--ui);--dot:#f6b86a}
+.askc strong{display:block;font:500 17px/24px var(--ui);margin:10px 0 12px}
+.askc button{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:8px 12px;border:0;border-radius:12px;background:#2b2b2b;color:#f2f2f2;font:400 15.5px/21px var(--ui);text-align:start;cursor:pointer;margin-top:8px;transition:background .15s}
+.askc button:hover{background:#3a3a3a}
+.askc button b{width:24px;height:24px;border-radius:7px;background:#3d3d3d;font:500 13px/24px var(--ui);text-align:center;flex:none}
+.askc.pop{animation:pop .36s cubic-bezier(.2,.9,.2,1)}
+.ansd{align-self:stretch;border-radius:16px;box-shadow:inset 0 0 0 1px #2a2a2a;padding:12px 16px;font-size:14px;line-height:20px;color:#aaa}
+.ansd b{display:block;font-weight:500;color:#f2f2f2;font-size:15.5px;line-height:22px}
