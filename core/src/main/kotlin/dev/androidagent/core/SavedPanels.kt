@@ -672,8 +672,11 @@ class PanelHost(
         val zone = zone()
         val values = binds.mapNotNull { (index, bind) -> appReads[bind.call]?.text?.let { index to (bind.read(it, zone) ?: "") } }.toMap()
         val updated = reads.map { (_, read) -> read?.okAtMs }.let { all -> if (all.any { it == null }) null else all.minOf { it!! } }
-        val oldest = binds.values.maxOf { it.everySeconds } * 3_000L
-        val stale = updated == null || now - updated > maxOf(oldest, STALE_MS)
+        // Each read is held to its own interval: a slow one must not vouch for a fast one.
+        val stale = binds.values.any { bind ->
+            val okAt = appReads[bind.call]?.okAtMs
+            okAt == null || now - okAt > maxOf(bind.everySeconds * 3_000L, STALE_MS)
+        }
         val problem = reads.firstNotNullOfOrNull { (_, read) -> read?.takeIf { it.failures > 0 }?.code }?.let(PanelAppCalls::reason)
         val times = binds.filterValues { it.format == PanelBind.Format.UNTIL }.mapNotNull { (index, _) -> values[index]?.toLongOrNull()?.let { index to it } }.toMap()
         val state = PanelLive.Apps(updated, stale, problem, times.filterValues { it <= now }.keys)

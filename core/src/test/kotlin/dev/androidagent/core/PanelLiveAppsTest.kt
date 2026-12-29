@@ -202,6 +202,45 @@ class PanelLiveAppsTest {
         assertTrue("a stale time must not run", stale.rows.filterIsInstance<PanelFace.Row.Clock>().none { it.running })
     }
 
+    /** A slow line must not vouch for a fast one: its long interval says nothing about the other read. */
+    @Test fun aSlowReadDoesNotKeepAFastOneFresh() = runTest {
+        val rig = Rig(this)
+        val alerts = mutableListOf<PanelAlert>()
+        backgroundScope.launch(StandardTestDispatcher(testScheduler)) { rig.host.alerts.collect { alerts += it } }
+        runCurrent()
+        val slow = """,{"type":"status","label":"Service","value":"…","bind":{"tool":"connected_apps",
+            "arguments":{"app":"bus.app","capability":"notices","arguments":{}},"path":"stage","every":300}}"""
+        rig.arrivesIn(600)
+        val id = id(rig.host.propose("one", card(more = slow, every = ""","every":15""")))
+        rig.host.setShown(id, true)
+        rig.host.tick(); runCurrent()
+        assertEquals("two calls, two reads", 2, rig.apps.reads.size)
+        assertFalse(rig.host.live.value.getValue(id).apps!!.stale)
+
+        rig.fails()
+        repeat(120) { rig.now += 1_000; rig.host.tick(); runCurrent() }
+        assertFalse("two minutes old still counts", rig.host.live.value.getValue(id).apps!!.stale)
+        rig.now += 1_000; rig.host.tick(); runCurrent()
+        assertTrue(rig.host.live.value.getValue(id).apps!!.stale)
+        repeat(470) { rig.now += 1_000; rig.host.tick(); runCurrent() }
+        assertTrue("no alert from an old time", alerts.isEmpty())
+    }
+
+    /** The other way round: a value read every five minutes is not old after two. */
+    @Test fun aSlowReadIsNotOldBeforeThreeOfItsOwnIntervals() = runTest {
+        val rig = Rig(this)
+        rig.arrivesIn(3_000)
+        val id = id(rig.host.propose("one", json("""{"title":"Bus","surface":"chat","ttl_seconds":3600,"blocks":[
+            {"type":"status","label":"Now","value":"…","bind":${bind("stage", ""","every":300""")}}]}""")))
+        rig.host.setShown(id, true)
+        rig.host.tick(); runCurrent()
+        rig.fails()
+        repeat(900) { rig.now += 1_000; rig.host.tick(); runCurrent() }
+        assertFalse(rig.host.live.value.getValue(id).apps!!.stale)
+        rig.now += 1_000; rig.host.tick(); runCurrent()
+        assertTrue(rig.host.live.value.getValue(id).apps!!.stale)
+    }
+
     @Test fun theUserIsToldOnceWhenTheBusIsClose() = runTest {
         val rig = Rig(this)
         val alerts = mutableListOf<PanelAlert>()
