@@ -1542,6 +1542,9 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun note(sessionId: String, text: String) =
         graph.sessions.append(ChatMessage(UUID.randomUUID().toString(), sessionId, "note", text, System.currentTimeMillis()))
 
+    /** The waiting call of [id] gets the screen as soon as the chat that has it finishes its current step. */
+    fun useScreen(id: String) { graph.coordinator.takeScreen(id) }
+
     /** Stop the open chat. Its queue is held; the other chats go on. */
     fun stop() {
         // End voice while an assistant press is still setting up cancels it.
@@ -2346,7 +2349,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun pairAndConnect(code: String, port: Int) {
-        mutable.update { it.copy(isPairing = true, pairingError = null, errorMessage = null) }
+        mutable.update { it.copy(isPairing = true, pairingError = null, pairedNotConnected = false, errorMessage = null) }
         try {
             val connected = graph.adb.pairAndConnect(port, code) { progress ->
                 mutable.update { it.copy(infoMessage = progress) }
@@ -2355,7 +2358,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            mutable.update { it.copy(pairingError = failure.message ?: "Pairing failed") }
+            mutable.update { it.copy(pairingError = failure.message ?: "Pairing failed", pairedNotConnected = failure is dev.androidagent.adb.PairedNotConnectedException) }
             throw failure
         } finally {
             mutable.update { it.copy(isPairing = false) }

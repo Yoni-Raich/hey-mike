@@ -356,7 +356,7 @@ internal fun AgentComposer(
         // with its Stop.
         if (state.runState.active && !active) {
             val work = voiceActive && state.voiceBridged
-            RunStatusRow(state.runState, showStop = !voiceActive || work, onStop = if (work) actions.onVoiceWorkStop else actions.onStop)
+            RunStatusRow(state, actions, showStop = !voiceActive || work, onStop = if (work) actions.onVoiceWorkStop else actions.onStop)
         }
         queueHeading(state)?.let { QueuedTurns(state, it, actions) }
         if (query != null) {
@@ -761,10 +761,29 @@ private fun ComposerButton(
 }
 
 @Composable
-internal fun RunStatusRow(runState: RunState, showStop: Boolean, onStop: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        RunStatusLine(runState, Modifier.weight(1f))
-        if (showStop) TextButton(onClick = onStop) { Text("Stop active task") }
+internal fun RunStatusRow(state: AgentUiState, actions: AgentUiActions, showStop: Boolean, onStop: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(start = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RunStatusLine(state.runState, Modifier.weight(1f))
+            if (showStop) TextButton(onClick = onStop) { Text("Stop active task") }
+        }
+        ScreenInUse(state.runState, state.sessions, actions.onUseScreen)
+    }
+}
+
+/** While the run's call waits for the screen: the chat that has it, and the button that takes it from there. */
+@Composable
+internal fun ScreenInUse(runState: RunState, sessions: List<dev.androidagent.core.ChatSession>, onUseScreen: (String) -> Unit) {
+    val holder = runState.waitingFor ?: return
+    val waiting = runState.sessionId ?: return
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            ChatWords.screenUsedBy(sessions.firstOrNull { it.id == holder }?.title),
+            Modifier.weight(1f).padding(start = 32.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            style = MikeType.caption, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        TextButton(onClick = { onUseScreen(waiting) }) { Text(ChatWords.USE_SCREEN) }
     }
 }
 

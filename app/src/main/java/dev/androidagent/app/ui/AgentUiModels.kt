@@ -224,6 +224,8 @@ data class AgentUiState(
     val isPairing: Boolean = false,
     /** Why the last pairing failed, for the page it was started from; the chat's banner is hidden behind it. */
     val pairingError: String? = null,
+    /** The last pairing was accepted and only the connection after it failed, as [pairingError] says. */
+    val pairedNotConnected: Boolean = false,
     val isConnecting: Boolean = false,
     val isRefreshingAccount: Boolean = false,
     val isLoadingModels: Boolean = false,
@@ -423,6 +425,8 @@ data class AgentUiActions(
     val onQueue: (String, List<PendingAttachment>) -> Unit = { _, _ -> },
     val onStop: () -> Unit = {},
     val onStopSession: (String) -> Unit = {},
+    /** Give the phone's screen to this chat, whose call waits for it. */
+    val onUseScreen: (String) -> Unit = {},
     val onBrowseVoiceChats: () -> Unit = {},
     val onReturnToVoice: () -> Unit = {},
     val onCancelQueued: (String) -> Unit = {},

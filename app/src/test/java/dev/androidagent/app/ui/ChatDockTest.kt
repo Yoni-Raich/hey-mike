@@ -160,6 +160,13 @@ class ChatDockTest {
         scene("message-menu", talk, keyboard = 0, page = {
             AndroidAgentTheme { Surface(Modifier.padding(60.dp)) { Column(Modifier.width(260.dp)) { MessageMenu({}, {}, {}, {}) } } }
         }) { problems += it.unseen(ChatWords.EDIT_EARLIER); problems += it.unseen(ChatWords.CONTINUE_FROM) }
+        // Another chat has the screen: this one says which, and offers to take it.
+        val waits = running.copy(status = "Waiting for the phone", waitingFor = "other")
+        val busy = state(waits).let { it.copy(sessions = it.sessions + ChatSession("other", "סידור כל הרשימות והתזכורות מהשבועות האחרונים של הבית", 0, 0, engine = EngineKind.CLAUDE)) }
+        val holder = ChatWords.screenUsedBy("סידור כל הרשימות והתזכורות מהשבועות האחרונים של הבית")
+        scene("screen-in-use", busy, keyboard = 0) { problems += it.unseen("Waiting for the phone"); problems += it.unseen(holder); problems += it.unseen(ChatWords.USE_SCREEN) }
+        scene("screen-in-use-large-font", busy, font = 1.5f) { problems += it.unseen(ChatWords.USE_SCREEN); problems += it.fieldProblem("screen in use at 1.5") }
+        scene("screen-free", state(running), keyboard = 0) { problems += if (it.unseen(ChatWords.USE_SCREEN) == null) "a free screen offers to be taken" else null }
         // The cards read the app's panels, which a fixture app does not have, so they are drawn alone.
         liveCards("live-card", listOf(bus()), 0) { problems += it.unseen("קו 100"); problems += it.unseen(BUS_STEP); problems += it.unseen("09:49") }
         liveCards("live-card-stale", listOf(bus(stale = true)), 0) { problems += it.unseen("Not up to date") }

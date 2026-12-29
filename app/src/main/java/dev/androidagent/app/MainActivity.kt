@@ -401,6 +401,7 @@ class MainActivity : ComponentActivity() {
         onQueue = model::enqueue,
         onStop = model::stop,
         onStopSession = model::stopSession,
+        onUseScreen = model::useScreen,
         onBrowseVoiceChats = model::browseVoiceChats,
         onReturnToVoice = model::returnToVoice,
         onCancelQueued = model::cancelQueued,
