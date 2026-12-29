@@ -351,7 +351,8 @@ class AgentGraph(private val app: Application) {
     val runtimePermissions = RuntimePermissionBroker(app)
     /** Live notifications and media sessions, read through the automations listener. */
     private val notificationAccess = dev.androidagent.automations.AndroidNotificationAccess(app)
-    val capabilityTools = AndroidCapabilityTools(
+    val capabilityTools = newCapabilityTools()
+    private fun newCapabilityTools() = AndroidCapabilityTools(
         app,
         requestRuntimePermissions = { requested -> runtimePermissions.request(requested) },
         notifications = notificationAccess,
@@ -590,7 +591,10 @@ class AgentGraph(private val app: Application) {
         newComputerTools { chat ->
             coordinator.slots.firstOrNull { it.state.value.active && it.state.value.sessionId == chat }?.claimBrowserScreen() == true
         },
-    ).map { dev.androidagent.core.LeaseFreeToolGateway(it) }
+    ).map { dev.androidagent.core.LeaseFreeToolGateway(it) } + newCapabilityTools().let { own ->
+        // Where am I, whose number is this: answered while another chat has the screen.
+        dev.androidagent.core.PartlyLeaseFreeToolGateway(own, own::readsInBackground)
+    }
 
     private fun runTools(own: List<DeviceToolGateway> = emptyList()): CompositeDeviceToolGateway {
         // Jev's loop acts through this chat's own tools (its browser page, its
