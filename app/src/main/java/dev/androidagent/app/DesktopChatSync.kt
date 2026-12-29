@@ -23,6 +23,7 @@ import dev.androidagent.remote.RemoteHub
 import dev.androidagent.remote.SealedLinkFile
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.io.EOFException
 import java.io.File
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -301,6 +302,7 @@ class DesktopChatSync internal constructor(
         var peer = initial
         var lastLibrary: PhoneLibrary? = null
         var lastScan = 0L
+        var retriedReply = false
         val context = currentCoroutineContext()
         while (context.isActive && generation.value == revision && inFront != background) {
             var catchingUp = false
@@ -318,7 +320,7 @@ class DesktopChatSync internal constructor(
                     peer.computerId, listed,
                 ) else PhoneLibrary()
                 if (layout !== cached) lastScan = now
-                val (incoming, knows) = peer.connect { input, output, knows ->
+                val reply = peer.connect { input, output, knows ->
                     context.ensureActive()
                     check(generation.value == revision && peer.validComputer())
                     output.writeUTF("sync")
@@ -327,8 +329,22 @@ class DesktopChatSync internal constructor(
                     val update = layout.takeUnless { it == lastLibrary }
                     val page = outgoing.copy(library = update, canOpen = inFront && peer.shareCatalog && !layout.pending && openRequest.value == null)
                     ChatLink.send(output, page, knows.edits, knows.library, knows.removals, knows.catalog)
-                    ChatLink.receive(input) to knows
+                    try {
+                        ChatLink.receive(input) to knows
+                    } catch (e: EOFException) {
+                        if (retriedReply) throw e
+                        null
+                    }
                 }
+                if (reply == null) {
+                    // The desktop may have merged the upload. Reopen from the saved cursors.
+                    // The loop checks cancellation, pairing changes and foreground handoff again.
+                    retriedReply = true
+                    delay(if (background) 1000L else 3000L)
+                    continue
+                }
+                retriedReply = false
+                val (incoming, knows) = reply
                 context.ensureActive()
                 lock.withLock {
                     val current = peers()

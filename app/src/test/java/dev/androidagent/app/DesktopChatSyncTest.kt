@@ -182,7 +182,7 @@ class DesktopChatSyncTest {
             saved.bind("chat", RemoteBinding("pc", "C:/work", "thread"))
             val before = saved.state.value
             exchange(hub, computer, background = true)
-            assertEquals(3, forwards.get()) // Pair, transfer, idle check. Then foreground over direct TLS.
+            assertEquals(4, forwards.get()) // Pair, dropped reply, retry, idle check. Then direct TLS.
             assertEquals(before, saved.state.value)
             assertEquals("test", saved.password("pc"))
         } finally {
@@ -233,14 +233,20 @@ class DesktopChatSyncTest {
                         assertEquals(SyncPage(1, emptyList()), ChatLink.receive(input))
                         ChatLink.send(DataOutputStream(peer.getOutputStream()), SyncPage(2, emptyList()))
                     }
-                    server.accept().use { peer ->
-                        peer.soTimeout = 10000
-                        val input = DataInputStream(peer.getInputStream())
-                        assertEquals(ChatLink.protocol, input.readUTF()); assertEquals("sync", input.readUTF())
-                        assertEquals(key, input.readUTF()); assertEquals(0L, input.readLong())
-                        val expected = if (edits) outgoing else outgoing.copy(textRevision = 0)
-                        assertEquals(listOf(expected), ChatLink.receive(input).messages)
-                        ChatLink.send(DataOutputStream(peer.getOutputStream()), SyncPage(2, listOf(incoming)), edits)
+                    // SSH drops after the upload. A fresh forward must replay the unconfirmed page.
+                    val dropFirst = computer != null && background
+                    repeat(if (dropFirst) 2 else 1) { attempt ->
+                        server.accept().use { peer ->
+                            peer.soTimeout = 10000
+                            val input = DataInputStream(peer.getInputStream())
+                            assertEquals(ChatLink.protocol, input.readUTF()); assertEquals("sync", input.readUTF())
+                            assertEquals(key, input.readUTF()); assertEquals(0L, input.readLong())
+                            val expected = if (edits) outgoing else outgoing.copy(textRevision = 0)
+                            assertEquals(listOf(expected), ChatLink.receive(input).messages)
+                            if (!dropFirst || attempt > 0) {
+                                ChatLink.send(DataOutputStream(peer.getOutputStream()), SyncPage(2, listOf(incoming)), edits)
+                            }
+                        }
                     }
                     repeat((if (background) 1 else 0) + (if (computer != null) 1 else 0)) {
                         server.accept().use { peer ->
@@ -261,10 +267,12 @@ class DesktopChatSyncTest {
                     val legacy = sealed.read()!!.decodeToString().replaceFirst("{", """{"sent":1,"received":2,""")
                     sealed.write(legacy.encodeToByteArray())
                 }
-                val restored = DesktopChatSync(sealed, store, hub)
+                val reports = mutableListOf<Throwable>()
+                val restored = DesktopChatSync(sealed, store, hub, report = { reports += it })
                 try {
                     if (background) {
                         assertFalse(withTimeout(10000) { restored.background() })
+                        assertTrue("unexpected sync errors: $reports", reports.isEmpty())
                         assertTrue(sealed.read()!!.decodeToString().contains("\"sent\":1,\"received\":2"))
                         assertTrue(sealed.read()!!.decodeToString().contains("\"edits\":true"))
                     } else restored.foreground(true)
@@ -301,22 +309,29 @@ class DesktopChatSyncTest {
         val time = 1_000_000_000_000L
         val client = DesktopChatSync(file, store, report = { reported += it }, clock = { time })
         suspend fun health(): SyncHealth { client.background(); return client.computers.value.single().health }
-        /** Answers one call with [reply]; a null [reply] closes without an answer. */
+        /** A null [reply] closes without an answer on both the first call and the retry. */
         suspend fun answered(certificate: HeldCertificate = identity, reply: ((DataOutputStream) -> Unit)?): SyncHealth {
             val tls = HandshakeCertificates.Builder().heldCertificate(certificate).build().sslContext()
             val executor = Executors.newSingleThreadExecutor()
             try {
                 return tls.serverSocketFactory.createServerSocket(ChatLink.port, 2, InetAddress.getByName(host)).use { server ->
                     server.soTimeout = 10000
-                    val call = executor.submit { runCatching {
-                        server.accept().use { peer ->
-                            peer.soTimeout = 10000
-                            val input = DataInputStream(peer.getInputStream())
-                            repeat(3) { input.readUTF() }
-                            input.readLong(); ChatLink.receive(input)
-                            reply?.invoke(DataOutputStream(peer.getOutputStream()))
+                    val call = executor.submit {
+                        repeat(if (reply == null) 2 else 1) {
+                            server.accept().use { peer ->
+                                peer.soTimeout = 10000
+                                val input = DataInputStream(peer.getInputStream())
+                                try {
+                                    repeat(3) { input.readUTF() }
+                                    assertEquals(12L, input.readLong())
+                                    assertEquals(8L, ChatLink.receive(input).cursor)
+                                    reply?.invoke(DataOutputStream(peer.getOutputStream()))
+                                } catch (e: java.io.IOException) {
+                                    if (certificate === identity) throw e
+                                }
+                            }
                         }
-                    } }
+                    }
                     health().also { call.get(10, TimeUnit.SECONDS) }
                 }
             } finally { executor.shutdownNow() }
@@ -330,7 +345,10 @@ class DesktopChatSyncTest {
         assertEquals(SyncProblem.VERSION, answered { ChatLink.refuse(it, SyncProblem.VERSION) }.problem)
         assertEquals(SyncProblem.VERSION, answered { it.writeInt(7); it.write("{\"a\":1}".toByteArray()); it.flush() }.problem)
         assertEquals(SyncProblem.SAVE_THERE, answered { ChatLink.refuse(it, SyncProblem.SAVE_THERE) }.problem)
-        assertEquals("an older Mike gives no reason", SyncProblem.OTHER, answered(reply = null).problem)
+        val beforeDrop = reported.size
+        assertEquals("an older Mike gives no reason", SyncHealth(0, 3, SyncProblem.OTHER), answered(reply = null))
+        assertEquals(beforeDrop + 1, reported.size)
+        assertTrue(reported.last() is java.io.EOFException)
         assertEquals(SyncProblem.IDENTITY, answered(HeldCertificate.Builder().commonName("other").build()) { }.problem)
         broken = true
         assertEquals(SyncProblem.SAVE_HERE, health().problem)

@@ -17,6 +17,19 @@
 - **Not checked: a phone.** Not built: events pushed from an app to Mike, maps, charts,
   bound lists, table sorting, and alerts while the screen is off.
 
+## 29 December 2026 · Retry a dropped chat sync reply
+
+- On dev base `6df421da`, dropping the first reply after a complete upload
+  through a local SSH forward reproduced the background EOF report. The
+  same test now verifies a fresh forward, the same page and saved progress.
+  Two early closes still give one error and leave both cursors unchanged.
+- Temurin 17.0.20, Windows. The first runtime setup got HTTP 401 for the
+  musl licence. Used the tracked file after checking the pinned SHA-256.
+  `gradlew.bat --no-daemon --max-workers=6 --offline :app:testDevDebugUnitTest --tests "*Desktop*Sync*" :workspace:testDebugUnitTest --tests "*LocalChatSync*" :desktop-app:test --tests "*ChatSyncIntegrationTest*" --continue`
+  passed all 20 tests with none skipped. `git diff --check` passed.
+- No phone install or live sync test. The report does not say what closed
+  the real connection. The separate SSH login failure is unchanged.
+
 ## 28 December 2026 · Hey Mike 1.0.0 (1400)
 
 - Built from main `296f33c1` (#199): dev `1fbe35d2` merged with main `600c264c`, plus the

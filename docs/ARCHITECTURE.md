@@ -372,6 +372,9 @@ Keep process control and credentials out of the UI.
 8. Foreground sync and Android background jobs share a transfer lock.
    A per-desktop switch controls background work, including catch-up on exit.
    Android controls job timing. Revalidate pairing during transfer.
+   If a sync reply ends early, try once on a fresh connection from the
+   last saved cursors. A second early close still counts as a failure.
+   Pairing, sign-in and explicit refusals get no extra attempt.
    Removing a link invalidates its work. Already transferred copies can remain.
 
 ## Connected devices (live control)
