@@ -1,5 +1,21 @@
 # Progress
 
+## 29 December 2026 · Share the screen between chats (1.0.1-beta.1402, branch feat/live-app-panels)
+
+- Seen on the phone: a chat that worked only on a computer held the screen from 09:14 until
+  its run ended. A second chat waited five minutes for each of show_route, a location read
+  and read_ui, and all of them failed.
+- A run now gives the screen to a waiting chat 20 s after its last screen call, or when the
+  user taps **Use screen here** in the waiting chat. Never during a call or under an open
+  approval. A tap planned before another chat used the screen is refused until a new read.
+- Background reads run without the screen lease. A connected app's ALWAYS-UI capability
+  takes the screen before the app gets the request, so a refusal means nothing ran.
+- Settings says "Paired, not connected yet" when only the connection after pairing failed.
+- Passed on Windows: :core, :remote, :ui-logic, :text-rules and :web `test`;
+  :device-tools, :overlay and :adb `testDebugUnitTest`; :app:testDevDebugUnitTest. Pictures
+  of the new row were checked with a long Hebrew title and at font scale 1.5.
+- **Not checked: a phone with two chats.** Not explained: one SSH login failure at 07:52.
+
 ## 29 December 2026 · Live app cards (1.0.1-beta.1401, branch feat/live-app-panels)
 
 - A panel can read values from a connected app by itself: `show_ui` binds a value to a
