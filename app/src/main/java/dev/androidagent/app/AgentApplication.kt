@@ -378,6 +378,8 @@ class AgentGraph(private val app: Application) {
         invoke = { name, arguments -> withContext(Dispatchers.IO) { panelTools.invoke(name, arguments) } },
         checkCall = { tool, arguments ->
             when {
+                // Checked against the live connection and the user's grant at every read and tap instead.
+                tool == dev.androidagent.core.PanelAllowlist.APPS -> null
                 panelTools.definitions.none { it.name == tool } -> "$tool is not a tool a saved panel can reach."
                 // The same guard a run uses: anything that may take the screen needs Mike and the overlay.
                 panelTools.needsControl(tool, arguments) -> "$tool can take the screen, so it cannot run without Mike."
@@ -400,6 +402,7 @@ class AgentGraph(private val app: Application) {
                 }.fold(onSuccess = { null }, onFailure = { it.message ?: "Could not ask Mike." })
             }
         },
+        apps = dev.androidagent.core.PanelAppCalls(connectTransport, connectionGrants),
     )
     private val workflowCalls = WorkflowCallRegistry(
         listOf(

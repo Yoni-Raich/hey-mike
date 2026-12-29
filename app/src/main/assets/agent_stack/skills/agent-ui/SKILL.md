@@ -1,6 +1,6 @@
 ---
 name: agent-ui
-description: Build a small interactive panel in the chat with show_ui when the user has to step in — fields to fill (an email or name for a website, a code, an address), a choice with a few settings, live buttons that really do it on tap (a flashlight switch, Do not disturb, media keys), a readout of current values with an apply button, or one of Mike's own settings right in the chat (turn on Wireless ADB, screen control, the floating Stop button, add a computer). It also puts live buttons outside the chat: a floating card over any app, an ongoing notification (a music banner) or a home-screen widget, which the user approves first. Those can be small apps with their own state: a shopping list, recipe steps with timers, a parking countdown, a bedtime checklist, a counter. It also covers live cards: a calculator, converter, budget, loan, tip split or any what-if the user tunes, written as a mike-card block inside your answer and recomputed on the phone with no tool call. Read it before the first show_ui call or the first live card in a chat.
+description: Build a small interactive panel in the chat with show_ui when the user has to step in — fields to fill (an email or name for a website, a code, an address), a choice with a few settings, live buttons that really do it on tap (a flashlight switch, Do not disturb, media keys), a readout of current values with an apply button, or one of Mike's own settings right in the chat (turn on Wireless ADB, screen control, the floating Stop button, add a computer). It also puts live buttons outside the chat: a floating card over any app, an ongoing notification (a music banner) or a home-screen widget, which the user approves first. A live app card in the chat follows something that changes in a connected app, such as the bus the user waits for, and updates itself with no more calls from you. Those can be small apps with their own state: a shopping list, recipe steps with timers, a parking countdown, a bedtime checklist, a counter. It also covers live cards: a calculator, converter, budget, loan, tip split or any what-if the user tunes, written as a mike-card block inside your answer and recomputed on the phone with no tool call. Read it before the first show_ui call or the first live card in a chat.
 ---
 
 # Agent UI: panels in the chat and outside it
@@ -185,27 +185,29 @@ A flashlight switch and two media keys (call `system_controls` `status` first an
 
 A one-shot tile has no `off_arguments`; each tap runs it once.
 
-## Outside the chat: floating, notification, widget
+## Panels that outlive the turn: live chat card, floating, notification, widget
 
-By default a panel lives in the chat for this turn. Three more arguments put it somewhere else, next to `title` and `blocks`:
+By default a panel lives in the chat for this turn. Three more arguments let it stay or put it somewhere else, next to `title` and `blocks`:
 
 | argument | values | notes |
 |---|---|---|
 | `surface` | `chat` (default), `floating`, `notification`, `widget` | `floating` is a card over any app. `notification` is an ongoing notification with buttons. `widget` is a home-screen widget. |
-| `lifetime` | `turn`, `ttl`, `pinned` | `chat` is always `turn`. Off the chat: `ttl` ends after `ttl_seconds`, `pinned` stays until the user removes it. |
+| `lifetime` | `turn`, `ttl`, `pinned` | `turn` is only for `chat`, its default. `ttl` ends after `ttl_seconds`, `pinned` stays until the user removes it. A `chat` panel with `ttl` or `pinned` is a **live card**: it sits above the message box of this chat, folds to one line and does not wait for an answer. |
 | `ttl_seconds` | 5 to 86400 | Only with `ttl`. A floating card without a lifetime gets 60 seconds. |
 
 What you get back:
 
 - A **floating card with a ttl of 60 seconds or less** is shown at once: `{"ok": true, "panelId": "...", "status": "shown"}`.
+- A **chat live card that only reads** (no `action` that runs a call, opens or asks) with a ttl of 4 hours or less is also shown at once.
 - **Everything else** (a longer floating card, any notification or widget, anything pinned) waits for the user: `"status": "awaiting_approval"`. The app, not you, shows every call the panel can make, in words and as the raw call. You cannot approve it, and approval is refused while you are working. Tell the user in one short line that it waits in Hey Mike, Saved panels, and end your turn.
 - Say a panel is shown or waits for approval **only** when `show_ui` returned that `status`. A refusal, a failure or a cancelled call means no panel exists: say it was not created, and do not claim it waits anywhere.
 
-A panel outside the chat is a remote control, not a form. Nobody waits for its answer and you are not called when it is tapped:
+A panel that outlives the turn is a remote control, not a form. Nobody waits for its answer and you are not called when it is tapped:
 
 - Only `text`, `status`, `action`, the mini-app blocks below and, on a floating card only, live `slider` blocks. No fields, toggles, choices, controls or buttons. At most 8 blocks, and a notification shows at most 3 buttons (an Add box counts as one).
-- Its device calls run **without you**, so they are limited to `system_controls` operations `torch`, `volume`, `ringer`, `dnd`, `brightness`, `auto_rotate` and `media_control`. Anything else, and anything that reads or touches the screen, is refused. Every call is checked again each time the panel loads and each time it is tapped; a call that no longer passes blocks the panel and the user sees why. A `steps` action (below) runs only these calls too; the other kinds never run a tool.
+- Its device calls run **without you**, so they are limited to `system_controls` operations `torch`, `volume`, `ringer`, `dnd`, `brightness`, `auto_rotate` and `media_control`. The one other tool is `connected_apps`, for a capability the user turned on that opens no screen and needs no confirmation (see Live app cards). Anything else, and anything that reads or touches the screen, is refused. Every call is checked again each time the panel loads and each time it is tapped; a call that no longer passes blocks the panel and the user sees why. A `steps` action (below) runs only these calls too; the other kinds never run a tool.
 - What each surface offers:
+  - A **chat live card** shows readouts, tiles, lists, counters, timers and countdowns. No note, slider or Add box.
   - A **floating card** shows everything: lists to tick, counters, timers, a note to type in. It hides while you control the screen and while Hey Mike is open.
   - A **notification** shows the open items as text, an Add box for a list, a +1 for a counter and Start or Pause for a timer, and a running timer counts down by itself. Its items cannot be ticked one by one. On the lock screen: title only (all of it if the phone shows full content there). Its buttons work only after unlock.
   - A **widget** shows text, tiles and one list whose items the user ticks, with an Add box. At most one checklist.
@@ -213,17 +215,45 @@ A panel outside the chat is a remote control, not a form. Nobody waits for its a
 
 ### Live values: `bind`
 
-A `status` (or an `action` switch) outside the chat can show a value that the app reads again while the panel is on screen:
+A `status` (or an `action` switch) on a panel that outlives the turn can show a value that the app reads again while the panel is on screen:
 
 | key | meaning |
 |---|---|
-| `tool`, `arguments` | The read. Only `system_controls` with `operation` `status` or `media_status`. |
-| `path` | Where the value is in the result, keys joined by dots: `current.title`, `current.positionMs`, `torch`. |
-| `format` | `text` (default) or `time` (milliseconds as m:ss). |
+| `tool`, `arguments` | The read. `system_controls` with `operation` `status` or `media_status`, or `connected_apps` with exactly `app`, `capability` and `arguments` (no `operation`, no `requestId`). |
+| `path` | Where the value is in the result, keys joined by dots: `current.title`, `current.positionMs`, `torch`, `steps.0.title`. For a connected app it starts inside `structuredContent`. |
+| `format` | `text` (default), `time` (milliseconds as m:ss), `at` (a moment, shown as 09:41) or `until` (a moment the panel counts down to by itself, every second). A moment is an ISO time or epoch seconds. |
+| `alert_minutes` | Only with `until` on a `connected_apps` value: one alert when that many minutes are left, 1 to 120. It comes only while the panel is on screen or its values are being read, so never promise it with the screen off. |
 | `equals` | For a switch: on while the value equals this. Without it, true, on, playing, 1 and yes mean on. |
-| `every` | Seconds between reads, 2 to 300 (default 5). A notification reads at most every 15 s, a widget every 30 s. |
+| `every` | Seconds between reads, 2 to 300 (default 5). For `connected_apps` 15 to 300 (default 30). A notification reads at most every 15 s, a widget every 30 s. |
 
 Give `value` the current text too; it shows until the first read.
+
+### Live app cards
+
+When the user is about to follow something that changes in a connected app (the bus they wait for, a delivery, a timer in another app), show a live card instead of promising to check again. The phone reads the app and redraws the card; it costs no turn of yours.
+
+1. Get the thing first with normal `connected_apps` calls, and keep the id the app returned (a plan or trip id).
+2. Pick one capability that **only reads, opens no screen**, and returns everything in one flat result. Several blocks that bind the same `app`, `capability` and `arguments` share one read, so bind them all to that one call. `arguments` must be identical, and must not contain a time or anything that goes out of date.
+3. Call it once yourself to see that it works and what the paths are. Do not guess a path.
+4. Show 2 to 5 lines, the most urgent first: the countdown, then what to do now, then the end time.
+5. `ttl_seconds` is until the thing ends plus about 15 minutes. Do not use `pinned` for something that ends.
+
+```json
+{"title": "Bus 189", "surface": "chat", "ttl_seconds": 4500, "blocks": [
+  {"type": "status", "label": "Bus arrives", "value": "09:25",
+   "bind": {"tool": "connected_apps", "arguments": {"app": "com.example.bus", "capability": "get_journey_snapshot", "arguments": {"plan_id": "<plan_id>", "itinerary_index": 0}}, "path": "bus_arrival_at", "format": "until", "alert_minutes": 4}},
+  {"type": "status", "label": "Now", "value": "Walk to the stop",
+   "bind": {"tool": "connected_apps", "arguments": {"app": "com.example.bus", "capability": "get_journey_snapshot", "arguments": {"plan_id": "<plan_id>", "itinerary_index": 0}}, "path": "instruction"}},
+  {"type": "status", "label": "At the office", "value": "09:55",
+   "bind": {"tool": "connected_apps", "arguments": {"app": "com.example.bus", "capability": "get_journey_snapshot", "arguments": {"plan_id": "<plan_id>", "itinerary_index": 0}}, "path": "arrival_at", "format": "at"}}
+]}
+```
+
+- The card itself says when the values were last read, and stops the countdown when they are too old. Do not add a block for that.
+- A read that fails keeps the last value and is tried again more slowly. If the capability is turned off, the card says where to turn it on.
+- The same blocks work as `floating`, `notification` or `widget`; those wait for approval. Offer one of them when the user is going to leave the chat; do not show two at once unprompted.
+- Buttons: an `action` with `tool` `connected_apps` and the same three arguments runs one enabled capability on a tap (it makes the card wait for approval). To change the plan, use `ask_mike`.
+- When the user picks another option (the next bus), replace the card through `panel_id`. Show a second card only for a second thing. The user can close a card at any time.
 
 ### Music banner
 

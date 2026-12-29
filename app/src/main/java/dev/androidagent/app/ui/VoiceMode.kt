@@ -270,6 +270,7 @@ internal fun VoiceModeLayer(
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                 )
             }
+            LivePanelCards(state.activeSessionId, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             state.runState.pendingPanel?.let { panel ->
                 AgentPanelCard(
                     panel = panel,

@@ -118,6 +118,9 @@ import dev.androidagent.core.Tone
 import kotlinx.coroutines.delay
 
 @Composable
+internal fun Tone.ink(): Color = color()
+
+@Composable
 private fun Tone.color(): Color = when (this) {
     Tone.NEUTRAL -> MaterialTheme.colorScheme.onSurface
     Tone.GOOD -> MaterialTheme.colorScheme.secondary

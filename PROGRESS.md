@@ -1,5 +1,22 @@
 # Progress
 
+## 29 December 2026 · Live app cards (1.0.1-beta.1401, branch feat/live-app-panels)
+
+- A panel can read values from a connected app by itself: `show_ui` binds a value to a
+  Mike Connect READ capability, and the phone refreshes it every 15 to 300 seconds with
+  no model call. Panels with the same read share one call. A value older than 120 s is
+  marked as not up to date, and failures back off.
+- New surface use: a card with a lifetime stays above the message field in chat and voice.
+  A read-only chat card of up to 4 hours shows without approval; anything that acts waits
+  for approval. Widget, notification and floating panels use the same reads.
+- The agent-ui and connected-apps skills explain live cards, saved places, fallbacks after
+  repeated failures and following a changing state.
+- Passed :core:test, :overlay:testDebugUnitTest, :ui-logic:test and
+  :app:testDevDebugUnitTest. Robolectric pictures of the card were checked in Hebrew,
+  stale, with the keyboard and at font scale 1.5. A Hebrew title now mirrors the card.
+- **Not checked: a phone.** Not built: events pushed from an app to Mike, maps, charts,
+  bound lists, table sorting, and alerts while the screen is off.
+
 ## 28 December 2026 · Hey Mike 1.0.0 (1400)
 
 - Built from main `296f33c1` (#199): dev `1fbe35d2` merged with main `600c264c`, plus the

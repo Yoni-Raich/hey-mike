@@ -63,12 +63,24 @@ import javax.crypto.spec.SecretKeySpec
  */
 data class PanelBind(
     val call: PanelCall, val path: List<String>, val equals: String?, val format: Format, val everySeconds: Int,
+    /** For [Format.UNTIL]: tell the user once when this many minutes are left. */
+    val alertMinutes: Int? = null,
 ) {
-    enum class Format { TEXT, TIME }
+    /** TIME is a length in milliseconds. AT is a moment shown as HH:mm, UNTIL one the surface counts down to. */
+    enum class Format { TEXT, TIME, AT, UNTIL }
 
-    /** The value at [path] in [resultText], formatted; null when it is not there. */
-    fun read(resultText: String): String? {
-        var node: JsonElement = runCatching { Json.parseToJsonElement(resultText) }.getOrNull() ?: return null
+    /** Read from a connected app: off the clock, shared between panels and kept when a read fails. */
+    val fromApp: Boolean get() = call.tool == PanelAllowlist.APPS
+
+    /**
+     * The value at [path] in [resultText], formatted; null when it is not
+     * there. A connected app's path starts at its own structured result.
+     * An UNTIL value comes back as epoch milliseconds.
+     */
+    fun read(resultText: String, zone: ZoneId = ZoneId.systemDefault()): String? {
+        var node: JsonElement = (
+            if (fromApp) PanelAppCalls.content(resultText) else runCatching { Json.parseToJsonElement(resultText) }.getOrNull()
+            ) ?: return null
         for (key in path) {
             node = when (val here = node) {
                 is JsonObject -> here[key] ?: return null
@@ -81,6 +93,8 @@ data class PanelBind(
         return when (format) {
             Format.TEXT -> value.content.take(AgentPanels.MAX_LABEL)
             Format.TIME -> value.longOrNull?.let(::clock) ?: value.content.take(AgentPanels.MAX_LABEL)
+            Format.AT -> moment(value.content, zone)?.let { hour(it, zone) } ?: value.content.take(AgentPanels.MAX_LABEL)
+            Format.UNTIL -> moment(value.content, zone)?.toString()
         }
     }
 
@@ -92,6 +106,10 @@ data class PanelBind(
         const val MIN_EVERY = 2
         const val MAX_EVERY = 300
         const val DEFAULT_EVERY = 5
+        /** A connected app answers from the network and wakes its process, so it is read less often. */
+        const val MIN_APP_EVERY = 15
+        const val DEFAULT_APP_EVERY = 30
+        const val MAX_ALERT_MINUTES = 120
         private val ON = setOf("true", "on", "playing", "1", "yes")
         private val PATH = Regex("[A-Za-z0-9_]{1,40}(\\.[A-Za-z0-9_]{1,40}){0,7}")
 
@@ -110,14 +128,42 @@ data class PanelBind(
             val equals = (spec["equals"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty)?.take(AgentPanels.MAX_LABEL)
             val rawFormat = (spec["format"] as? JsonPrimitive)?.contentOrNull?.trim()
             val format = if (rawFormat.isNullOrEmpty()) Format.TEXT else Format.entries.firstOrNull { it.name.equals(rawFormat, ignoreCase = true) }
-                ?: throw IllegalArgumentException("format \"$rawFormat\" is not text or time.")
+                ?: throw IllegalArgumentException("format \"$rawFormat\" is not text, time, at or until.")
+            val app = tool == PanelAllowlist.APPS
             val every = spec["every"]?.let { raw ->
                 (raw as? JsonPrimitive)?.let { it.longOrNull ?: it.contentOrNull?.trim()?.toDoubleOrNull()?.toLong() }
                     ?: throw IllegalArgumentException("every must be a number of seconds.")
-            } ?: DEFAULT_EVERY.toLong()
-            require(every in MIN_EVERY..MAX_EVERY) { "every must be $MIN_EVERY to $MAX_EVERY seconds." }
-            PanelBind(PanelCall(tool, args), path.split('.'), equals, format, every.toInt())
+            } ?: (if (app) DEFAULT_APP_EVERY else DEFAULT_EVERY).toLong()
+            val least = if (app) MIN_APP_EVERY else MIN_EVERY
+            require(every in least..MAX_EVERY) { "every must be $least to $MAX_EVERY seconds." }
+            val alert = spec["alert_minutes"]?.let { raw ->
+                (raw as? JsonPrimitive)?.longOrNull?.takeIf { it in 1..MAX_ALERT_MINUTES }
+                    ?: throw IllegalArgumentException("alert_minutes must be 1 to $MAX_ALERT_MINUTES.")
+            }
+            if (alert != null) require(app && format == Format.UNTIL) { "alert_minutes needs format until on a $APPS_WORD value." }
+            PanelBind(PanelCall(tool, args), path.split('.'), equals, format, every.toInt(), alert?.toInt())
         }
+
+        private const val APPS_WORD = PanelAllowlist.APPS
+
+        /** An ISO time, or epoch seconds or milliseconds, as epoch milliseconds. A time with no offset is the phone's. */
+        internal fun moment(text: String, zone: ZoneId): Long? {
+            val raw = text.trim()
+            raw.toLongOrNull()?.let { n ->
+                return when (n) {
+                    in 1_000_000_000L..99_999_999_999L -> n * 1_000
+                    in 100_000_000_000L..99_999_999_999_999L -> n
+                    else -> null
+                }
+            }
+            return runCatching { java.time.OffsetDateTime.parse(raw).toInstant().toEpochMilli() }.getOrNull()
+                ?: runCatching { java.time.Instant.parse(raw).toEpochMilli() }.getOrNull()
+                ?: runCatching { java.time.LocalDateTime.parse(raw).atZone(zone).toInstant().toEpochMilli() }.getOrNull()
+        }
+
+        /** [ms] as the wall clock shows it: 09:41. */
+        fun hour(ms: Long, zone: ZoneId): String =
+            java.time.Instant.ofEpochMilli(ms).atZone(zone).let { "%02d:%02d".format(java.util.Locale.ROOT, it.hour, it.minute) }
 
         /** Milliseconds as m:ss, or h:mm:ss from an hour. */
         fun clock(ms: Long): String {
@@ -160,8 +206,8 @@ data class SavedPanel(
     internal val persisted: Boolean get() = approvedAtMs != null && (panel?.needsApproval ?: (placement?.needsApproval == true))
 }
 
-/** A timer on a saved panel ran out. */
-data class PanelAlert(val panelId: String, val title: String, val label: String)
+/** A timer on a saved panel ran out, or a live time has only [minutesLeft] minutes to go. */
+data class PanelAlert(val panelId: String, val title: String, val label: String, val minutesLeft: Int? = null)
 
 /**
  * A `panel_id` definition change that can do more than the approved panel.
@@ -171,7 +217,18 @@ data class PanelAlert(val panelId: String, val title: String, val label: String)
 data class PanelRevision(val panelId: String, val sessionId: String, val arguments: JsonObject, val panel: AgentPanel, val proposedAtMs: Long)
 
 /** What a shown saved panel displays right now: tile states and live values by block index. */
-data class PanelLive(val actions: Map<String, PanelActionState> = emptyMap(), val values: Map<Int, String> = emptyMap())
+data class PanelLive(
+    val actions: Map<String, PanelActionState> = emptyMap(), val values: Map<Int, String> = emptyMap(),
+    /** How its connected-app values stand; null until the first read ends. */
+    val apps: Apps? = null,
+) {
+    /**
+     * [updatedAtMs] is when the oldest app value on the panel was read, null
+     * when one never was. [stale]: too long ago to count down from. [problem]
+     * is why the last read failed. [due]: the UNTIL blocks whose time has come.
+     */
+    data class Apps(val updatedAtMs: Long?, val stale: Boolean, val problem: String?, val due: Set<Int> = emptySet())
+}
 
 /**
  * The saved-panel list on disk, signed so a file planted or edited behind the
@@ -249,6 +306,8 @@ class PanelHost(
      */
     private val startTurn: suspend (sessionId: String?, prompt: String, displayPrompt: String) -> String? =
         { _, _, _ -> "This build cannot ask Mike from a panel." },
+    /** Connected apps for binds and taps. Null refuses both. */
+    private val apps: PanelApps? = null,
 ) {
     private val _panels = MutableStateFlow<List<SavedPanel>>(emptyList())
     /** Every saved panel: pending, active and blocked. The one list the user removes them from. */
@@ -269,6 +328,8 @@ class PanelHost(
     private val shown = ConcurrentHashMap<String, Long>()
     private val lastRead = ConcurrentHashMap<String, Long>()
     private val lastValues = ConcurrentHashMap<String, String>()
+    private val appReads = ConcurrentHashMap<PanelCall, AppRead>()
+    private val alerted = ConcurrentHashMap.newKeySet<String>()
     private val writeLock = Any()
     private var ticker: Job? = null
 
@@ -317,7 +378,7 @@ class PanelHost(
                 return toolRefusal("too_many_saved", "The user already keeps $MAX_SAVED panels. They can remove one in Hey Mike, Saved panels.")
             }
         } else if (list.count { it.status == SavedPanel.Status.ACTIVE && !it.persisted } >= MAX_SHORT) {
-            return toolRefusal("too_many_cards", "$MAX_SHORT floating cards are already shown.")
+            return toolRefusal("too_many_cards", "$MAX_SHORT cards that need no approval are already shown. The user can close one.")
         }
         val approved = if (panel.needsApproval) null else now
         val saved = SavedPanel(
@@ -527,6 +588,120 @@ class PanelHost(
         if (visible) shown[panelId] = minIntervalMs else shown.remove(panelId)
     }
 
+    /**
+     * The last answer to one connected-app call, shared by every panel that
+     * binds it. [text] stays when a later read fails; [failures] in a row make
+     * the next ones rarer.
+     */
+    private data class AppRead(
+        val text: String? = null, val okAtMs: Long? = null, val startedAtMs: Long = 0, val failures: Int = 0,
+        val code: String? = null, val running: Boolean = false,
+    ) {
+        fun dueAt(everyMs: Long): Long = startedAtMs + if (failures == 0) everyMs else
+            (everyMs shl failures.coerceAtMost(4)).coerceAtMost(PanelBind.MAX_EVERY * 1_000L).coerceAtLeast(everyMs)
+    }
+
+    /**
+     * Starts the connected-app reads that are due and shows what is known.
+     * The reads run beside the clock: a slow app never holds up a timer.
+     */
+    private suspend fun tickApps() {
+        val due = mutableMapOf<PanelCall, Pair<Long, SavedPanel>>()
+        shown.forEach { (id, floor) ->
+            val saved = active(id) ?: return@forEach
+            val binds = saved.panel!!.binds.values.filter { it.fromApp }
+            if (binds.isEmpty()) return@forEach
+            binds.forEach { bind ->
+                val every = maxOf(bind.everySeconds * 1_000L, floor)
+                due.merge(bind.call, every to saved) { a, b -> if (a.first <= b.first) a else b }
+            }
+            showApps(id)
+        }
+        val now = clock()
+        due.forEach { (call, want) ->
+            val last = appReads[call]
+            if (last == null || (!last.running && now >= last.dueAt(want.first))) readApp(call, want.second)
+        }
+    }
+
+    /** Reads [call] once, unless it is already being read or [MAX_APP_READS] others are. */
+    private fun readApp(call: PanelCall, asker: SavedPanel) {
+        val before = synchronized(appReads) {
+            val last = appReads[call] ?: AppRead()
+            if (last.running || appReads.values.count { it.running } >= MAX_APP_READS) return
+            appReads[call] = last.copy(running = true, startedAtMs = clock())
+            last
+        }
+        scope.launch {
+            var done = before.copy(startedAtMs = clock(), failures = before.failures + 1, code = "stopped")
+            try {
+                val refusal = PanelAllowlist.checkRead(call)
+                val result = if (refusal != null || apps == null) null else runCatching { apps.read(call) }
+                    .onFailure { if (it is kotlin.coroutines.cancellation.CancellationException) throw it }.getOrNull()
+                val good = result?.takeIf { it.success && !refused(it.text) }?.text
+                done = if (good != null) AppRead(good, clock(), clock()) else done.copy(
+                    startedAtMs = clock(), code = if (refusal != null) "invalid_arguments" else result?.text?.let(PanelAppCalls::code) ?: "app_error",
+                )
+                // Logged when it starts or stops working, never on every poll.
+                if ((before.text == null && good != null) || (before.failures == 0) != (good != null)) {
+                    trace(asker.sessionId, "tool_result", buildJsonObject {
+                        put("name", call.tool); put("arguments", call.arguments); put("success", good != null)
+                        put("source", "saved_panel_bind"); put("panelId", asker.id)
+                        if (good != null) put("text", good.take(2_000)) else put("text", "The read failed: ${done.code}")
+                    })
+                }
+            } finally {
+                // A panel removed meanwhile takes its call along.
+                if (bound(call)) appReads[call] = done.copy(running = false) else appReads.remove(call)
+            }
+            _panels.value.filter { saved -> saved.panel?.binds?.values?.any { it.call == call } == true }.forEach { showApps(it.id) }
+        }
+    }
+
+    private fun bound(call: PanelCall): Boolean = _panels.value.any { saved -> saved.panel?.binds?.values?.any { it.call == call } == true }
+
+    /** Puts the last known app values on [panelId], says how fresh they are and sends an alert that came due. */
+    private fun showApps(panelId: String) {
+        val saved = active(panelId) ?: return
+        val panel = saved.panel!!
+        val binds = panel.binds.filterValues { it.fromApp }
+        val reads = binds.values.map { it.call }.distinct().map { it to appReads[it] }
+        // Nothing has come back yet: the card still shows what Mike wrote.
+        if (reads.all { (_, read) -> read == null || (read.text == null && read.code == null) }) return
+        val now = clock()
+        val zone = zone()
+        val values = binds.mapNotNull { (index, bind) -> appReads[bind.call]?.text?.let { index to (bind.read(it, zone) ?: "") } }.toMap()
+        val updated = reads.map { (_, read) -> read?.okAtMs }.let { all -> if (all.any { it == null }) null else all.minOf { it!! } }
+        val oldest = binds.values.maxOf { it.everySeconds } * 3_000L
+        val stale = updated == null || now - updated > maxOf(oldest, STALE_MS)
+        val problem = reads.firstNotNullOfOrNull { (_, read) -> read?.takeIf { it.failures > 0 }?.code }?.let(PanelAppCalls::reason)
+        val times = binds.filterValues { it.format == PanelBind.Format.UNTIL }.mapNotNull { (index, _) -> values[index]?.toLongOrNull()?.let { index to it } }.toMap()
+        val state = PanelLive.Apps(updated, stale, problem, times.filterValues { it <= now }.keys)
+        _live.update { all ->
+            val current = all[panelId] ?: PanelLive()
+            val actions = current.actions.toMutableMap()
+            panel.blocks.withIndex().forEach { (index, block) ->
+                val bind = binds[index] ?: return@forEach
+                val value = values[index] ?: return@forEach
+                if (block is PanelBlock.Action) actions[block.id] = (actions[block.id] ?: PanelActionState()).copy(on = bind.isOn(value))
+            }
+            val next = current.copy(values = current.values + values, actions = actions, apps = state)
+            if (next == current) all else all + (panelId to next)
+        }
+        if (stale) return
+        times.forEach { (index, at) ->
+            val minutes = binds.getValue(index).alertMinutes ?: return@forEach
+            val key = "$panelId|$index"
+            val left = at - now
+            // Armed again only by a clearly later time, such as the next bus, not by a small correction.
+            if (left > (minutes + ALERT_SLACK_MINUTES) * 60_000L) alerted.remove(key)
+            else if (left in 1..minutes * 60_000L && alerted.add(key)) {
+                val label = (panel.blocks[index] as? PanelBlock.Status)?.label.orEmpty()
+                _alerts.tryEmit(PanelAlert(panelId, saved.title, label, ((left + 59_999) / 60_000).toInt()))
+            }
+        }
+    }
+
     /** Starts the clock that ends ttl panels and reads live values. */
     fun start() {
         if (ticker?.isActive == true) return
@@ -551,19 +726,20 @@ class PanelHost(
         val now = clock()
         shown.forEach { (id, floor) ->
             val panel = active(id)?.panel ?: return@forEach
-            val binds = panel.binds.values
+            val binds = panel.binds.values.filterNot { it.fromApp }
             if (binds.isEmpty()) return@forEach
             val every = maxOf(binds.minOf { it.everySeconds } * 1_000L, floor)
             val last = lastRead[id]
             if (last == null || now - last >= every) refresh(id)
         }
+        tickApps()
     }
 
-    /** Reads every live value on [panelId] now. */
+    /** Reads every value of the phone's own on [panelId] now. Connected apps keep their own pace, in [tickApps]. */
     suspend fun refresh(panelId: String) {
         val saved = active(panelId) ?: return
         val panel = saved.panel!!
-        val binds = panel.binds
+        val binds = panel.binds.filterValues { !it.fromApp }
         if (binds.isEmpty()) return
         lastRead[panelId] = clock()
         val results = mutableMapOf<PanelCall, String?>()
@@ -596,7 +772,7 @@ class PanelHost(
             val current = all[panelId] ?: PanelLive()
             val actions = current.actions.toMutableMap()
             actionsOn.forEach { (aid, on) -> actions[aid] = (actions[aid] ?: PanelActionState()).copy(on = on) }
-            all + (panelId to current.copy(values = values, actions = actions))
+            all + (panelId to current.copy(values = current.values + values, actions = actions))
         }
     }
 
@@ -699,7 +875,7 @@ class PanelHost(
             failed?.let { put("failedStep", it + 1) }
             message?.let { put("reason", it.take(300)) }
         })
-        if (failed == null) refresh(saved.id)
+        if (failed == null) reread(saved)
     }
 
     private suspend fun run(saved: SavedPanel, actionId: String, label: String, call: PanelCall, on: Boolean?, value: String?) {
@@ -712,7 +888,15 @@ class PanelHost(
                 value = if (value != null && ok) value else it.value,
             )
         }
-        if (ok) refresh(saved.id)
+        if (ok) reread(saved)
+    }
+
+    /** After a tap that worked: the phone's values now, and the app's at the next tick. */
+    private suspend fun reread(saved: SavedPanel) {
+        refresh(saved.id)
+        saved.panel?.binds?.values?.filter { it.fromApp }?.forEach { bind ->
+            appReads.computeIfPresent(bind.call) { _, last -> if (last.running) last else last.copy(startedAtMs = 0, failures = 0) }
+        }
     }
 
     /**
@@ -729,7 +913,9 @@ class PanelHost(
             step?.let { put("step", it) }
         })
         val result = try {
-            invoke(call.tool, call.arguments)
+            if (call.tool == PanelAllowlist.APPS) {
+                apps?.act(call) ?: toolRefusal("unavailable", "Connected apps are not available here.")
+            } else invoke(call.tool, call.arguments)
         } catch (cancelled: kotlin.coroutines.cancellation.CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -927,6 +1113,7 @@ class PanelHost(
         _live.update { it - saved.id }
         lastRead.remove(saved.id)
         lastValues.keys.removeAll { it.startsWith("${saved.id}|") }
+        dropApps(saved.id)
         _revisions.update { it - saved.id }
         persist()
     }
@@ -1080,6 +1267,13 @@ class PanelHost(
         lastRead.remove(id)
         busy.remove(id)
         lastValues.keys.removeAll { it.startsWith("$id|") }
+        dropApps(id)
+    }
+
+    /** Forgets what no panel binds any more; a read still running clears itself. */
+    private fun dropApps(id: String) {
+        alerted.removeAll { it.startsWith("$id|") }
+        appReads.keys.filterNot(::bound).forEach { call -> appReads.computeIfPresent(call) { _, last -> last.takeIf { it.running } } }
     }
 
     private fun load() {
@@ -1205,6 +1399,11 @@ class PanelHost(
         const val MAX_PENDING = 4
         const val MAX_SAVED = 12
         const val MAX_SHORT = 3
+        /** Connected-app reads at one time, for all panels together. */
+        const val MAX_APP_READS = 2
+        /** An app value older than this, or than three of its own intervals, no longer counts down. */
+        const val STALE_MS = 120_000L
+        private const val ALERT_SLACK_MINUTES = 3
         /** The most state changes one `panel_id` call may make. */
         const val MAX_OPS = 50
         const val STATE_WRITE_DELAY_MS = 400L

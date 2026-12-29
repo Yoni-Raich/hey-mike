@@ -381,6 +381,7 @@ fun AndroidAgentScreen(
                                 modifier = Modifier.weight(1f, fill = false).padding(start = 12.dp, end = 12.dp, top = 8.dp),
                             )
                         }
+                        LivePanelCards(state.activeSessionId, Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
                         state.runState.pendingPanel?.let { panel ->
                             AgentPanelCard(
                                 panel = panel,
