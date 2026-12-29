@@ -14,7 +14,7 @@
 - Passed on Windows: :core, :remote, :ui-logic, :text-rules and :web `test`;
   :device-tools, :overlay and :adb `testDebugUnitTest`; :app:testDevDebugUnitTest. Pictures
   of the new row were checked with a long Hebrew title and at font scale 1.5.
-- Phone: 1402 was installed over 1378 with APK Manager. Accessibility came back
+- The user's phone: 1402 was installed over 1378 with APK Manager. Accessibility came back
   connected and the transit app's connection and its grants stayed: three reads answered.
 - **Not checked: a phone with two chats.** The user chose to skip this check, so the 20 s
   release and **Use screen here** have only automated tests. Not explained: one SSH login
@@ -34,13 +34,14 @@
 - Passed :core:test, :overlay:testDebugUnitTest, :ui-logic:test and
   :app:testDevDebugUnitTest. Robolectric pictures of the card were checked in Hebrew,
   stale, with the keyboard and at font scale 1.5. A Hebrew title now mirrors the card.
-- Phone (1402, a connected transit app), as reported by the user: a chat card bound to
+- The user's phone (1402, a connected transit app), as reported by the user: a chat card bound to
   `get_journey_snapshot` every 30 s kept updating by itself, both the time of the app's last
   answer and the countdown. A 60 s floating card over the home screen showed its values.
   The agent's own screenshot did not contain the floating card.
 - **Not checked on a phone:** a widget or notification panel, a card after Android ends
-  the app's process, and the mark on an old value. Not built: events pushed from an app to Mike, maps, charts,
-  bound lists, table sorting, and alerts while the screen is off.
+  the app's process, and the mark on an old value.
+- Not built: events pushed from an app to Mike, maps, charts, bound lists, table sorting,
+  and alerts while the screen is off.
 
 ## 29 December 2026 · Retry a dropped chat sync reply
 
