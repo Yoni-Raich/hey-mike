@@ -53,7 +53,7 @@
   musl licence. Used the tracked file after checking the pinned SHA-256.
   `gradlew.bat --no-daemon --max-workers=6 --offline :app:testDevDebugUnitTest --tests "*Desktop*Sync*" :workspace:testDebugUnitTest --tests "*LocalChatSync*" :desktop-app:test --tests "*ChatSyncIntegrationTest*" --continue`
   passed all 20 tests with none skipped. `git diff --check` passed.
-- No phone install or live sync test. The report does not say what closed
+- Installed on the phone in 1402; no live sync test. The report does not say what closed
   the real connection. The separate SSH login failure is unchanged.
 
 ## 28 December 2026 · Hey Mike 1.0.0 (1400)
