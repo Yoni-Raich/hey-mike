@@ -163,6 +163,10 @@ html.held *,html.held *:before,html.held *:after{animation-play-state:paused!imp
 .stopsec dt{font:600 23px/1.25 var(--ui);letter-spacing:-.015em;margin-bottom:8px}.stopsec dd{font-size:17.5px;color:#0b332d}
 
 /* 6 get it */
+.film{background:#000;padding:140px 0 0}
+.filmhead{display:flex;align-items:end;justify-content:space-between;gap:40px;margin-bottom:48px;--b:var(--mint);--f:var(--ink)}
+.filmhead h2{max-width:8em}.filmhead .btn{flex:none;border:0;cursor:pointer;text-align:start}.filmhead .btn.gone{visibility:hidden}
+#reel{display:block;width:100%;height:auto;aspect-ratio:16/9;background:#000;border-radius:18px;cursor:pointer;box-shadow:0 0 0 1px #1f2a28}
 .get{background:#000;padding:150px 0 60px}
 .get .lead{font-size:21px;line-height:1.5;color:#c4c4c2;max-width:31em;margin-top:26px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:88px;margin-top:80px}
@@ -192,7 +196,7 @@ body>.ring{position:fixed;z-index:51}
   :root{--pad:20px;--big:56px}
   body{font-size:17px}
   .hero{height:1270px;--pk:.8}.btn em,.copy>.free{display:none!important}
-  .top{padding-top:16px;gap:20px;font-size:15px}.top a:nth-child(n+2):not(:last-child){display:none}.logo{margin-inline-end:auto;font-size:20px}
+  .top{padding-top:16px;gap:20px;font-size:15px}.top a:nth-child(n+2):nth-last-child(n+3){display:none}.logo{margin-inline-end:auto;font-size:20px}
   .copy{left:20px;right:20px;width:auto;top:84px;max-width:none}.copy h1{max-width:none}.copy>p{font-size:18px;margin-top:18px}
   .dl{margin-top:22px;gap:8px;flex-wrap:nowrap}.dl .btn{flex:1;padding:0 18px;min-height:64px;font-size:16px}.btn small{font-size:13.5px}.copy>.free{font-size:15px;margin-top:14px}.tour{margin-top:14px;font-size:17px}
   .hero .device{left:calc(50% - 171px);top:716px}
@@ -212,6 +216,7 @@ body>.ring{position:fixed;z-index:51}
   .voice{padding:88px 0 80px}.voice .in{display:block}.say{margin-top:26px;min-height:240px}.hold{height:330px}#hold{width:112px;height:112px}#hold svg{width:48px;height:48px}.hold p{top:calc(50% + 92px)}
   .vfacts{grid-template-columns:1fr;gap:18px;margin-top:20px;font-size:17px}
   .stopsec{padding:88px 0 90px}.stopsec .lead{font-size:18px;margin-top:18px}.bigwrap{margin:36px -8px 52px}.stopsec dl{grid-template-columns:1fr;gap:28px}.stopsec dt{font-size:21px}.stopsec dd{font-size:17px}
+  .film{padding:88px 0 0}.filmhead{display:block;margin-bottom:28px}.filmhead .btn{margin-top:24px}#reel{width:calc(100% + 24px);margin-inline:-12px;border-radius:12px}
   .get{padding:88px 0 20px}.get .lead{font-size:18px}.two{grid-template-columns:1fr;gap:64px;margin-top:48px}.two .btn{min-height:80px;font-size:20px;padding:0 30px}
   .end{height:470px}.foot{gap:2px 22px;padding-bottom:22px}.foot span{width:100%}
 }

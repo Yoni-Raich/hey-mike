@@ -28,14 +28,19 @@ const A=asks($('#asks')),D=desk($('#desk'),$('#deskAgain')),V=voice($('#hold'),$
 // the Stop control: it really holds the clock everything here runs on
 const big=$('#big'),label=big.querySelector('span'),bo=orb(big.querySelector('canvas'),'#69a7ff'),S=['Reading the screen','Opening an app','Typing','Tapping','Scrolling','Working'];
 let si=0,left=1.5;clock.every(big,dt=>{if(calm)return;left-=dt;if(left<0){left=1.5;label.textContent=S[si=(si+1)%S.length]}});
-const hold=on=>{clock.held=on;root.classList.toggle('held',on);big.classList.toggle('off',on);label.textContent=on?'Stopped':S[si];big.querySelector('.stop').setAttribute('aria-label',on?'Start the page again':'Stop all movement on this page')};
+const hold=on=>{clock.held=on;if(on)$('#reel').pause();root.classList.toggle('held',on);big.classList.toggle('off',on);label.textContent=on?'Stopped':S[si];big.querySelector('.stop').setAttribute('aria-label',on?'Start the page again':'Stop all movement on this page')};
 big.querySelector('.stop').addEventListener('click',()=>{if(!clock.held)T.stop();hold(!clock.held)});
 
 // using a demo starts the page again; only looking at it does not
 const wakes='.hero .device button,#again,#asks button,#desk button,#deskAgain,#hold,#say button';
 for(const n of['click','pointerdown','keydown'])document.addEventListener(n,e=>{if(!clock.held||!e.target.closest)return;if(n==='click'?e.target.closest(wakes):e.target.closest('#hold')&&(n==='pointerdown'||e.key===' '||e.key==='Enter'))hold(false)},true);
 
-const T=tour({btn:$('#tour'),bar:$('#guide'),ring:$('#ring'),A,D,V,resume:()=>clock.held&&hold(false)});
+// the film: plays only when asked, and Stop pauses it too
+const reel=$('#reel'),play=$('#play'),roll=()=>{T.stop();reel.controls=true;reel.play().catch(()=>{});reel.focus({preventScroll:true})};
+play.addEventListener('click',roll);reel.addEventListener('click',()=>{if(!reel.controls)roll()});
+reel.addEventListener('play',()=>play.classList.add('gone'));reel.addEventListener('ended',()=>{play.classList.remove('gone');reel.controls=false;reel.load()});
+
+const T=tour({btn:$('#tour'),bar:$('#guide'),ring:$('#ring'),A,D,V,resume:()=>{$('#reel').pause();if(clock.held)hold(false)}});
 document.querySelectorAll('#tour canvas').forEach(c=>orb(c,'#83d9ca'));
 if(!calm)$('#tour').hidden=false;
 // put the download for this device first
