@@ -53,6 +53,8 @@ class JevScreenSurface(
     private val invoke: suspend (String, JsonObject) -> ToolResult,
     watch: JsonObject,
     private val nowMs: () -> Long = System::currentTimeMillis,
+    /** Optional event-driven signal from AccessibilityEvent; falls back to [pollMs] when absent. */
+    private val awaitChange: (suspend (Long) -> Boolean)? = null,
 ) : JevSurface {
 
     private val cand = watch["candidates"] as? JsonObject
@@ -147,8 +149,9 @@ class JevScreenSurface(
         while (true) {
             val seen = read()?.observation
             if (seen != null && seen.sig != last) return seen
-            if (nowMs() >= until) return null
-            delay(pollMs)
+            val left = until - nowMs()
+            if (left <= 0) return null
+            if (awaitChange != null) awaitChange.invoke(minOf(pollMs, left)) else delay(minOf(pollMs, left))
         }
     }
 
@@ -157,7 +160,8 @@ class JevScreenSurface(
         while (true) {
             val left = until - nowMs()
             if (left <= 0) return true
-            delay(minOf(pollMs, left))
+            val step = minOf(pollMs, left)
+            if (awaitChange != null) awaitChange.invoke(step) else delay(step)
             val seen = read() ?: continue
             if (seen.observation?.sig != sig) return false
         }

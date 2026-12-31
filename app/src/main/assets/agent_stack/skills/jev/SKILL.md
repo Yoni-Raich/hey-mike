@@ -43,7 +43,25 @@ One request, inside your turn:
   `confidence` and `probabilities`.
 - `noul` (yes/no): no criteria. You get `noul`, a probability from 0 to 1.
 - `score`: criteria is an array of 2-10 levels, low to high. You get `score`.
+- `box`: experimental visual localization (`TypeSafe-Danger-Zone-Images: true` is sent automatically). Pass image URIs or data URIs in `assets` and reference the asset key in `state`; you get `box: {left, top, right, bottom}` in `0..1`.
 - 1-32 questions per call. `state` is a string or JSON.
+
+## mode=pilot (fast goal-driven screen control)
+
+Runs a fast autonomous System One screen loop without writing regex rules or waiting on a full LLM turn per tap:
+
+```json
+{"mode": "pilot",
+ "goal": "Open Bluetooth settings and check connected devices",
+ "maxSteps": 10,
+ "minConfidence": 0.45,
+ "visionFallback": true}
+```
+
+- Uses numbered Accessibility elements as Jev choices (~150-350ms/step) and wakes up immediately on `AccessibilityEvent`.
+- When an app exposes too few Accessibility elements (games, canvases, custom views) or Jev asks for vision, captures a downscaled JPEG and queries Jev `box` automatically (when `visionFallback` is true).
+- Stops cleanly and hands control back to you whenever the goal is reached, confidence is below `minConfidence`, or a higher-level reasoning step is needed.
+- Optional fields: `textToType` (text to enter when an input field is focused), `stayInPackage` (keep navigation inside one app), `model`.
 
 ## mode=run
 

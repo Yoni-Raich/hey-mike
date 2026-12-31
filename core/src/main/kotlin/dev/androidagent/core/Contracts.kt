@@ -933,6 +933,8 @@ interface ControlOverlay {
     fun say(text: String) {}
     /** Move the compact control card away from a planned device coordinate. */
     fun avoidTouch(x: Int, y: Int) {}
+    /** Briefly draw a non-touchable ring/label at a screen coordinate so the user sees where Mike acts or points. */
+    fun flashTarget(x: Int, y: Int, label: String? = null) {}
     /** Temporarily removes the overlay from screenshots/UI hierarchy capture. */
     suspend fun setCaptureHidden(hidden: Boolean) {}
 }

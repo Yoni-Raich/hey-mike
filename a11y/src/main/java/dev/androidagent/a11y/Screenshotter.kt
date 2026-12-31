@@ -25,6 +25,7 @@ import android.graphics.Bitmap
 import android.graphics.ColorSpace
 import android.hardware.HardwareBuffer
 import android.view.Display
+import dev.androidagent.core.FastScreenFrame
 import dev.androidagent.core.ToolNotServiceable
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.ByteArrayOutputStream
@@ -164,6 +165,161 @@ internal object Screenshotter {
             return out.toByteArray()
         } finally {
             frame.recycle()
+        }
+    }
+
+    /**
+     * Capture the default display as a fast downscaled JPEG with a 64-bit perceptual luma hash.
+     * Typically 10-30x smaller and ~10x faster to encode/upload than a full-resolution PNG.
+     */
+    suspend fun captureJpeg(service: AccessibilityService, maxSide: Int = 960, quality: Int = 72): FastScreenFrame {
+        val started = System.nanoTime()
+        val capture = takeScreenshot(service)
+        val software = try {
+            val wrapped = Bitmap.wrapHardwareBuffer(capture.buffer, capture.colorSpace)
+                ?: throw ToolNotServiceable("screenshot_unreadable", "Display buffer unreadable.")
+            try {
+                wrapped.copy(Bitmap.Config.ARGB_8888, false)
+                    ?: throw ToolNotServiceable("screenshot_unreadable", "Display buffer copy failed.")
+            } finally {
+                wrapped.recycle()
+            }
+        } finally {
+            capture.buffer.close()
+        }
+        return try {
+            encodeFastFrame(software, maxSide, quality, started)
+        } finally {
+            software.recycle()
+        }
+    }
+
+    /** Android 14+ per-window fast downscaled JPEG excluding Mike's own overlay windows. */
+    @android.annotation.TargetApi(34)
+    suspend fun captureJpegWithout(
+        service: AccessibilityService,
+        ownPackage: String,
+        maxSide: Int = 960,
+        quality: Int = 72,
+    ): FastScreenFrame {
+        val started = System.nanoTime()
+        val windows = service.windows
+            .filterNot { window -> isOwnWindow(window, ownPackage) }
+            .sortedBy { it.layer }
+        val display = service.getSystemService(android.view.WindowManager::class.java).maximumWindowMetrics.bounds
+        val srcW = display.width().coerceAtLeast(1)
+        val srcH = display.height().coerceAtLeast(1)
+        val scale = minOf(1.0f, maxSide.toFloat() / maxOf(srcW, srcH).toFloat())
+        val outW = (srcW * scale).toInt().coerceAtLeast(1)
+        val outH = (srcH * scale).toInt().coerceAtLeast(1)
+        val frame = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+        try {
+            val canvas = android.graphics.Canvas(frame)
+            canvas.drawColor(android.graphics.Color.BLACK)
+            val bounds = android.graphics.Rect()
+            val scaledBounds = android.graphics.RectF()
+            var drawn = 0
+            for (window in windows) {
+                window.getBoundsInScreen(bounds)
+                if (bounds.isEmpty) continue
+                val appWindow = window.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION
+                val capture = try {
+                    takeWindowScreenshot(service, window.id)
+                } catch (refused: ToolNotServiceable) {
+                    if (appWindow) throw refused
+                    continue
+                }
+                val software = try {
+                    Bitmap.wrapHardwareBuffer(capture.buffer, capture.colorSpace)?.let { wrapped ->
+                        try {
+                            wrapped.copy(Bitmap.Config.ARGB_8888, false)
+                        } finally {
+                            wrapped.recycle()
+                        }
+                    }
+                } finally {
+                    capture.buffer.close()
+                }
+                if (software == null) {
+                    if (appWindow) throw ToolNotServiceable("screenshot_unreadable", "Window unreadable.")
+                    continue
+                }
+                try {
+                    scaledBounds.set(
+                        bounds.left * scale,
+                        bounds.top * scale,
+                        bounds.right * scale,
+                        bounds.bottom * scale,
+                    )
+                    canvas.drawBitmap(software, null, scaledBounds, null)
+                    drawn++
+                } finally {
+                    software.recycle()
+                }
+            }
+            if (drawn == 0) throw ToolNotServiceable("screenshot_no_windows", "No window captured.")
+            return encodeFastFrame(frame, maxSide, quality, started, alreadyScaled = true)
+        } finally {
+            frame.recycle()
+        }
+    }
+
+    internal fun encodeFastFrame(
+        bitmap: Bitmap,
+        maxSide: Int,
+        quality: Int,
+        startedNanos: Long,
+        alreadyScaled: Boolean = false,
+    ): FastScreenFrame {
+        val longest = maxOf(bitmap.width, bitmap.height).coerceAtLeast(1)
+        val scaled = if (!alreadyScaled && longest > maxSide) {
+            val factor = maxSide.toFloat() / longest.toFloat()
+            Bitmap.createScaledBitmap(
+                bitmap,
+                (bitmap.width * factor).toInt().coerceAtLeast(1),
+                (bitmap.height * factor).toInt().coerceAtLeast(1),
+                true,
+            )
+        } else bitmap
+        try {
+            val hash = computeLumaHash(scaled)
+            val out = ByteArrayOutputStream(64 * 1024)
+            check(scaled.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(30, 95), out)) { "JPEG encoding failed" }
+            val ms = ((System.nanoTime() - startedNanos) / 1_000_000L).coerceAtLeast(0L)
+            return FastScreenFrame(
+                data = out.toByteArray(),
+                mimeType = "image/jpeg",
+                width = scaled.width,
+                height = scaled.height,
+                captureMs = ms,
+                lumaHash = hash,
+            )
+        } finally {
+            if (scaled !== bitmap) scaled.recycle()
+        }
+    }
+
+    /** 64-bit average-hash over an 8x8 luminance grid for sub-millisecond frame diff skipping. */
+    internal fun computeLumaHash(bitmap: Bitmap): Long {
+        val tiny = Bitmap.createScaledBitmap(bitmap, 8, 8, false)
+        return try {
+            val pixels = IntArray(64)
+            tiny.getPixels(pixels, 0, 8, 0, 0, 8, 8)
+            val luma = IntArray(64) { i ->
+                val c = pixels[i]
+                val r = (c shr 16) and 0xFF
+                val g = (c shr 8) and 0xFF
+                val b = c and 0xFF
+                (r * 77 + g * 150 + b * 29) shr 8
+            }
+            val mean = luma.sum() / 64
+            var bits = 0L
+            for (i in 0 until 64) {
+                if (luma[i] >= mean) bits = bits or (1L shl i)
+            }
+            bits
+        } finally {
+            if (tiny !== bitmap) tiny.recycle()
         }
     }
 

@@ -34,12 +34,39 @@ import kotlinx.serialization.json.put
 import java.net.HttpURLConnection
 import java.net.URI
 
+/** Fractional bounding box (0.0..1.0) returned by TypeSafe Jev `box` questions. */
+data class JevBox(
+    val left: Double,
+    val top: Double,
+    val right: Double,
+    val bottom: Double,
+) {
+    fun valid(): Boolean =
+        left.isFinite() && top.isFinite() && right.isFinite() && bottom.isFinite() &&
+            left in 0.0..1.0 && right in left..1.0 && top in 0.0..1.0 && bottom in top..1.0 &&
+            (right > left || bottom > top)
+
+    /** Center of the box mapped into display pixel space. */
+    fun centerPx(width: Int, height: Int): Pair<Int, Int> {
+        val cx = (((left + right) * 0.5) * width).toInt().coerceIn(0, (width - 1).coerceAtLeast(0))
+        val cy = (((top + bottom) * 0.5) * height).toInt().coerceIn(0, (height - 1).coerceAtLeast(0))
+        return cx to cy
+    }
+
+    fun toJson(): JsonObject = buildJsonObject {
+        put("left", Math.round(left * 1000) / 1000.0)
+        put("top", Math.round(top * 1000) / 1000.0)
+        put("right", Math.round(right * 1000) / 1000.0)
+        put("bottom", Math.round(bottom * 1000) / 1000.0)
+    }
+}
+
 /**
  * One typed judgment from Jev, TypeSafe's fast System One model.
  *
  * [choice] and [probabilities] for a choice, [noul] for a yes/no, [score] for
- * a graded level. [confidence] is TypeSafe's own for choice and score; a noul
- * has none, so it is `|2p - 1|` as the docs suggest.
+ * a graded level, [box] for a visual bounding box. [confidence] is TypeSafe's
+ * own for choice and score; a noul has none, so it is `|2p - 1|` as the docs suggest.
  */
 data class JevAnswer(
     val type: String,
@@ -48,12 +75,14 @@ data class JevAnswer(
     val score: Double? = null,
     val confidence: Double = 0.0,
     val probabilities: Map<String, Double> = emptyMap(),
+    val box: JevBox? = null,
 ) {
     fun toJson(): JsonObject = buildJsonObject {
         put("type", type)
         choice?.let { put("choice", it) }
         noul?.let { put("noul", round(it)) }
         score?.let { put("score", round(it)) }
+        box?.let { put("box", it.toJson()) }
         put("confidence", round(confidence))
         if (probabilities.isNotEmpty()) put("probabilities", buildJsonObject {
             probabilities.entries.sortedByDescending { it.value }.take(8).forEach { (k, v) -> put(k, round(v)) }
@@ -69,6 +98,14 @@ data class JevReply(val answers: Map<String, JevAnswer>, val ms: Long, val model
 /** Asks Jev. The key never leaves this class: not in arguments, results or logs. */
 fun interface JevAsk {
     suspend fun ask(model: String, state: JsonElement, questions: JsonObject): JevReply
+
+    /** Ask with optional named image assets (data URIs or URLs), enabling TypeSafe's image header. */
+    suspend fun askWithAssets(
+        model: String,
+        state: JsonElement,
+        questions: JsonObject,
+        assets: Map<String, String>,
+    ): JevReply = ask(model, state, questions)
 }
 
 class JevFailure(message: String) : IllegalStateException(message)
@@ -80,6 +117,7 @@ class JevCredential(val key: String) {
 
 object JevClient {
     const val DEFAULT_MODEL = "jev-latest"
+    const val HEADER_DANGER_ZONE_IMAGES = "TypeSafe-Danger-Zone-Images"
     private const val ENDPOINT = "https://api.typesafe.ai/v1/systemone"
 
     /**
@@ -87,18 +125,59 @@ object JevClient {
      * wrong one, and a one-shot judgment that takes longer than seconds has
      * failed anyway.
      */
-    fun http(key: String, connectTimeoutMs: Int = 3_000, readTimeoutMs: Int = 6_000): JevAsk = JevAsk { model, state, questions ->
-        runInterruptible(Dispatchers.IO) { post(key, model, state, questions, connectTimeoutMs, readTimeoutMs) }
+    fun http(
+        key: String,
+        connectTimeoutMs: Int = 3_000,
+        readTimeoutMs: Int = 6_000,
+        endpoint: String = ENDPOINT,
+    ): JevAsk = object : JevAsk {
+        override suspend fun ask(model: String, state: JsonElement, questions: JsonObject): JevReply =
+            askWithAssets(model, state, questions, emptyMap())
+
+        override suspend fun askWithAssets(
+            model: String,
+            state: JsonElement,
+            questions: JsonObject,
+            assets: Map<String, String>,
+        ): JevReply = runInterruptible(Dispatchers.IO) {
+            post(key, model, state, questions, assets, connectTimeoutMs, readTimeoutMs, endpoint)
+        }
     }
 
-    private fun post(key: String, model: String, state: JsonElement, questions: JsonObject, connectMs: Int, readMs: Int): JevReply {
-        val body = buildJsonObject {
-            put("model", model)
-            put("state", state)
-            put("questions", questions)
-        }.toString()
+    internal fun usesImages(questions: JsonObject, assets: Map<String, String>): Boolean {
+        if (assets.isNotEmpty()) return true
+        return questions.values.any { q ->
+            (q as? JsonObject)?.get("type")?.jsonPrimitive?.contentOrNull == "box"
+        }
+    }
+
+    internal fun requestBody(
+        model: String,
+        state: JsonElement,
+        questions: JsonObject,
+        assets: Map<String, String>,
+    ): String = buildJsonObject {
+        put("model", model)
+        put("state", state)
+        if (assets.isNotEmpty()) {
+            put("assets", buildJsonObject { assets.forEach { (id, uri) -> put(id, uri) } })
+        }
+        put("questions", questions)
+    }.toString()
+
+    private fun post(
+        key: String,
+        model: String,
+        state: JsonElement,
+        questions: JsonObject,
+        assets: Map<String, String>,
+        connectMs: Int,
+        readMs: Int,
+        endpoint: String,
+    ): JevReply {
+        val body = requestBody(model, state, questions, assets)
         val started = System.nanoTime()
-        val connection = URI(ENDPOINT).toURL().openConnection() as HttpURLConnection
+        val connection = URI(endpoint).toURL().openConnection() as HttpURLConnection
         try {
             connection.instanceFollowRedirects = false
             connection.requestMethod = "POST"
@@ -107,6 +186,9 @@ object JevClient {
             connection.doOutput = true
             connection.setRequestProperty("Authorization", "Bearer $key")
             connection.setRequestProperty("Content-Type", "application/json")
+            if (usesImages(questions, assets)) {
+                connection.setRequestProperty(HEADER_DANGER_ZONE_IMAGES, "true")
+            }
             connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val code = connection.responseCode
             if (code !in 200..299) {
@@ -132,19 +214,28 @@ object JevClient {
     }
 
     private fun answer(json: JsonObject): JevAnswer {
-        fun num(name: String) = json[name]?.jsonPrimitive?.doubleOrNull
+        fun JsonObject.num(name: String) = this[name]?.jsonPrimitive?.doubleOrNull
         val probabilities = (json["probabilities"] as? JsonObject)?.mapNotNull { (k, v) ->
             v.jsonPrimitive.doubleOrNull?.let { k to it }
         }?.toMap().orEmpty()
-        val type = json["type"]?.jsonPrimitive?.contentOrNull ?: "unknown"
-        val noul = num("noul")
+        val boxObj = (json["box"] as? JsonObject) ?: json
+        val box = run {
+            val l = boxObj.num("left")
+            val t = boxObj.num("top")
+            val r = boxObj.num("right")
+            val b = boxObj.num("bottom")
+            if (l != null && t != null && r != null && b != null) JevBox(l, t, r, b).takeIf { it.valid() } else null
+        }
+        val type = json["type"]?.jsonPrimitive?.contentOrNull ?: if (box != null) "box" else "unknown"
+        val noul = json.num("noul")
         return JevAnswer(
             type = type,
             choice = json["choice"]?.jsonPrimitive?.contentOrNull,
             noul = noul,
-            score = num("score"),
-            confidence = num("confidence") ?: noul?.let { kotlin.math.abs(2 * it - 1) } ?: 0.0,
+            score = json.num("score"),
+            confidence = json.num("confidence") ?: noul?.let { kotlin.math.abs(2 * it - 1) } ?: if (box != null) 1.0 else 0.0,
             probabilities = probabilities,
+            box = box,
         )
     }
 }

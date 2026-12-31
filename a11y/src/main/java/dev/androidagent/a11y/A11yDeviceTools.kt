@@ -39,6 +39,8 @@ import dev.androidagent.core.ToolNotServiceable
 import dev.androidagent.core.ToolResult
 import dev.androidagent.core.toolDefinition
 import dev.androidagent.core.toolRefusal
+import dev.androidagent.core.FastScreenFrame
+import dev.androidagent.core.FastScreenSnapshot
 import dev.androidagent.core.LocalIntentRequest
 import dev.androidagent.core.UiObservationSerializer
 import dev.androidagent.core.UiQuery
@@ -46,6 +48,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
@@ -126,6 +129,83 @@ class A11yDeviceTools(
             A11yWindow(it.root?.let(::RealNodeView), it.isActive)
         }
         assistantScreenText(windows, context.packageName)
+    }
+
+    /** Current display bounds in physical pixels. */
+    fun displayDimensions(): Pair<Int, Int> {
+        val wm = context.getSystemService(android.view.WindowManager::class.java)
+        val b = wm?.maximumWindowMetrics?.bounds
+        return (b?.width()?.takeIf { it > 0 } ?: 1080) to (b?.height()?.takeIf { it > 0 } ?: 2400)
+    }
+
+    /**
+     * Suspend until the accessibility service emits a window/content change, or [timeoutMs] expires.
+     * Replaces fixed polling delays in fast loops.
+     */
+    suspend fun awaitScreenSignal(timeoutMs: Long): Boolean {
+        val service = A11yServiceHandle.service.value ?: return false
+        return withTimeoutOrNull(timeoutMs.coerceAtLeast(1L)) {
+            service.screenChanges.first()
+            true
+        } ?: false
+    }
+
+    /**
+     * Fast direct snapshot of the active screen into a numbered [FastScreenSnapshot], caching node
+     * handles immediately for `tap_node`, `set_text`, and `scroll_node` without JSON serialization.
+     */
+    suspend fun readFastSnapshot(settleMs: Long = 120L, maxElements: Int = 36): FastScreenSnapshot? {
+        val service = A11yServiceHandle.service.value ?: return null
+        val started = System.nanoTime()
+        if (settleMs > 0L) {
+            withTimeoutOrNull(minOf(600L, settleMs * 4)) {
+                while (service.idleMs < settleMs) delay(25L)
+            }
+        }
+        val revision = observations.nextRevision()
+        val observationId = "ui-$revision"
+        val result = traverse(service.visibleWindows(), context.packageName)
+        synchronized(lock) {
+            if (!revoked) {
+                handles = result.handles
+                handleObservationIds = setOf(observationId)
+            }
+        }
+        val (w, h) = displayDimensions()
+        return FastScreenSnapshot.fromObservation(
+            observationId = observationId,
+            observation = result.observation,
+            screenWidth = w,
+            screenHeight = h,
+            maxElements = maxElements,
+            observeMs = elapsedMs(started),
+        )
+    }
+
+    /**
+     * Fast downscaled JPEG frame capture via AccessibilityService (excluding Mike's overlay on
+     * Android 14+). Returns null cleanly if rate-limited, disconnected, or on a secure window.
+     */
+    suspend fun captureFastFrame(maxSide: Int = 960, quality: Int = 72): FastScreenFrame? {
+        val service = A11yServiceHandle.service.value ?: return null
+        val masking = traverse(service.visibleWindows(), context.packageName).observation.masking
+        if (masking?.activeWindowExcluded == true) return null
+        return try {
+            if (android.os.Build.VERSION.SDK_INT >= 34) {
+                try {
+                    return Screenshotter.captureJpegWithout(service, context.packageName, maxSide, quality)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    if (failure is ToolNotServiceable && failure.errorType == "screenshot_secure_window") return null
+                }
+            }
+            Screenshotter.captureJpeg(service, maxSide, quality)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
     }
 
     override fun beginRun(runId: String, workspace: File) {
