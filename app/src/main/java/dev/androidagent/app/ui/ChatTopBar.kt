@@ -45,7 +45,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -324,7 +323,7 @@ private fun StatusSheet(state: AgentUiState, actions: AgentUiActions, onDismiss:
     androidx.compose.runtime.LaunchedEffect(state.savedAccounts, state.usageLimits, state.isRefreshingAccount, state.usageReadAtMillis) {
         actions.onReadOverview()
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = StatusSheetFill) {
+    MikeSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = StatusSheetFill) {
         StatusContent(state, actions, onDismiss)
     }
 }

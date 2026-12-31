@@ -42,7 +42,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -107,7 +106,7 @@ internal fun WorkspaceFilesSheet(state: AgentUiState, actions: AgentUiActions) {
     val listing = remember(state.workspaceFiles) { workspaceListing(state.workspaceFiles) }
     val now = remember(state.workspaceFiles) { System.currentTimeMillis() }
     var showAgent by remember { mutableStateOf(false) }
-    ModalBottomSheet(onDismissRequest = actions.onCloseWorkspaceFiles, sheetState = sheet, containerColor = FilesSheetFill) {
+    MikeSheet(onDismissRequest = actions.onCloseWorkspaceFiles, sheetState = sheet, containerColor = FilesSheetFill) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
             Row(
                 Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, bottom = 8.dp),

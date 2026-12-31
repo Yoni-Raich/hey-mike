@@ -1,5 +1,21 @@
 # Progress
 
+## 31 December 2026 · Menus, sheets and the new-chat card move cleanly
+
+- From the owner's phone recording. Reproduced on an API 35 emulator, frame by frame.
+- Menus above the composer no longer take the keyboard away (`KeepsKeyboard`). Before, the
+  composer dropped and the open menu jumped after it.
+- `MikeSheet` holds every bottom sheet until the keyboard is nearly gone. Before, a sheet
+  started in the middle of the screen, slid down and showed a white patch below it. A pick in
+  Skills or Attach lets the sheet close first. A skill picked while typing brings the keyboard back.
+- "Where should Mike work?" folds the other rows and keeps the chosen one in place. Before, the
+  rows were swapped and the card was empty for a few frames. A refused move leaves the card again.
+- Checked on the emulator with fixture data: the four composer menus (Back, tap outside, second
+  tap), the model page, Attach, a skill and a command from Skills, the card with and without the
+  keyboard, and the first message. `:app:testDevDebugUnitTest` (244 tests) and `:app:lintDevDebug` passed.
+- **Not checked: a real phone, Android 11 to 14, other keyboards, and picking a camera, media or
+  file from Attach.** No automated test covers these animations.
+
 ## 28 December 2026 · Hey Mike 1.0.0 (1400)
 
 - Built from main `296f33c1` (#199): dev `1fbe35d2` merged with main `600c264c`, plus the

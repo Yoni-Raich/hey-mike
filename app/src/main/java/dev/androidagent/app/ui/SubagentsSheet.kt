@@ -43,7 +43,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -82,7 +81,7 @@ data class SubagentsView(val chat: String? = null)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SubagentsSheet(view: SubagentsView, state: AgentUiState, actions: AgentUiActions) {
-    ModalBottomSheet(
+    MikeSheet(
         onDismissRequest = actions.onCloseSubagents,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MikeColors.sidebar,

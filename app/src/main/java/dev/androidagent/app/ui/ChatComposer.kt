@@ -73,7 +73,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -213,6 +212,8 @@ internal fun AgentComposer(
     var choosingPermission by remember { mutableStateOf(false) }
     var showingContext by remember { mutableStateOf(false) }
     var browsing by remember { mutableStateOf(false) }
+    // The sheet sends the keyboard away; a skill picked while typing brings it back for the rest of the message.
+    var wasTyping by remember { mutableStateOf(false) }
     // A skill picked from the menu rides as a chip until the message is sent.
     var skill by remember(state.activeSessionId) { mutableStateOf<AgentSkill?>(null) }
     var renaming by remember(state.activeSessionId) { mutableStateOf(false) }
@@ -514,7 +515,10 @@ internal fun AgentComposer(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            SkillsChip(enabled = state.activeSessionId != null && !voiceActive) { browsing = true }
+            SkillsChip(enabled = state.activeSessionId != null && !voiceActive) {
+                wasTyping = typing
+                browsing = true
+            }
             // The menu hangs off the chip it was opened from, and opens above it.
             Box {
                 // While the chat runs, the pick is for the next message; the running turn keeps its model.
@@ -563,9 +567,9 @@ internal fun AgentComposer(
             failed = state.skillsFailed,
             onReload = actions.onReloadSkills,
             commandEnabled = commandEnabled,
-            onSkill = { browsing = false; pickSkill(it) },
-            onCommand = { browsing = false; runCommand(it) },
-            onEngineCommand = { browsing = false; runEngineCommand(it) },
+            onSkill = { pickSkill(it); if (wasTyping) focus.requestFocus() },
+            onCommand = runCommand,
+            onEngineCommand = runEngineCommand,
             onDismiss = { browsing = false },
         )
     }
@@ -1125,9 +1129,10 @@ private fun SkillsSheet(
     onDismiss: () -> Unit,
 ) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val after = pickAfterClosing(sheet, onDismiss)
     var search by remember { mutableStateOf("") }
     val query = search.trim()
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = SheetFill) {
+    MikeSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = SheetFill) {
         Column(
             Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1157,9 +1162,9 @@ private fun SkillsSheet(
                     engineCommandEnabled = engineCommandEnabled,
                     query = query,
                     commandEnabled = commandEnabled,
-                    onSkill = onSkill,
-                    onCommand = onCommand,
-                    onEngineCommand = onEngineCommand,
+                    onSkill = { after { onSkill(it) } },
+                    onCommand = { after { onCommand(it) } },
+                    onEngineCommand = { after { onEngineCommand(it) } },
                     empty = "Nothing matches your search.",
                 )
             }
@@ -1312,7 +1317,8 @@ private fun AttachMenu(enabled: Boolean, onPhoto: () -> Unit, onCamera: () -> Un
     }
     if (!open) return
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = { open = false }, sheetState = sheet, containerColor = SheetFill) {
+    val after = pickAfterClosing(sheet) { open = false }
+    MikeSheet(onDismissRequest = { open = false }, sheetState = sheet, containerColor = SheetFill) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -1329,9 +1335,9 @@ private fun AttachMenu(enabled: Boolean, onPhoto: () -> Unit, onCamera: () -> Un
                 color = MaterialTheme.colorScheme.onSurface,
             )
             AttachmentChoices(
-                onCamera = { open = false; onCamera() },
-                onPhoto = { open = false; onPhoto() },
-                onFile = { open = false; onFile() },
+                onCamera = { after(onCamera) },
+                onPhoto = { after(onPhoto) },
+                onFile = { after(onFile) },
             )
         }
     }
