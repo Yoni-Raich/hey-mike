@@ -17,7 +17,9 @@
 - After merging dev (#201), `:app:testDevDebugUnitTest` (247 tests) and `:app:lintDevDebug`
   passed. Dev Debug 1403 was built from it with version overrides.
 - The Attach sheet appears later than before (it waits for the keyboard) and settles in about the same time.
-- **Not checked: a real phone, Android 11 to 14, other keyboards, the other sheets that now use
+- The owner's phone (Android 17), 1403 dev debug: the fix works and is better, but still not fully
+  smooth. No non-debuggable build was compared.
+- **Not checked: Android 11 to 14, other keyboards, the other sheets that now use
   `MikeSheet` (top bar, limits, subagents, files, automations, share) and the chat-row, library,
   message and usage menus.** No automated test covers these animations.
 
