@@ -54,7 +54,7 @@ class FastScreenControlTest {
         val q = Json.parseToJsonElement("""{"t":{"type":"box","instructions":"button"}}""").jsonObject
         assertTrue(JevClient.usesImages(q, emptyMap()))
         val body = JevClient.requestBody("jev-latest", buildJsonObject { put("img", "s1") }, q, mapOf("s1" to "data:image/jpeg;base64,AA=="))
-        assertTrue(body.contains("\"assets\":{\"s1\":\"data:image/jpeg;base64,AA==\"}"))
+        assertTrue(body.contains("\"assets\":{\"s1\":{\"type\":\"image\",\"format\":\"jpeg\",\"data_base64\":\"AA==\"}}"))
     }
 
     @Test

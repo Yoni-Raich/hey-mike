@@ -599,11 +599,11 @@ class FastJevPilot(
         val questions = buildJsonObject {
             put("done", buildJsonObject {
                 put("type", "noul")
-                put("instructions", "Has the goal '${spec.goal}' already been achieved in the screenshot?")
+                put("instructions", "Has the goal '${spec.goal}' already been achieved in `screenshot`?")
             })
             put("target", buildJsonObject {
                 put("type", "box")
-                put("instructions", "The single UI button, icon, or element to tap next to achieve: ${spec.goal}")
+                put("instructions", "The single UI button, icon, or element in `screenshot` to tap next to achieve: ${spec.goal}")
             })
         }
 

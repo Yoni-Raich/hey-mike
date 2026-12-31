@@ -78,13 +78,6 @@ internal fun ScreenControlExperimentSettings() {
     HorizontalDivider()
     SectionTitle("Fast screen control (dev experiment)")
     Text(
-        "Experiment A+B: stream your screen at ~1 FPS + numbered Accessibility elements straight into " +
-            "Gemini Live for instant voice-steered control, and run TypeSafe Jev (A11y + experimental vision box) " +
-            "as a ~200ms System-1 pilot.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    Text(
         "Readiness: Accessibility ${if (a11yService != null) "on" else "off"} · " +
             "Gemini key ${if (geminiStatus == GeminiVoiceStatus.ON || geminiStatus == GeminiVoiceStatus.OFF) "saved" else "missing"} · " +
             "Jev ${if (jevStatus == JevStatus.ON) "on" else "off"}",
@@ -92,60 +85,7 @@ internal fun ScreenControlExperimentSettings() {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 
-    ExperimentSwitchRow(
-        title = "Live screen control in Gemini calls (Exp B)",
-        detail = "Streams scaled JPEG frames + numbered UI targets into Gemini Live and enables direct fast screen taps/scrolls/marks during voice calls.",
-        checked = liveScreen,
-        onToggle = {
-            liveScreen = it
-            ScreenControlExperiment.setLiveScreenControl(context, it)
-        },
-    )
-    ExperimentSwitchRow(
-        title = "Visual tap & callout rings",
-        detail = "Briefly draws a non-touchable pulse ring where Mike taps or highlights.",
-        checked = highlights,
-        onToggle = {
-            highlights = it
-            ScreenControlExperiment.setVisualHighlights(context, it)
-        },
-    )
-    ExperimentSwitchRow(
-        title = "Jev Vision box fallback (Exp A)",
-        detail = "Lets Jev pilot send a scaled JPEG with TypeSafe-Danger-Zone-Images when Accessibility nodes are missing.",
-        checked = jevVision,
-        onToggle = {
-            jevVision = it
-            ScreenControlExperiment.setJevVisionBox(context, it)
-        },
-    )
-    ExperimentSwitchRow(
-        title = "Gemini Flash visual fallback",
-        detail = "If a descriptive target is not in Accessibility, locate it on a 0..1000 grid with Gemini Flash.",
-        checked = geminiFallback,
-        onToggle = {
-            geminiFallback = it
-            ScreenControlExperiment.setGeminiVisualFallback(context, it)
-        },
-    )
-
-    Text("Gemini visual grounder model", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
-    GeminiComputerUseClient.MODELS.forEach { (id, label) ->
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .selectable(selected = grounderModel == id, role = Role.RadioButton) {
-                    grounderModel = id
-                    ScreenControlExperiment.setGeminiGrounderModel(context, id)
-                },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RadioButton(selected = grounderModel == id, onClick = null)
-            Text(label, style = MaterialTheme.typography.bodyMedium)
-        }
-    }
-
-    Spacer(Modifier.height(8.dp))
+    Spacer(Modifier.height(4.dp))
     Text("Phone A/B Benchmark (Jev A11y vs Jev box vs Gemini)", style = MaterialTheme.typography.titleSmall)
     Text(
         "Tap Run, then switch to any app during the 3-second countdown. Mike captures one screen and compares " +
@@ -212,6 +152,62 @@ internal fun ScreenControlExperimentSettings() {
             }
         }
     }
+
+    Spacer(Modifier.height(6.dp))
+    ExperimentSwitchRow(
+        title = "Live screen control in Gemini calls (Exp B)",
+        detail = "Streams scaled JPEG frames + numbered UI targets into Gemini Live and enables direct fast screen taps/scrolls/marks during voice calls.",
+        checked = liveScreen,
+        onToggle = {
+            liveScreen = it
+            ScreenControlExperiment.setLiveScreenControl(context, it)
+        },
+    )
+    ExperimentSwitchRow(
+        title = "Visual tap & callout rings",
+        detail = "Briefly draws a non-touchable pulse ring where Mike taps or highlights.",
+        checked = highlights,
+        onToggle = {
+            highlights = it
+            ScreenControlExperiment.setVisualHighlights(context, it)
+        },
+    )
+    ExperimentSwitchRow(
+        title = "Jev Vision box fallback (Exp A)",
+        detail = "Lets Jev pilot send a scaled JPEG with TypeSafe-Danger-Zone-Images when Accessibility nodes are missing.",
+        checked = jevVision,
+        onToggle = {
+            jevVision = it
+            ScreenControlExperiment.setJevVisionBox(context, it)
+        },
+    )
+    ExperimentSwitchRow(
+        title = "Gemini Flash visual fallback",
+        detail = "If a descriptive target is not in Accessibility, locate it on a 0..1000 grid with Gemini Flash.",
+        checked = geminiFallback,
+        onToggle = {
+            geminiFallback = it
+            ScreenControlExperiment.setGeminiVisualFallback(context, it)
+        },
+    )
+
+    Text("Gemini visual grounder model", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
+    GeminiComputerUseClient.MODELS.forEach { (id, label) ->
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .selectable(selected = grounderModel == id, role = Role.RadioButton) {
+                    grounderModel = id
+                    ScreenControlExperiment.setGeminiGrounderModel(context, id)
+                },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RadioButton(selected = grounderModel == id, onClick = null)
+            Text(label, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+    // Extra bottom clearance so the last controls never sit under gesture navigation in Dialog on OEM ROMs.
+    Spacer(Modifier.height(112.dp))
 }
 
 @Composable

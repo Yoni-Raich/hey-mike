@@ -588,11 +588,11 @@ class ScreenControlBenchmark(
     }
 
     private suspend fun benchJevBox(key: String, query: String, frame: FastScreenFrame, w: Int, h: Int): ScreenBenchmarkRow {
-        val state = buildJsonObject { put("screenshot", "screen") }
+        val state = buildJsonObject { put("screenshot", "screen-img-1") }
         val questions = buildJsonObject {
             put("target", buildJsonObject {
                 put("type", "box")
-                put("instructions", "The exact UI element to tap for: $query")
+                put("instructions", "The UI element matching '$query' in `screenshot`")
             })
         }
         return try {
@@ -600,7 +600,7 @@ class ScreenControlBenchmark(
                 JevClient.DEFAULT_MODEL,
                 state,
                 questions,
-                mapOf("screen" to frame.dataUri()),
+                mapOf("screen-img-1" to frame.dataUri()),
             )
             val ans = reply.answers["target"]
             val box = ans?.box

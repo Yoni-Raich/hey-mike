@@ -14,9 +14,10 @@
   - `:a11y:testDebugUnitTest` (57), `:overlay:testDebugUnitTest` (11), `:voice:testDebugUnitTest` (49; includes 3 new `GeminiLiveScreenControlTest` cases), `:voice:lintDebug`
   - `:app:testDevDebugUnitTest` (247), `:app:lintDevDebug`, `:app:assembleDevDebug` (`1.0.1-beta.1404-exp-fast-screen`, code `1404`)
   - Seeded the worktree build bucket `_runtime/musl-1.2.5-COPYRIGHT` from the tracked, SHA-256-verified file after `git.musl-libc.org` returned HTTP 401.
-- **Not tested yet (needs real phone run):**
-  - Live phone A/B timings and hit accuracy for TypeSafe `box` (`TypeSafe-Danger-Zone-Images: true`) vs Jev A11y vs Gemini Flash on real third-party apps.
-  - Real Gemini Live `models/gemini-4-live` WebSocket session with concurrent audio + ~1 FPS `realtimeInput.video` + direct `screen_*` tool calls, visual pulse ring visibility across OEM overlays, and battery/thermal impact.
+- **Phone check (1404 on WhatsApp):** `Jev A11y (choice)` matched `"חיפוש"` (`#2 [item] חיפוש... · search icon`) at 98% confidence in 743 ms (109 ms observe + 634 ms API, 48 KB JPEG). `Jev Vision (box)` returned HTTP 400 because `assets` was serialized as a data-URI string instead of TypeSafe's `{type, format, data_base64}` object; the bottom result card was also partially clipped below the screen on HyperOS.
+- **Fix (1405):** Updated `JevClient.encodeAsset` to TypeSafe's `{type:"image", format, data_base64}` schema, surfaced redacted 4xx/5xx error details, moved the A/B lab card to the top of the experiment block, and added 112 dp bottom clearance. Re-ran `:core:test`, `:core:animalsnifferMain`, `:app:testDevDebugUnitTest`, `:app:lintDevDebug`, and `:app:assembleDevDebug` (`1405`, SHA-256 `53546c15…`).
+- **Not tested yet (needs real phone run on 1405):**
+  - Live `Jev Vision (box)` latency and accuracy after the `assets` schema fix, Gemini Flash visual grounding (once a Gemini key is added), and live Gemini Live audio + video + `screen_*` tool calls.
 
 ## 31 December 2026 · Media attachments
 

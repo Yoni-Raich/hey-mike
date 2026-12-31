@@ -151,6 +151,30 @@ object JevClient {
         }
     }
 
+    internal fun encodeAsset(value: String): JsonObject {
+        val trimmed = value.trim()
+        val dataPrefix = "data:image/"
+        val marker = ";base64,"
+        val (format, b64) = if (trimmed.startsWith(dataPrefix, ignoreCase = true) && trimmed.contains(marker, ignoreCase = true)) {
+            val idx = trimmed.indexOf(marker, ignoreCase = true)
+            val rawFmt = trimmed.substring(dataPrefix.length, idx).lowercase()
+            val fmt = when (rawFmt) {
+                "jpg" -> "jpg"
+                "png" -> "png"
+                "webp" -> "webp"
+                else -> "jpeg"
+            }
+            fmt to trimmed.substring(idx + marker.length)
+        } else {
+            "jpeg" to trimmed
+        }
+        return buildJsonObject {
+            put("type", "image")
+            put("format", format)
+            put("data_base64", b64.replace("\n", "").replace("\r", ""))
+        }
+    }
+
     internal fun requestBody(
         model: String,
         state: JsonElement,
@@ -160,7 +184,7 @@ object JevClient {
         put("model", model)
         put("state", state)
         if (assets.isNotEmpty()) {
-            put("assets", buildJsonObject { assets.forEach { (id, uri) -> put(id, uri) } })
+            put("assets", buildJsonObject { assets.forEach { (id, raw) -> put(id, encodeAsset(raw)) } })
         }
         put("questions", questions)
     }.toString()
@@ -192,7 +216,15 @@ object JevClient {
             connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val code = connection.responseCode
             if (code !in 200..299) {
-                throw JevFailure("HTTP $code")
+                val detail = runCatching {
+                    connection.errorStream?.use { it.readBytes().toString(Charsets.UTF_8) }
+                }.getOrNull()
+                    ?.replace(key, "[redacted]")
+                    ?.replace(Regex("\\s+"), " ")
+                    ?.trim()
+                    ?.take(180)
+                    ?.takeIf { it.isNotEmpty() }
+                throw JevFailure(if (detail != null) "HTTP $code: $detail" else "HTTP $code")
             }
             val reply = connection.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
             val ms = (System.nanoTime() - started) / 1_000_000
