@@ -10,12 +10,16 @@
   Skills or Attach lets the sheet close first. A skill picked while typing brings the keyboard back.
 - "Where should Mike work?" folds the other rows and keeps the chosen one in place. Before, the
   rows were swapped and the card was empty for a few frames. A refused move leaves the card again.
-- Checked on the emulator with fixture data: the four composer menus (Back, tap outside, second
-  tap), the model page, Attach, a skill and a command from Skills, the card with and without the
-  keyboard, and the first message. After merging dev (#201), `:app:testDevDebugUnitTest`
-  (247 tests) and `:app:lintDevDebug` passed. Dev Debug 1403 was built from it with overrides.
-- **Not checked: a real phone, Android 11 to 14, other keyboards, and picking a camera, media or
-  file from Attach.** No automated test covers these animations.
+- Checked on the emulator with fixture data: the Model, Permission and Context menus with the
+  keyboard up, the model page, the Attach and Skills sheets, a skill, a command, each Attach pick
+  (double tap, one pick, the system screen opens and Back returns), the card with and without
+  the keyboard, a refused move and the first message.
+- After merging dev (#201), `:app:testDevDebugUnitTest` (247 tests) and `:app:lintDevDebug`
+  passed. Dev Debug 1403 was built from it with version overrides.
+- The Attach sheet appears later than before (it waits for the keyboard) and settles in about the same time.
+- **Not checked: a real phone, Android 11 to 14, other keyboards, the other sheets that now use
+  `MikeSheet` (top bar, limits, subagents, files, automations, share) and the chat-row, library,
+  message and usage menus.** No automated test covers these animations.
 
 ## 31 December 2026 · Media attachments
 
