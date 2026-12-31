@@ -76,6 +76,10 @@ class AdbAutoConnectPlanTest {
         }
         assertTrue(AdbAutoConnectPlan.giveUpMessage(false).contains("switched off"))
         assertTrue(AdbAutoConnectPlan.giveUpMessage(true).contains("background"))
+        // A friend's phone: paired, a VPN on, and the pairing dialog's port typed as the connect port.
+        assertTrue(AdbAutoConnectPlan.giveUpMessage(true).contains("do not need to pair again"))
+        assertTrue(AdbAutoConnectPlan.giveUpMessage(true).contains("VPN"))
+        assertTrue(AdbAutoConnectPlan.giveUpMessage(true).contains("not the port of the pairing dialog"))
     }
 
     @Test fun theRetryBudgetCoversEveryAttempt() {

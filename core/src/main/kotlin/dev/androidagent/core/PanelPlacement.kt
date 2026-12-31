@@ -30,7 +30,7 @@ import kotlinx.serialization.json.longOrNull
 
 /** Where a `show_ui` panel is drawn. */
 enum class PanelSurface(val key: String) {
-    /** In the chat, as before. */
+    /** In the chat: for the turn, or as a live card that stays in that chat. */
     CHAT("chat"),
     /** A card over whatever app is in front. */
     FLOATING("floating"),
@@ -140,11 +140,6 @@ data class PanelPlacement(
                     "ttl_seconds must be $MIN_TTL_SECONDS to $MAX_TTL_SECONDS (24 hours). For longer, use lifetime pinned."
                 }
             }
-            if (surface == PanelSurface.CHAT) {
-                require(lifetime == PanelLifetime.Turn) {
-                    "A chat panel lives for the turn. To keep a panel, use surface floating, widget or notification."
-                }
-            }
             if (surface != PanelSurface.CHAT) {
                 require(lifetime != PanelLifetime.Turn) { "A ${surface.key} outlives the turn: use lifetime ttl or pinned." }
             }
@@ -170,7 +165,10 @@ data class PanelPlacement(
  *
  * A detached panel's tap runs with no model turn and nobody reads it first,
  * so the set is small and explicit: `system_controls` operations that change
- * one phone setting or press a media key, and two reads for live values.
+ * one phone setting or press a media key, two reads for live values, and
+ * capabilities the user enabled in a connected app. For those only the shape
+ * is checked here, so a saved panel still loads while the app is missing;
+ * [PanelAppCalls] checks the grant, the access and the UI on every call.
  * Nothing here touches the screen, runs a shell, types, sends or reads
  * private data. Checked when the panel is shown, on every load and on every
  * tap, on the arguments as they are really sent.
@@ -181,6 +179,23 @@ object PanelAllowlist {
     val READS: Set<String> = setOf("status", "media_status")
     /** Keys that choose what a call does; a slider's number may never go there. */
     private val CHOOSERS = setOf("operation", "command")
+    const val APPS = "connected_apps"
+    private val APP_KEYS = setOf("operation", "app", "capability", "arguments")
+    private val PACKAGE = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")
+    private val CAPABILITY = Regex("[A-Za-z][A-Za-z0-9_.-]{0,79}")
+
+    /** Why a connected-app [call] is not one exact capability of one exact package, or null. */
+    private fun checkApp(call: PanelCall): String? {
+        val args = call.arguments
+        if (args.toString().length > AgentPanels.MAX_ARGUMENTS) return "its arguments are too long."
+        (args.keys - APP_KEYS).firstOrNull()?.let { return "$APPS here takes only ${APP_KEYS.joinToString(", ")}, not $it." }
+        fun text(key: String) = (args[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        if (args["operation"] != null && text("operation") != "call") return "$APPS here takes only operation call."
+        if (text("app")?.let(PACKAGE::matches) != true) return "$APPS needs app: the exact package from connected_apps list."
+        if (text("capability")?.let(CAPABILITY::matches) != true) return "$APPS needs capability: its exact name from connected_apps describe."
+        if (args["arguments"] != null && args["arguments"] !is JsonObject) return "$APPS arguments must be an object."
+        return null
+    }
 
     /** Why [call] may not run from a tap, or null when it may. */
     fun checkAction(call: PanelCall): String? = check(call, ACTIONS, "run without Mike")
@@ -190,7 +205,8 @@ object PanelAllowlist {
 
     private fun check(call: PanelCall, allowed: Set<String>, what: String): String? {
         val list = allowed.sorted().joinToString(", ")
-        if (call.tool != TOOL) return "${call.tool} cannot $what. A panel that outlives the turn may only use $TOOL ($list)."
+        if (call.tool == APPS) return checkApp(call)
+        if (call.tool != TOOL) return "${call.tool} cannot $what. A panel that outlives the turn may only use $TOOL ($list) and $APPS."
         if (call.arguments.toString().length > AgentPanels.MAX_ARGUMENTS) return "its arguments are too long."
         CHOOSERS.forEach { key ->
             val value = call.arguments[key] ?: return@forEach
@@ -216,6 +232,7 @@ object PanelAllowlist {
  */
 object PanelCallWords {
     fun describe(call: PanelCall): String {
+        if (call.tool == PanelAllowlist.APPS) return "Use ${appWords(call)}"
         if (call.tool != PanelAllowlist.TOOL) return "Run ${call.tool}"
         val args = call.arguments
         fun text(key: String): String? = (args[key] as? JsonPrimitive)?.contentOrNull?.trim()?.let {
@@ -260,6 +277,12 @@ object PanelCallWords {
         }
     }
 
+    /** "get bus status from com.example.bus": the exact capability and package, never the app's own words. */
+    internal fun appWords(call: PanelCall): String {
+        fun text(key: String) = (call.arguments[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        return "${text("capability").replace('_', ' ')} from ${text("app")}"
+    }
+
     private fun media(command: String?, args: JsonObject): String {
         val app = (args["package"] as? JsonPrimitive)?.contentOrNull?.let { " in $it" } ?: " in the playing app"
         return when (command) {
@@ -295,7 +318,24 @@ object PanelApprovalLines {
     /** [needs] is the special access its calls need, so the screen can flag what is off. */
     data class Line(val label: String, val words: String, val calls: List<PanelCall>, val needs: List<PanelGrants.Need> = emptyList())
 
-    fun of(panel: AgentPanel): List<Line> = panel.blocks.mapNotNull { block ->
+    fun of(panel: AgentPanel): List<Line> = effects(panel) + reads(panel)
+
+    /** What the panel reads from connected apps by itself, one line for each call. */
+    private fun reads(panel: AgentPanel): List<Line> = panel.binds.entries
+        .filter { it.value.call.tool == PanelAllowlist.APPS }
+        .groupBy { it.value.call }
+        .map { (call, uses) ->
+            val label = uses.mapNotNull { (index, _) ->
+                when (val block = panel.blocks[index]) {
+                    is PanelBlock.Status -> block.label
+                    is PanelBlock.Action -> block.label
+                    else -> null
+                }
+            }.distinct().joinToString(", ")
+            Line(label, "Reads ${PanelCallWords.appWords(call)} every ${uses.minOf { it.value.everySeconds }} seconds while it is shown", listOf(call))
+        }
+
+    private fun effects(panel: AgentPanel): List<Line> = panel.blocks.mapNotNull { block ->
         when (block) {
             is PanelBlock.Action -> when (val effect = block.effect) {
                 null -> {

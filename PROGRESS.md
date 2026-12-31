@@ -1,5 +1,69 @@
 # Progress
 
+## 31 December 2026 · Media attachments
+
+- Media selects photos and videos together. Keep the launch chat across recreation,
+  tolerate missing metadata and report failed positions while importing the rest.
+- Passed ./gradlew.bat :app:testDevDebugUnitTest --tests "*AttachmentImportTest" --no-daemon
+  (6 tests). After HTTP 401, seeded the worktree build cache with the tracked, hash-checked
+  musl license. Mixed selection and process recreation still need a phone check.
+
+## 29 December 2026 · Share the screen between chats (1.0.1-beta.1402, branch feat/live-app-panels)
+
+- Seen on the phone: a chat that worked only on a computer held the screen from 09:14 until
+  its run ended. A second chat waited five minutes for each of show_route, a location read
+  and read_ui, and all of them failed.
+- A run now gives the screen to a waiting chat 20 s after its last screen call, or when the
+  user taps **Use screen here** in the waiting chat. Never during a call or under an open
+  approval. A tap planned before another chat used the screen is refused until a new read.
+- Background reads run without the screen lease. A connected app's ALWAYS-UI capability
+  takes the screen before the app gets the request, so a refusal means nothing ran.
+- Settings says "Paired, not connected yet" when only the connection after pairing failed.
+- Passed on Windows: :core, :remote, :ui-logic, :text-rules and :web `test`;
+  :device-tools, :overlay and :adb `testDebugUnitTest`; :app:testDevDebugUnitTest. Pictures
+  of the new row were checked with a long Hebrew title and at font scale 1.5.
+- The user's phone: 1402 was installed over 1378 with APK Manager. Accessibility came back
+  connected and the transit app's connection and its grants stayed: three reads answered.
+- **Not checked: a phone with two chats.** The user chose to skip this check, so the 20 s
+  release and **Use screen here** have only automated tests. Not explained: one SSH login
+  failure at 07:52.
+
+## 29 December 2026 · Live app cards (1.0.1-beta.1401, branch feat/live-app-panels)
+
+- A panel can read values from a connected app by itself: `show_ui` binds a value to a
+  Mike Connect READ capability, and the phone refreshes it every 15 to 300 seconds with
+  no model call. Panels with the same read share one call. A value older than 120 s is
+  marked as not up to date, and failures back off.
+- New surface use: a card with a lifetime stays above the message field in chat and voice.
+  A read-only chat card of up to 4 hours shows without approval; anything that acts waits
+  for approval. Widget, notification and floating panels use the same reads.
+- The agent-ui and connected-apps skills explain live cards, saved places, fallbacks after
+  repeated failures and following a changing state.
+- Passed :core:test, :overlay:testDebugUnitTest, :ui-logic:test and
+  :app:testDevDebugUnitTest. Robolectric pictures of the card were checked in Hebrew,
+  stale, with the keyboard and at font scale 1.5. A Hebrew title now mirrors the card.
+- The user's phone (1402, a connected transit app), as reported by the user: a chat card bound to
+  `get_journey_snapshot` every 30 s kept updating by itself, both the time of the app's last
+  answer and the countdown. A 60 s floating card over the home screen showed its values.
+  The agent's own screenshot did not contain the floating card.
+- **Not checked on a phone:** a widget or notification panel, a card after Android ends
+  the app's process, and the mark on an old value.
+- Not built: events pushed from an app to Mike, maps, charts, bound lists, table sorting,
+  and alerts while the screen is off.
+
+## 29 December 2026 · Retry a dropped chat sync reply
+
+- On dev base `6df421da`, dropping the first reply after a complete upload
+  through a local SSH forward reproduced the background EOF report. The
+  same test now verifies a fresh forward, the same page and saved progress.
+  Two early closes still give one error and leave both cursors unchanged.
+- Temurin 17.0.20, Windows. The first runtime setup got HTTP 401 for the
+  musl licence. Used the tracked file after checking the pinned SHA-256.
+  `gradlew.bat --no-daemon --max-workers=6 --offline :app:testDevDebugUnitTest --tests "*Desktop*Sync*" :workspace:testDebugUnitTest --tests "*LocalChatSync*" :desktop-app:test --tests "*ChatSyncIntegrationTest*" --continue`
+  passed all 20 tests with none skipped. `git diff --check` passed.
+- Installed on the phone in 1402; no live sync test. The report does not say what closed
+  the real connection. The separate SSH login failure is unchanged.
+
 ## 28 December 2026 · Hey Mike 1.0.0 (1400)
 
 - Built from main `296f33c1` (#199): dev `1fbe35d2` merged with main `600c264c`, plus the

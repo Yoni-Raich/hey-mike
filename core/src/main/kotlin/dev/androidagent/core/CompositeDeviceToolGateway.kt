@@ -103,6 +103,14 @@ class CompositeDeviceToolGateway(
         // Answered here from every backend's own line, so there is nothing to arm or to wait for.
         name != DEVICE_STATUS && (routes[name]?.firstOrNull()?.requiresDeviceLease(name) ?: true)
 
+    override fun requiresDeviceLease(name: String, arguments: JsonObject): Boolean =
+        name != DEVICE_STATUS && (routes[name]?.firstOrNull()?.requiresDeviceLease(name, arguments) ?: true)
+
+    override fun beginIndependentTool(name: String, arguments: JsonObject, runId: String, workspace: File) {
+        routes[name]?.filter { !it.requiresDeviceLease(name, arguments) }
+            ?.forEach { it.beginIndependentTool(name, arguments, runId, workspace) }
+    }
+
     override fun beginIndependentTool(name: String, runId: String, workspace: File) {
         // The member's own hook, not beginRun: arming a member as if the run
         // held the phone is a different statement from "one call, no lease".

@@ -78,7 +78,8 @@ interface TurnRunner {
  * of waiting in the queue. Codex runs any number of threads; the only thing
  * the chats share is the phone's one screen. [DeviceLease] gives it to one run
  * at a time: for the length of one call for a tool that leaves the screen
- * alone, and from the first read or tap to the run's end for one that does.
+ * alone, and from the first read or tap for one that does, until its run ends
+ * or another chat waits and it leaves the screen alone for a while.
  * A chat that only thinks, or works on a computer, never waits for it.
  *
  * Engine events are routed here, by thread, to the one coordinator that owns
@@ -356,6 +357,10 @@ class AgentRuns(
         slot.forceStop()
         return true
     }
+
+    /** The user gives [sessionId] the screen another chat uses, as soon as that chat's current step is over. */
+    fun takeScreen(sessionId: String): Boolean =
+        family(sessionId).any { id -> slotFor(id)?.takeScreen() == true }
 
     /** Words typed on the floating card, for the chat it shows: the one on the phone. */
     fun steerPhone(prompt: String) {

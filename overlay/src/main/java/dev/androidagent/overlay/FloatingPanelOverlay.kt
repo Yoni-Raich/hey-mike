@@ -511,6 +511,9 @@ class FloatingPanelOverlay(
                         still.text = if (c.done) "Done" else PanelBind.clock(c.leftMs)
                         still.setTextColor(if (c.done) TONE_DONE else INK)
                     }
+                    // A live time from an app has nothing to start or reset.
+                    toggle.visibility = if (c.own) View.VISIBLE else View.GONE
+                    reset.visibility = toggle.visibility
                     toggle.text = when {
                         c.running -> "Pause"
                         c.done -> "Again"

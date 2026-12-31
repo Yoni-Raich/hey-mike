@@ -68,10 +68,18 @@ class PanelPlacementTest {
         assertEquals(PanelLifetime.Ttl(PanelPlacement.SHORT_TTL_SECONDS), PanelPlacement.parse(args("surface" to "floating")).lifetime)
     }
 
+    @Test fun aChatCardMayOutliveItsTurn() {
+        assertEquals(PanelLifetime.Pinned, PanelPlacement.parse(args("surface" to "chat", "lifetime" to "pinned")).lifetime)
+        val live = PanelPlacement.parse(args("ttl_seconds" to 600))
+        assertEquals(PanelSurface.CHAT, live.surface)
+        assertEquals(PanelLifetime.Ttl(600), live.lifetime)
+        assertTrue(live.detached)
+    }
+
     @Test fun badPlacementsAreRefusedWithAReason() {
         listOf(
             args("surface" to "wall"),
-            args("surface" to "chat", "lifetime" to "pinned"),
+            args("surface" to "chat", "lifetime" to "turn", "ttl_seconds" to 60),
             args("surface" to "widget", "lifetime" to "turn"),
             args("surface" to "floating", "lifetime" to "turn"),
             args("surface" to "floating", "lifetime" to "ttl"),

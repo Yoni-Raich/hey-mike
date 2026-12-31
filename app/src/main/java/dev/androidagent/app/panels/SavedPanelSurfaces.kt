@@ -198,7 +198,8 @@ internal class SavedPanelNotifications(private val context: Context) {
         if (!manager.areNotificationsEnabled()) return emptySet()
         faces.values.forEach { face ->
             // Only a change re-posts: a tick that read the same values stays quiet.
-            val signature = face.toString()
+            // When the values were read is not shown here, so a read that changed nothing posts nothing.
+            val signature = face.copy(updatedAtMs = null).toString()
             if (posted[face.id] == signature) return@forEach
             val ok = try {
                 ensureChannels()
@@ -218,14 +219,17 @@ internal class SavedPanelNotifications(private val context: Context) {
         if (!manager.areNotificationsEnabled()) return
         val notification = NotificationCompat.Builder(context, ALERTS)
             .setSmallIcon(R.drawable.ic_agent)
-            .setContentTitle(listOf(alert.label, "time is up").filter(String::isNotBlank).joinToString(": "))
+            .setContentTitle(
+                listOf(alert.label, alert.minutesLeft?.let { if (it == 1) "1 minute left" else "$it minutes left" } ?: "time is up")
+                    .filter(String::isNotBlank).joinToString(": "),
+            )
             .setContentText(alert.title.ifBlank { "Saved panel" })
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             // Which timer ended is private enough to keep off the lock screen; the alert itself shows.
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(
                 NotificationCompat.Builder(context, ALERTS).setSmallIcon(R.drawable.ic_agent)
-                    .setContentTitle("A panel's timer ended").build(),
+                    .setContentTitle(if (alert.minutesLeft == null) "A panel's timer ended" else "A panel's time is close").build(),
             )
             .setAutoCancel(true)
             .setContentIntent(openList(alert.panelId))
@@ -348,7 +352,7 @@ internal class SavedPanelNotifications(private val context: Context) {
                     RemoteInput.Builder(SavedPanelActionReceiver.EXTRA_TEXT).setLabel("Add to ${row.label.ifBlank { "the list" }}").build(),
                 )
                 is PanelFace.Row.Count -> if (row.count < row.max) add("+1 ${row.label}".trim(), SavedPanelActionReceiver.op(context, face.id, PanelOp("inc", row.blockId)))
-                is PanelFace.Row.Clock -> add(
+                is PanelFace.Row.Clock -> if (row.own) add(
                     if (row.running) "Pause" else if (row.done) "Again" else "Start",
                     SavedPanelActionReceiver.op(context, face.id, PanelOp(if (row.running) "pause" else if (row.done) "reset" else "start", row.blockId)),
                 )
