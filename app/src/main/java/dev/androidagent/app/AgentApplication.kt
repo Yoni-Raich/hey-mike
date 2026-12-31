@@ -197,7 +197,17 @@ class AgentGraph(private val app: Application) {
     internal val scripted: Boolean = chatCodex !== phoneEngine
     /** The user's own Gemini key, and whether calls use it. */
     val geminiVoice = GeminiVoiceStore(app)
-    val geminiLive = dev.androidagent.voice.GeminiLiveVoice(scope, { geminiVoice.active() })
+    private lateinit var liveScreenHost: LiveScreenActionBridge
+    val geminiLive = dev.androidagent.voice.GeminiLiveVoice(
+        scope,
+        { geminiVoice.active() },
+        liveScreen = object : dev.androidagent.core.LiveScreenHandler {
+            override val enabled: Boolean get() = ::liveScreenHost.isInitialized && liveScreenHost.enabled
+            override val hasJev: Boolean get() = ::liveScreenHost.isInitialized && liveScreenHost.hasJev
+            override suspend fun execute(call: dev.androidagent.core.LiveScreenToolCall) =
+                liveScreenHost.execute(call)
+        },
+    )
     val engine = dev.androidagent.remote.RoutingAgentEngine(chatCodex, phoneEngine, remote, claudeEngine, sessions, geminiLive)
     private val windowPreferences = app.getSharedPreferences("ui", 0)
     /** Whether chats may use a model's long context window (Claude's 1M). Kept on this phone, read at start. */
@@ -274,7 +284,11 @@ class AgentGraph(private val app: Application) {
     // so it must already be initialised rather than captured through a lambda.
     val overlay = FloatingControlOverlay(
         app,
-        onStop = { stops.stopAll(); if (voice.state.value.active) scope.launch { voice.stop() } },
+        onStop = {
+            if (::liveScreenHost.isInitialized) liveScreenHost.stopSession()
+            stops.stopAll()
+            if (voice.state.value.active) scope.launch { voice.stop() }
+        },
         onSend = { text -> runCoordinator.steerPhone(text) },
         onOpenApp = { app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)) },
         accessibilityService = { A11yServiceHandle.service.value },
@@ -608,6 +622,10 @@ class AgentGraph(private val app: Application) {
                 }
             },
             credential = jev::active,
+            fastCapture = { if (ScreenControlExperiment.jevVisionBox(app)) a11yTools.captureFastFrame(maxSide = 960, quality = 72) else null },
+            awaitScreenChange = { ms -> a11yTools.awaitScreenSignal(ms) },
+            onTargetFlash = { x, y, label -> if (ScreenControlExperiment.visualHighlights(app)) overlay.flashTarget(x, y, label) },
+            fastSnapshot = { a11yTools.readFastSnapshot(settleMs = 90L, maxElements = 36) },
         )
         composite = runToolsWith(jevTools, own)
         return composite
@@ -787,7 +805,35 @@ class AgentGraph(private val app: Application) {
     val voiceConversation = VoiceConversation(scope, sessions, engine, voice, tools, { runCoordinator }, userMemory = userMemory::voiceMemoryText,
         experiment = { VoiceExperiment.model(app) to VoiceExperiment.camera(app) },
         provider = { if (geminiVoice.on) dev.androidagent.core.VoiceProvider.GEMINI else dev.androidagent.core.VoiceProvider.CODEX })
+    /** Live phone A/B benchmark runner comparing Jev A11y, Jev Vision box, and Gemini Flash grounding. */
+    val screenBenchmark by lazy {
+        ScreenControlBenchmark(
+            context = app,
+            a11y = a11yTools,
+            overlay = overlay,
+            jevCredential = jev::active,
+            geminiKey = geminiVoice::savedKeyOrNull,
+        )
+    }
+
     init {
+        liveScreenHost = LiveScreenActionBridge(
+            context = app,
+            scope = scope,
+            a11y = A11yDeviceTools(
+                app,
+                observations,
+                avoidTouch = { x, y -> overlay.avoidTouch(x, y) },
+                observationVisibility = { hidden -> overlay.setCaptureHidden(hidden) },
+                authorizeIntent = { request, dispatch -> runCoordinator.authorizeLocalIntent(request, dispatch) },
+                authorizeSend = { request, dispatch -> runCoordinator.authorizeSend(request, dispatch) },
+                leaveApprovalScreen = { leaveApprovalScreen() },
+            ),
+            overlay = overlay,
+            jevCredential = jev::active,
+            geminiKey = geminiVoice::savedKeyOrNull,
+            liveVoice = { geminiLive },
+        ).also { it.watchVoice(voice.state) }
         scope.launch {
             A11yServiceHandle.service.collect { overlay.refreshWindowHost() }
         }

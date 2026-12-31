@@ -758,6 +758,7 @@ private fun ColumnScope.ScreenControlSettings(state: AgentUiState, actions: Agen
     Spacer(Modifier.height(8.dp))
     SectionTitle(SettingsRoute.FLOATING_CONTROL.title)
     FloatingControlSettings(state, actions)
+    ScreenControlExperimentSettings()
 }
 
 @Composable

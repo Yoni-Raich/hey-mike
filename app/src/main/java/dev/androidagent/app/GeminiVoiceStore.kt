@@ -24,6 +24,9 @@ class GeminiVoiceStore(context: Context, private val box: SecretBox = KeystoreSe
     /** The key while Gemini is the chosen voice, or null. */
     fun active(): String? = key.takeIf { on }
 
+    /** The saved key regardless of whether Gemini is the active call voice, for explicit user-started tests. */
+    fun savedKeyOrNull(): String? = key
+
     private fun load(): GeminiVoiceStatus = try {
         val bytes = box.open(file.readBytes())
         val saved = bytes.decodeToString(startIndex = 1)

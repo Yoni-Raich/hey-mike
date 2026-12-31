@@ -102,6 +102,9 @@ class FloatingControlOverlay(
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var controlRoot: FrameLayout? = null
+    private var targetMarkerView: View? = null
+    private var targetMarkerAnimator: ValueAnimator? = null
+    private var targetMarkerManager: WindowManager? = null
     private var card: LinearLayout? = null
     private var header: LinearLayout? = null
     private var body: LinearLayout? = null
@@ -268,7 +271,70 @@ class FloatingControlOverlay(
             idleDraft = null
             runActive = false
             captureHidden = false
+            removeTargetMarker()
             removeViews()
+        }
+    }
+
+    /** Draw a brief, non-touchable Skydive-style pulse ring (and optional short callout) at (x, y). */
+    override fun flashTarget(x: Int, y: Int, label: String?) {
+        runOnMain {
+            val service = accessibilityService()
+            if (service == null && !Settings.canDrawOverlays(appContext)) return@runOnMain
+            removeTargetMarker()
+            val hostCtx = service ?: appContext
+            val wm = hostCtx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            val ringSize = dp(64)
+            val labelText = label?.trim()?.take(24).orEmpty()
+            val marker = TargetPulseView(hostCtx, labelText)
+            val totalW = if (labelText.isNotEmpty()) maxOf(ringSize, dp(160)) else ringSize
+            val totalH = if (labelText.isNotEmpty()) ringSize + dp(28) else ringSize
+            val lp = WindowManager.LayoutParams(
+                totalW,
+                totalH,
+                if (service != null) WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+                else WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                PixelFormat.TRANSLUCENT,
+            ).apply {
+                gravity = Gravity.TOP or Gravity.LEFT
+                this.x = (x - totalW / 2).coerceAtLeast(0)
+                this.y = (y - ringSize / 2).coerceAtLeast(0)
+                // Same window title so Screenshotter excludes it from captures.
+                this.title = WINDOW_TITLE
+            }
+            if (runCatching { wm.addView(marker, lp); true }.getOrDefault(false)) {
+                targetMarkerView = marker
+                targetMarkerManager = wm
+                targetMarkerAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = if (labelText.isNotEmpty()) 950L else 520L
+                    interpolator = PathInterpolator(0.2f, 0.8f, 0.2f, 1f)
+                    addUpdateListener { anim ->
+                        marker.progress = anim.animatedValue as Float
+                        marker.invalidate()
+                    }
+                    addListener(object : AnimatorListenerAdapter() {
+                        override fun onAnimationEnd(animation: Animator) {
+                            if (targetMarkerView === marker) removeTargetMarker()
+                        }
+                    })
+                    start()
+                }
+            }
+        }
+    }
+
+    private fun removeTargetMarker() {
+        targetMarkerAnimator?.cancel()
+        targetMarkerAnimator = null
+        val view = targetMarkerView
+        val wm = targetMarkerManager
+        targetMarkerView = null
+        targetMarkerManager = null
+        if (view != null && wm != null) {
+            runCatching { if (view.isAttachedToWindow) wm.removeViewImmediate(view) }
         }
     }
 
@@ -1241,6 +1307,57 @@ class FloatingControlOverlay(
         val TONE_WAITING = Color.parseColor("#F6B86A")
         val TONE_DONE = Color.parseColor("#78E2B4")
         val TONE_ERROR = Color.parseColor("#FFB4AB")
+    }
+
+    private class TargetPulseView(
+        context: Context,
+        private val label: String,
+    ) : View(context) {
+        var progress: Float = 0f
+        private val density = context.resources.displayMetrics.density
+        private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 3f * density
+            color = TONE_CONTROLLING
+        }
+        private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = TONE_CONTROLLING
+        }
+        private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Color.argb(220, 18, 22, 30)
+        }
+        private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = INK
+            textSize = 11.5f * density
+            textAlign = Paint.Align.CENTER
+        }
+        private val pillRect = RectF()
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val cx = width / 2f
+            val ringDiameter = 64f * density
+            val cy = ringDiameter / 2f
+            val fade = (1f - ((progress - 0.55f).coerceAtLeast(0f) / 0.45f)).coerceIn(0f, 1f)
+            val radius = (10f + 18f * progress) * density
+            ringPaint.alpha = (240 * fade).toInt()
+            dotPaint.alpha = (220 * fade).toInt()
+            canvas.drawCircle(cx, cy, radius, ringPaint)
+            canvas.drawCircle(cx, cy, 4.5f * density, dotPaint)
+            if (label.isNotEmpty()) {
+                val tw = textPaint.measureText(label)
+                val padX = 8f * density
+                val pillH = 20f * density
+                val top = ringDiameter + 2f * density
+                pillRect.set(cx - tw / 2f - padX, top, cx + tw / 2f + padX, top + pillH)
+                pillPaint.alpha = (220 * fade).toInt()
+                textPaint.alpha = (255 * fade).toInt()
+                canvas.drawRoundRect(pillRect, pillH / 2f, pillH / 2f, pillPaint)
+                canvas.drawText(label, cx, top + pillH * 0.72f, textPaint)
+            }
+        }
     }
 
     private enum class ActionIcon {

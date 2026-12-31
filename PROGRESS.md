@@ -1,5 +1,23 @@
 # Progress
 
+## 31 December 2026 · Fast screen control experiment (exp/fast-screen-control, dev build 1404)
+
+- **Experiment A (Fast Jev System-1 Pilot + Vision `box`):**
+  - Extended `JevClient` with `assets` + `box` localization (`TypeSafe-Danger-Zone-Images: true`) and added `FastScreenSnapshot` + `FastJevPilot` (`jev` `mode="pilot"`, still user-confirmed and Stop-revocable).
+  - Replaced blind 300 ms polling in `JevScreenSurface` with event-driven `AccessibilityEvent` wake-ups (`awaitScreenSignal`), and added direct `A11yDeviceTools.readFastSnapshot` + downscaled JPEG `captureFastFrame` with 64-bit luma-hash diffing.
+- **Experiment B (Skydive-style Gemini Live Screen Control + Phone A/B Lab):**
+  - Extended `GeminiLiveVoice` with optional `LiveScreenHandler`, ~1 FPS differential `realtimeInput.video` JPEG streaming, compact numbered `[SCREEN]` snapshots, and direct async screen tools (`screen_tap`, `screen_type`, `screen_scroll`, `screen_key`, `screen_open`, `screen_mark`, `screen_fast_goal`).
+  - Added non-touchable Skydive-style tap/callout pulse rings in `FloatingControlOverlay.flashTarget`, a `GeminiComputerUseClient` (`0..1000` visual fallback), and dev-only toggles + live 3-second countdown Phone A/B Benchmark Lab (`Jev A11y` vs `Jev Vision box` vs `Gemini Flash`) under `Settings > Screen control`.
+- **Checks passed (Windows, Java 17, `--no-daemon`):**
+  - `:checkModuleMap` (32 modules, 65 direct dependencies)
+  - `:core:test` (1,421 tests, 0 failures; includes 6 new `FastScreenControlTest` cases), `:core:animalsnifferMain`
+  - `:a11y:testDebugUnitTest` (57), `:overlay:testDebugUnitTest` (11), `:voice:testDebugUnitTest` (49; includes 3 new `GeminiLiveScreenControlTest` cases), `:voice:lintDebug`
+  - `:app:testDevDebugUnitTest` (247), `:app:lintDevDebug`, `:app:assembleDevDebug` (`1.0.1-beta.1404-exp-fast-screen`, code `1404`)
+  - Seeded the worktree build bucket `_runtime/musl-1.2.5-COPYRIGHT` from the tracked, SHA-256-verified file after `git.musl-libc.org` returned HTTP 401.
+- **Not tested yet (needs real phone run):**
+  - Live phone A/B timings and hit accuracy for TypeSafe `box` (`TypeSafe-Danger-Zone-Images: true`) vs Jev A11y vs Gemini Flash on real third-party apps.
+  - Real Gemini Live `models/gemini-4-live` WebSocket session with concurrent audio + ~1 FPS `realtimeInput.video` + direct `screen_*` tool calls, visual pulse ring visibility across OEM overlays, and battery/thermal impact.
+
 ## 31 December 2026 · Media attachments
 
 - Media selects photos and videos together. Keep the launch chat across recreation,
