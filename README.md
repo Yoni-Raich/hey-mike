@@ -1,17 +1,21 @@
 # Hey Mike
 
-**Mike is an AI agent that lives on your Android phone and uses it for you.**
+**One open-source AI across your Android phone and computers, synced through your phone, with direct screen control on Android.**
 
-Tell Mike what you want, typed or spoken. It reads the screen, taps, types,
-scrolls and opens apps on the same phone. You watch every step and can stop it
-at any moment.
+Talk or type to Mike anywhere. On Android it reads the screen, taps, types,
+scrolls and opens apps while you watch every step and can stop it at any
+moment. Pair it with Mike Desktop on Windows (or remote computers over SSH) to
+run work on your machines and follow or steer it live from your phone, using
+your own Codex or Claude accounts.
 
 <p>
-  <a href="https://github.com/Yoni-Raich/hey-mike/releases/latest"><img alt="Download the latest APK" src="https://img.shields.io/badge/Download-latest%20APK-3DDC84?style=for-the-badge&logo=android&logoColor=white"></a>
+  <a href="https://yoni-raich.github.io/hey-mike/"><img alt="Interactive demo and website" src="https://img.shields.io/badge/Website-interactive%20demo-0F766E?style=for-the-badge"></a>
+  <a href="https://github.com/Yoni-Raich/hey-mike/releases/latest"><img alt="Download latest release" src="https://img.shields.io/badge/Download-Android%20%26%20Windows-3DDC84?style=for-the-badge&logo=android&logoColor=white"></a>
 </p>
 
 [![Latest release](https://img.shields.io/github/v/release/Yoni-Raich/hey-mike?label=release)](https://github.com/Yoni-Raich/hey-mike/releases/latest)
 ![Android 11+](https://img.shields.io/badge/Android-11%2B-3DDC84?logo=android&logoColor=white)
+![Windows](https://img.shields.io/badge/Windows-Mike%20Desktop-0078D6?logo=windows&logoColor=white)
 ![Status](https://img.shields.io/badge/status-developer%20preview-orange)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 [![Commercial license](https://img.shields.io/badge/commercial%20license-available-green)](LICENSE-COMMERCIAL.md)
@@ -32,14 +36,34 @@ at any moment.
 
 ## 1. Download and install
 
+See the **[Hey Mike website](https://yoni-raich.github.io/hey-mike/)** for an
+interactive demo, the 45-second film, and direct downloads, or get the files
+from the **[latest release](https://github.com/Yoni-Raich/hey-mike/releases/latest)**.
+
+### On Android
+
 **You need:** an Android phone with Android 11 or newer (ARM64, which is almost
-every phone today), and a ChatGPT account with Codex access.
+every phone today), and a ChatGPT account with Codex access or a Claude account.
 
 1. On your phone, open the
-   **[latest release](https://github.com/Yoni-Raich/hey-mike/releases/latest)**.
-2. Under **Assets**, tap the `.apk` file to download it.
+   **[latest release](https://github.com/Yoni-Raich/hey-mike/releases/latest)**
+   (or the [website](https://yoni-raich.github.io/hey-mike/#get)).
+2. Download the `.apk` file (`hey-mike-X.Y.Z.apk`).
 3. Open the downloaded file and tap **Install**. If Android asks, allow your
    browser or file manager to install unknown apps.
+
+### On Windows (Mike Desktop)
+
+Installs per user with no administrator privileges required.
+
+1. Download `hey-mike-desktop-X.Y.Z.msi` and its `.sha256` checksum from the
+   **[latest release](https://github.com/Yoni-Raich/hey-mike/releases/latest)**.
+2. Verify the SHA-256 checksum, then run the installer. The MSI is not code
+   signed yet, so Windows SmartScreen may warn you: choose **More info**, then
+   **Run anyway**.
+3. Pick **Codex** (Mike downloads and manages its own copy after consent) or
+   **Claude** (uses your installed `claude` CLI), sign in, and pick a folder.
+4. Optionally pair with your phone to sync projects and follow PC runs live.
 
 > [!IMPORTANT]
 > Check the release source, package, signer and published checksum before
@@ -49,8 +73,8 @@ every phone today), and a ChatGPT account with Codex access.
 
 ## 2. Set up the app
 
-1. **Open Hey Mike and sign in.** The app shows a code; confirm it with
-   your ChatGPT account. No API key is needed.
+1. **Open Hey Mike and sign in.** Confirm with your ChatGPT (Codex) or Claude
+   account. No API key is needed.
 2. **Turn on Accessibility.** With the app open, go to *Settings →
    Accessibility → Hey Mike* and turn it on. This lets the agent see and
    control the screen.
@@ -91,8 +115,15 @@ one row, such as "5 actions on your phone", that you can open.
 
 **More features:**
 
-- **Voice mode:** a full-screen live conversation. You can mute the mic
-  without ending it.
+- **Phone and computers together:** pair with Mike Desktop on Windows (or
+  connect computers over SSH) to watch and steer PC runs live from your phone,
+  share pinned projects and chats, and keep your devices synced through one app.
+- **Voice messages and live calls:** hold the voice button to record (slide up
+  to lock), or tap for a live voice call in any chat, including Claude and
+  Antigravity. Live calls use ChatGPT's voice or Gemini Live with your own
+  Google API key.
+- **Go back in a chat:** edit a message and run again from that point, or
+  continue from any message in a new chat.
 - **Skills and commands:** type `/` or tap the **Skills** chip to pick a skill
   or a command: *New chat*, *Compact*, *Plan mode*, *Model*, *Rename*, *Status*.
   In Plan mode the agent proposes a plan before it acts.
@@ -106,7 +137,8 @@ one row, such as "5 actions on your phone", that you can open.
 
 > [!WARNING]
 > **This is a Developer Preview.** Expect rough edges. The APK is signed with a
-> test key, and not every feature has been tested on every phone.
+> test key, the Windows MSI is unsigned, and not every feature has been tested
+> on every phone.
 
 - **Check where a task runs.** Your provider can receive messages, screen text,
   tool results and screenshots. Remote runs also involve the selected computer.
@@ -118,7 +150,8 @@ one row, such as "5 actions on your phone", that you can open.
   steer the agent. Watch what it does and use Stop if something looks wrong.
 - **Stop can't undo.** It prevents further actions, but a message that was
   already sent stays sent.
-- **One task at a time** per phone.
+- **One screen task at a time:** chats can run in parallel, and only one task
+  holds the phone screen at a time.
 - **Emulators don't work yet.** Use a real ARM64 phone.
 - **From 2027, Google plans to require verified developers** for apps installed
   outside Google Play, starting with some countries on September 30, 2026.
