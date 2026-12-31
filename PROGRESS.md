@@ -12,9 +12,11 @@
   rows were swapped and the card was empty for a few frames. A refused move leaves the card again.
 - Checked on the emulator with fixture data: the four composer menus (Back, tap outside, second
   tap), the model page, Attach, a skill and a command from Skills, the card with and without the
-  keyboard, and the first message. `:app:testDevDebugUnitTest` (244 tests) and `:app:lintDevDebug` passed.
+  keyboard, and the first message. After merging dev (#201), `:app:testDevDebugUnitTest`
+  (247 tests) and `:app:lintDevDebug` passed. Dev Debug 1403 was built from it with overrides.
 - **Not checked: a real phone, Android 11 to 14, other keyboards, and picking a camera, media or
   file from Attach.** No automated test covers these animations.
+
 ## 31 December 2026 · Media attachments
 
 - Media selects photos and videos together. Keep the launch chat across recreation,
