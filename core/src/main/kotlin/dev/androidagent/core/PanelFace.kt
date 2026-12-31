@@ -29,6 +29,8 @@ data class PanelFace(
     val id: String, val title: String, val surface: PanelSurface, val rows: List<Row>,
     /** A floating card that keeps the screen on while it shows (cooking steps). */
     val keepScreenOn: Boolean = false,
+    /** When its connected-app values were read, and whether that is too long ago. Null with none. */
+    val updatedAtMs: Long? = null, val stale: Boolean = false,
 ) {
     sealed interface Row {
         data class Note(val text: String, val tone: Tone) : Row
@@ -61,7 +63,11 @@ data class PanelFace(
          * A timer. Running: [endsAtMs] is set and a surface counts down to it
          * itself, so nothing is redrawn each second. Otherwise [leftMs] is fixed.
          */
-        data class Clock(val blockId: String, val label: String, val endsAtMs: Long?, val leftMs: Long, val done: Boolean) : Row {
+        data class Clock(
+            val blockId: String, val label: String, val endsAtMs: Long?, val leftMs: Long, val done: Boolean,
+            /** False for a live time from an app: it counts down, and there is nothing to start or pause. */
+            val own: Boolean = true,
+        ) : Row {
             val running: Boolean get() = endsAtMs != null
         }
         /** A bar: [done] of [total]. */
@@ -85,6 +91,7 @@ data class PanelFace(
                 is Row.Count -> named(row.label, row.goal?.let { "${row.count} of $it" } ?: row.count.toString())
                 is Row.Clock -> named(row.label, when {
                     row.done -> "done"
+                    !row.own -> row.endsAtMs?.let { PanelBind.hour(it, java.time.ZoneId.systemDefault()) } ?: "-"
                     // A running time goes stale in a line of text; the surface shows it counting.
                     row.running -> "running"
                     else -> PanelBind.clock(row.leftMs)
@@ -108,7 +115,7 @@ data class PanelFace(
             val rows = panel.blocks.withIndex().mapNotNull { (index, block) ->
                 when (block) {
                     is PanelBlock.Text -> Row.Note(block.text, block.tone)
-                    is PanelBlock.Status -> Row.Reading(
+                    is PanelBlock.Status -> until(index, block, state, now) ?: Row.Reading(
                         block.label,
                         state.values[index]?.takeIf { it.isNotEmpty() } ?: if (block.bind != null && block.value.isEmpty()) "-" else block.value,
                         block.tone,
@@ -151,7 +158,26 @@ data class PanelFace(
                     else -> null
                 }
             }
-            return PanelFace(saved.id, saved.title, panel.placement.surface, rows, panel.placement.keepScreenOn)
+            val apps = state.apps
+            // Every surface shows the same line when the numbers above it can no longer be trusted.
+            val old = apps?.takeIf { it.stale }?.let {
+                val time = it.updatedAtMs?.let { at -> "Last updated ${PanelBind.hour(at, java.time.ZoneId.systemDefault())}" }
+                Row.Note(listOfNotNull(it.problem, time).joinToString(". ").ifEmpty { "Waiting for the app" }, Tone.WARN)
+            }
+            return PanelFace(
+                saved.id, saved.title, panel.placement.surface, rows + listOfNotNull(old), panel.placement.keepScreenOn,
+                apps?.updatedAtMs, apps?.stale == true,
+            )
+        }
+
+        /** A live time as a countdown, or as the plain time once it has come or the value is too old. Null for any other status. */
+        private fun until(index: Int, block: PanelBlock.Status, state: PanelLive, now: Long): Row? {
+            if (block.bind?.format != PanelBind.Format.UNTIL) return null
+            val at = state.values[index]?.toLongOrNull() ?: return Row.Reading(block.label, block.value.ifEmpty { "-" }, block.tone)
+            if (at <= now || state.apps?.due?.contains(index) == true || state.apps?.stale == true) {
+                return Row.Reading(block.label, PanelBind.hour(at, java.time.ZoneId.systemDefault()), block.tone)
+            }
+            return Row.Clock("bind-$index", block.label, at, at - now, done = false, own = false)
         }
 
         /** Every shown panel on [surface], oldest first. */

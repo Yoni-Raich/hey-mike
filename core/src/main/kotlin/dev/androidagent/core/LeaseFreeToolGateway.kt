@@ -21,6 +21,7 @@
 package dev.androidagent.core
 
 import java.io.File
+import kotlinx.serialization.json.JsonObject
 
 /**
  * One chat's own [own] gateway, usable while another chat holds the phone.
@@ -36,10 +37,34 @@ import java.io.File
 class LeaseFreeToolGateway(private val own: DeviceToolGateway) : DeviceToolGateway by own {
     override fun requiresDeviceLease(name: String): Boolean = false
 
+    override fun requiresDeviceLease(name: String, arguments: JsonObject): Boolean = false
+
     override fun beginIndependentTool(name: String, runId: String, workspace: File) = own.beginRun(runId, workspace)
+
+    override fun beginIndependentTool(name: String, arguments: JsonObject, runId: String, workspace: File) =
+        own.beginRun(runId, workspace)
 
     override fun revokeIndependentTools() = own.revoke()
 
     /** The shared gateway of the same tools already says it. */
+    override fun statusLine(): String? = null
+}
+
+/**
+ * Like [LeaseFreeToolGateway], for tools where only the calls [leaseFree]
+ * accepts leave the phone alone. The others take the lease as before. Never
+ * accept a call that can raise an approval: those go to the run holding the phone.
+ */
+class PartlyLeaseFreeToolGateway(
+    private val own: DeviceToolGateway,
+    private val leaseFree: (name: String, arguments: JsonObject) -> Boolean,
+) : DeviceToolGateway by own {
+    override fun requiresDeviceLease(name: String, arguments: JsonObject): Boolean = !leaseFree(name, arguments)
+
+    override fun beginIndependentTool(name: String, arguments: JsonObject, runId: String, workspace: File) =
+        own.beginRun(runId, workspace)
+
+    override fun revokeIndependentTools() = own.revoke()
+
     override fun statusLine(): String? = null
 }

@@ -70,10 +70,16 @@ data class AgentPanel(
     /**
      * True when the user must approve this panel before it is live: when its
      * placement needs it, or when it can open an app or start a Mike turn,
-     * even as a short floating card.
+     * even as a short floating card. A chat card that ends by itself and only
+     * reads connected apps does not: it can do nothing Mike could not already
+     * do in that chat, since the user granted those reads.
      */
     val needsApproval: Boolean
-        get() = placement.needsApproval || actions.any { it.effect is PanelEffect.AskMike || it.effect is PanelEffect.Open }
+        get() = (placement.needsApproval && !readOnlyChatCard) || actions.any { it.effect is PanelEffect.AskMike || it.effect is PanelEffect.Open }
+
+    private val readOnlyChatCard: Boolean
+        get() = placement.surface == PanelSurface.CHAT && (placement.ttlSeconds ?: Long.MAX_VALUE) <= AgentPanels.MAX_READ_ONLY_SECONDS &&
+            binds.values.all { it.fromApp } && liveSliders.isEmpty() && actions.all { it.effect is PanelEffect.Local }
 
     /** Each block index that shows a live value, with the read that fills it. */
     val binds: Map<Int, PanelBind>
@@ -381,6 +387,8 @@ object AgentPanels {
     const val MAX_STEPS = 6
     /** Blocks on a panel outside the chat: a card, a widget or a notification is small. */
     const val MAX_DETACHED_BLOCKS = 8
+    /** A chat card that only reads connected apps shows without approval for up to this long. */
+    const val MAX_READ_ONLY_SECONDS = 4 * 60 * 60L
     /** Android shows at most three action buttons on a notification. */
     const val MAX_NOTIFICATION_ACTIONS = 3
     /** Most decimal places a slider shows. */
@@ -423,14 +431,22 @@ object AgentPanels {
             "style primary|secondary|danger|cancel) end the panel; without buttons there is one Done. Returns the button " +
             "pressed and every input's value; you then act with your normal tools. A secret field's value reaches you " +
             "but is masked in the chat history. Not for yes/no confirmations: approvals and ask_user do that. One " +
-            "panel or question at a time. Outside the chat: surface floating (a card over any app), widget (the home " +
+            "panel or question at a time. Live in this chat: surface chat with ttl_seconds or pinned stays under the chat " +
+            "and updates by itself, with no typed inputs. Outside the chat: surface floating (a card over any app), widget (the home " +
             "screen) or notification (ongoing; buttons work only unlocked), with lifetime ttl (ttl_seconds " +
             "${PanelPlacement.MIN_TTL_SECONDS}-${PanelPlacement.MAX_TTL_SECONDS}) or pinned (until the user removes it). " +
             "A panel that outlives the turn returns at once with a panelId and runs its taps without you; it may only " +
             "use ${PanelAllowlist.TOOL} ${PanelAllowlist.ACTIONS.joinToString("/")} for actions and sliders and " +
             "${PanelAllowlist.READS.joinToString("/")} for bind (a live value: tool, arguments, path into the result, " +
-            "optional equals for a switch, format text|time, every seconds); it has no buttons or typed inputs. Every " +
-            "one except a floating card of ${PanelPlacement.SHORT_TTL_SECONDS} s or less waits for the user to approve " +
+            "optional equals for a switch, format text|time|at|until, every seconds); it has no buttons or typed inputs. " +
+            "It may also use ${PanelAllowlist.APPS} with {operation: call, app, capability, arguments}: in bind for an " +
+            "enabled read capability that opens nothing, with path inside its structured result, and in an action for an " +
+            "enabled capability that opens nothing. Call it yourself once first to learn the paths. Live app data (a bus, a " +
+            "delivery) belongs on such a panel, not in repeated calls of yours: format until counts down to a time, at " +
+            "shows it as HH:mm, alert_minutes tells the user once when that little is left while the panel is on screen. " +
+            "Give it a ttl that ends soon after the event. Every " +
+            "one except a floating card of ${PanelPlacement.SHORT_TTL_SECONDS} s or less, or a chat card with a ttl of " +
+            "${AgentPanels.MAX_READ_ONLY_SECONDS} s or less that only reads connected apps, waits for the user to approve " +
             "it in Hey Mike: you cannot approve it, so tell them. " +
             "A panel that outlives the turn is a small app with its own state: checklist (id, label, items as text or " +
             "{text, checked, qty, note, seconds}, add true|false), counter (id, label, value, min, max, step, goal, tally: " +
@@ -561,16 +577,20 @@ object AgentPanels {
                                     put("arguments", buildJsonObject { put("type", "object"); put("additionalProperties", true) })
                                     put("path", buildJsonObject {
                                         put("type", "string")
-                                        put("description", "Dot path into the tool's JSON result, e.g. current.title or sessions.0.state.")
+                                        put("description", "Dot path into the tool's JSON result, e.g. current.title or sessions.0.state; for ${PanelAllowlist.APPS}, into the capability's own structured result.")
                                     })
                                     put("equals", buildJsonObject { put("type", "string"); put("description", "A switch is on while the value equals this.") })
                                     put("format", buildJsonObject {
                                         put("type", "string"); put("enum", JsonArray(PanelBind.Format.entries.map { JsonPrimitive(it.name.lowercase()) }))
-                                        put("description", "time shows milliseconds as m:ss.")
+                                        put("description", "time shows milliseconds as m:ss. For a status holding a moment (ISO or epoch): at shows HH:mm, until counts down to it.")
+                                    })
+                                    put("alert_minutes", buildJsonObject {
+                                        put("type", "integer")
+                                        put("description", "With format until on a ${PanelAllowlist.APPS} value: tell the user once when this many minutes are left, 1-${PanelBind.MAX_ALERT_MINUTES}.")
                                     })
                                     put("every", buildJsonObject {
                                         put("type", "integer")
-                                        put("description", "Seconds between reads, ${PanelBind.MIN_EVERY}-${PanelBind.MAX_EVERY}; default ${PanelBind.DEFAULT_EVERY}.")
+                                        put("description", "Seconds between reads, ${PanelBind.MIN_EVERY}-${PanelBind.MAX_EVERY}; default ${PanelBind.DEFAULT_EVERY}. For ${PanelAllowlist.APPS} from ${PanelBind.MIN_APP_EVERY}, default ${PanelBind.DEFAULT_APP_EVERY}.")
                                     })
                                 })
                                 put("required", JsonArray(listOf(JsonPrimitive("tool"), JsonPrimitive("path"))))
@@ -682,21 +702,26 @@ object AgentPanels {
             val live = PanelBind.parse(spec).getOrElse { throw IllegalArgumentException("$what: bind ${it.message}") }
             (checkCall(live.call.tool, live.call.arguments) ?: PanelAllowlist.checkRead(live.call))
                 ?.let { throw IllegalArgumentException("$what: bind $it") }
+            require(o.str("type")?.lowercase() == "status" || live.format == PanelBind.Format.TEXT || live.format == PanelBind.Format.TIME) {
+                "$what: format at and until are for a status."
+            }
             return live
         }
+        val place = if (surface == PanelSurface.CHAT) "live chat" else surface.key
         fun allowed(type: String) {
             if (type in STATE_TYPES) {
                 require(detached) {
-                    "A $type keeps its own state, so it needs a panel that outlives the turn: surface floating, widget or notification."
+                    "A $type keeps its own state, so it needs a panel that outlives the turn: a chat card with ttl_seconds, or surface floating, widget or notification."
                 }
             }
-            if (surface == PanelSurface.CHAT) return
+            if (!detached) return
             require(type !in setOf("field", "toggle", "choice", "control")) {
-                "A ${surface.key} panel cannot hold a $type block: nothing can be typed or chosen there. Use the chat for that."
+                "A $place panel cannot hold a $type block: nothing can be typed or chosen there. Use a chat panel for the turn for that."
             }
             if (type == "slider") {
-                require(surface == PanelSurface.FLOATING) { "A ${surface.key} cannot hold a slider; use actions with set values." }
+                require(surface == PanelSurface.FLOATING) { "A $place panel cannot hold a slider; use actions with set values." }
             }
+            if (type == "note") require(surface != PanelSurface.CHAT) { "A live chat panel cannot hold a note: the chat itself is for writing." }
         }
         fun number(o: JsonObject, key: String, sid: String): Double? {
             val raw = o[key] ?: return null
@@ -734,7 +759,7 @@ object AgentPanels {
             val plain = PanelBlock.Slider(sid, name, min, max, step, start, o.str("detail").orEmpty().take(MAX_LABEL), decimals = places ?: needs)
                 .let { it.copy(start = it.snap(start)) }
             if (o["tool"] == null && o["arguments"] == null) {
-                require(surface == PanelSurface.CHAT) {
+                require(!detached) {
                     "Slider \"$sid\": off the chat a slider must be live (tool and arguments); nobody reads its value."
                 }
                 return plain

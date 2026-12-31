@@ -726,6 +726,8 @@ data class RunState(
     val question: UserQuestion? = null,
     /** The panel Mike showed with `show_ui` and is waiting on. */
     val panel: AgentPanel? = null,
+    /** The chat using the phone's screen, while this run's call waits for it. */
+    val waitingFor: String? = null,
     /** Live state of [panel]'s action tiles, by action id. */
     val panelActions: Map<String, PanelActionState> = emptyMap(),
     /** This source screen shows a child run; its own composer can start a new turn. */
@@ -803,8 +805,15 @@ interface DeviceToolGateway {
      */
     fun requiresDeviceLease(name: String): Boolean = true
 
+    /** For a tool where only some operations need the phone, such as a location read beside `torch`. */
+    fun requiresDeviceLease(name: String, arguments: JsonObject): Boolean = requiresDeviceLease(name)
+
     /** Arm only what serves [name], for one call that holds no lease. */
     fun beginIndependentTool(name: String, runId: String, workspace: File) { beginRun(runId, workspace) }
+
+    /** The same for a call that [requiresDeviceLease] freed by its [arguments]. */
+    fun beginIndependentTool(name: String, arguments: JsonObject, runId: String, workspace: File) =
+        beginIndependentTool(name, runId, workspace)
 
     /** Stop: refuse further independent calls of this run. */
     fun revokeIndependentTools() {}

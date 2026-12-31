@@ -270,6 +270,7 @@ internal fun VoiceModeLayer(
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                 )
             }
+            LivePanelCards(state.activeSessionId, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             state.runState.pendingPanel?.let { panel ->
                 AgentPanelCard(
                     panel = panel,
@@ -281,7 +282,7 @@ internal fun VoiceModeLayer(
             VoiceStatus(voice, state.voiceMuted, Modifier.voiceStage(motion.status, lift = 10.dp))
             // The chat's own agent works while the voice goes on listening.
             if (motion.shown && state.voiceBridged && chatRunView(state).ownRun) Box(Modifier.padding(horizontal = 20.dp)) {
-                RunStatusRow(state.runState, showStop = true, onStop = actions.onVoiceWorkStop)
+                RunStatusRow(state, actions, showStop = true, onStop = actions.onVoiceWorkStop)
             }
             if (motion.shown) {
                 VoiceChildAgents(state, actions)

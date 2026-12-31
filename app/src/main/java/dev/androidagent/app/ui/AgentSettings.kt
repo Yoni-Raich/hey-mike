@@ -973,7 +973,10 @@ private fun ColumnScope.WirelessAdbSettings(state: AgentUiState, actions: AgentU
     )
     // The status line goes back to "Pair this phone once" within seconds.
     state.pairingError?.takeIf { state.adbStatus.phase != ConnectionPhase.CONNECTED }?.let {
-        StatusLine(title = "Last pairing failed", detail = it, color = MaterialTheme.colorScheme.error)
+        StatusLine(
+            title = if (state.pairedNotConnected) "Paired, not connected yet" else "Last pairing failed", detail = it,
+            color = if (state.pairedNotConnected) readinessColor(SetupState.PENDING) else MaterialTheme.colorScheme.error,
+        )
     }
     Explanation(
         "A second way to control this phone, and the one that can type any character and install files. " +

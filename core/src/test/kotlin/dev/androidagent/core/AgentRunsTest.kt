@@ -4,6 +4,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.*
@@ -1136,12 +1137,20 @@ class AgentRunsTest {
         rig.runs.send("one", "Use the screen")
         rig.runs.send("two", "Read the screen")
         runCurrent()
-        rig.engine.emit(EngineEvent.ToolCall("s", "read_ui", buildJsonObject {}, "thread-one", "turn-thread-one"))
-        rig.engine.emit(EngineEvent.ToolCall("late", "read_ui", buildJsonObject {}, "thread-two", "turn-thread-two"))
+        val hardAtWork = CompletableDeferred<Unit>()
+        rig.tools.actionGate = hardAtWork
+        rig.call("one", "s", "read_ui")
+        rig.call("two", "late", "read_ui")
         runCurrent()
         assertEquals("Waiting for the phone", rig.runs.stateOf("two")!!.status)
+        assertEquals("one", rig.runs.stateOf("two")!!.waitingFor)
         advanceTimeBy(AgentCoordinator.PHONE_WAIT_MS + 1); runCurrent()
         assertTrue(rig.engine.results["late"]!!.text.contains("phone_busy"))
+        // The model can say which chat it is, not only that the phone is busy.
+        assertTrue(rig.engine.results["late"]!!.text, rig.engine.results["late"]!!.text.contains("one"))
+        assertNull(rig.runs.stateOf("two")!!.waitingFor)
+        rig.tools.actionGate = null
+        hardAtWork.complete(Unit); runCurrent()
         assertFalse(rig.engine.results["late"]!!.success)
         assertTrue(rig.runs.stateOf("two")!!.active)
         // The wait left nothing behind: the phone goes to "two" as soon as "one" ends.
@@ -1149,6 +1158,119 @@ class AgentRunsTest {
         rig.engine.emit(EngineEvent.ToolCall("again", "read_ui", buildJsonObject {}, "thread-two", "turn-thread-two"))
         runCurrent()
         assertTrue(rig.engine.results["again"]!!.success)
+        rig.close()
+    }
+
+    @Test fun aChatThatLeavesTheScreenAloneGivesItToAWaitingChat() = runTest {
+        val rig = Rig(this)
+        rig.runs.send("one", "Use the screen")
+        rig.runs.send("two", "Read the screen")
+        runCurrent()
+        rig.call("one", "s", "read_ui"); runCurrent()
+        rig.call("two", "wait", "read_ui"); runCurrent()
+        advanceTimeBy(AgentCoordinator.SCREEN_IDLE_MS - 1_000); runCurrent()
+        assertNull(rig.engine.results["wait"])
+        advanceTimeBy(1_500); runCurrent()
+        assertTrue(rig.engine.results["wait"]!!.success)
+        assertTrue(rig.runs.stateOf("one")!!.active)
+        // The first chat's tap was planned on the screen it read before: it must not land in the other chat's app.
+        val before = rig.tools.executions
+        rig.finish("two"); runCurrent()
+        rig.call("one", "blind", "tap"); runCurrent()
+        assertTrue(rig.engine.results["blind"]!!.text.contains("screen_changed"))
+        assertEquals(before, rig.tools.executions)
+        rig.call("one", "look", "read_ui"); runCurrent()
+        rig.call("one", "tap", "tap"); runCurrent()
+        assertTrue(rig.engine.results["look"]!!.success)
+        assertTrue(rig.engine.results["tap"]!!.success)
+        rig.close()
+    }
+
+    @Test fun aChatNobodyWaitsForKeepsItsScreen() = runTest {
+        val rig = Rig(this)
+        rig.runs.send("one", "Use the screen"); runCurrent()
+        rig.call("one", "s", "read_ui"); runCurrent()
+        advanceTimeBy(10 * 60_000L); runCurrent()
+        assertNotNull(rig.runs.lease.holder)
+        assertFalse(rig.tools.revoked)
+        rig.call("one", "tap", "tap"); runCurrent()
+        assertTrue(rig.engine.results["tap"]!!.success)
+        rig.close()
+    }
+
+    @Test fun theScreenIsNotGivenAwayDuringACallOrUnderAnApproval() = runTest {
+        val rig = Rig(this)
+        rig.runs.send("one", "Use the screen, then copy")
+        rig.runs.send("two", "Read the screen")
+        runCurrent()
+        rig.call("one", "s", "read_ui"); runCurrent()
+        val copying = CompletableDeferred<Unit>()
+        rig.copyGates["session-one"] = copying
+        rig.call("one", "copy", "copy_file"); runCurrent()
+        rig.call("two", "wait", "read_ui"); runCurrent()
+        assertTrue(rig.runs.takeScreen("two"))
+        advanceTimeBy(AgentCoordinator.SCREEN_IDLE_MS + 5_000); runCurrent()
+        assertNull(rig.engine.results["wait"])
+        rig.engine.emit(EngineEvent.Approval("ask", "item/commandExecution/requestApproval", buildJsonObject {}, "thread-one", "turn-thread-one"))
+        runCurrent()
+        assertNotNull(rig.runs.stateOf("one")!!.pendingApproval)
+        copying.complete(Unit); runCurrent()
+        // The hand-over never stopped the copy under way.
+        assertTrue(rig.engine.results["copy"]!!.success)
+        advanceTimeBy(5_000); runCurrent()
+        assertNull(rig.engine.results["wait"])
+        rig.runs.approve("ask", true); runCurrent()
+        advanceTimeBy(1_000); runCurrent()
+        assertTrue(rig.engine.results["wait"]!!.success)
+        rig.close()
+    }
+
+    @Test fun theUserCanGiveTheScreenToTheWaitingChatAtOnce() = runTest {
+        val rig = Rig(this)
+        rig.runs.send("one", "Use the screen")
+        rig.runs.send("two", "Read the screen")
+        runCurrent()
+        rig.call("one", "s", "read_ui"); runCurrent()
+        assertFalse(rig.runs.takeScreen("two"))
+        rig.call("two", "wait", "read_ui"); runCurrent()
+        assertEquals("one", rig.runs.stateOf("two")!!.waitingFor)
+        assertTrue(rig.runs.takeScreen("two"))
+        advanceTimeBy(1_000); runCurrent()
+        assertTrue(rig.engine.results["wait"]!!.success)
+        assertNull(rig.runs.stateOf("two")!!.waitingFor)
+        // Now the first chat waits for the second, by the same rule.
+        rig.call("one", "back", "read_ui"); runCurrent()
+        assertEquals("two", rig.runs.stateOf("one")!!.waitingFor)
+        advanceTimeBy(AgentCoordinator.SCREEN_IDLE_MS + 1_000); runCurrent()
+        assertTrue(rig.engine.results["back"]!!.success)
+        rig.close()
+    }
+
+    @Test fun aBackgroundReadRunsBesideAnotherChatsScreenAndItsStop() = runTest {
+        val rig = Rig(this)
+        rig.runs.send("one", "Use the screen")
+        rig.runs.send("two", "Where am I")
+        runCurrent()
+        rig.call("one", "s", "read_ui"); runCurrent()
+        val fix = CompletableDeferred<Unit>()
+        rig.locationGate = fix
+        rig.call("two", "where", "system_controls", buildJsonObject { put("operation", "location") }); runCurrent()
+        assertNull(rig.runs.stateOf("two")!!.waitingFor)
+        rig.runs.stop("one"); runCurrent()
+        fix.complete(Unit); runCurrent()
+        assertEquals("Here", rig.engine.results["where"]!!.text)
+        rig.close()
+    }
+
+    @Test fun anotherOperationOfTheSameToolStillWaitsForThePhone() = runTest {
+        val rig = Rig(this)
+        rig.runs.send("one", "Use the screen")
+        rig.runs.send("two", "Torch on")
+        runCurrent()
+        rig.call("one", "s", "read_ui"); runCurrent()
+        rig.call("two", "torch", "system_controls", buildJsonObject { put("operation", "torch") }); runCurrent()
+        assertNull(rig.engine.results["torch"])
+        assertEquals("one", rig.runs.stateOf("two")!!.waitingFor)
         rig.close()
     }
 
@@ -1223,6 +1345,23 @@ class AgentRunsTest {
             override suspend fun cancel() = Unit
         }
         private val sharedCopy = copyTool()
+        var locationGate: CompletableDeferred<Unit>? = null
+        private fun systemTool() = object : DeviceToolGateway {
+            var armed = false
+            override val definitions = listOf(ToolDefinition("system_controls", "test", buildJsonObject {}))
+            override fun beginRun(runId: String, workspace: File) { armed = true }
+            override fun revoke() { armed = false }
+            override fun needsControl(name: String) = false
+            override suspend fun invoke(name: String, arguments: JsonObject): ToolResult {
+                check(armed)
+                locationGate?.await()
+                check(armed) { "Run stopped" }
+                return ToolResult("Here")
+            }
+            override suspend fun cancel() = Unit
+        }
+        suspend fun call(chat: String, id: String, tool: String, arguments: JsonObject = buildJsonObject {}) =
+            engine.emit(EngineEvent.ToolCall(id, tool, arguments, "thread-$chat", "turn-thread-$chat"))
         val runs = AgentRuns(scope, engine, onStopSession = { id -> agents.stop(id); onStopSession(id) }) { share ->
             val browser = object : DeviceToolGateway {
                 var armed = false
@@ -1236,7 +1375,11 @@ class AgentRunsTest {
                 override suspend fun invoke(name: String, arguments: JsonObject): ToolResult { check(armed); browserCalls++; return ToolResult("Page") }
                 override suspend fun cancel() = Unit
             }
-            AgentCoordinator(scope, engine, store, CompositeDeviceToolGateway(listOf(LeaseFreeToolGateway(copyTool()), browser, sharedCopy, tools)), overlay, share = share, sessionAgents = { agents })
+            AgentCoordinator(scope, engine, store, CompositeDeviceToolGateway(listOf(
+                LeaseFreeToolGateway(copyTool()),
+                PartlyLeaseFreeToolGateway(systemTool()) { _, arguments -> arguments["operation"] == JsonPrimitive("location") },
+                browser, sharedCopy, tools)), overlay, share = share, sessionAgents = { agents },
+                nowNanos = { test.testScheduler.currentTime * 1_000_000 })
         }
         val opened = mutableListOf<String>()
         init { agents = SessionAgents(store, scope, { RunsSessionAgentRunner(runs) }, openChat = { opened += it }) }

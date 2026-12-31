@@ -31,6 +31,13 @@ object ChatWords {
     const val WORKING = "Working…"
     const val STOPPING = "Stopping…"
 
+    /** On a run whose call waits for another chat's screen. The agent names this button too. */
+    const val USE_SCREEN = "Use screen here"
+
+    /** Who has the screen. The name is last, so a long one is cut and the sentence is not. */
+    fun screenUsedBy(title: String?): String =
+        title?.trim()?.takeIf { it.isNotEmpty() }?.let { "In use by \u2068$it\u2069" } ?: "In use by another task"
+
     /** Over a question of the run. */
     const val ASKING = "Mike is asking"
     const val SKIP = "Skip"
