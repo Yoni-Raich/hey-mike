@@ -2411,8 +2411,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun addAttachments(uris: List<Uri>) {
-        val id = mutable.value.activeSessionId ?: return
+    fun addAttachments(id: String, uris: List<Uri>) {
         task { importFiles(id, uris) }
     }
 
@@ -2428,11 +2427,14 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         pending(remaining)
         try {
             imports.withLock {
-                for (uri in uris) {
-                    val item = copyAttachment(id, uri, givenName)
-                    mutable.update { it.receiveFiles(id, listOf(item)) }
-                    remaining--
-                    pending(-1)
+                val failed = importEach(uris, copy = { copyAttachment(id, it, givenName) },
+                    receive = { item -> mutable.update { it.receiveFiles(id, listOf(item)) } },
+                    finished = {
+                        remaining--
+                        pending(-1)
+                    })
+                if (failed.isNotEmpty()) {
+                    error("Could not attach item(s) ${failed.joinToString()} of ${uris.size}. Please select them again.")
                 }
             }
         } finally {
@@ -2442,8 +2444,12 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun copyAttachment(id: String, uri: Uri, givenName: String?) = withContext(Dispatchers.IO) {
         val resolver = getApplication<Application>().contentResolver
-        val type = resolver.getType(uri) ?: "application/octet-stream"
-        val name = givenName ?: resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "attachment"
+        val type = optionalMetadata { resolver.getType(uri) } ?: "application/octet-stream"
+        val name = givenName ?: optionalMetadata {
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                if (it.moveToFirst()) it.getString(0) else null
+            }
+        } ?: android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(type)?.let { "attachment.$it" } ?: "attachment"
         val safeName = name.replace(Regex("[^\\p{L}\\p{N}._ -]"), "_").take(100).ifBlank { "attachment" }
         val target = File(File(graph.sessions.workspace(id), "attachments").apply { mkdirs() }, "${UUID.randomUUID()}-$safeName")
         try {
@@ -2500,6 +2506,36 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         // something a bug report can use.
         catch (failure: Exception) { error(failure.message ?: "That didn't work (${failure::class.simpleName}).") }
     }
+}
+
+// A provider may allow reading the stream without supporting metadata queries.
+internal fun optionalMetadata(read: () -> String?): String? = try {
+    read()?.takeIf { it.isNotBlank() }
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (_: RuntimeException) {
+    null
+}
+
+internal suspend fun <T, R> importEach(
+    sources: List<T>, copy: suspend (T) -> R, receive: (R) -> Unit, finished: () -> Unit
+): List<Int> {
+    val failed = mutableListOf<Int>()
+    for ((index, source) in sources.withIndex()) {
+        currentCoroutineContext().ensureActive()
+        val item = try {
+            copy(source)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            failed.add(index + 1)
+            finished()
+            continue
+        }
+        receive(item)
+        finished()
+    }
+    return failed
 }
 
 internal suspend fun streamAttachment(input: java.io.InputStream, output: java.io.OutputStream) {

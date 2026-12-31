@@ -29,6 +29,32 @@ import java.io.InputStream
 import java.io.OutputStream
 
 class AttachmentImportTest {
+    @Test fun unreadableItemDoesNotBlockTheNextVideo() = runBlocking {
+        val received = mutableListOf<String>()
+        var done = 0
+        val failed = importEach(listOf("a.jpg", "bad", "b.mp4"), copy = {
+            if (it == "bad") throw SecurityException()
+            it
+        }, receive = { received.add(it) }, finished = { done++ })
+        assertEquals(listOf(2), failed)
+        assertEquals(listOf("a.jpg", "b.mp4"), received)
+        assertEquals(3, done)
+    }
+
+    @Test fun cancellationStopsTheBatch() {
+        assertThrows(CancellationException::class.java) {
+            runBlocking {
+                importEach(listOf(1, 2), copy = { throw CancellationException() }, receive = {}, finished = { fail() })
+            }
+        }
+    }
+
+    @Test fun missingMetadataDoesNotPreventReading() {
+        assertNull(optionalMetadata { throw UnsupportedOperationException() })
+        assertNull(optionalMetadata { " " })
+        assertEquals("clip.mp4", optionalMetadata { "clip.mp4" })
+    }
+
     @Test fun importLargeVideoInSmallChunks() = runBlocking {
         val total = 216 * 1024 * 1024 + 5
         var left = total

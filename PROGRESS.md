@@ -1,5 +1,13 @@
 # Progress
 
+## 31 December 2026 · Media attachments
+
+- Media selects photos and videos together. Keep the launch chat across recreation,
+  tolerate missing metadata and report failed positions while importing the rest.
+- Passed ./gradlew.bat :app:testDevDebugUnitTest --tests "*AttachmentImportTest" --no-daemon
+  (6 tests). After HTTP 401, seeded the worktree build cache with the tracked, hash-checked
+  musl license. Mixed selection and process recreation still need a phone check.
+
 ## 28 December 2026 · Hey Mike 1.0.0 (1400)
 
 - Built from main `296f33c1` (#199): dev `1fbe35d2` merged with main `600c264c`, plus the

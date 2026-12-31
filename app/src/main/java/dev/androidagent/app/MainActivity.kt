@@ -34,6 +34,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.SystemBarStyle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.*
@@ -56,8 +57,29 @@ internal const val EXTRA_OPEN_BROWSER = "dev.androidagent.app.OPEN_BROWSER"
 class MainActivity : ComponentActivity() {
     private val model: AgentViewModel by viewModels()
     private var askedForNotifications = false
-    // DocumentsUI grants access to the chosen items and has no photo picker count cap.
-    private val filePicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { model.addAttachments(it) }
+    private var pickerChat: String? = null
+    private val filePicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), ::picked)
+    private val mediaPicker = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(), ::picked)
+
+    private fun picked(uris: List<android.net.Uri>) {
+        val chat = pickerChat
+        pickerChat = null
+        if (uris.isEmpty()) return
+        if (chat == null) return model.error("Please open the chat and select the files again.")
+        model.addAttachments(chat, uris)
+    }
+
+    private fun pickFiles(media: Boolean) {
+        pickerChat = model.ui.value.activeSessionId ?: return model.error("Wait for the chat to open, then try again.")
+        try {
+            if (media) mediaPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+            else filePicker.launch(arrayOf("*/*"))
+        } catch (_: android.content.ActivityNotFoundException) {
+            pickerChat = null
+            model.error("No picker available. Try sharing from another app.")
+        }
+    }
+
     // Where the camera is told to write. Kept across recreation: the camera
     // app can push this activity out of memory while it is open.
     private var pendingShot: File? = null
@@ -110,6 +132,7 @@ class MainActivity : ComponentActivity() {
         outState.putBoolean(AssistLaunch.EXTRA_START_VOICE, voiceForAssistant)
         pendingAutomationVoice?.let { outState.putString(AssistLaunch.EXTRA_AUTOMATION_VOICE, it.toJson()) }
         super.onSaveInstanceState(outState)
+        outState.putString("picker_chat", pickerChat)
         pendingShot?.let { outState.putString(STATE_PENDING_SHOT, it.absolutePath) }
     }
 
@@ -134,6 +157,7 @@ class MainActivity : ComponentActivity() {
         pendingAutomationVoice = savedInstanceState?.getString(AssistLaunch.EXTRA_AUTOMATION_VOICE)?.let {
             runCatching { dev.androidagent.core.AutomationVoiceRequest.fromJson(it) }.getOrNull()
         }
+        pickerChat = savedInstanceState?.getString("picker_chat")
         pendingShot = savedInstanceState?.getString(STATE_PENDING_SHOT)?.let(::File)
         model.graph.runtimePermissions.attach(this, capabilityPermissions)
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.BLACK),
@@ -388,8 +412,8 @@ class MainActivity : ComponentActivity() {
         onDismissUsage = { model.editUi { it.copy(usageRequested = false) } },
         onShareTarget = model::chooseShareTarget,
         onDismissShare = model::dismissShare,
-        onAttach = { filePicker.launch(arrayOf("*/*")) },
-        onAttachPhoto = { filePicker.launch(arrayOf("image/*", "video/*")) },
+        onAttach = { pickFiles(false) },
+        onAttachPhoto = { pickFiles(true) },
         onTakePhoto = ::takePhoto,
         onRemoveAttachment = model::removeAttachment,
         onUseAgain = model::useAgain,
