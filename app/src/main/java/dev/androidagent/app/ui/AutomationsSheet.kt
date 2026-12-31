@@ -56,7 +56,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -118,7 +117,7 @@ internal fun AutomationsSheet(state: AgentUiState, actions: AgentUiActions) {
     }
     val animate = animationsEnabled()
 
-    ModalBottomSheet(
+    MikeSheet(
         onDismissRequest = actions.onCloseAutomations,
         sheetState = sheetState,
         // Same reason as Settings: the sheet's own back dispatcher would

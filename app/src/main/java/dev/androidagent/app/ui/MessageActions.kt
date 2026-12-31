@@ -65,7 +65,7 @@ internal fun MessageActions(
             )
         }) {
             content { menuOpen = true }
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, properties = KeepsKeyboard) {
                 MessageMenu(
                     onCopy = { menuOpen = false; copy() }.takeIf { text.isNotEmpty() },
                     onSelect = { menuOpen = false; selection = text }.takeIf { text.isNotEmpty() },

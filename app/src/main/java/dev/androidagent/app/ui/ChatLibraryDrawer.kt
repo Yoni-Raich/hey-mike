@@ -680,7 +680,7 @@ private fun rowTime(updatedAt: Long): String {
 /** The one action a computer chat or a project offers on a long press. */
 @Composable
 private fun PinMenu(expanded: Boolean, pinned: Boolean, onDismiss: () -> Unit, onTogglePin: () -> Unit) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, properties = KeepsKeyboard) {
         DropdownMenuItem(
             text = { Text(if (pinned) "Unpin" else "Pin") },
             leadingIcon = { Icon(PulseIcons.Pin, contentDescription = null, tint = Color.Unspecified) },

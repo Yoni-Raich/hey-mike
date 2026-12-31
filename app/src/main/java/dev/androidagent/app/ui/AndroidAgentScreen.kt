@@ -290,7 +290,9 @@ fun AndroidAgentScreen(
                 actions.onDismissInfo()
             }
             // The chat steps back on the drawer's own ground: the window behind it showed as grey patches.
-            Box(Modifier.fillMaxSize().drawBehind { if (drawerPush.value > 0f) drawRect(LibraryGround) })
+            // It also stands where the keyboard was: the chat ends above that, and the keyboard goes a frame earlier.
+            val ground = MaterialTheme.colorScheme.background
+            Box(Modifier.fillMaxSize().drawBehind { drawRect(if (drawerPush.value > 0f) LibraryGround else ground) })
             Scaffold(
                 modifier = Modifier
                     .fillMaxSize()
@@ -552,7 +554,7 @@ internal fun SessionRow(
             }
         }
         Box(Modifier.align(Alignment.TopEnd)) {
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, properties = KeepsKeyboard) {
                 onTogglePin?.let { toggle ->
                     DropdownMenuItem(
                         text = { Text(if (pinned) "Unpin" else "Pin") },
@@ -680,6 +682,7 @@ internal fun AgentChatContent(
 
     // Markdown can grow after composition. Follow its measured end with one
     // scroll writer instead of restarting an animation on every text update.
+    val noMessages by rememberUpdatedState(state.messages.isEmpty() && lastSent == null && lastNote == null)
     LaunchedEffect(listState, state.activeSessionId) {
         snapshotFlow {
             val info = listState.layoutInfo
@@ -707,7 +710,8 @@ internal fun AgentChatContent(
                 }
                 return@collect
             }
-            if (!position.followLatest || position.isScrollInProgress ||
+            // A new chat has no latest message to follow: its list of places would push its own title away.
+            if (noMessages || !position.followLatest || position.isScrollInProgress ||
                 !position.canScrollForward || position.totalItemsCount == 0
             ) return@collect
 

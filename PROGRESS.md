@@ -1,5 +1,28 @@
 # Progress
 
+## 31 December 2026 · Menus, sheets and the new-chat card move cleanly
+
+- From the owner's phone recording. Reproduced on an API 35 emulator, frame by frame.
+- Menus above the composer no longer take the keyboard away (`KeepsKeyboard`). Before, the
+  composer dropped and the open menu jumped after it.
+- `MikeSheet` holds every bottom sheet until the keyboard is nearly gone. Before, a sheet
+  started in the middle of the screen, slid down and showed a white patch below it. A pick in
+  Skills or Attach lets the sheet close first. A skill picked while typing brings the keyboard back.
+- "Where should Mike work?" folds the other rows and keeps the chosen one in place. Before, the
+  rows were swapped and the card was empty for a few frames. A refused move leaves the card again.
+- Checked on the emulator with fixture data: the Model, Permission and Context menus with the
+  keyboard up, the model page, the Attach and Skills sheets, a skill, a command, each Attach pick
+  (double tap, one pick, the system screen opens and Back returns), the card with and without
+  the keyboard, a refused move and the first message.
+- After merging dev (#201), `:app:testDevDebugUnitTest` (247 tests) and `:app:lintDevDebug`
+  passed. Dev Debug 1403 was built from it with version overrides.
+- The Attach sheet appears later than before (it waits for the keyboard) and settles in about the same time.
+- The owner's phone (Android 17), 1403 dev debug: the fix works and is better, but still not fully
+  smooth. No non-debuggable build was compared.
+- **Not checked: Android 11 to 14, other keyboards, the other sheets that now use
+  `MikeSheet` (top bar, limits, subagents, files, automations, share) and the chat-row, library,
+  message and usage menus.** No automated test covers these animations.
+
 ## 31 December 2026 · Media attachments
 
 - Media selects photos and videos together. Keep the launch chat across recreation,

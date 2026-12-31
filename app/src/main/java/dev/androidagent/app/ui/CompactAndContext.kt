@@ -164,7 +164,7 @@ internal fun ContextMenu(
     onDismiss: () -> Unit,
     onCompact: () -> Unit,
 ) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, properties = KeepsKeyboard) {
         Column(
             Modifier.widthIn(min = 240.dp, max = 300.dp).padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),

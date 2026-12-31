@@ -144,7 +144,7 @@ fun UsageMeter(
         ) {
             QuotaRing(fraction = fraction, known = primary?.fraction != null, diameter = 22.dp)
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, properties = KeepsKeyboard) {
             Column(
                 modifier = Modifier.widthIn(min = 240.dp, max = 320.dp).padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),

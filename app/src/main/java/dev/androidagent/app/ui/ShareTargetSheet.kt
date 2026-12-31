@@ -33,7 +33,7 @@ internal fun ShareTargetSheet(share: IncomingShare, state: AgentUiState, actions
         state.sessions.filter { it.title.contains(query.trim(), ignoreCase = true) }
             .sortedWith(compareByDescending<dev.androidagent.core.ChatSession> { it.id == state.activeSessionId }.thenByDescending { it.updatedAt })
     }
-    ModalBottomSheet(onDismissRequest = actions.onDismissShare, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    MikeSheet(onDismissRequest = actions.onDismissShare, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).navigationBarsPadding().imePadding(),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Share to Mike", style = MaterialTheme.typography.titleLarge)

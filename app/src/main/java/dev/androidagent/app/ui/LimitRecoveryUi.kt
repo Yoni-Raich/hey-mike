@@ -52,7 +52,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -332,7 +331,7 @@ internal fun LimitPlanSheet(limits: ChatLimits, onSave: (LimitPlan) -> Unit, onD
     var waitForReset by remember(limits.plan) { mutableStateOf(limits.plan.continueAtReset) }
     val ordered = picked.mapNotNull { key -> choices.firstOrNull { it.target.key == key } } + choices.filter { it.target.key !in picked }
     val current = limits.options.firstOrNull { it.current }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = LimitSheetFill) {
+    MikeSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = LimitSheetFill) {
         Column(
             Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),

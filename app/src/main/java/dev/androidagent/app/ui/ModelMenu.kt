@@ -20,6 +20,8 @@
 
 package dev.androidagent.app.ui
 
+import android.view.WindowManager
+import androidx.compose.ui.window.PopupProperties
 import dev.androidagent.app.ui.theme.MikeColors
 import dev.androidagent.app.ui.theme.MikeShapes
 import dev.androidagent.app.ui.theme.MikeType
@@ -82,6 +84,12 @@ internal fun claudeSetupComputerId(state: AgentUiState): String? =
 private val MenuFill = MikeColors.raised
 private val MenuMuted = MikeColors.text3
 
+/**
+ * For every menu that can open over the keyboard. Its window takes Back and the taps beside it, but not the
+ * keyboard: with the keyboard gone, the composer dropped and the open menu jumped after it.
+ */
+internal val KeepsKeyboard = PopupProperties(flags = WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
+
 private enum class ModelPage { MAIN, MODELS }
 
 @Composable
@@ -105,6 +113,7 @@ internal fun ModelMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
         modifier = Modifier.width(264.dp),
+        properties = KeepsKeyboard,
         shape = MikeShapes.bubble,
         containerColor = MenuFill,
     ) {
@@ -193,6 +202,7 @@ internal fun PermissionMenu(fullAccess: Boolean, expanded: Boolean, onDismiss: (
         expanded = expanded,
         onDismissRequest = onDismiss,
         modifier = Modifier.width(280.dp),
+        properties = KeepsKeyboard,
         shape = MikeShapes.bubble,
         containerColor = MenuFill,
     ) {
