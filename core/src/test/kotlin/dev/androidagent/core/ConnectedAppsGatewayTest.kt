@@ -64,6 +64,15 @@ class ConnectedAppsGatewayTest {
         val reply = armed(t,s).invoke("connected_apps", args()).text
         assertEquals(1,t.calls); assertTrue(reply.contains("\"mayHaveRun\":true")); assertTrue(reply.contains("stable-1"))
     }
+    @Test fun aScreenCapabilityTakesTheScreenBeforeTheAppHearsOfIt() = runTest {
+        val s = Store(); val t = Transport(); t.caps = listOf(cap.copy(ui = Ui.ALWAYS)); enable(s, t)
+        val refused = ConnectedAppsGateway(t, s, takeScreen = { assertEquals(0, t.calls); false }).apply { beginRun("run", File(".")) }
+            .invoke("connected_apps", args())
+        assertFalse(refused.success); assertEquals(0, t.calls)
+        assertTrue(refused.text.contains("phone_busy")); assertTrue(refused.text.contains("\"mayHaveRun\":false"))
+        assertTrue(ConnectedAppsGateway(t, s, takeScreen = { true }).apply { beginRun("run", File(".")) }.invoke("connected_apps", args()).success)
+        assertEquals(1, t.calls)
+    }
     @Test fun readMayRetryOnceAndNewCapabilitiesStayOff() = runTest {
         val s=Store(); val t=Transport(); t.caps=listOf(cap.copy(access=Access.READ)); enable(s,t)
         t.error=ConnectTransportException("unavailable", false, "Offline")

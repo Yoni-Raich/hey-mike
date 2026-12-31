@@ -381,6 +381,7 @@ fun AndroidAgentScreen(
                                 modifier = Modifier.weight(1f, fill = false).padding(start = 12.dp, end = 12.dp, top = 8.dp),
                             )
                         }
+                        LivePanelCards(state.activeSessionId, Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
                         state.runState.pendingPanel?.let { panel ->
                             AgentPanelCard(
                                 panel = panel,
@@ -874,10 +875,13 @@ internal fun AgentChatContent(
                 item(key = "run-status", contentType = "run-status") {
                     // Fades in, but leaves at once: a line that fades out is
                     // drawn on after the run has ended.
-                    RunStatusLine(
-                        state.runState, Modifier.fillMaxWidth().animateItem(fadeOutSpec = null),
-                        writing = (live.lastOrNull() ?: state.messages.lastOrNull())?.let { it.role.equals("assistant", true) && it.state.equals("streaming", true) && it.text.isNotBlank() } == true,
-                    )
+                    Column(Modifier.fillMaxWidth().animateItem(fadeOutSpec = null)) {
+                        RunStatusLine(
+                            state.runState, Modifier.fillMaxWidth(),
+                            writing = (live.lastOrNull() ?: state.messages.lastOrNull())?.let { it.role.equals("assistant", true) && it.state.equals("streaming", true) && it.text.isNotBlank() } == true,
+                        )
+                        ScreenInUse(state.runState, state.sessions, actions.onUseScreen)
+                    }
                 }
             }
             // A compaction takes a while and sends nothing meanwhile: this card is the proof it is alive.

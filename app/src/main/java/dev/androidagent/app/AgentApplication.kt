@@ -351,7 +351,8 @@ class AgentGraph(private val app: Application) {
     val runtimePermissions = RuntimePermissionBroker(app)
     /** Live notifications and media sessions, read through the automations listener. */
     private val notificationAccess = dev.androidagent.automations.AndroidNotificationAccess(app)
-    val capabilityTools = AndroidCapabilityTools(
+    val capabilityTools = newCapabilityTools()
+    private fun newCapabilityTools() = AndroidCapabilityTools(
         app,
         requestRuntimePermissions = { requested -> runtimePermissions.request(requested) },
         notifications = notificationAccess,
@@ -378,6 +379,8 @@ class AgentGraph(private val app: Application) {
         invoke = { name, arguments -> withContext(Dispatchers.IO) { panelTools.invoke(name, arguments) } },
         checkCall = { tool, arguments ->
             when {
+                // Checked against the live connection and the user's grant at every read and tap instead.
+                tool == dev.androidagent.core.PanelAllowlist.APPS -> null
                 panelTools.definitions.none { it.name == tool } -> "$tool is not a tool a saved panel can reach."
                 // The same guard a run uses: anything that may take the screen needs Mike and the overlay.
                 panelTools.needsControl(tool, arguments) -> "$tool can take the screen, so it cannot run without Mike."
@@ -400,6 +403,7 @@ class AgentGraph(private val app: Application) {
                 }.fold(onSuccess = { null }, onFailure = { it.message ?: "Could not ask Mike." })
             }
         },
+        apps = dev.androidagent.core.PanelAppCalls(connectTransport, connectionGrants),
     )
     private val workflowCalls = WorkflowCallRegistry(
         listOf(
@@ -587,7 +591,10 @@ class AgentGraph(private val app: Application) {
         newComputerTools { chat ->
             coordinator.slots.firstOrNull { it.state.value.active && it.state.value.sessionId == chat }?.claimBrowserScreen() == true
         },
-    ).map { dev.androidagent.core.LeaseFreeToolGateway(it) }
+    ).map { dev.androidagent.core.LeaseFreeToolGateway(it) } + newCapabilityTools().let { own ->
+        // Where am I, whose number is this: answered while another chat has the screen.
+        dev.androidagent.core.PartlyLeaseFreeToolGateway(own, own::readsInBackground)
+    }
 
     private fun runTools(own: List<DeviceToolGateway> = emptyList()): CompositeDeviceToolGateway {
         // Jev's loop acts through this chat's own tools (its browser page, its

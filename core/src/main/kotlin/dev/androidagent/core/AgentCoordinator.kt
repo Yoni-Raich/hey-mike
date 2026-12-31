@@ -199,11 +199,22 @@ class AgentCoordinator(
     /** This run holds [PhoneShare.lease] and armed the gateway. Changed only under [lifecycleLock]. */
     private var deviceHeld = false
     /**
-     * This run has read or acted on the screen, so it keeps the phone to its
-     * end. Re-arming the gateway clears the handles a read returned, and a tap
-     * needs the screen it was planned on.
+     * This run has read or acted on the screen, so it keeps the phone between
+     * calls. Re-arming the gateway clears the handles a read returned, and a tap
+     * needs the screen it was planned on. It ends with the run, or when another
+     * chat waits and this one leaves the screen alone: see [yieldScreen].
      */
     private var screenSticky = false
+    /** Calls under way that may use the phone. While there is one, the phone is never given up. Changed only under [lifecycleLock]. */
+    private val phoneCalls = mutableSetOf<Any>()
+    /** A call of this run used the screen and is not over yet. */
+    private var screenTouched = false
+    /** When this run's last screen call ended. */
+    private var screenIdleSince = 0L
+    /** This run has used the screen before, so a tap may be planned on what it read then. */
+    private var screenUsed = false
+    /** The user asked for the screen while this run waits for it. */
+    @Volatile private var takeNow = false
     /** The stop under way or left unconfirmed; only with [keepUnconfirmedStop]. Changed only under [lifecycleLock]. */
     private var pendingStop: PendingStop? = null
 
@@ -318,6 +329,7 @@ class AgentCoordinator(
             unsaved = null
             runWorkspace = null
             screenSticky = false
+            screenUsed = false
             runJob = scope.launch { run(token, runCompletion, sessionId, prompt, images, model, reasoningEffort, skill, planMode, engineKind, displayPrompt, agentContext, replaces, spokenSince, recording, sendRecording) }
             return true
         }
@@ -338,6 +350,7 @@ class AgentCoordinator(
             // The phone is taken at the first tool call, as for a typed turn.
             runWorkspace = workspace
             screenSticky = false
+            screenUsed = false
             voiceMode = true
             thread = threadId
             turn = null
@@ -385,6 +398,7 @@ class AgentCoordinator(
             unsaved = null
             runWorkspace = sessions.workspace(session.id)
             screenSticky = false
+            screenUsed = false
             mutableState.value = RunState(RunPhase.THINKING, session.id, "Working", runId = UUID.randomUUID().toString(), startedAt = now())
             token to runCompletion
         }
@@ -452,13 +466,12 @@ class AgentCoordinator(
         }
         // Another chat may be driving the phone; the rule waits for it as long
         // as it would have waited for a busy coordinator.
-        withTimeoutOrNull(waitMs.coerceAtLeast(1)) { share.lease.acquire(this@AgentCoordinator) }
-        // Asked of the lease, not of the timer: with both at the same moment the phone would stay taken.
-        val leased = share.lease.isHeldBy(this)
+        val leased = waitForPhone(waitMs.coerceAtLeast(1))
         val armed = synchronized(lifecycleLock) {
             val ours = epoch.get() == token
             if (leased && ours) {
                 deviceHeld = true
+                share.lease.screenUser = this
                 tools.beginRun(token.toString(), workspace)
                 mutableState.value = RunState(RunPhase.CONTROLLING, null, label, controlling = true, startedAt = state.value.startedAt)
             } else if (ours) {
@@ -908,7 +921,6 @@ class AgentCoordinator(
         val turnId = pending.turnId
         val sessionId = pending.sessionId
         val epochToken = pending.token
-        var held = false
         val started = nowNanos()
         withContext(NonCancellable) { trace(sessionId, "tool_call", buildJsonObject {
             put("threadId", threadId); put("turnId", turnId); put("requestId", requestId)
@@ -917,17 +929,17 @@ class AgentCoordinator(
         }) }
         val result = try {
             ensureCurrentTurn(epochToken, threadId, turnId)
-            if (tools.requiresDeviceLease(call.tool)) {
+            beginPhoneCall(requestId)
+            if (tools.requiresDeviceLease(call.tool, call.arguments)) {
                 when (claimDevice(epochToken, threadId, turnId)) {
                     PhoneClaim.HELD -> Unit
                     PhoneClaim.STOPPED -> throw CancellationException("Run stopped")
-                    PhoneClaim.BUSY -> error(PHONE_BUSY)
+                    PhoneClaim.BUSY -> error(phoneBusy())
                 }
-                held = true
             } else synchronized(lifecycleLock) {
                 val work = runWorkspace
                 if (!isCurrentTurnLocked(epochToken, threadId, turnId) || work == null) throw CancellationException("Run stopped")
-                tools.beginIndependentTool(call.tool, epochToken.toString(), work)
+                tools.beginIndependentTool(call.tool, call.arguments, epochToken.toString(), work)
             }
             toolCalls++
             tools.invoke(call.tool, call.arguments)
@@ -936,7 +948,8 @@ class AgentCoordinator(
         } catch (error: Exception) {
             ToolResult(error.message ?: "${call.tool} failed", success = false)
         } finally {
-            if (held) handBackUnlessOnScreen()
+            endPhoneCall(requestId)
+            handBackUnlessOnScreen()
         }
         val ok = result.success && !refused(result.text)
         withContext(NonCancellable) {
@@ -1973,7 +1986,7 @@ class AgentCoordinator(
         }
         flushAssistantSegment()
         lastMessageWasFinal = false
-        toolQueue.launch(event, onFinish = { settleCall(token, sessionId, event, it) }) { call ->
+        toolQueue.launch(event, onFinish = { endPhoneCall(it); settleCall(token, sessionId, event, it) }) { call ->
             if (!isCurrentTurn(token, event.threadId.orEmpty(), event.turnId.orEmpty())) return@launch
             // The chat's own tools leave the phone alone, so they do not wait for it.
             if (event.name in ChatTools.NAMES) {
@@ -1981,18 +1994,19 @@ class AgentCoordinator(
                 serveChatTool(token, sessionId, event, receivedAt, call)
                 return@launch
             }
-            val independent = !tools.requiresDeviceLease(event.name)
+            beginPhoneCall(call)
+            val independent = !tools.requiresDeviceLease(event.name, event.arguments)
             if (independent) {
                 synchronized(lifecycleLock) {
                     val work = runWorkspace
                     if (!isCurrentTurnLocked(token, event.threadId.orEmpty(), event.turnId.orEmpty()) || work == null) return@launch
-                    tools.beginIndependentTool(event.name, token.toString(), work)
+                    tools.beginIndependentTool(event.name, event.arguments, token.toString(), work)
                 }
             } else when (claimDevice(token, event.threadId.orEmpty(), event.turnId.orEmpty())) {
                 PhoneClaim.HELD -> Unit
                 PhoneClaim.STOPPED -> return@launch
                 PhoneClaim.BUSY -> {
-                    val busy = toolRefusal("phone_busy", PHONE_BUSY)
+                    val busy = toolRefusal("phone_busy", phoneBusy())
                     if (isCurrentTurn(token, event.threadId.orEmpty(), event.turnId.orEmpty())) {
                         keep(message(sessionId, "tool", "${event.name}: ${busy.text}"))
                         call.answer(busy)
@@ -2001,8 +2015,16 @@ class AgentCoordinator(
                 }
             }
             val visible = usesScreen(event.name, event.arguments)
+            if (visible && !independent && screenChanged() && ScreenPlans.needsFreshScreen(event.name, event.arguments)) {
+                // It was planned on a screen another chat has since worked on.
+                handBackUnlessOnScreen(call)
+                val changed = toolRefusal("screen_changed", SCREEN_CHANGED)
+                keep(message(sessionId, "tool", "${event.name}: ${changed.text}"))
+                call.answer(changed)
+                return@launch
+            }
             if (visible) {
-                synchronized(lifecycleLock) { if (deviceHeld) screenSticky = true }
+                synchronized(lifecycleLock) { if (deviceHeld) onScreen() }
             } else endScreenSequence()
             val capture = tools.hidesOverlayDuringCapture(event.name)
             // act_and_observe wraps the real action, so report that
@@ -2082,7 +2104,7 @@ class AgentCoordinator(
                         else if (!independent) overlay.updateState(OverlayState(OverlayPhase.THINKING))
                     }
                 }
-                handBackUnlessOnScreen()
+                handBackUnlessOnScreen(call)
             }
             val resultStarted = nowNanos()
             withContext(NonCancellable) {
@@ -2677,7 +2699,7 @@ class AgentCoordinator(
     /**
      * A browser panel shown to the user, or an approval card for a browser
      * action, changes what is on the screen, so it takes the phone like a tap
-     * would and keeps it to this run's end. False when the run is not current.
+     * would. False when the run is not current or another chat keeps the phone.
      */
     suspend fun claimBrowserScreen(): Boolean {
         val current = synchronized(lifecycleLock) { Triple(epoch.get(), thread, turn) }
@@ -2687,26 +2709,33 @@ class AgentCoordinator(
             val turnId = current.third ?: return false
             if (claimDevice(current.first, threadId, turnId) != PhoneClaim.HELD) return false
         }
-        val work = synchronized(lifecycleLock) { if (deviceHeld) { screenSticky = true; runWorkspace } else null } ?: return false
+        val work = synchronized(lifecycleLock) { if (deviceHeld) { onScreen(); runWorkspace } else null } ?: return false
         tools.screenInUse(current.first.toString(), work)
         return true
     }
 
     /**
      * Take the phone for this run before its first tool call. Another chat may
-     * be driving it; this run waits, saying so, until that chat is done. After
-     * [PHONE_WAIT_MS] it is told so: an engine gives up on a call by itself
-     * later than that, and then the model reads a bare timeout.
+     * be driving it; this run waits, saying whose chat it is, until that chat is
+     * done or gives it up. After [PHONE_WAIT_MS] the model is told so, while the
+     * user still remembers what they asked for.
      */
     private suspend fun claimDevice(token: Long, threadId: String, turnId: String): PhoneClaim {
         if (synchronized(lifecycleLock) { deviceHeld }) return PhoneClaim.HELD
         if (!share.lease.tryAcquire(this)) {
-            synchronized(lifecycleLock) {
-                if (isCurrentTurnLocked(token, threadId, turnId)) mutableState.value = state.value.copy(status = "Waiting for the phone")
+            val got = try {
+                waitForPhone(PHONE_WAIT_MS) { holder ->
+                    synchronized(lifecycleLock) {
+                        if (isCurrentTurnLocked(token, threadId, turnId) &&
+                            (state.value.status != WAITING_FOR_PHONE || state.value.waitingFor != holder)
+                        ) mutableState.value = state.value.copy(status = WAITING_FOR_PHONE, waitingFor = holder)
+                    }
+                }
+            } finally {
+                synchronized(lifecycleLock) {
+                    if (state.value.waitingFor != null) mutableState.value = state.value.copy(waitingFor = null)
+                }
             }
-            withTimeoutOrNull(PHONE_WAIT_MS) { share.lease.acquire(this@AgentCoordinator) }
-            // Asked of the lease, not of the timer: both can happen at the same moment.
-            val got = share.lease.isHeldBy(this)
             synchronized(lifecycleLock) {
                 if (isCurrentTurnLocked(token, threadId, turnId)) mutableState.value = state.value.copy(status = "Working")
             }
@@ -2734,10 +2763,12 @@ class AgentCoordinator(
      * After a call that left the screen alone (files, contacts, a computer,
      * knowledge), give the phone back, so another chat's call can run before
      * this run's next one. A run on the screen keeps it: see [screenSticky].
+     * With another call of this run still under way ([ending] is not one), the
+     * last of them gives it back: revoking the tools would stop that call too.
      */
-    private fun handBackUnlessOnScreen() {
+    private fun handBackUnlessOnScreen(ending: Any? = null) {
         val released = synchronized(lifecycleLock) {
-            if (!deviceHeld || screenSticky) {
+            if (!deviceHeld || screenSticky || phoneCalls.any { it !== ending }) {
                 false
             } else {
                 runCatching { tools.revoke() }
@@ -2746,6 +2777,87 @@ class AgentCoordinator(
             }
         }
         if (released) share.lease.release(this)
+    }
+
+    /**
+     * Wait up to [ms] for the phone, asking its holder to give it up once it
+     * has left the screen alone; [waitingOn] hears whose chat that is. The
+     * waiter does the asking, so a run nobody waits for keeps its screen.
+     */
+    private suspend fun waitForPhone(ms: Long, waitingOn: (String?) -> Unit = {}): Boolean {
+        takeNow = false
+        withTimeoutOrNull(ms) {
+            coroutineScope {
+                val asking = launch {
+                    while (true) {
+                        val holder = share.lease.holder as? AgentCoordinator
+                        if (holder !== this@AgentCoordinator) {
+                            waitingOn(holder?.state?.value?.sessionId)
+                            holder?.yieldScreen(takeNow)
+                        }
+                        delay(PHONE_ASK_MS)
+                    }
+                }
+                try { share.lease.acquire(this@AgentCoordinator) } finally { asking.cancel() }
+            }
+        }
+        // Asked of the lease, not of the timer: with both at the same moment the phone would stay taken.
+        return share.lease.isHeldBy(this)
+    }
+
+    /**
+     * Give the phone to a chat that waits for it, between this run's calls:
+     * once the screen has been left alone for [SCREEN_IDLE_MS], or at once when
+     * the user asked ([now]). Never in the middle of a call or under an open
+     * approval. This run takes the phone again at its next call that needs it.
+     */
+    private fun yieldScreen(now: Boolean) {
+        synchronized(lifecycleLock) {
+            if (!deviceHeld || !screenSticky || phoneCalls.isNotEmpty() || state.value.approval != null) return
+            if (!now && nowNanos() - screenIdleSince < SCREEN_IDLE_MS * 1_000_000) return
+            overlay.hide()
+            runCatching { tools.revoke() }
+            deviceHeld = false
+            screenSticky = false
+            // Under the lock, so this run's next call cannot find the lease still its own and lose it a moment later.
+            share.lease.release(this)
+        }
+    }
+
+    /** The user wants this chat's waiting call to have the screen now. False when it is not waiting for a chat. */
+    fun takeScreen(): Boolean = synchronized(lifecycleLock) {
+        (state.value.waitingFor != null).also { if (it) takeNow = true }
+    }
+
+    private fun beginPhoneCall(call: Any) { synchronized(lifecycleLock) { phoneCalls += call } }
+
+    private fun endPhoneCall(call: Any) {
+        synchronized(lifecycleLock) {
+            if (phoneCalls.remove(call) && screenTouched && phoneCalls.isEmpty()) {
+                screenTouched = false
+                screenIdleSince = nowNanos()
+            }
+        }
+    }
+
+    /** Call under [lifecycleLock] with the phone held: this run uses the screen now. */
+    private fun onScreen() {
+        screenSticky = true
+        screenUsed = true
+        screenTouched = true
+        screenIdleSince = nowNanos()
+        share.lease.screenUser = this
+    }
+
+    /** Another chat or a rule used the screen after this run did. */
+    private fun screenChanged(): Boolean = synchronized(lifecycleLock) { screenUsed && share.lease.screenUser !== this }
+
+    private suspend fun phoneBusy(): String {
+        val chat = (share.lease.holder as? AgentCoordinator)?.state?.value?.sessionId
+        val title = chat?.let { runCatching { sessions.getSession(it)?.title }.getOrNull() }?.take(80)
+        return (if (title.isNullOrBlank()) "Something else is using" else "The chat \"$title\" is using") +
+            " the phone's screen, so this call was not run. Nothing changed. Tell the user who has the screen. " +
+            "Go on with work that does not need it, or try this call again: while it waits, the user can tap Use screen here."
     }
 
     private fun endScreenSequence() = synchronized(lifecycleLock) {
@@ -2845,10 +2957,14 @@ class AgentCoordinator(
     /** Internal rather than private so tests can advance to the real deadline. */
     internal companion object {
         const val LOCAL_APPROVAL_TIMEOUT_MS = 120_000L
-        /** Shorter than the 10 minutes Claude Code gives a tool call, so the model reads our answer. */
-        const val PHONE_WAIT_MS = 5 * 60_000L
-        const val PHONE_BUSY = "Another chat has been using the phone's screen for the last 5 minutes, so this call was not run. " +
-            "Nothing changed. Go on with work that does not need the phone, or try this call again."
+        /** A chat that is only thinking gives the phone up sooner than this, so a longer wait is for one hard at work. */
+        const val PHONE_WAIT_MS = 60_000L
+        /** How long a run leaves the screen alone before a waiting chat gets it. Longer than most thinking between two taps. */
+        const val SCREEN_IDLE_MS = 20_000L
+        private const val PHONE_ASK_MS = 250L
+        const val WAITING_FOR_PHONE = "Waiting for the phone"
+        const val SCREEN_CHANGED = "Another chat used the phone's screen since you last read it, so this was not run. " +
+            "Read the screen, open the app again if needed, then continue."
         /** Read by [Problems] as a storage problem. */
         const val NOT_SAVED = "Mike could not save all of this chat"
         const val STOP_NOT_CONFIRMED = "Stop not confirmed"

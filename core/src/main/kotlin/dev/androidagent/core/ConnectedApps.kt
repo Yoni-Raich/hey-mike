@@ -131,6 +131,11 @@ class ConnectedAppsGateway(
         val approved = if (needsApproval) confirm(app, cap, args) else false
         if (needsApproval && !approved) return fail("not_approved", "User did not approve the action")
         if (revoked || currentGrant() == null || allowed(cap) != grant) return fail("stopped", "Run stopped or access changed")
+        if (cap.ui == Ui.ALWAYS) {
+            // It opens a screen for sure, so the screen comes first: refused here, nothing reached the app.
+            if (!takeScreen()) return fail("phone_busy", "Another chat is using the phone's screen. Nothing was sent to the app; try again later", false, requestId)
+            if (revoked || currentGrant() == null || allowed(cap) != grant) return fail("stopped", "Run stopped or access changed")
+        }
         val callJob = currentCoroutineContext()[Job]!!
         val grantWatch = CoroutineScope(currentCoroutineContext()).launch {
             grants.grants.collect { if (allowed(cap) != grant) callJob.cancel(CancellationException("Connection access revoked")) }

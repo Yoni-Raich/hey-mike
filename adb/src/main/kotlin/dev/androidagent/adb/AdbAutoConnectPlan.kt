@@ -68,7 +68,11 @@ object AdbAutoConnectPlan {
      */
     fun giveUpMessage(wirelessDebuggingEnabled: Boolean?): String = when (wirelessDebuggingEnabled) {
         false -> "Paired, but Wireless Debugging was switched off before connecting. Turn it back on and try again."
-        else -> "Paired, but this phone has not advertised a connect port yet. The app keeps trying in the background, " +
-            "or you can enter the port manually."
+        else -> "Paired, but could not connect yet. You do not need to pair again: the app keeps trying in the background. " +
+            "If a VPN is on, turn it off. You can also enter the port shown under \"IP address & Port\" on the Wireless " +
+            "debugging screen. It is not the port of the pairing dialog."
     }
 }
+
+/** Pairing was accepted; only the connection after it failed. Pairing again would not help. */
+class PairedNotConnectedException(message: String) : java.io.IOException(message)

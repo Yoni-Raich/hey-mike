@@ -133,6 +133,22 @@ class AndroidCapabilityTools private constructor(
         }
     }
 
+    /**
+     * Reads that never open a screen and never ask the user, so a chat's own
+     * copy can answer them while another chat uses the phone. A missing
+     * permission is answered with a refusal, not with a dialog.
+     */
+    fun readsInBackground(name: String, arguments: JsonObject): Boolean =
+        (arguments["operation"] as? JsonPrimitive)?.contentOrNull?.trim() in when (name) {
+            "contacts" -> setOf("permission_status", "search", "list", "get")
+            "calendar" -> setOf("permission_status", "list", "get", "calendars")
+            "files_media" -> setOf("permission_status", "list", "search", "info", "ws_list", "ws_read_text", "folders", "folder_list")
+            "communications" -> setOf("notification_access_status", "list_notifications", "read_sms", "read_call_log")
+            SystemPolicy.TOOL -> SystemPolicy.READ_ONLY
+            "apps_settings" -> setOf("list_apps", "app_info", "permission_status")
+            else -> emptySet()
+        }
+
     override fun statusLine(): String =
         "Capabilities: contacts, calendar, media, notifications, SMS, calls, system controls, apps and settings (on-device, no ADB needed)"
 

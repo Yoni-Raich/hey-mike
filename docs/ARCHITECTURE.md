@@ -92,8 +92,20 @@ The screen renders app events. Engine adapters translate provider messages.
 
 ## Parallel chats, one phone
 
-`DeviceLease` serializes phone access. A run using the screen keeps it until
-the run ends. Other calls that need a short lease release it after the call.
+`DeviceLease` serializes phone access. A run using the screen keeps it while
+no other chat waits for it. When one waits, the run gives the screen up after
+20 seconds without a screen call, or at once when the user taps **Use screen
+here** in the waiting chat. It never gives it up during a call or under an open
+approval. A run that comes back after another chat used the screen must read it
+again: a tap or typing planned on the old screen is refused as
+`screen_changed`. Other calls that need a short lease release it after the
+call. A chat waits up to 60 seconds, shows which chat has the screen, and then
+gets `phone_busy` with that chat's title.
+
+Reads that never open a screen or ask the user, such as location, contacts and
+the list of apps, run on the chat's own copy of the tools without the lease.
+A connected app's capability that always opens a screen takes the lease before
+the request is sent. If the screen is not free, the app hears nothing.
 Independent model work can continue while a chat waits for the screen.
 
 The floating controls follow screen actions. After each action, the owner
@@ -374,6 +386,9 @@ Keep process control and credentials out of the UI.
 8. Foreground sync and Android background jobs share a transfer lock.
    A per-desktop switch controls background work, including catch-up on exit.
    Android controls job timing. Revalidate pairing during transfer.
+   If a sync reply ends early, try once on a fresh connection from the
+   last saved cursors. A second early close still counts as a failure.
+   Pairing, sign-in and explicit refusals get no extra attempt.
    Removing a link invalidates its work. Already transferred copies can remain.
 
 ## Connected devices (live control)

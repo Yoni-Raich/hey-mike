@@ -184,7 +184,7 @@ object SavedPanelWidget {
                     row.label,
                     when {
                         row.done -> "time is up"
-                        row.endsAtMs != null -> "ends at " + clockTime.format(Date(row.endsAtMs!!))
+                        row.endsAtMs != null -> (if (row.own) "ends at " else "") + clockTime.format(Date(row.endsAtMs!!))
                         else -> minutes(row.leftMs) + " left"
                     },
                 ).filter(String::isNotBlank).joinToString(": ")
@@ -217,11 +217,11 @@ object SavedPanelWidget {
             when (row) {
                 is PanelFace.Row.Checks -> if (row.canAdd) Extra("Add", PanelAddActivity.pending(context, face.id, row.blockId)) else null
                 is PanelFace.Row.Count -> if (row.count < row.max) Extra("+1", SavedPanelActionReceiver.op(context, face.id, PanelOp("inc", row.blockId)), row.label) else null
-                is PanelFace.Row.Clock -> Extra(
+                is PanelFace.Row.Clock -> if (row.own) Extra(
                     if (row.running) "Pause" else if (row.done) "Again" else "Start",
                     SavedPanelActionReceiver.op(context, face.id, PanelOp(if (row.running) "pause" else if (row.done) "reset" else "start", row.blockId)),
                     row.label,
-                )
+                ) else null
                 else -> null
             }
         }

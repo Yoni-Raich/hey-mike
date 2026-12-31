@@ -55,8 +55,11 @@ import dev.androidagent.core.EngineEvent
 import dev.androidagent.core.EngineKind
 import dev.androidagent.core.Onboarding
 import dev.androidagent.core.OnboardingProgress
+import dev.androidagent.core.PanelFace
+import dev.androidagent.core.PanelSurface
 import dev.androidagent.core.RunPhase
 import dev.androidagent.core.RunState
+import dev.androidagent.core.Tone
 import dev.androidagent.core.UserQuestion
 import dev.androidagent.remote.RemoteBinding
 import dev.androidagent.remote.RemoteComputer
@@ -157,8 +160,36 @@ class ChatDockTest {
         scene("message-menu", talk, keyboard = 0, page = {
             AndroidAgentTheme { Surface(Modifier.padding(60.dp)) { Column(Modifier.width(260.dp)) { MessageMenu({}, {}, {}, {}) } } }
         }) { problems += it.unseen(ChatWords.EDIT_EARLIER); problems += it.unseen(ChatWords.CONTINUE_FROM) }
+        // Another chat has the screen: this one says which, and offers to take it.
+        val waits = running.copy(status = "Waiting for the phone", waitingFor = "other")
+        val busy = state(waits).let { it.copy(sessions = it.sessions + ChatSession("other", "סידור כל הרשימות והתזכורות מהשבועות האחרונים של הבית", 0, 0, engine = EngineKind.CLAUDE)) }
+        val holder = ChatWords.screenUsedBy("סידור כל הרשימות והתזכורות מהשבועות האחרונים של הבית")
+        scene("screen-in-use", busy, keyboard = 0) { problems += it.unseen("Waiting for the phone"); problems += it.unseen(holder); problems += it.unseen(ChatWords.USE_SCREEN) }
+        scene("screen-in-use-large-font", busy, font = 1.5f) { problems += it.unseen(ChatWords.USE_SCREEN); problems += it.fieldProblem("screen in use at 1.5") }
+        scene("screen-free", state(running), keyboard = 0) { problems += if (it.unseen(ChatWords.USE_SCREEN) == null) "a free screen offers to be taken" else null }
+        // The cards read the app's panels, which a fixture app does not have, so they are drawn alone.
+        liveCards("live-card", listOf(bus()), 0) { problems += it.unseen("קו 100"); problems += it.unseen(BUS_STEP); problems += it.unseen("09:49") }
+        liveCards("live-card-stale", listOf(bus(stale = true)), 0) { problems += it.unseen("Not up to date") }
+        liveCards("live-card-keyboard", listOf(bus()), 371) { problems += if (it.unseen(BUS_STEP) == null) "the card stays open over the keyboard" else null }
+        liveCards("live-card-large-font", listOf(bus()), 0, font = 1.5f) { problems += it.unseen(BUS_STEP); problems += it.unseen("09:49") }
         assertTrue(problems.filterNotNull().joinToString("\n"), problems.filterNotNull().isEmpty())
     }
+
+    private fun bus(stale: Boolean = false): PanelFace {
+        val now = System.currentTimeMillis()
+        return PanelFace("p", "קו 100", PanelSurface.CHAT, listOfNotNull(
+            if (stale) PanelFace.Row.Reading("האוטובוס מגיע", "09:25", Tone.NEUTRAL)
+            else PanelFace.Row.Clock("until0", "האוטובוס מגיע", now + 312_500, 312_500, done = false, own = false),
+            PanelFace.Row.Reading("עכשיו", BUS_STEP, Tone.NEUTRAL),
+            PanelFace.Row.Reading("במשרד", "09:49", Tone.NEUTRAL),
+            PanelFace.Row.Note("The app did not answer. Last read 09:20.", Tone.WARN).takeIf { stale },
+        ), updatedAtMs = now, stale = stale)
+    }
+
+    private fun liveCards(name: String, faces: List<PanelFace>, keyboard: Int, font: Float = 1f, check: (Screen) -> Unit) =
+        scene(name, state(), keyboard = keyboard, font = font, page = {
+            AndroidAgentTheme { Surface(Modifier.padding(top = 60.dp)) { Column(Modifier.padding(12.dp)) { faces.forEach { LivePanelCard(it, emptyList(), emptyMap()) } } } }
+        }, check = check)
 
     private inner class Screen(val nodes: List<SemanticsNode>, val density: Float, val bottom: Float) {
         fun unseen(text: String): String? {
@@ -250,3 +281,5 @@ class ChatDockTest {
         File(folder, "$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 }
+
+private const val BUS_STEP = "לעלות על קו 100 בתחנה מחלף הדוגמה/יציאה לכביש 1"

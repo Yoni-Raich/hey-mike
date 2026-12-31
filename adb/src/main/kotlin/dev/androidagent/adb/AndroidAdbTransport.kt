@@ -256,8 +256,9 @@ class AndroidAdbTransport(context: Context) : AdbTransport, AdbFileTransport {
      * a moment to appear, so this looks more than once instead of making the
      * user read the port off the system dialog.
      *
-     * Returns the port it connected on. On failure the pairing identity is
-     * still stored, so [startAutoReconnect] keeps trying in the background.
+     * Returns the port it connected on. Throws [PairedNotConnectedException]
+     * when pairing was accepted and no connection followed: the pairing
+     * identity is still stored, so [startAutoReconnect] keeps trying.
      */
     suspend fun pairAndConnect(pairingPort: Int, code: String, onProgress: (String) -> Unit): Int {
         pair(pairingPort, code)
@@ -285,7 +286,7 @@ class AndroidAdbTransport(context: Context) : AdbTransport, AdbFileTransport {
             attempt++
             delay(AdbReconnectPolicy.retryDelayMs(attempt))
         }
-        throw IOException(AdbAutoConnectPlan.giveUpMessage(wirelessDebuggingEnabled()))
+        throw PairedNotConnectedException(AdbAutoConnectPlan.giveUpMessage(wirelessDebuggingEnabled()))
     }
 
     override suspend fun connect(port: Int) {
