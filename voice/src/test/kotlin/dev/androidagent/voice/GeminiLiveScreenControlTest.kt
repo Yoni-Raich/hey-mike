@@ -173,4 +173,43 @@ class GeminiLiveScreenControlTest {
         assertTrue(res.error!!.contains("HTTP 403"))
         assertFalse(res.error!!.contains("secret-key-xyz"))
     }
+
+    @Test
+    fun `live screen executes batched tool calls strictly sequentially without racing`() = runBlocking {
+        val line = FakeLine()
+        server.enqueue(MockResponse().withWebSocketUpgrade(line))
+        val trace = CopyOnWriteArrayList<String>()
+        val handler = object : LiveScreenHandler {
+            override val enabled = true
+            override val hasJev = false
+            override suspend fun execute(call: LiveScreenToolCall): LiveScreenToolResult {
+                trace += "start:${call.id}"
+                kotlinx.coroutines.delay(if (call.id == "m1") 80L else 10L)
+                trace += "end:${call.id}"
+                return LiveScreenToolResult(ok = true, summary = "ok:${call.id}")
+            }
+        }
+        val voice = GeminiLiveVoice(
+            scope = scope,
+            key = { "test-gemini-key" },
+            url = server.url("/live").toString(),
+            times = GeminiLiveVoice.Times(open = 3_000),
+            liveScreen = handler,
+        )
+        voice.startVoice("gemini-live:2", null, RealtimeTransport.WEBSOCKET, null, VoiceStart("You are Mike"))
+        line.next("setup")
+        line.says(
+            """{"toolCall":{"functionCalls":[
+                {"id":"m1","name":"screen_type","args":{"text":"first"}},
+                {"id":"m2","name":"screen_tap","args":{"target":"Send"}},
+                {"id":"m3","name":"screen_type","args":{"text":"second"}}
+            ]}}""",
+        )
+        val r1 = line.next("toolResponse").getValue("functionResponses").jsonArray.single().jsonObject
+        val r2 = line.next("toolResponse").getValue("functionResponses").jsonArray.single().jsonObject
+        val r3 = line.next("toolResponse").getValue("functionResponses").jsonArray.single().jsonObject
+        assertEquals(listOf("m1", "m2", "m3"), listOf(r1, r2, r3).map { it.getValue("id").jsonPrimitive.content })
+        assertEquals(listOf("start:m1", "end:m1", "start:m2", "end:m2", "start:m3", "end:m3"), trace.toList())
+        voice.stopVoice()
+    }
 }

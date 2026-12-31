@@ -81,6 +81,10 @@ class FastScreenControlTest {
                     put("nodeId", "n4"); put("text", "hunter2"); put("password", true); put("clickable", true)
                     put("class", "android.widget.EditText")
                 })
+                add(buildJsonObject {
+                    put("nodeId", "n5"); put("text", "Third message bubble"); put("clickable", false)
+                    put("bounds", buildJsonArray { add(200); add(1600); add(800); add(1720) })
+                })
             })
         }
         val snap = FastScreenSnapshot.fromReadUi(raw, screenWidth = 1080, screenHeight = 2400)
@@ -89,6 +93,8 @@ class FastScreenControlTest {
         assertEquals("n2p", snap.resolveTarget("#2")!!.handleId)
         assertTrue(snap.elements[1].label.contains("Shira") && snap.elements[1].label.contains("Online"))
         assertEquals("n1", snap.resolveTarget("search")!!.nodeId)
+        assertEquals(500 to 1660, snap.resolveTextCenter("Third message"))
+        assertNull("password text must not be indexed as anchor", snap.resolveTextCenter("hunter2"))
         val prompt = snap.toCompactPrompt()
         assertFalse("password text must never leak", prompt.contains("hunter2"))
         assertTrue(prompt.contains("#1 [icon] Search"))

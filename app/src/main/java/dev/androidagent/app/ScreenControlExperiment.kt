@@ -40,6 +40,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -121,6 +123,7 @@ class LiveScreenActionBridge(
 ) : LiveScreenHandler {
     private val grounder = GeminiComputerUseClient()
     private val scratchDir = File(context.cacheDir, "live-screen-session")
+    private val actionMutex = Mutex()
     @Volatile private var streamJob: Job? = null
     @Volatile private var activeCallId: String? = null
     @Volatile private var lastSnapshot: FastScreenSnapshot? = null
@@ -204,8 +207,8 @@ class LiveScreenActionBridge(
         }
     }
 
-    override suspend fun execute(call: LiveScreenToolCall): LiveScreenToolResult {
-        if (revoked) return LiveScreenToolResult(false, "Live screen control was stopped.")
+    override suspend fun execute(call: LiveScreenToolCall): LiveScreenToolResult = actionMutex.withLock {
+        if (revoked) return@withLock LiveScreenToolResult(false, "Live screen control was stopped.")
         val started = System.nanoTime()
         runCatching { overlay.showState(OverlayState(OverlayPhase.CONTROLLING, "Live: ${call.name.removePrefix("screen_")}")) }
         val result = try {
@@ -228,19 +231,24 @@ class LiveScreenActionBridge(
         if (!revoked) {
             runCatching { overlay.updateState(OverlayState(OverlayPhase.RUNNING, "Live (${elapsedMs}ms)")) }
         }
-        return result.copy(elapsedMs = elapsedMs)
+        result.copy(elapsedMs = elapsedMs)
     }
 
     private suspend fun executeTap(args: JsonObject): LiveScreenToolResult {
         val target = args.str("target")
         val nx = args.dbl("x")
         val ny = args.dbl("y")
+        val longPress = args["longPress"]?.jsonPrimitive?.booleanOrNull == true
         val snapshot = a11y.readFastSnapshot(settleMs = 40L, maxElements = 36) ?: lastSnapshot
 
         // 1. Prefer deterministic Accessibility hit by #index or visible label.
         val resolved = if (target != null && snapshot != null) snapshot.resolveTarget(target) else null
         if (resolved != null && snapshot != null) {
-            resolved.centerPx()?.let { (cx, cy) -> flashIfEnabled(cx, cy, resolved.label.take(18)) }
+            val center = resolved.centerPx()
+            if (longPress && center != null) {
+                return performLongPress(center.first, center.second, resolved.label.take(18))
+            }
+            center?.let { (cx, cy) -> flashIfEnabled(cx, cy, resolved.label.take(18)) }
             val r = a11y.invoke("tap_node", buildJsonObject {
                 put("nodeId", resolved.handleId)
                 put("observationId", snapshot.observationId)
@@ -248,10 +256,21 @@ class LiveScreenActionBridge(
             return afterAction(r.success, if (r.success) "Tapped ${resolved.compactTag()}" else r.text.take(120))
         }
 
+        // 1b. Non-clickable visible text anchor (e.g. WhatsApp message bubbles for long-press/edit).
+        val textCenter = if (target != null && snapshot != null) snapshot.resolveTextCenter(target) else null
+        if (target != null && textCenter != null) {
+            val (px, py) = textCenter
+            if (longPress) return performLongPress(px, py, target.take(18))
+            flashIfEnabled(px, py, target.take(18))
+            val r = a11y.invoke("tap", buildJsonObject { put("x", px); put("y", py) })
+            return afterAction(r.success, if (r.success) "Tapped '$target' at ($px,$py)" else r.text.take(120))
+        }
+
         // 2. Normalized 0..1000 coordinates supplied by Gemini Live.
         if (nx != null && ny != null) {
             val (w, h) = a11y.displayDimensions()
             val (px, py) = FastScreenSnapshot.normToPx(nx, ny, w, h)
+            if (longPress) return performLongPress(px, py, target?.take(18) ?: "Hold")
             flashIfEnabled(px, py, target?.take(18) ?: "Tap")
             val r = a11y.invoke("tap", buildJsonObject { put("x", px); put("y", py) })
             return afterAction(r.success, if (r.success) "Tapped ($px,$py)" else r.text.take(120))
@@ -265,7 +284,9 @@ class LiveScreenActionBridge(
                 val (w, h) = a11y.displayDimensions()
                 val grounded = grounder.ground(key, frame, target, w, h, ScreenControlExperiment.geminiGrounderModel(context))
                 if (grounded.found) {
-                    flashIfEnabled(grounded.pxX, grounded.pxY, grounded.label.ifEmpty { target }.take(18))
+                    val tag = grounded.label.ifEmpty { target }.take(18)
+                    if (longPress) return performLongPress(grounded.pxX, grounded.pxY, tag)
+                    flashIfEnabled(grounded.pxX, grounded.pxY, tag)
                     val r = a11y.invoke("tap", buildJsonObject { put("x", grounded.pxX); put("y", grounded.pxY) })
                     return afterAction(
                         r.success,
@@ -276,6 +297,14 @@ class LiveScreenActionBridge(
             }
         }
         return LiveScreenToolResult(false, "Could not locate target '${target ?: "none"}'. Provide #index from [SCREEN] or normalized x,y (0..1000).")
+    }
+
+    private suspend fun performLongPress(px: Int, py: Int, label: String): LiveScreenToolResult {
+        flashIfEnabled(px, py, "Hold: $label".take(20))
+        val r = a11y.invoke("swipe", buildJsonObject {
+            put("x1", px); put("y1", py); put("x2", px); put("y2", py); put("durationMs", 700)
+        })
+        return afterAction(r.success, if (r.success) "Long-pressed '$label' at ($px,$py)" else r.text.take(120), settleTimeoutMs = 500L)
     }
 
     private suspend fun executeType(args: JsonObject): LiveScreenToolResult {
@@ -303,27 +332,58 @@ class LiveScreenActionBridge(
 
     private suspend fun executeScroll(args: JsonObject): LiveScreenToolResult {
         val dir = args.str("direction")?.lowercase() ?: "down"
-        val snapshot = a11y.readFastSnapshot(settleMs = 30L, maxElements = 36) ?: lastSnapshot
-        val scrollable = snapshot?.elements?.firstOrNull { it.scrollable }
-        val r = if (scrollable != null && dir in setOf("up", "down", "left", "right")) {
-            a11y.invoke("scroll_node", buildJsonObject {
-                put("nodeId", scrollable.nodeId)
-                put("observationId", snapshot.observationId)
-                put("direction", dir)
-            })
-        } else {
-            val (w, h) = a11y.displayDimensions()
-            val (x1, y1, x2, y2) = when (dir) {
-                "up" -> listOf(w / 2, (h * 3) / 10, w / 2, (h * 7) / 10)
-                "left" -> listOf((w * 2) / 10, h / 2, (w * 8) / 10, h / 2)
-                "right" -> listOf((w * 8) / 10, h / 2, (w * 2) / 10, h / 2)
-                else -> listOf(w / 2, (h * 7) / 10, w / 2, (h * 3) / 10)
+        val repeat = (args["repeat"]?.jsonPrimitive?.intOrNull ?: 1).coerceIn(1, 5)
+        val (w, h) = a11y.displayDimensions()
+        val vertical = dir == "up" || dir == "down"
+        var succeeded = 0
+        var lastError = ""
+        repeat(repeat) { step ->
+            if (revoked) return LiveScreenToolResult(false, "Live screen control was stopped.")
+            val snapshot = a11y.readFastSnapshot(settleMs = 25L, maxElements = 36) ?: lastSnapshot
+            // Pick the largest scrollable container that matches the scroll axis (ignore thin horizontal filter bars on vertical scrolls).
+            val scrollable = snapshot?.elements
+                ?.filter { it.scrollable }
+                ?.filter { el ->
+                    val b = el.bounds ?: return@filter false
+                    if (b.size < 4) return@filter false
+                    val bw = (b[2] - b[0]).coerceAtLeast(0)
+                    val bh = (b[3] - b[1]).coerceAtLeast(0)
+                    if (vertical) bh >= (h * 25) / 100 else bw >= (w * 40) / 100
+                }
+                ?.maxByOrNull { el ->
+                    val b = el.bounds!!
+                    (b[2] - b[0]).toLong().coerceAtLeast(0L) * (b[3] - b[1]).toLong().coerceAtLeast(0L)
+                }
+            var r = if (scrollable != null && dir in setOf("up", "down", "left", "right")) {
+                a11y.invoke("scroll_node", buildJsonObject {
+                    put("nodeId", scrollable.nodeId)
+                    put("observationId", snapshot.observationId)
+                    put("direction", dir)
+                })
+            } else null
+            // Always fall back to a real physical swipe gesture when scroll_node refuses (e.g. RecyclerView / filter strip mismatch).
+            if (r == null || !r.success) {
+                val (x1, y1, x2, y2) = when (dir) {
+                    "up" -> listOf(w / 2, (h * 28) / 100, w / 2, (h * 78) / 100)
+                    "left" -> listOf((w * 20) / 100, h / 2, (w * 80) / 100, h / 2)
+                    "right" -> listOf((w * 80) / 100, h / 2, (w * 20) / 100, h / 2)
+                    else -> listOf(w / 2, (h * 75) / 100, w / 2, (h * 25) / 100)
+                }
+                r = a11y.invoke("swipe", buildJsonObject {
+                    put("x1", x1); put("y1", y1); put("x2", x2); put("y2", y2); put("durationMs", 240)
+                })
             }
-            a11y.invoke("swipe", buildJsonObject {
-                put("x1", x1); put("y1", y1); put("x2", x2); put("y2", y2); put("durationMs", 220)
-            })
+            if (r.success) {
+                succeeded++
+                if (step + 1 < repeat) a11y.awaitScreenSignal(260L)
+            } else {
+                lastError = r.text.take(120)
+                return@repeat
+            }
         }
-        return afterAction(r.success, if (r.success) "Scrolled $dir" else r.text.take(120))
+        val ok = succeeded > 0
+        val label = if (repeat > 1) "Scrolled $dir x$succeeded" else "Scrolled $dir"
+        return afterAction(ok, if (ok) label else lastError.ifEmpty { "Scroll $dir failed" })
     }
 
     private suspend fun executeKey(args: JsonObject): LiveScreenToolResult {

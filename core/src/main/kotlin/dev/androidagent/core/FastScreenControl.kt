@@ -82,6 +82,15 @@ data class FastScreenElement(
     }
 }
 
+/** Non-clickable visible text with screen bounds (e.g. chat message bubbles for long-press/edit). */
+data class FastTextAnchor(
+    val text: String,
+    val bounds: List<Int>,
+) {
+    fun centerPx(): Pair<Int, Int>? =
+        if (bounds.size < 4) null else ((bounds[0] + bounds[2]) / 2) to ((bounds[1] + bounds[3]) / 2)
+}
+
 /**
  * Compact numbered index of the current screen, built from Accessibility nodes.
  *
@@ -97,6 +106,7 @@ data class FastScreenSnapshot(
     val textSummary: String,
     val signature: String,
     val observeMs: Long = 0L,
+    val textAnchors: List<FastTextAnchor> = emptyList(),
 ) {
     /** Compact token-efficient representation for live screen models. */
     fun toCompactPrompt(maxChars: Int = 1_800): String = buildString {
@@ -134,6 +144,16 @@ data class FastScreenSnapshot(
         return if (matches.size == 1) matches.first() else matches.firstOrNull()
     }
 
+    /** Resolves visible text (including non-clickable chat bubbles) to its pixel center. */
+    fun resolveTextCenter(query: String): Pair<Int, Int>? {
+        val q = query.trim()
+        if (q.isEmpty()) return null
+        resolveTarget(q)?.centerPx()?.let { return it }
+        textAnchors.firstOrNull { it.text.equals(q, ignoreCase = true) }?.centerPx()?.let { return it }
+        // Prefer the last matching bubble (e.g. newest message near the bottom of a chat).
+        return textAnchors.lastOrNull { it.text.contains(q, ignoreCase = true) }?.centerPx()
+    }
+
     companion object {
         /** Convert normalized 0..1000 coordinates into physical display pixel coordinates. */
         fun normToPx(normX: Double, normY: Double, width: Int, height: Int): Pair<Int, Int> {
@@ -155,6 +175,7 @@ data class FastScreenSnapshot(
         ): FastScreenSnapshot {
             val active = observation.activePackage
             val elements = mutableListOf<FastScreenElement>()
+            val textAnchors = mutableListOf<FastTextAnchor>()
             val seenHandles = LinkedHashSet<String>()
             val textParts = LinkedHashSet<String>()
 
@@ -198,8 +219,12 @@ data class FastScreenSnapshot(
                             }
                         }
                     }
-                } else if (label.isNotEmpty() && !node.password && textParts.size < 24) {
-                    textParts += label
+                } else if (label.isNotEmpty() && !node.password) {
+                    if (textParts.size < 24) textParts += label
+                    val b = node.bounds
+                    if (b != null && b.size >= 4 && textAnchors.size < 64) {
+                        textAnchors += FastTextAnchor(label, b)
+                    }
                 }
             }
 
@@ -218,6 +243,7 @@ data class FastScreenSnapshot(
                 textSummary = summary,
                 signature = sig,
                 observeMs = observeMs,
+                textAnchors = textAnchors,
             )
         }
 
